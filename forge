@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+bin="$base/target/release/forge"
+if [ ! -x "$bin" ]; then
+    PATH="$HOME/.cargo/bin:$PATH"
+    cargo build --release --locked --manifest-path "$base/Cargo.toml" --target-dir "$base/target" >&2
+fi
+
+# Seed only the shared demo used by the desktop and the default MCP server.
+studio="$base/studio.forge"
+if [ "$#" -eq 0 ]; then
+    set -- view "$studio"
+fi
+case "$1" in
+    view|mcp)
+        scene=${2-studio.forge}
+        if [ "$scene" = studio.forge ] && [ "$(pwd -P)" = "$base" ]; then
+            scene=$studio
+        fi
+        if [ "$scene" = "$studio" ] && [ ! -e "$studio" ] && [ ! -L "$studio" ]; then
+            # Publish a complete copy, even if two clients start together.
+            seed=$(mktemp "$base/.forge-XXXXXXXX.tmp")
+            trap 'rm -f -- "$seed"' EXIT
+            cat "$base/examples/radio.forge" > "$seed"
+            ln -T -- "$seed" "$studio" || [ -f "$studio" ]
+            rm -f -- "$seed"
+            trap - EXIT
+        fi
+        ;;
+esac
+exec "$bin" "$@"

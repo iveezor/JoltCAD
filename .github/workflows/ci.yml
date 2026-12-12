@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Rust · Linux x86-64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Prepare build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev python3-venv
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Check API and formatting
+        run: |
+          python3 scripts/assemble_api.py --check
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Build and test
+        run: |
+          cargo build --locked --release
+          cargo test --locked --release
+          python3 tests/launcher.py
+      - name: Exercise MCP over stdio
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mcp"
+          "$RUNNER_TEMP/mcp/bin/pip" install 'mcp>=1.20,<2'
+          "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py
+      - name: Verify the Linux archive locally
+        run: |
+          python3 scripts/package.py
+          tar -xzf dist/Forge-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/Forge"
+          cmp studio.forge examples/radio.forge
+          ./forge run examples/character.forge 'studio_check;clips'
+          ./forge studio examples/highpoly.forge delivery
+          test -s delivery/Model.glb
