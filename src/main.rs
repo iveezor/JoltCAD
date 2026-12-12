@@ -1,4 +1,5 @@
 mod mcp;
+mod proof;
 use joltcad::{
     delivery, help,
     session::{self, Request, Session},
@@ -8,6 +9,7 @@ use std::{env, io::Read, path::Path};
 
 const USAGE: &str = "joltcad                         open live studio.forge
 joltcad view [SCENE.forge]      follow a file in a viewport
+joltcad proof SCENE.forge NATIVE.png [--check]     inspect a Studio reference
 joltcad mcp [SCENE.forge]       persistent MCP server on stdio
 joltcad run SCENE.forge CODE    atomic edit/query, use - for stdin
 joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]
@@ -67,6 +69,8 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         [] | ["view"] | ["view", _] => watch(path),
+        ["proof", _, image] => proof::run(path, Path::new(image), false),
+        ["proof", _, image, "--check"] => proof::run(path, Path::new(image), true),
         ["mcp"] | ["mcp", _] => mcp::serve(Session::open(path)?),
         ["run", _, options @ .., code] => {
             let (revision, replace) = match options {

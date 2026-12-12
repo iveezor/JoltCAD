@@ -5,6 +5,9 @@ import subprocess
 import tempfile
 import time
 import sys
+import struct
+import json
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target/release/joltcad"
@@ -105,6 +108,58 @@ def check(scene):
             print(log.read().decode(errors="replace").strip())
 
 
+def check_proof(scene):
+    # A synthetic reference detects even a single-pixel shift in the native view.
+    w, h = 320, 160
+    rgb = bytes((i * 19 + i // 763) % 256 for i in range(w * h * 3))
+    raw = b"".join(b"\x00" + rgb[y*w*3:(y+1)*w*3] for y in range(h))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    png = scene.with_suffix(".png")
+    png.write_bytes(b"\x89PNG\r\n\x1a\n"
+                    + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                    + chunk(b"tEXt", b"JoltCAD\x00[0,0,0.5]")
+                    + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    check = json.loads(command(BIN, "proof", scene, png, "--check"))
+    assert check["pixels"] == [w, h] and check["view"] == [0, 0, 0.5]
+    assert 0 < check["meanAbsoluteRgbError"] < 255
+    with subprocess.Popen([BIN, "proof", scene, png]) as viewer:
+        try:
+            window = command("xdotool", "search", "--sync", "--onlyvisible",
+                             "--pid", str(viewer.pid), "--name", "^JoltCAD").splitlines()[0]
+
+            def capture():
+                data = command("xwd", "-silent", "-id", window)[-4*w*h:]
+                result = bytearray(len(rgb))
+                for n in range(3):
+                    result[n::3] = data[2-n::4]
+                return bytes(result)
+
+            def press(key):
+                command("xdotool", "windowfocus", window, "keydown", key)
+                time.sleep(.1)
+                command("xdotool", "keyup", key)
+
+            wait_for(lambda: capture() == rgb, "reference pixels changed")
+            press("2")
+            wait_for(lambda: capture() != rgb, "local view not shown")
+            local = capture()
+            command("xdotool", "mousemove", "--window", window, str(w//2), str(h//2))
+            press("3")
+            expected = b"".join(rgb[y*w*3:y*w*3+3*w//2] + local[y*w*3+3*w//2:(y+1)*w*3] for y in range(h))
+            wait_for(lambda: capture() == expected, "comparison wipe out of alignment")
+            press("1")
+            wait_for(lambda: capture() == rgb, "did not restore reference")
+            command("xdotool", "windowfocus", window, "keydown", "Escape")
+            assert viewer.wait(timeout=8) == 0
+            print("Native RGB, camera metadata, comparison wipe and local view passed")
+        finally:
+            if viewer.poll() is None:
+                viewer.kill()
+
+
 if __name__ == "__main__":
     if sys.argv[1:] != ["--inside-xvfb"]:
         subprocess.run(["xvfb-run", "-a", sys.executable, __file__, "--inside-xvfb"],
@@ -112,3 +167,4 @@ if __name__ == "__main__":
         sys.exit(0)
     with tempfile.TemporaryDirectory() as temp:
         check(Path(temp) / "Window test.forge")
+        check_proof(Path(temp) / "Window test.forge")

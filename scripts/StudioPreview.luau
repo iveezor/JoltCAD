@@ -79,8 +79,66 @@ local function buildJoltPreview(model, raw, textures)
         return {part=part,center=center,size=(hi-lo)*metre}
     end
     local function srgb(c)
-        check(c>=0 and c<=1,"invalid color")
+        check(number(c)>=0 and c<=1,"invalid color")
         return if c<=0.0031308 then c*12.92 else 1.055*c^(1/2.4)-0.055
+    end
+    -- JoltCAD writes linear scalar factors, while Studio samples data maps.
+    -- Share a single opaque texel per value across the whole preview.
+    local swatches, images, surfaces = {}, {}, {}
+    local materials = {pbr=0, fallback=0}
+    local function scalar(value)
+        local byte = math.round(value*255)
+        if not swatches[byte] then
+            local image = assert(service:CreateEditableImage({Size=Vector2.new(1,1)}), "Studio image memory exhausted")
+            image:WritePixelsBuffer(Vector2.zero,image.Size,buffer.fromstring(string.char(byte,byte,byte,255)))
+            swatches[byte] = Content.fromObject(image)
+        end
+        return swatches[byte]
+    end
+    local function albedo(texture)
+        if not texture then return scalar(1) end
+        if typeof(texture)=="Content" then return texture end
+        -- The plugin supplies temporary file IDs. Only the chosen files can
+        -- reach this branch, never a URI embedded in the GLB.
+        if not images[texture] then
+            local image = assert(service:CreateEditableImageAsync(Content.fromUri(texture)), "Cannot decode local texture")
+            images[texture] = Content.fromObject(image)
+        end
+        return images[texture]
+    end
+    local function material(part, index)
+        local pbr = entry(doc.materials,index).pbrMetallicRoughness
+        local color = pbr.baseColorFactor
+        local metal, rough = number(pbr.metallicFactor), number(pbr.roughnessFactor)
+        check(metal>=0 and metal<=1 and rough>=0 and rough<=1,"invalid material factors")
+        part.Color = Color3.new(srgb(color[1]),srgb(color[2]),srgb(color[3]))
+        part.Material = Enum.Material.SmoothPlastic
+        local texture
+        if pbr.baseColorTexture then
+            local image = entry(doc.textures,pbr.baseColorTexture.index).source
+            local name = string.format("Texture%03d.png",int(image,#doc.images-1)+1)
+            texture = check(textures[name],"include "..name.." when picking files")
+        end
+        -- Cache failures as well as successes. A disabled API or exhausted
+        -- image budget should preserve color and textures and be reported.
+        local surface = surfaces[index]
+        if surface == nil then
+            local ok, result = pcall(function()
+                return assert(service:CreateSurfaceAppearanceAsync({
+                    ColorMap=albedo(texture), MetalnessMap=scalar(metal), RoughnessMap=scalar(rough),
+                }), "Studio could not create a SurfaceAppearance")
+            end)
+            if not ok then materials.reason = materials.reason or tostring(result):sub(1,160) end
+            surface = if ok then result else false
+            surfaces[index] = surface
+        end
+        if surface then
+            local appearance = if surface.Parent then surface:Clone() else surface
+            appearance.Color = part.Color
+            appearance.Parent = part
+        elseif texture then
+            if typeof(texture)=="Content" then part.TextureContent=texture else part.TextureID=texture end
+        end
     end
     local identity = {1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1}
     for i,node in ipairs(doc.nodes) do
@@ -110,7 +168,9 @@ local function buildJoltPreview(model, raw, textures)
             saved=makeMesh(primitive,sign,count,idx)
             cache[key]=saved
             part=saved.part
+            material(part,primitive.material)
         end
+        if part:FindFirstChildOfClass("SurfaceAppearance") then materials.pbr+=1 else materials.fallback+=1 end
         local c=saved.center
         local world=(vector(m,13)+x*c.X+y*c.Y+z*c.Z)*metre
         local size=saved.size*scale
@@ -120,17 +180,7 @@ local function buildJoltPreview(model, raw, textures)
         part.Size=size
         check((part.Size-size).Magnitude<0.001, "Studio clamped the dimensions of " .. node.name)
         part.CFrame=CFrame.fromMatrix(world,x.Unit,y.Unit,axis.Unit)
-        local pbr=entry(doc.materials,primitive.material).pbrMetallicRoughness
-        local color=pbr.baseColorFactor
-        part.Color=Color3.new(srgb(color[1]),srgb(color[2]),srgb(color[3]))
-        part.Material=Enum.Material.SmoothPlastic
-        if pbr.baseColorTexture then
-            local image=entry(doc.textures,pbr.baseColorTexture.index).source
-            local name=string.format("Texture%03d.png",image+1)
-            local texture = check(textures[name],"include "..name.." when picking files")
-            if typeof(texture)=="Content" then part.TextureContent=texture else part.TextureID=texture end
-        end
         if i%100==0 then task.wait() end
     end
-    return #doc.nodes, total/3
+    return #doc.nodes, total/3, materials
 end

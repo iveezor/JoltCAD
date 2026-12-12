@@ -23,7 +23,7 @@ Keys change only this window. An explicit mode change in the document clears the
 
 Studio and Classic show wall images, flipbooks, floating holograms, point lights and particle systems. The viewer advances effects even when there is no playing skeleton. Reloading the scene restarts the clock. With a still camera and static geometry the viewer reuses the lit image and depth buffer, so it only needs to composite the moving layers again. Use `help effects` for commands and `effects` to inspect the scene.
 
-Studio mode approximates [Roblox global lighting](https://create.roblox.com/docs/environment/lighting). It uses a simplified sun and moon path, a gradient sky and unshadowed local lights. Place settings, geographic latitude, environment maps, post-processing, camera perspective and device graphics settings can change the result in Studio. Holograms and particles are clipped by opaque geometry. Previews use a repeatable particle seed, warm-started emitters and approximate built-in sprites. Exact particle positions and animation phases can differ in Studio. Close-ups with many overlapping sprites may sample fewer particles to limit overdraw.
+Studio mode approximates [Roblox global lighting](https://create.roblox.com/docs/environment/lighting) using the test stage's sun and moon directions at 41.733333° latitude, a procedural sky, a highlight curve and unshadowed point lights. It applies tone mapping to panels while Classic shows their original colors. Place overrides, skyboxes, reflections, post-processing and device graphics settings can change the result. For an actual engine frame use the native Studio stage and `joltcad proof` described under **Compare with the Roblox engine**. Holograms and particles are clipped by opaque geometry. Previews use a repeatable particle seed, warm-started emitters and approximate built-in sprites. Exact particle positions and animation phases can differ in Studio. Close-ups with many overlapping sprites may sample fewer particles to limit overdraw.
 
 ## Playback
 
@@ -53,7 +53,7 @@ MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the 
 | Bottom | 0, -90 |
 | Default | 32, 25 |
 
-Orthographic projection preserves parallel lines. Azimuth in degrees starts on −Y and turns toward +X. Elevation ranges from −90° to +90° above the XY plane. Each preview fits the projected scene into 81% of the limiting dimension. Holograms and particle emitters expand the fit by a stable envelope. Fast sparks may leave that area. Compare dimensions with `inspect` because this automatic fitting changes pixel scale across views. An empty scene displays the background alone.
+Solid and Classic preserve parallel lines. Studio uses a [vertical field of view](https://create.roblox.com/docs/reference/engine/classes/Camera#FieldOfView) of 50°. The camera orbits the center of the world bounding box. Each corner must clear the camera by at least 0.1 meters, so very small objects can occupy less of the frame. Zoom with the wheel for inspection. Azimuth in degrees starts on −Y and turns toward +X. Elevation ranges from −90° to +90° above the XY plane. Fit targets 81% of the limiting dimension, using projected vertices in the orthographic views and the projected box in Studio. Holograms and particle emitters expand the fit by a stable envelope. Fast sparks may leave that area. Compare dimensions with `inspect` because this automatic fitting changes pixel scale across views. An empty scene displays the background alone.
 
 ## Appearance and limits
 

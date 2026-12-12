@@ -160,7 +160,12 @@ pub fn files(scene: &Scene, plan: &Prepared) -> Result<Bundle, String> {
             }
         });
     }
+    // Export the same envelope used by the live perspective fit, including
+    // effect motion. MeshPart bounds alone can lose a rotated silhouette.
+    let (lo, hi) = crate::view::studio_bounds(&scene.items(), Some(effects));
     let data = json!({
+        "camera":{"center":studs((hi+lo)*0.5),"half":y_up((hi-lo)*0.5).abs().to_array().map(|v|v/M_PER_STUD),
+                  "verticalFov":50,"fit":0.81},
         "schema":"joltcad.effects.v1","unit":"stud","anchor":reference,"items":items,"assets":assets,
         "lighting":{"enabled":effects.mode==Mode::Studio,"clock":effects.clock,"brightness":effects.brightness,"ambient":effects.ambient}
     });

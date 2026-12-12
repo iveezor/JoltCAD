@@ -32,7 +32,7 @@ local options = {
 
 ## Files and placement
 
-Every Studio bundle carries `JoltCAD.lua`. An effects scene or `lighting studio` also adds `Effects.json` and `ApplyEffects.luau`. The `joltcad.effects.v1` JSON records mapped IDs as strings, source and exported names, image sizes, placement, timing and lighting. `Effect001.png` and subsequent files are exact copies of the source PNGs in filename order. Repeated references share one file. `Texture001.png` and similar files remain the base-color maps for the meshes.
+Every Studio bundle carries `JoltCAD.lua`. An effects scene or `lighting studio` also adds `Effects.json` and `ApplyEffects.luau`. The `joltcad.effects.v1` JSON records mapped IDs as strings, source and exported names, image sizes, placement, timing and lighting. The optional `camera` block gives the center and half-extents of the shared world envelope in studs, the vertical field of view in degrees and the framing fraction. `Effect001.png` and subsequent files are exact copies of the source PNGs in filename order. Repeated references share one file. `Texture001.png` and similar files remain the base-color maps for the meshes.
 
 | JoltCAD | Studio result |
 |---|---|
@@ -41,7 +41,7 @@ Every Studio bundle carries `JoltCAD.lua`. An effects scene or `lighting studio`
 | Sprite sheet | An [ImageLabel](https://create.roblox.com/docs/reference/engine/classes/ImageLabel) clipped to one grid cell. Playback advances left to right and then down, wrapping at the requested frame rate. Normalized cropping keeps cells aligned even if Roblox resizes an image. Resizing can reduce fine detail. |
 | `particles` | An attachment and [ParticleEmitter](https://create.roblox.com/docs/reference/engine/classes/ParticleEmitter). Fire, smoke and sparks use Studio's built-in textures unless an image is specified. The importer carries rate, lifetime, size, tint and speed with ±20% speed variation. |
 | `light` | An attachment and [PointLight](https://create.roblox.com/docs/reference/engine/classes/PointLight) with the specified color, brightness and range. |
-| `lighting studio` | With permission to apply lighting, set [Lighting](https://create.roblox.com/docs/reference/engine/classes/Lighting) clock, brightness, global shadows and ambient colors. Existing atmosphere, sky and post-processing stay in place. Solid and classic modes leave global settings alone. |
+| `lighting studio` | With permission to apply lighting, set [Lighting](https://create.roblox.com/docs/reference/engine/classes/Lighting) clock, brightness, global shadows, ambient colors, Realistic style, latitude 41.733333°, environment diffuse and specular scales 1, exposure 0 and shadow softness 0.2. Existing atmosphere, sky and post-processing stay in place. Solid and classic modes leave global settings alone. |
 
 Placement uses `(x, z, -y) / 0.28` in studs. The reference is a named MeshPart's geometric center and orientation. Moving or rotating the entire Model before attaching effects preserves the relative layout. Place world effects relative to that reference and each panel relative to its own target. A split panel uses its first piece as the anchor. Keep the pieces aligned. An absent or duplicate reference name, or a size difference beyond 1.5% or 0.025 studs, whichever is larger, stops the import. Apply effects before rescaling individual meshes.
 
@@ -61,4 +61,6 @@ With Lune installed, exercise the generated code on Roblox instance types with s
 fixture=$(mktemp -d)
 JOLTCAD_BRIDGE_FIXTURE="$fixture" cargo test --release --locked --test bridge
 lune run tests/bridge.luau "$fixture"
+lune run tests/preview_motion.luau
+lune run tests/materials.luau
 ```

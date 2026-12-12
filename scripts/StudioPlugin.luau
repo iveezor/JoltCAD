@@ -45,11 +45,11 @@ local function preview()
     model:SetAttribute("JoltCADTemporary",true)
     -- File handles own the local URIs. Keep them for the lifetime of this preview.
     model.Destroying:Connect(function() table.clear(picked) end)
-    local ok, count, triangles = pcall(function()
-        local n, t = buildJoltPreview(model,glb:GetBinaryContents(),images)
+    local ok, count, triangles, materials = pcall(function()
+        local n, t, m = buildJoltPreview(model,glb:GetBinaryContents(),images)
         if data then applyJoltEffects(model,data,{temporary=images,recording=false,lighting=false}) end
         requireEdit()
-        return n, t
+        return n, t, m
     end)
     if not ok then model:Destroy() error(count,0) end
     local token = history:TryBeginRecording("JoltCADPreview","Insert temporary JoltCAD preview")
@@ -59,6 +59,9 @@ local function preview()
     history:FinishRecording(token, if placed then Enum.FinishRecordingOperation.Commit else Enum.FinishRecordingOperation.Cancel)
     if not placed then error(message,0) end
     selection:Set({model})
+    if materials.fallback > 0 then
+        warn("JoltCAD used plain materials on", materials.fallback, "parts.", materials.reason)
+    end
     print("JoltCAD preview only. Use File > Import to save. Parts:",count,"Triangles:",triangles,
         if data then "Effects applied" else "No Effects.json selected")
 end

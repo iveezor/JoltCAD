@@ -1,5 +1,97 @@
 -- JoltCAD Studio sidecar importer. Shared verbatim by the Command Bar and plugin.
 -- Only the animation loop below runs in a published game. No manifest text is code.
+
+local function joltNumber(v, minimum, maximum)
+    assert(type(v) == "number" and v >= minimum and v <= maximum, "Invalid effects number")
+    return v
+end
+local function joltRGB(c)
+    return Color3.fromRGB(joltNumber(c[1], 0, 255), joltNumber(c[2], 0, 255), joltNumber(c[3], 0, 255))
+end
+-- The native reference view and opt-in Apply FX use exactly the same solar
+-- angle, environment contributions and exposure. Neither replaces the sky.
+local function joltLightingProfile(env)
+    local ambient = joltRGB(env.ambient)
+    return {
+        ClockTime = joltNumber(env.clock, 0, 24), GlobalShadows = true,
+        Brightness = joltNumber(env.brightness, 0, 10),
+        Ambient = ambient, OutdoorAmbient = ambient,
+        GeographicLatitude = 41.733333, ShadowSoftness = 0.2,
+        LightingStyle = Enum.LightingStyle.Realistic,
+        EnvironmentDiffuseScale = 1, EnvironmentSpecularScale = 1,
+        ExposureCompensation = 0,
+    }
+end
+
+-- Edit mode has no running client scripts. Cache the small set of animated
+-- labels once per preview. A seek uses the same f32 seconds as the Rust viewer.
+local function joltLabels(group)
+    local active = {}
+    for _, label in group:GetDescendants() do
+        if not label:IsA("ImageLabel") then continue end
+        local fps, float = label:GetAttribute("FPS"), label:GetAttribute("Float")
+        if not (fps or float) then continue end
+        local columns = label:GetAttribute("Columns") or 1
+        active[label] = {
+            fps = fps, float = float, columns = columns,
+            count = columns * (label:GetAttribute("Rows") or 1), last = -1,
+        }
+    end
+    return active
+end
+
+local function poseJoltEffects(group, seconds, active)
+    local t = Vector3.new(joltNumber(seconds, 0, 3.4028234663852886e38), 0, 0).X
+    for label, v in active or joltLabels(group) do
+        if not label:IsDescendantOf(group) then continue end
+        if v.fps then
+            local index = math.floor(t * v.fps) % v.count
+            if v.last ~= index then
+                label.Position = UDim2.fromScale(-(index % v.columns), -math.floor(index / v.columns))
+                v.last = index
+            end
+        end
+        local gui = label.Parent.Parent
+        if v.float and gui and gui:IsA("BillboardGui") then
+            gui.StudsOffsetWorldSpace = Vector3.new(0, v.float * math.sin(((t * 0.55) % 1) * math.pi * 2), 0)
+            local scan = label.Parent:FindFirstChild("Scan")
+            if scan then scan.Position = UDim2.fromScale(0, 0.982 * ((t * 0.6) % 1)) end
+        end
+    end
+end
+
+local function playJoltPreview(group)
+    local run = game:GetService("RunService")
+    local active = joltLabels(group)
+    local tickConnection
+    local function stop()
+        if tickConnection then
+            tickConnection:Disconnect()
+            tickConnection = nil
+        end
+    end
+    -- No global connection for a detached validation. Undo pauses playback,
+    -- redo starts again, and destruction also releases the instance listeners.
+    local function refresh()
+        if not group:IsDescendantOf(workspace) or run:IsRunning() then
+            stop()
+        elseif not tickConnection then
+            local start = os.clock()
+            tickConnection = run.Heartbeat:Connect(function()
+                -- A deferred Destroying signal might be discarded on teardown.
+                if not group:IsDescendantOf(workspace) or run:IsRunning() then
+                    stop()
+                    return
+                end
+                poseJoltEffects(group, os.clock() - start, active)
+            end)
+        end
+    end
+    group.AncestryChanged:Connect(refresh)
+    group.Destroying:Connect(stop)
+    refresh()
+end
+
 local function applyJoltEffects(model, data, options)
     options = options or {}
     local run = game:GetService("RunService")
@@ -31,16 +123,10 @@ local function applyJoltEffects(model, data, options)
             nodes[item.Name] = if previous == nil then item else false
         end
     end
-    local function number(v, minimum, maximum)
-        assert(type(v) == "number" and v >= minimum and v <= maximum, "Invalid effects number")
-        return v
-    end
+    local number, rgb = joltNumber, joltRGB
     local function vec(v)
         assert(#v == 3, "Invalid vector")
         return Vector3.new(number(v[1], -1e9, 1e9), number(v[2], -1e9, 1e9), number(v[3], -1e9, 1e9))
-    end
-    local function rgb(c)
-        return Color3.fromRGB(number(c[1], 0, 255), number(c[2], 0, 255), number(c[3], 0, 255))
     end
     local function frame(t)
         assert(#t == 12, "Invalid frame")
@@ -133,10 +219,13 @@ local function applyJoltEffects(model, data, options)
         -- Use normalized cropping to tolerate Studio resizing the source PNG.
         local crop = create("Frame", "Crop", gui)
         crop.BackgroundTransparency = 1
+        crop.BorderSizePixel = 0
         crop.Size = UDim2.fromScale(1, 1)
         crop.ClipsDescendants = true
         local label = create("ImageLabel", "Art", crop)
         label.BackgroundTransparency = 1
+        label.BorderSizePixel = 0
+        label.ScaleType = Enum.ScaleType.Stretch
         label.Size = UDim2.fromScale(cols, rows)
         if typeof(asset.uri) == "Content" then
             label.ImageContent = asset.uri
@@ -165,6 +254,7 @@ local function applyJoltEffects(model, data, options)
         gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
         gui.AlwaysOnTop = false
         gui.LightInfluence = 0
+        gui.Brightness = 1
         local label, w, h = image(gui, fx.sheet)
         gui.CanvasSize = Vector2.new(w, h)
         label.ImageTransparency = 1 - number(fx.opacity, 0, 1)
@@ -174,6 +264,7 @@ local function applyJoltEffects(model, data, options)
         gui.Size = UDim2.fromScale(number(fx.width, 0.001, 1e6), number(fx.height, 0.001, 1e6))
         gui.AlwaysOnTop = false
         gui.LightInfluence = 0
+        gui.Brightness = 1
         local label = image(gui, fx.sheet)
         label.ImageColor3 = rgb(fx.color)
         label.ImageTransparency = 0.30
@@ -237,7 +328,8 @@ local function applyJoltEffects(model, data, options)
                 ColorSequenceKeypoint.new(0.40, rgb(fx.color)),
                 ColorSequenceKeypoint.new(1, rgb(fx.color):Lerp(Color3.new(0.08, 0.02, 0), 0.78)),
             })
-            emitter.LightEmission = 0.4
+            emitter.LightEmission = if fx.sprite then 0.4 else 0.78
+            if not fx.sprite then emitter.Brightness = 2 end
             emitter.RotSpeed = NumberRange.new(-26, 26)
         elseif preset == "smoke" then
             emitter.SpreadAngle = Vector2.new(30, 30)
@@ -261,7 +353,13 @@ local function applyJoltEffects(model, data, options)
             local factory = assert(factories[fx.kind], "Unknown JoltCAD effect")
             factory(fx)
         end
-        if animate and options.animate ~= false then
+        if animate and options.temporary then
+            if options.previewTime ~= nil then
+                poseJoltEffects(folder, options.previewTime)
+            elseif options.animate ~= false then
+                playJoltPreview(folder)
+            end
+        elseif animate and options.animate ~= false then
             local player = create("Script", "JoltCADMotion", folder)
             player.RunContext = Enum.RunContext.Client
             player.Source = [==[
@@ -295,7 +393,7 @@ local tickConnection = game:GetService("RunService").Heartbeat:Connect(function(
         end
         local gui = if label.Parent then label.Parent.Parent else nil
         if v.float and gui and gui:IsA("BillboardGui") then
-            gui.StudsOffsetWorldSpace = Vector3.new(0, v.float * math.sin(t * math.pi * 1.1), 0)
+            gui.StudsOffsetWorldSpace = Vector3.new(0, v.float * math.sin(((t * 0.55) % 1) * math.pi * 2), 0)
             local scan = label.Parent:FindFirstChild("Scan")
             if scan then scan.Position = UDim2.fromScale(0, 0.982 * ((t * 0.6) % 1)) end
         end
@@ -318,11 +416,6 @@ end)
     end
     local useLighting = options.lighting == true and data.lighting.enabled == true
     local before = {}
-    if useLighting then
-        for _, key in {"ClockTime", "GlobalShadows", "Brightness", "Ambient", "OutdoorAmbient"} do
-            before[key] = lighting[key]
-        end
-    end
     local token
     if options.recording ~= false then
         token = history:TryBeginRecording("JoltCADEffects", "Apply JoltCAD effects")
@@ -335,12 +428,11 @@ end)
         if old then old.Parent = nil end
         folder.Parent = model
         if useLighting then
-            local env = data.lighting
-            lighting.ClockTime = number(env.clock, 0, 24)
-            lighting.GlobalShadows = true
-            lighting.Brightness = number(env.brightness, 0, 10)
-            lighting.Ambient = rgb(env.ambient)
-            lighting.OutdoorAmbient = lighting.Ambient
+            for key, value in joltLightingProfile(data.lighting) do
+                local previous = lighting[key]
+                lighting[key] = value
+                before[key] = previous
+            end
         end
     end)
     if not ok then

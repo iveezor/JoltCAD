@@ -135,3 +135,23 @@ fn stable_sidecars_deduplicate_png_and_preserve_asset_id_precision() {
         }
     }
 }
+
+#[test]
+fn studio_camera_matches_world_axes_and_effect_extents() {
+    let doc = read(&scene("box base 2.8 1.12 .56 @2.8,0,0;lighting studio"));
+    let camera = &doc["camera"];
+    near(&camera["verticalFov"], 50.);
+    near(&camera["fit"], 0.81);
+    for (i, n) in [10., 0., 0.].into_iter().enumerate() {
+        near(&camera["center"][i], n);
+    }
+    for (i, n) in [5., 1., 2.].into_iter().enumerate() {
+        near(&camera["half"][i], n);
+    }
+    let fx = read(&scene(
+        "box base .56 .56 .56;lighting studio;hologram sign parcel.png 0 0 2.8 1.12 1.12",
+    ));
+    near(&fx["camera"]["half"][0], 2.);
+    near(&fx["camera"]["half"][1], 6.61);
+    near(&fx["camera"]["center"][1], 5.61);
+}

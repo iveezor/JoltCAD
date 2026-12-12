@@ -1,6 +1,6 @@
 -- Used by scripts/studio_agent.py. The packet is data only.
 -- Preview validation builds a detached model and destroys it before returning.
-local function previewJoltPacket(packet, insert)
+local function previewJoltPacket(packet, insert, stage)
     local run = game:GetService("RunService")
     local service = game:GetService("AssetService")
     local codec = game:GetService("EncodingService")
@@ -36,18 +36,24 @@ local function previewJoltPacket(packet, insert)
             textures[name]=Content.fromObject(im)
             n+=1
         end
-        local parts,triangles=buildJoltPreview(model,buffer.tostring(bytes(packet.glb)),textures)
+        local parts,triangles,materials=buildJoltPreview(model,buffer.tostring(bytes(packet.glb)),textures)
         if packet.effects then
-            applyJoltEffects(model,packet.effects,{temporary=textures,recording=false,lighting=false})
+            applyJoltEffects(model,packet.effects,{temporary=textures,recording=false,lighting=false,
+                previewTime=if stage and not packet.view.live then packet.view.time else nil})
         end
         local counts={}
         for _,obj in model:GetDescendants() do
             counts[obj.ClassName]=(counts[obj.ClassName] or 0)+1
         end
         edit()
-        return {parts=parts,triangles=triangles,localImages=n,instances=counts,inserted=insert==true}
+        return {parts=parts,triangles=triangles,materials=materials,localImages=n,instances=counts,inserted=insert==true}
     end)
     if not ok then dispose() error(result,0) end
+    if stage then
+        local staged, reply = pcall(stage, packet, model, result)
+        if not staged then dispose() error(reply, 0) end
+        return reply
+    end
     if insert~=true then dispose() return result end
     local history=game:GetService("ChangeHistoryService")
     local token=history:TryBeginRecording("JoltCADPreview","Insert temporary JoltCAD preview")

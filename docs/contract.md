@@ -1,4 +1,4 @@
-# JoltCAD 0.5.0 · AI modeling API
+# JoltCAD 0.6.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -22,7 +22,7 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 - For game assets use `help game`, `help optimize`, `help atlas` or `help motion` to fetch a small workflow. S means an exact object ID, trailing-star prefix or `*`. Finalize geometry before unwrapping and skinning. Keep a high-detail source. The `character` command simplifies explicitly. The `studio` command preserves detail by partitioning meshes over 20,000 triangles.
 - End with `check` to report defects or `require 50000` to reject defects and excess triangles. Review the silhouette with `"preview":[0,0]` and a three-quarter view. Use `export asset.glb` by itself. For Roblox call `studio_check` for the **per-mesh** plan and `studio Delivery` alone to write it. Use a fresh output name.
 - A tool error leaves the document unchanged. Fix the numbered command, then retry the complete failed batch. A stale revision means someone else edited the file. Reinspect before retrying. Never clear a user's scene merely to run an example.
-- For image panels, holograms, emitters, local lights and Studio preview use `help effects`. A timed PNG accepts `"preview":[25,20,0.5]`.
+- For image panels, holograms, emitters, local lights and Studio preview use `help effects`. A timed PNG accepts `"preview":[25,20,0.5]`. For real Studio frames or live review, see **Compare with the Roblox engine**.
 - The desktop is a live viewer. `./joltcad run work.forge 'box base 1 1 .1;check'` uses the identical language. `./joltcad view work.forge` shows the result. Headless operation requires no display or running Blender.
 
 ### All verbs at a glance

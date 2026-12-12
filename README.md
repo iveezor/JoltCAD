@@ -1,7 +1,7 @@
-<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.5.0 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Target platforms include Linux, macOS and Windows."></a>
+<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.6.0 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Target platforms include Linux, macOS and Windows."></a>
 
 <p align="center">
- <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.5.0"></a>
+ <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.6.0"></a>
  <a href="Cargo.toml"><img src="docs/media/engine.svg" height="27" alt="Rust 2024"></a>
  <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="27" alt="MCP over stdio"></a>
  <a href="docs/exchange.md"><img src="docs/media/output.svg" height="27" alt="glTF 2.0"></a>
@@ -20,7 +20,7 @@
  <a href="RELEASE.md">Release notes</a>
 </p>
 
-**[0.5.0 preview](RELEASE.md) · Linux x86-64.** macOS and Windows are planned. Test final lighting, images and playback in your Studio place.
+**[0.6.0 preview](RELEASE.md) · Linux x86-64.** macOS and Windows are planned. Test final lighting, images and playback in your Studio place.
 
 **Describe a model to your AI. Watch it take shape in a live 3D view.** The AI sends short instructions to JoltCAD, a Rust modeling engine that keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Your agent edits the same project and saves the result locally.
 
@@ -52,7 +52,9 @@ The gondolas move across a 16-frame wall display. A crystal floats over the pede
 
 Use **1** for Solid, **2** for Studio lighting, **3** for Classic and **0** for the saved view. Your AI can switch modes, place images and control motion through [one MCP tool](docs/effects.md).
 
-[Preview in Studio](docs/plugin.md) · [Connect a Studio agent](docs/agent-import.md) · [Apply permanent effects](docs/bridge.md)
+**Compare with the real Roblox engine.** Open the included test place to see live effects or bring a Studio capture back into JoltCAD. The comparison window lets you slide between the two images at the same camera angle. The regular viewport works without Studio.
+
+[Compare with Studio](docs/agent-import.md#compare-with-the-roblox-engine) · [Preview in Studio](docs/plugin.md) · [Connect a Studio agent](docs/agent-import.md) · [Apply permanent effects](docs/bridge.md)
 
 ### How long does the island take to build?
 
@@ -151,7 +153,7 @@ Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the r
 
 ## Release status
 
-JoltCAD 0.5.0 is a Linux preview. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. The Studio bridge built 193 MeshParts and 12 effects in a detached Studio test. Saved imports, in-game animation, final lighting and device performance still need verification.
+JoltCAD 0.6.0 is a Linux preview. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
 
 [Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Dependency notices](THIRD_PARTY.txt)
 

@@ -1,8 +1,16 @@
-# JoltCAD 0.5.0 · Studio preview
+# JoltCAD 0.6.0 · Studio camera and lighting
 
 JoltCAD is a local mesh editor for AI-assisted game assets. Start with the [build guide](docs/BUILDING.md), then try the [client walkthrough](docs/ai-clients.md). Use `./joltcad --version` to check which binary is running.
 
-## New in 0.5.0
+## New in 0.6.0
+
+- Studio mode now uses a 50° perspective camera. The viewport, PNG previews, animations and Studio package share the same fit. Use Solid or Classic for orthographic inspection. Existing Studio scenes open with different framing and shading.
+- The preview follows measured sun and moon directions, daylight, twilight and local light falloff. Studio previews use metallic and roughness maps when supported. Edit mode plays animated signs and holograms.
+- [Open the native test stage](docs/agent-import.md#compare-with-the-roblox-engine) to orbit a temporary model in Roblox Studio or capture a reference image. Compare it using `./joltcad proof`. These optional operations use the Studio MCP bridge. The regular viewport works offline.
+- **Include lighting** additionally sets the lighting style to Realistic, latitude to 41.733333°, environment scales to 1, exposure to 0 and shadow softness to 0.2. This affects the whole place. It remains off by default.
+- Local previews estimate appearance. The graphics device, place lighting, reflections, sky, texture compression and particle simulation can change individual pixels. Native frames come from a separate test place. Verify your saved project in Play mode.
+
+## Changes in 0.5.0
 
 - Use the viewport keys **1**, **2**, **3** and **0** for Solid, Studio, Classic and document lighting. Send `help effects` for the [command list](docs/effects.md).
 - Set time in an MCP preview with `[azimuth,elevation,seconds]`. Capture a sequence with `frames fx:2 Frames 24 640 480 25 20`. Existing two-number previews still work.

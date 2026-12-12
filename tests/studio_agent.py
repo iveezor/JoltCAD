@@ -98,6 +98,97 @@ class StudioAgent(unittest.TestCase):
             with self.assertRaises(ValueError):
                 asyncio.run(agent.run(Running(), studio_id, "unused", True))
 
+    def test_native_frame_crop_and_input_guards(self):
+        from PIL import Image
+        self.fx.update(lighting={"enabled": True}, camera={"fit": 0.81})
+        self.sheet["fps"] = 6
+        self.save()
+        image = Image.new("RGB", (3072, 1280))
+        image.paste((255, 2, 77), (2304, 0, 3072, 320))
+        image.save(self.bundle / "Effect001.png")
+        view = {"token": "fixture", "az": 0, "el": 0, "time": .5}
+        data = unpack(agent.source(self.bundle, False, view))
+        img = data["images"]["Effect001.png"]
+        self.assertEqual((img["width"], img["height"]), (768, 320))
+        self.assertEqual(base64.b64decode(img["rgba"]), bytes([255,2,77,255]) * 768 * 320)
+        self.assertEqual(data["effects"]["items"][0]["sheet"]["cols"], 1)
+        self.fx["items"].append({"sprite": "wall.png"})
+        self.save()
+        self.assertEqual(agent.packet(self.bundle, view)["effects"]["items"][0]["sheet"]["cols"], 4)
+        with self.assertRaisesRegex(ValueError, "insertion"):
+            agent.source(self.bundle, True, view)
+        args = self.server + ["--studio-id", "fixture", "--bundle", str(self.bundle), "--native", "frame.png"]
+        with redirect_stderr(io.StringIO()):
+            for extra in [["--insert"], ["--view", "nan", "0", "0"], ["--view", "10", "91", "1"]]:
+                with self.assertRaises(SystemExit):
+                    agent.arguments(args + extra)
+
+    def test_native_isolation_and_restore_on_error(self):
+        from PIL import Image
+        session_info = {"id": "fixture", "mode": "Edit", "file": "User.rbxlx", "persistedToCloud": False}
+        view = {"token": "fixture", "az": 0, "el": 0, "time": .25}
+        events = []
+        class Stage:
+            fail = True
+            async def call_tool(self, name, args, read_timeout_seconds):
+                def text(value):
+                    return SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=value)])
+                if name == "list_roblox_studios":
+                    return text(json.dumps({"studios": [session_info]}))
+                if name == "get_studio_state":
+                    return text("Current Studio Mode: Edit")
+                if name == "execute_luau":
+                    if args["code"] == "begin":
+                        events.append("start")
+                        return text('{"inserted":false,"parts":1,"captureId":"fixture","viewport":[4,2]}')
+                    assert 'return restoreJoltStage("fixture")' in args["code"]
+                    events.append("restore")
+                    return text("restored")
+                assert name == "screen_capture"
+                events.append("capture")
+                if self.fail:
+                    raise TimeoutError()
+                buf = io.BytesIO()
+                Image.new("RGB", (4, 2), (128, 32, 12)).save(buf, format="PNG")
+                return SimpleNamespace(isError=False, content=[
+                    SimpleNamespace(type="image", data=base64.b64encode(buf.getvalue()))])
+        stage = Stage()
+        dest = self.bundle / "frame.png"
+        def capture():
+            return asyncio.run(agent.run(stage, "fixture", "begin", False, dest, view))
+        with self.assertRaisesRegex(ValueError, "local JoltCADStage"):
+            capture()
+        self.assertEqual(events, [])
+        session_info["file"] = "JoltCADStage.rbxlx"
+        with self.assertRaises(TimeoutError):
+            capture()
+        self.assertEqual(events, ["start", "capture", "restore"])
+        self.assertFalse(dest.exists())
+        stage.fail = False
+        self.assertTrue(capture()["restored"])
+        with Image.open(dest) as im:
+            self.assertEqual(im.tobytes(), bytes([128, 32, 12]) * 8)
+            self.assertEqual(json.loads(im.info["JoltCAD"]), [0, 0, .25])
+        with self.assertRaisesRegex(ValueError, "new PNG"):
+            capture()
+        self.assertEqual(events, ["start", "capture", "restore"] * 2)
+        # Live uses the Studio viewport directly, with no screenshot round trips.
+        with patch.object(agent.asyncio, "sleep") as sleep:
+            result = asyncio.run(agent.run(stage, "fixture", "begin", False, None, dict(view, live=5)))
+            sleep.assert_awaited_once_with(5)
+        self.assertTrue(result["restored"])
+        self.assertEqual(events[6:], ["start", "restore"])
+
+    def test_live_duration_and_mutually_exclusive_operations(self):
+        args = self.server + ["--studio-id", "fixture", "--bundle", str(self.bundle)]
+        with redirect_stderr(io.StringIO()):
+            for extra in [["4"], ["0"], ["601"], ["30", "--native", "frame.png"], ["60", "--insert"]]:
+                with self.assertRaises(SystemExit):
+                    agent.arguments(args + ["--live"] + extra)
+        self.assertEqual(agent.arguments(args + ["--live", "120"]).live, 120)
+        with self.assertRaisesRegex(ValueError, "lighting studio"):
+            agent.source(self.bundle, False, {"live": 120})
+
     def test_only_local_stills_and_static_geometry(self):
         self.asset["png"] = "../unrelated.png"
         self.save()

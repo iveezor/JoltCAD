@@ -1,0 +1,114 @@
+-- From the repository root: lune run tests/materials.luau
+-- Exercise the preview decoder with Roblox data types and simulated AssetService.
+local roblox = require("@lune/roblox")
+local luau = require("@lune/luau")
+local fs = require("@lune/fs")
+local serde = require("@lune/serde")
+local Instance = roblox.Instance
+local function fixture(roughness)
+    local doc = {
+        asset={generator="JoltCAD"}, textures={{source=0}}, images={{}},
+        meshes={}, nodes={}, materials={}, accessors={}, bufferViews={},
+    }
+    local bytes = ""
+    local function attribute(kind, width, value)
+        table.insert(doc.bufferViews,{buffer=0, byteOffset=#bytes, byteLength=#value})
+        table.insert(doc.accessors,{
+            bufferView=#doc.accessors, count=3, type=kind, componentType=width,
+            min={0,0,0}, max={1,1,1},
+        })
+        bytes ..= value
+    end
+    attribute("VEC3",5126,string.pack("<fffffffff",0,0,0, 1,0,0, 0,1,1))
+    attribute("VEC3",5126,string.rep(string.pack("<fff",0,-0.707107,0.707107),3))
+    attribute("VEC2",5126,string.pack("<ffffff",0,0, 1,0, 0,1))
+    attribute("SCALAR",5123,string.pack("<I2I2I2",0,1,2))
+    bytes ..= "\0\0"
+    for i,m in {0,0,1} do
+        doc.meshes[i] = {primitives={{
+            attributes={POSITION=0,NORMAL=1,TEXCOORD_0=2}, indices=3, material=m,
+        }}}
+    end
+    for i,m in {0,0,1,2} do doc.nodes[i]={mesh=m,name="part"..i} end
+    for i=1,2 do
+        doc.materials[i]={pbrMetallicRoughness={
+            baseColorFactor={0.21404114,0.0,1.0,1.0}, metallicFactor=0.25, roughnessFactor=roughness,
+            baseColorTexture=if i==2 then {index=0} else nil,
+        }}
+    end
+    local meta=serde.encode("json",doc)
+    meta ..= string.rep(" ",(-#meta)%4)
+    return string.pack("<c4I4I4I4c4","glTF",2,28+#meta+#bytes,#meta,"JSON") .. meta
+        .. string.pack("<I4c4",#bytes,"BIN\0") .. bytes
+end
+
+local calls, texels = {}, 0
+local service = {}
+function service:CreateEditableMesh()
+    return setmetatable({}, {__index=function() return function() return 1 end end})
+end
+function service:CreateMeshPartAsync()
+    return Instance.new("MeshPart")
+end
+function service:CreateEditableImage(opts)
+    texels+=1
+    assert(opts.Size==roblox.Vector2.new(1,1))
+    return {Size=opts.Size,WritePixelsBuffer=function(self, pos, size, buf)
+        assert(pos==roblox.Vector2.zero and size==self.Size)
+        self.pixel=buffer.tostring(buf)
+    end}
+end
+function service:CreateEditableImageAsync(content)
+    return {uri=content.Uri}
+end
+function service:CreateSurfaceAppearanceAsync(maps)
+    table.insert(calls,maps)
+    if self.disabled then error("PBR unavailable") end
+    return Instance.new("SurfaceAppearance")
+end
+local env=table.clone(roblox)
+env.Content={fromObject=function(object) return object end,fromUri=roblox.Content.fromUri}
+env.game={GetService=function(_,name)
+    if name=="AssetService" then return service end
+    assert(name=="HttpService")
+    return {JSONDecode=function(_,raw) return serde.decode("json",raw) end}
+end}
+local build=luau.load(fs.readFile("scripts/StudioPreview.luau").."\nreturn buildJoltPreview",
+    {environment=env, injectGlobals=true})()
+local function preview(texture)
+    local model=Instance.new("Model")
+    table.clear(calls)
+    texels=0
+    local n,t,stats=build(model,fixture(0.5),{["Texture001.png"]=texture})
+    assert(n==4 and t==4 and #calls==2 and texels==3)
+    assert(calls[1].ColorMap.pixel==string.char(255,255,255,255))
+    assert(calls[1].MetalnessMap.pixel==string.char(64,64,64,255))
+    assert(calls[1].RoughnessMap.pixel==string.char(128,128,128,255))
+    assert(calls[1].MetalnessMap==calls[2].MetalnessMap)
+    assert(calls[1].RoughnessMap==calls[2].RoughnessMap)
+    for _,part in model:GetChildren() do
+        assert(math.abs(part.Color.R-0.5)<0.00001 and part.Color.G==0 and part.Color.B==1)
+        local sa=part:FindFirstChildOfClass("SurfaceAppearance")
+        if service.disabled then
+            assert(not sa and stats.fallback==4 and stats.pbr==0 and stats.reason:find("PBR unavailable"))
+        else
+            assert(sa.Color==part.Color and #part:GetChildren()==1)
+            assert(stats.pbr==4 and stats.fallback==0 and stats.reason==nil)
+        end
+    end
+    return model
+end
+local uri="rbxtemp://example"
+local content=roblox.Content.fromUri(uri)
+preview(uri)
+assert(calls[2].ColorMap.uri==uri)
+preview(content)
+assert(calls[2].ColorMap==content)
+service.disabled=true
+assert(preview(uri).part4.TextureID==uri)
+assert(preview(content).part4.TextureContent==content)
+for _,case in {{-0.1,"invalid material factors"},{1.1,"invalid material factors"},{0.5,"include Texture001.png"}} do
+    local ok,reason=pcall(build,Instance.new("Model"),fixture(case[1]),{})
+    assert(not ok and tostring(reason):find(case[2],1,true))
+end
+print("Verified sRGB tint, shared PBR maps, part cloning, both image routes and fallback")

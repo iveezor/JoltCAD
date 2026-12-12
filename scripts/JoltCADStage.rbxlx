@@ -1,0 +1,13 @@
+<roblox version="4">
+  <External>null</External>
+  <External>nil</External>
+  <Item class="Workspace" referent="RBX0">
+    <Properties><string name="Name">Workspace</string></Properties>
+    <Item class="Configuration" referent="RBX1">
+      <Properties><string name="Name">JoltCADStage_v1</string></Properties>
+    </Item>
+  </Item>
+  <Item class="Lighting" referent="RBX2">
+    <Properties><string name="Name">Lighting</string></Properties>
+  </Item>
+</roblox>

@@ -5,19 +5,7 @@ use crate::effects::{Effect, Effects, Face, Image, Kind, Sheet};
 use glam::{Mat2, Vec2, Vec3, Vec4, vec2, vec3};
 use std::{collections::HashMap, f32::consts::TAU, sync::LazyLock};
 
-pub(super) fn bounds(
-    effects: &Effects,
-    right: Vec3,
-    up: Vec3,
-    eye: Vec3,
-    lo: &mut Vec3,
-    hi: &mut Vec3,
-) {
-    let mut include = |p: Vec3, extent: Vec2| {
-        let v = vec3(p.dot(right), p.dot(up), p.dot(eye));
-        *lo = lo.min(v - extent.extend(0.));
-        *hi = hi.max(v + extent.extend(0.));
-    };
+pub(super) fn envelopes(effects: &Effects, mut include: impl FnMut(Vec3, Vec2)) {
     for item in effects.items.values() {
         match *item {
             Effect::Hologram {
@@ -53,30 +41,29 @@ pub(super) fn bounds(
     }
 }
 
-impl Frame {
-    fn project(&self, p: Vec3) -> Vec3 {
-        self.origin.extend(0.) + self.project_vector(p - self.center)
-    }
-    fn project_vector(&self, p: Vec3) -> Vec3 {
-        vec3(p.dot(self.right), -p.dot(self.up), p.dot(self.eye)) * self.scale
-    }
-}
-
 // A projected quad with UV origin at the upper left.
 #[derive(Clone, Copy)]
 struct Quad {
     center: Vec3,
     right: Vec3,
     down: Vec3,
+    slope: Vec2,
 }
 impl Quad {
-    fn billboard(center: Vec3, size: Vec2, angle: f32) -> Self {
+    fn billboard(f: &Frame, position: Vec3, size: Vec2, angle: f32) -> Option<Self> {
+        let center = f.project(position);
+        let w = 1. - center.z * f.inv_focal();
+        if w <= 0. || !center.is_finite() {
+            return None;
+        }
+        let size = size * (f.scale / w);
         let axis = Vec2::from_angle(angle);
-        Self {
+        Some(Self {
             center,
             right: (axis * size.x).extend(0.),
             down: (axis.perp() * size.y).extend(0.),
-        }
+            slope: Vec2::ZERO,
+        })
     }
 
     fn panel(f: &Frame, target: &Draw, face: Face) -> Option<Self> {
@@ -90,9 +77,6 @@ impl Quad {
         };
         let n = u.cross(v);
         let m = target.matrix;
-        if m.transform_vector3(n).dot(f.eye) <= 0. {
-            return None;
-        }
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = Vec3::splat(f32::NEG_INFINITY);
         for &p in &target.mesh.positions {
@@ -100,14 +84,66 @@ impl Quad {
             hi = hi.max(p.into());
         }
         let span = hi - lo;
-        let center = m.transform_point3((lo + hi + n * span) * 0.5);
+        let mut position = m.transform_point3((lo + hi + n * span) * 0.5);
+        let normal = m.transform_vector3(n).normalize_or_zero();
+        if normal.dot(f.eye - (position - f.center) * f.inv_distance) <= 0. {
+            return None;
+        }
+        // The exported SurfaceGui sits on a transparent proxy .004 studs
+        // above the selected face. Its corners can extend past a curved host.
+        if f.inv_distance != 0. {
+            position += normal * (0.004 * 0.28);
+        }
+        let center = f.project(position);
+        let w = 1. - center.z * f.inv_focal();
+        if w <= 0. || !center.is_finite() {
+            return None;
+        }
+        // A tilted sign is a homography. Store its center derivative and
+        // depth slopes to project corners and invert the mapping per pixel.
+        let basis = |axis: Vec3| {
+            let delta = vec2(axis.dot(f.right), -axis.dot(f.up)) * f.scale;
+            let dz = axis.dot(f.eye) * f.scale;
+            ((delta + (center.truncate() - f.origin) * (dz * f.inv_focal())) / w).extend(dz)
+        };
         // Reflections reverse the winding. Restore a readable outward panel.
-        let x = m.transform_vector3(u * span) * m.determinant().signum();
+        let right = basis(m.transform_vector3(u * span) * m.determinant().signum());
+        let down = basis(m.transform_vector3(-v * span));
         Some(Self {
-            center: f.project(center),
-            right: f.project_vector(x),
-            down: f.project_vector(m.transform_vector3(-v * span)),
+            center,
+            right,
+            down,
+            slope: vec2(right.z, down.z) * (f.inv_focal() / w),
         })
+    }
+
+    fn bounds(&self) -> (Vec2, Vec2) {
+        if self.slope == Vec2::ZERO {
+            let half = (self.right.abs() + self.down.abs()).truncate() * 0.5;
+            return (self.center.truncate() - half, self.center.truncate() + half);
+        }
+        let mut lo = Vec2::splat(f32::INFINITY);
+        let mut hi = -lo;
+        for x in [-0.5, 0.5] {
+            for y in [-0.5, 0.5] {
+                let w = 1. - self.slope.dot(vec2(x, y));
+                if w <= 0. {
+                    // A loose panel on a rotated object can cross the eye.
+                    return (Vec2::ZERO, Vec2::splat(f32::INFINITY));
+                }
+                let p = self.center.truncate() + (self.right * x + self.down * y).truncate() / w;
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+        (lo, hi)
+    }
+
+    fn uv(&self, inverse: Mat2, pixel: Vec2) -> Option<Vec2> {
+        let delta = inverse * (pixel - self.center.truncate());
+        let w = 1. + self.slope.dot(delta);
+        let uv = delta / w + 0.5;
+        (w > 0. && uv.min_element() >= 0. && uv.max_element() <= 1.).then_some(uv)
     }
 }
 
@@ -221,7 +257,15 @@ impl Backdrop {
     fn panel(&self, panel: &Panel, time: f32, pixels: &mut [u32]) {
         if let Some(tile) = Tile::sheet(&panel.sheet, time) {
             self.draw(pixels, panel.quad, Some(panel.id), 0., |uv| {
-                tile.sample(uv) * panel.opacity
+                let mut pixel = tile.sample(uv);
+                if self.frame.inv_distance != 0. && pixel.w > 0. {
+                    // Unpremultiply before applying the Studio display curve
+                    // and leave coverage independent of color.
+                    let c = pixel.truncate() / pixel.w;
+                    let mapped = c * (c * 1.90 + 0.12) / (c * (c * 1.90 + 0.435) + 0.32);
+                    pixel = mapped.extend(1.) * pixel.w;
+                }
+                pixel * panel.opacity
             });
         }
     }
@@ -243,10 +287,14 @@ impl Backdrop {
                     let Some(tile) = Tile::sheet(sheet, time) else {
                         continue;
                     };
-                    let bob = 0.055 * height * ((time as f64 * 0.55).fract() as f32 * TAU).sin();
-                    let center = self.frame.project(*position + Vec3::Z * bob);
-                    let size = vec2(*width, *height) * self.frame.scale;
-                    let quad = Quad::billboard(center, size, 0.);
+                    let phase = (f64::from(time) * 0.55).fract() * std::f64::consts::TAU;
+                    let bob = 0.055 * height * phase.sin() as f32;
+                    let center = *position + Vec3::Z * bob;
+                    let Some(quad) =
+                        Quad::billboard(&self.frame, center, vec2(*width, *height), 0.)
+                    else {
+                        continue;
+                    };
                     sprites.push(Sprite {
                         quad,
                         tile: Some(tile),
@@ -263,6 +311,7 @@ impl Backdrop {
             let additive = match sprite.kind {
                 Some(Kind::Smoke) => 0.,
                 Some(Kind::Sparks) => 0.45,
+                Some(Kind::Fire) if sprite.tile.is_none() => 0.78,
                 Some(Kind::Fire) => 0.4,
                 None => 0.,
             };
@@ -279,9 +328,9 @@ impl Backdrop {
         sample: impl Fn(Vec2) -> Vec4,
     ) {
         let (w, h) = self.size;
-        let half = (q.right.abs() + q.down.abs()).truncate() * 0.5;
-        let min = (q.center.truncate() - half).ceil();
-        let max = (q.center.truncate() + half).floor() + 1.;
+        let (lo, hi) = q.bounds();
+        let min = lo.ceil();
+        let max = hi.floor() + 1.;
         let matrix = Mat2::from_cols(q.right.truncate(), q.down.truncate());
         if matrix.determinant().abs() < 1e-6 {
             return;
@@ -289,14 +338,16 @@ impl Backdrop {
         let inverse = matrix.inverse();
         for y in min.y as usize..(max.y as usize).min(h) {
             for x in min.x as usize..(max.x as usize).min(w) {
-                let uv = inverse * (vec2(x as f32, y as f32) - q.center.truncate()) + 0.5;
-                if uv.min_element() < 0. || uv.max_element() > 1. {
+                let Some(uv) = q.uv(inverse, vec2(x as f32, y as f32)) else {
                     continue;
-                }
+                };
                 let i = y * w + x;
                 let (z, id) = self.depth[i];
                 if let Some(wall) = wall {
-                    if !z.is_finite() || id != wall {
+                    let depth = q.center.z + vec2(q.right.z, q.down.z).dot(uv - 0.5);
+                    if self.frame.inv_distance == 0. && (!z.is_finite() || id != wall)
+                        || id != wall && z > depth
+                    {
                         continue;
                     }
                 } else if z > q.center.z {
@@ -336,7 +387,7 @@ impl Backdrop {
             Kind::Sparks => 25.,
         }
         .to_radians();
-        let span = size * self.frame.scale;
+        let span = size * self.frame.scale / (1. - center.z * self.frame.inv_focal());
         // Limit pathological overdraw when the camera is inside an emitter.
         let coverage = (span * span / (self.size.0 * self.size.1) as f32).min(1.);
         let stride = ((coverage * count as f32 / 24.).ceil() as usize).max(1);
@@ -360,8 +411,7 @@ impl Backdrop {
                 drift.extend(angle.cos()) * speed * (0.8 + 0.4 * noise(id.wrapping_add(2)));
             let gravity = if kind == Kind::Sparks { 3. } else { 0. };
             let offset = velocity * seconds - Vec3::Z * (0.5 * gravity * seconds * seconds);
-            let loc = center + self.frame.project_vector(offset);
-            let diameter = span
+            let diameter = size
                 * match kind {
                     Kind::Fire if age < 0.22 => 0.65 + 0.35 * age / 0.22,
                     Kind::Fire => (1. - age) / 0.78,
@@ -376,7 +426,14 @@ impl Backdrop {
                 }
                 Kind::Sparks => 0.,
             };
-            let quad = Quad::billboard(loc, Vec2::splat(diameter), rotation);
+            let Some(quad) = Quad::billboard(
+                &self.frame,
+                position + offset,
+                Vec2::splat(diameter),
+                rotation,
+            ) else {
+                continue;
+            };
             out.push(Sprite {
                 quad,
                 kind: Some(kind),
@@ -429,9 +486,10 @@ impl Sprite<'_> {
     fn sample(&self, uv: Vec2) -> Vec4 {
         let t = self.age;
         let Some(kind) = self.kind else {
-            let y = uv.y - 0.982 * (t * 0.60).fract();
-            let gain = 1. + 0.08 * (uv.y * (self.quad.down.length() * 0.25).min(96.) * TAU).cos();
-            let image = self.tile.unwrap().sample(uv) * (self.tint * gain).extend(1.) * 0.7;
+            // Take the remainder at Luau's precision. Single-precision
+            // multiplication can wrap the scan a frame early.
+            let y = uv.y - (0.982 * (f64::from(t) * 0.6).fract()) as f32;
+            let image = self.tile.unwrap().sample(uv) * self.tint.extend(1.) * 0.7;
             // A moving scan line overlays the full BillboardGui, including
             // transparent texels, at the same nominal rate as the Studio script.
             return if (0.0..0.018).contains(&y) {
@@ -449,12 +507,11 @@ impl Sprite<'_> {
                 Kind::Smoke => radial * radial,
                 Kind::Sparks => radial.sqrt(),
                 Kind::Fire => {
-                    // Warmer and wider at the root. Each twisting sprite
-                    // narrows into a curved tongue as it rises.
-                    let taper = 0.48 + 0.33 * d.y;
-                    let curl = d.x + 0.24 * (d.y * d.y - 0.25);
-                    let shape = (1. - (curl / taper).powi(2) - d.y * d.y).clamp(0., 1.);
-                    (shape * 3.5).min(1.) + 0.17 * radial * radial
+                    // Broad, turbulent edges like a fire sprite. Vary
+                    // the turbulence in the sprite's own rotating frame.
+                    let billow =
+                        (d.x * 13. + d.y * 4. + t * 7.).sin() * (d.y * 19. - d.x * 6.).sin();
+                    radial * (0.36 + 0.21 * billow) * (1. - t)
                 }
             }
             .min(1.);
@@ -543,5 +600,44 @@ impl<'a> Tile<'a> {
         at(x, y)
             .lerp(at(nx, y), d.x)
             .lerp(at(x, ny).lerp(at(nx, ny), d.x), d.y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{effects::Mode, view::Camera};
+
+    #[test]
+    fn studio_panel_uv_and_billboard_size_follow_the_viewing_ray() {
+        let items = Scene::default()
+            .batch("box screen 4 .2 2", std::path::Path::new("."))
+            .unwrap()
+            .0
+            .unwrap()
+            .items();
+        let camera = Camera {
+            azimuth: 58.,
+            elevation: 24.,
+            pan: vec2(-0.2, 0.05),
+            zoom: 1.6,
+        };
+        let f = Frame::fit(&items, 900, 600, camera, None, Mode::Studio);
+        let q = Quad::panel(&f, &items[0], Face::Front).unwrap();
+        assert!(Quad::panel(&f, &items[0], Face::Back).is_none());
+        let inv = Mat2::from_cols(q.right.truncate(), q.down.truncate()).inverse();
+        let (lo, hi) = q.bounds();
+        for uv in [vec2(0.02, 0.13), vec2(0.92, 0.87), vec2(0.5, 0.3)] {
+            let point = vec3(4. * uv.x - 2., -0.1 - 0.004 * 0.28, 1. - 2. * uv.y);
+            let pixel = f.project(point).truncate();
+            assert!(pixel.cmpge(lo).all() && pixel.cmple(hi).all());
+            assert!(q.uv(inv, pixel).unwrap().abs_diff_eq(uv, 1e-5));
+        }
+        let sign = |distance| Quad::billboard(&f, f.eye * distance, Vec2::ONE, 0.);
+        let d = f.inv_distance.recip();
+        let near = sign(d * 0.5).unwrap();
+        let far = sign(0.).unwrap();
+        assert!((near.right.x / far.right.x - 2.).abs() < 1e-5);
+        assert!(sign(d * 1.1).is_none());
     }
 }

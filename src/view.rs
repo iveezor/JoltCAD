@@ -1,4 +1,4 @@
-//! Orthographic software studio. PNG and window share the same camera and shader.
+//! Software viewport. PNG and window share the same cameras and shaders.
 //! No display or GPU is touched by render().
 mod fx;
 mod lighting;
@@ -40,12 +40,49 @@ struct Frame {
     right: Vec3,
     up: Vec3,
     origin: Vec2,
+    // Pixels per meter at the orbit target. Depth is linear in these same
+    // units, even when the image plane uses perspective.
     scale: f32,
+    inv_distance: f32, // zero for orthographic views
     extent: f32,
     floor: f32,
 }
+
+// Shared by Studio export and local preview. Keep this box in world axes so
+// neither the orbit target nor the framing changes as effects animate.
+pub(crate) fn studio_bounds(items: &[Draw], effects: Option<&Effects>) -> (Vec3, Vec3) {
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = -lo;
+    for obj in items {
+        for &pos in &obj.mesh.positions {
+            let p = obj.matrix.transform_point3(pos.into());
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+    }
+    if let Some(fx) = effects {
+        fx::envelopes(fx, |position, half| {
+            let span = vec3(half.x, half.x, half.y);
+            lo = lo.min(position - span);
+            hi = hi.max(position + span);
+        });
+    }
+    if lo.is_finite() {
+        (lo, hi)
+    } else {
+        (Vec3::NEG_ONE, Vec3::ONE)
+    }
+}
+
 impl Frame {
-    fn fit(items: &[Draw], w: usize, h: usize, camera: Camera, effects: Option<&Effects>) -> Self {
+    fn fit(
+        items: &[Draw],
+        w: usize,
+        h: usize,
+        camera: Camera,
+        effects: Option<&Effects>,
+        mode: Mode,
+    ) -> Self {
         // Avoid tiny shears in orthographic front, side and top views.
         fn sin_cos(deg: f32) -> (f32, f32) {
             let d = deg.rem_euclid(360.);
@@ -62,6 +99,37 @@ impl Frame {
         let eye = vec3(ce * sa, -ce * ca, se);
         let right = vec3(ca, sa, 0.);
         let up = eye.cross(right);
+        let viewport = vec2(w as f32, h as f32);
+        let origin = viewport * (camera.pan + 0.5) - 0.5;
+        if mode == Mode::Studio {
+            let (lo, hi) = studio_bounds(items, effects);
+            let center = (lo + hi) * 0.5;
+            let aspect = viewport.x / viewport.y;
+            let tangent = 25f32.to_radians().tan(); // 50° vertical FOV
+            // Each corner needs enough distance both for its projected size
+            // and to keep the near face in front of Studio's clipping plane.
+            let mut distance: f32 = 0.;
+            for x in [lo.x, hi.x] {
+                for y in [lo.y, hi.y] {
+                    for z in [lo.z, hi.z] {
+                        let p = vec3(x, y, z) - center;
+                        let span = (p.dot(right).abs() / aspect).max(p.dot(up).abs());
+                        distance = distance.max(p.dot(eye) + (span / (0.81 * tangent)).max(0.1));
+                    }
+                }
+            }
+            return Self {
+                center,
+                eye,
+                right,
+                up,
+                origin,
+                scale: viewport.y * camera.zoom / (2. * tangent * distance),
+                inv_distance: distance.recip(),
+                extent: (hi - lo).length().max(1e-7),
+                floor: lo.z,
+            };
+        }
         // Fit the projected geometry, not the corners of a loose world AABB.
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = -lo;
@@ -80,7 +148,11 @@ impl Frame {
         let empty = !floor.is_finite();
         let (geom_lo, geom_hi) = (lo, hi);
         if let Some(effects) = effects {
-            fx::bounds(effects, right, up, eye, &mut lo, &mut hi);
+            fx::envelopes(effects, |p, extent| {
+                let v = vec3(p.dot(right), p.dot(up), p.dot(eye));
+                lo = lo.min(v - extent.extend(0.));
+                hi = hi.max(v + extent.extend(0.));
+            });
         }
         if empty {
             floor = -1.;
@@ -101,7 +173,6 @@ impl Frame {
         } else {
             (geom_hi - geom_lo).max(Vec3::splat(1e-7)).length()
         };
-        let viewport = vec2(w as f32, h as f32);
         let scale = camera.zoom * 0.81 * (viewport / size.truncate()).min_element();
         let offset = vec2(c.x - midpoint.x, midpoint.y - c.y) * scale;
         Self {
@@ -110,9 +181,38 @@ impl Frame {
             right,
             up,
             floor,
-            origin: viewport * (camera.pan + 0.5) - 0.5 + offset,
+            origin: origin + offset,
             scale,
+            inv_distance: 0.,
             extent,
+        }
+    }
+
+    fn inv_focal(&self) -> f32 {
+        self.inv_distance / self.scale
+    }
+
+    fn project(&self, p: Vec3) -> Vec3 {
+        let d = (p - self.center) * self.scale;
+        let depth = d.dot(self.eye);
+        let q = vec2(d.dot(self.right), -d.dot(self.up));
+        (self.origin + q / (1. - depth * self.inv_focal())).extend(depth)
+    }
+
+    fn image_plane(&self, pixel: Vec2) -> Vec3 {
+        let delta = pixel - self.origin;
+        self.right * delta.x - self.up * delta.y
+    }
+
+    fn relative(&self, plane: Vec3, depth: f32) -> Vec3 {
+        (plane * (1. - depth * self.inv_focal()) + self.eye * depth) / self.scale
+    }
+
+    fn toward_eye(&self, plane: Vec3) -> Vec3 {
+        if self.inv_distance == 0. {
+            self.eye
+        } else {
+            (self.eye - plane * self.inv_focal()).normalize()
         }
     }
 }
@@ -139,6 +239,7 @@ fn raster(
     items: &[Draw],
     w: usize,
     h: usize,
+    inv_focal: f32,
     project: impl Fn(Vec3) -> Vec3,
     mut emit: impl FnMut(usize, usize, usize, f32, f32, f32),
 ) {
@@ -170,6 +271,18 @@ fn raster(
             if det.abs() < 1e-8 {
                 continue;
             }
+            // Screen-space triangle weights are affine in reciprocal depth.
+            // Convert back to mesh-space weights before interpolating depth,
+            // normals or texture coordinates. Orthographic shadow maps skip it.
+            let inverse_w = if inv_focal == 0. {
+                Vec3::ONE
+            } else {
+                let depths = Vec3::ONE - vec3(a.z, b.z, c.z) * inv_focal;
+                if depths.min_element() <= 0. {
+                    continue;
+                }
+                depths.recip()
+            };
             let dx = vec2(v.y, -u.y) / det;
             let dy = vec2(-v.x, u.x) / det;
             for y in y0..y1 {
@@ -195,6 +308,12 @@ fn raster(
                 for x in left..right {
                     let bc = row + dx * (x as f32 - a.x);
                     if bc.x >= -1e-6 && bc.y >= -1e-6 && bc.x + bc.y <= 1.000001 {
+                        let bc = if inv_focal == 0. {
+                            bc
+                        } else {
+                            let w = vec3(1. - bc.x - bc.y, bc.x, bc.y) * inverse_w;
+                            vec2(w.y, w.z) / w.element_sum()
+                        };
                         let z = a.z + u.z * bc.x + v.z * bc.y;
                         emit(y * w + x, id, 3 * t, z, bc.x, bc.y);
                     }
@@ -243,6 +362,7 @@ impl Shade {
             items,
             SIDE,
             SIDE,
+            0.,
             |p| (p.truncate() * scale + origin).extend((p.z - f.floor) / f.extent),
             |i, _, _, z, _, _| heights[i] = heights[i].min(z),
         );
@@ -319,22 +439,27 @@ fn occlusion(
     (w, h): (usize, usize),
     (x, y): (usize, usize),
     n: Vec3,
-    z: f32,
+    f: &Frame,
     taps: &[Vec2],
     radius: f32,
 ) -> f32 {
     let mut sum = 0.;
+    let z = hits[y * w + x].z;
+    let inv_focal = f.inv_focal();
+    let radial = (vec2(x as f32, y as f32) - f.origin) * inv_focal;
     for t in taps {
         let xx = x as i32 + t.x as i32;
         let yy = y as i32 + t.y as i32;
         if xx < 0 || xx >= w as i32 || yy < 0 || yy >= h as i32 {
             continue;
         }
-        let dz = hits[yy as usize * w + xx as usize].z - z;
+        let neighbor = hits[yy as usize * w + xx as usize].z;
+        let dz = neighbor - z;
         if dz.abs() > radius {
             continue;
         }
-        let v = t.extend(dz);
+        // Reconstruct the offset in camera axes at the neighbor's depth.
+        let v = (*t * (1. - neighbor * inv_focal) - radial * dz).extend(dz);
         let d2 = v.length_squared();
         let cosine = n.dot(v) / d2.max(1.).sqrt();
         sum += (cosine - 0.04).max(0.) * (1. - d2 / (radius * radius)).max(0.);
@@ -364,6 +489,7 @@ impl KeyShadow {
             items,
             side,
             side,
+            0.,
             |p| basis * (p - f.center) * scale + vec3(0.5, 0.5, 0.) * (side as f32),
             |i, _, _, z, _, _| depth[i] = depth[i].max(z),
         );
@@ -505,9 +631,10 @@ fn frame(
         h,
         camera,
         visible.map(|s| &s.effects),
+        mode,
     );
     let lights = Lights::new(&f, mode, scene.map(|s| &s.effects));
-    let ground = Shade::new(items, &f);
+    let ground = (mode != Mode::Studio).then(|| Shade::new(items, &f));
     let lighting = Lighting::new(&f);
     let key = if mode == Mode::Studio {
         lights.key
@@ -520,10 +647,8 @@ fn frame(
         items,
         w,
         h,
-        |p| {
-            let d = (p - f.center) * f.scale;
-            (f.origin + vec2(d.dot(f.right), -d.dot(f.up))).extend(d.dot(f.eye))
-        },
+        f.inv_focal(),
+        |p| f.project(p),
         |i, id, first, z, b, c| {
             if z > hits[i].z {
                 hits[i] = Hit {
@@ -556,11 +681,13 @@ fn frame(
         .collect::<Vec<_>>();
     let sample = |x: usize, y: usize| {
         let hit = hits[y * w + x];
+        let plane = f.image_plane(vec2(x as f32, y as f32));
+        let eye = f.toward_eye(plane);
         if !hit.z.is_finite() {
             let uv = vec2(x as f32 / w as f32, y as f32 / h as f32);
             let glow = (1. - (uv - vec2(0.36, 0.52)).length_squared() * 1.42).max(0.);
             let back = match mode {
-                Mode::Studio => lights.background(uv, f.eye.z),
+                Mode::Studio => return lights.background(-eye),
                 Mode::Solid => Vec3::splat(0.052 + glow * 0.058),
                 Mode::Classic => {
                     vec3(0.015, 0.019, 0.029)
@@ -571,10 +698,12 @@ fn frame(
             if f.eye.z < 0.001 {
                 return back;
             }
-            let d = (vec2(x as f32, y as f32) - f.origin) / f.scale;
-            let p = f.center + f.right * d.x - f.up * d.y;
+            let p = f.center + plane / f.scale;
             let on_plane = p + f.eye * ((f.floor - p.z) / f.eye.z);
-            return back * (1. - ground.sample(on_plane.truncate()) * (f.eye.z * 8.).min(1.));
+            return back
+                * (1.
+                    - ground.as_ref().unwrap().sample(on_plane.truncate())
+                        * (f.eye.z * 8.).min(1.));
         }
         let id = hit.id as usize;
         let obj = &items[id];
@@ -590,7 +719,7 @@ fn frame(
         let wa = 1. - wb - wc;
         let norm = |j: usize| Vec3::from(mesh.normals[j]);
         let mut n = (nm[id] * (norm(a) * wa + norm(b) * wb + norm(c) * wc)).normalize_or_zero();
-        if n.dot(f.eye) < 0. {
+        if n.dot(eye) < 0. {
             n = -n;
         }
         let mut base = Vec3::from(mat.color);
@@ -602,12 +731,11 @@ fn frame(
         }
         let local = vec3(n.dot(f.right), -n.dot(f.up), n.dot(f.eye));
         let phase = (x * 3 + y * 5 + x * y * 4) % 16;
-        let ao = occlusion(&hits, (w, h), (x, y), local, hit.z, &taps[phase], radius);
-        let delta = vec2(x as f32, y as f32) - f.origin;
-        let relative = (f.right * delta.x - f.up * delta.y + f.eye * hit.z) / f.scale;
+        let ao = occlusion(&hits, (w, h), (x, y), local, &f, &taps[phase], radius);
+        let relative = f.relative(plane, hit.z);
         let visibility = shadows.visibility(relative, n, phase);
         let shaded = match mode {
-            Mode::Studio => lights.studio(f.eye, n, base, mat.metallic, mat.roughness, visibility),
+            Mode::Studio => lights.studio(eye, n, base, mat.metallic, mat.roughness, visibility),
             Mode::Classic => {
                 lighting.shade(f.eye, n, base, mat.metallic, mat.roughness, visibility)
             }
@@ -618,7 +746,14 @@ fn frame(
                     + 0.10 * (1. - n.dot(f.eye)).powi(3)),
             ),
         };
-        let color = (shaded + base * lights.local(relative, n)) * ao;
+        let direct = lights.local(relative, n, mode == Mode::Studio);
+        if mode == Mode::Studio {
+            // Keep local illumination visible inside contact shadows. A
+            // continuous toe and shoulder preserve saturated highlights.
+            let c = shaded * (0.76 + 0.24 * ao) + base * direct;
+            return c * (c * 1.65 + 0.22) / (c * (c * 1.62 + 0.60) + 0.26);
+        }
+        let color = (shaded + base * direct) * ao;
         // Shoulder on bright reflections only. Keep diffuse midtones stable.
         color.min(Vec3::splat(0.65))
             + (color - 0.65).max(Vec3::ZERO) / (1. + (color - 0.65).max(Vec3::ZERO) / 0.35)
@@ -1010,6 +1145,7 @@ mod tests {
                     ..Camera::default()
                 },
                 None,
+                Mode::Classic,
             )
         };
         let front = view(0., 0.);
@@ -1020,6 +1156,79 @@ mod tests {
         assert_eq!(view(-90., 0.).eye, Vec3::NEG_X);
         assert_eq!(view(0., 90.).up, Vec3::Y);
         assert_eq!(view(0., -90.).eye, Vec3::NEG_Z);
+    }
+
+    #[test]
+    fn studio_camera_has_vertical_fov_and_survives_orbit_pan_and_zoom() {
+        let sample = |mode, camera: Camera| Frame::fit(&[], 1280, 720, camera, None, mode);
+        let front = Camera {
+            azimuth: 0.,
+            elevation: 0.,
+            ..Camera::default()
+        };
+        let f = sample(Mode::Studio, front);
+        let focal = 360. / 25f32.to_radians().tan();
+        let distance = 1. + 1. / (0.81 * 25f32.to_radians().tan());
+        let near = vec3(1., -1., 1.);
+        let far = vec3(1., 1., 1.);
+        assert!((f.inv_distance.recip() - distance).abs() < 1e-5);
+        assert!((f.project(near).x - (639.5 + 360. * 0.81)).abs() < 1e-3);
+        assert!((f.project(far).x - (639.5 + focal / (distance + 1.))).abs() < 1e-3);
+        for mode in [Mode::Classic, Mode::Solid] {
+            let f = sample(mode, front);
+            assert_eq!(f.project(near).truncate(), f.project(far).truncate());
+        }
+        for elevation in [-90., -35., 0., 41., 90.] {
+            let pan = vec2(0.1, -0.25);
+            let camera = Camera {
+                azimuth: 77.,
+                elevation,
+                pan,
+                zoom: 2.,
+            };
+            let f = sample(Mode::Studio, camera);
+            assert_eq!(f.project(Vec3::ZERO).truncate(), vec2(767.5, 179.5));
+            for p in [near, far, vec3(-0.24, 0.4, 0.15)] {
+                let pixel = f.project(p);
+                let plane = f.image_plane(pixel.truncate());
+                assert!(f.relative(plane, pixel.z).abs_diff_eq(p, 1e-5));
+                let ray = (f.eye / f.inv_distance - p).normalize();
+                assert!(f.toward_eye(plane).abs_diff_eq(ray, 1e-5));
+            }
+        }
+    }
+
+    #[test]
+    fn perspective_weights_reconstruct_world_points_at_the_sample_center() {
+        let scene = Scene::default()
+            .batch("box sign 4 .2 3 @1,2,3 ^0,0,30", std::path::Path::new("."))
+            .unwrap()
+            .0
+            .unwrap();
+        let items = scene.items();
+        let f = Frame::fit(&items, 240, 320, Camera::default(), None, Mode::Studio);
+        let mut count = 0;
+        raster(
+            &items,
+            240,
+            320,
+            f.inv_focal(),
+            |p| f.project(p),
+            |i, id, first, depth, b, c| {
+                let item = &items[id];
+                let vertex = |n: usize| {
+                    Vec3::from(item.mesh.positions[item.mesh.indices[first + n] as usize])
+                };
+                let p = item
+                    .matrix
+                    .transform_point3(vertex(0) * (1. - b - c) + vertex(1) * b + vertex(2) * c);
+                let pixel = vec2((i % 240) as f32, (i / 240) as f32);
+                let recovered = f.relative(f.image_plane(pixel), depth) + f.center;
+                assert!(recovered.abs_diff_eq(p, 1e-4));
+                count += 1;
+            },
+        );
+        assert!(count > 1_000);
     }
 
     #[test]
