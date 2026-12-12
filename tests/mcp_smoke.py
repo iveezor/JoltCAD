@@ -1,5 +1,5 @@
 """Exercise the real stdio transport through the Python MCP SDK."""
-import asyncio, base64, json, tempfile
+import asyncio, base64, json, os, tempfile
 from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -7,7 +7,9 @@ from mcp.client.stdio import stdio_client
 async def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)/"design.forge"
-        params = StdioServerParameters(command=str(Path("target/release/joltcad").resolve()),args=["mcp", str(path)])
+        default = "target/release/joltcad" + (".exe" if os.name == "nt" else "")
+        binary = Path(os.environ.get("JOLTCAD_TEST_BIN", default)).resolve(strict=True)
+        params = StdioServerParameters(command=str(binary), args=["mcp", str(path)])
         async with stdio_client(params) as (r,w), ClientSession(r,w) as s:
             server = await s.initialize()
             assert server.serverInfo.name == "joltcad"

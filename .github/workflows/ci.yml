@@ -88,3 +88,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  desktop:
+    name: Desktop · ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: windows-x86_64, os: windows-2025}
+          - {name: macos-arm64, os: macos-15}
+          - {name: macos-x86_64, os: macos-15-intel}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Prepare native build and client
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          python -m pip install 'mcp>=1.20,<2' Pillow
+      - name: Check native targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Build, extract and exercise the desktop download
+        run: python scripts/desktop.py ${{ matrix.name }}
+      - name: Save verified desktop bundle
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: JoltCAD-${{ matrix.name }}
+          path: dist/JoltCAD-*-${{ matrix.name }}.zip*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

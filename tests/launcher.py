@@ -30,6 +30,13 @@ class Launcher(unittest.TestCase):
     def invoke(self, *args):
         return subprocess.check_output([self.exe, *args], cwd=self.base.parent, text=True)
 
+    def test_default_from_another_directory(self):
+        self.assertEqual(self.invoke("workspace").strip(), str(self.studio))
+        self.assertFalse(self.studio.exists())
+        for mode in ("view", "mcp"):
+            self.assertEqual(self.invoke(mode).splitlines(), [mode, str(self.studio)])
+        self.assertTrue(self.studio.is_file())
+
     def test_viewer_seeds_only_once(self):
         self.assertEqual(self.invoke().splitlines(), ["view", str(self.studio)])
         self.assertEqual(self.studio.read_bytes(), (ROOT / "examples/racer.forge").read_bytes())

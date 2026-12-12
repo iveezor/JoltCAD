@@ -1,6 +1,6 @@
 [package]
 name = "joltcad"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 license-file = "LICENSE"
 default-run = "joltcad"
@@ -8,6 +8,10 @@ default-run = "joltcad"
 [[bin]]
 name = "joltcad"
 path = "src/main.rs"
+
+[features]
+# Only for the double-click Windows executable. MCP and CLI keep stdio.
+desktop = []
 
 [dependencies]
 serde_json = "1"

@@ -8,7 +8,7 @@ build=no
 if [ ! -x "$bin" ]; then
     build=yes
 elif [ -e "$base/.git" ]; then
-    for input in "$base"/Cargo.toml "$base"/Cargo.lock "$base"/src/*.rs "$base"/src/view/*.rs "$base"/scripts/*.luau "$base"/docs/studio-import.txt; do
+    for input in "$base"/Cargo.toml "$base"/Cargo.lock "$base"/src/*.rs "$base"/src/view/*.rs "$base"/scripts/*.luau "$base"/docs/studio-import.txt "$base"/examples/racer.forge; do
         if [ "$input" -nt "$bin" ]; then build=yes; break; fi
     done
 fi
@@ -22,7 +22,14 @@ if [ "$build" = yes ]; then
 fi
 
 # Seed only the shared demo used by the desktop and the default MCP server.
+if [ "$(uname -s)" = Darwin ]; then
+    exec "$bin" "$@"
+fi
 studio="$base/studio.forge"
+case "$#:${1-}" in
+    1:workspace) printf '%s\n' "$studio"; exit 0 ;;
+    1:view|1:mcp) set -- "$1" "$studio" ;;
+esac
 if [ "$#" -eq 0 ]; then
     set -- view "$studio"
 fi

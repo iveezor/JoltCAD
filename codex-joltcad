@@ -4,6 +4,9 @@ set -eu
 CDPATH=
 cd -- "$(dirname -- "$0")"
 root=$(pwd -P)
+scene="$root/studio.forge"
+if [ "$(uname -s)" = Darwin ]; then scene="$HOME/JoltCAD/studio.forge"; fi
+scene=$(printf '%s' "$scene" | sed 's/\\/\\\\/g;s/"/\\"/g')
 escaped=$(printf '%s' "$root" | sed 's/\\/\\\\/g;s/"/\\"/g')
 exec codex -c "mcp_servers.joltcad.command=\"$escaped/joltcad\"" \
-    -c "mcp_servers.joltcad.args=[\"mcp\",\"$escaped/studio.forge\"]" "$@"
+    -c "mcp_servers.joltcad.args=[\"mcp\",\"$scene\"]" "$@"

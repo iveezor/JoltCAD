@@ -16,7 +16,7 @@ PLATFORM = "x86_64-unknown-linux-gnu"
 INCLUDE = (".gitignore", "Cargo.toml", "Cargo.lock", "AGENTS.md", "API.md", "README.md", "PLAN.md",
            "SECURITY.md", "RELEASE.md", "THIRD_PARTY.txt", "joltcad", "codex-joltcad",
            "docs", "examples", "src", "benchmarks", "samples", "scripts", "tests",
-           ".github/workflows", "LICENSE*", "NOTICE*")
+           ".github/workflows", ".gitattributes", "LICENSE*", "NOTICE*")
 REQUIRED = (".gitignore", "LICENSE", "README.md", "API.md", "SECURITY.md", "RELEASE.md",
             "docs/BUILDING.md", "examples/racer.forge",
             "src/main.rs", "Cargo.toml", "Cargo.lock", "joltcad", "codex-joltcad",
@@ -38,14 +38,14 @@ def snapshot(source, root=ROOT):
             continue
         path = Path(name)
         if (mode not in ("100644", "100755") or stage != "0"
-                or any(part.startswith(".") and part not in (".github", ".gitignore") for part in path.parts)
+                or any(part.startswith(".") and part not in (".github", ".gitignore", ".gitattributes") for part in path.parts)
                 or name.endswith((".forge.lock", ".pyc", ".blend1", "~", ".tmp", ".bak"))):
             raise SystemExit(f"Unexpected package input: {name}")
         files.append(name)
     for name in REQUIRED:
         if name not in files:
             raise SystemExit(f"Missing from Git index: {name}")
-    subprocess.run(["git", "checkout-index", "--prefix", str(source) + "/", "-z", "--stdin"],
+    subprocess.run(["git", "checkout-index", "--prefix", source.as_posix() + "/", "-z", "--stdin"],
                    cwd=root, input="\0".join(files) + "\0", text=True, check=True)
     local_paths = [os.fsencode(p) + b"/" for p in (Path.home(), root) if p != Path("/")]
     for name in files:
@@ -61,10 +61,10 @@ def snapshot(source, root=ROOT):
             cleaned = re.sub(r"^<!-- film:start -->\n.*?^<!-- film:end -->\n?",
                              "", doc, flags=re.M | re.S)
             if any(x in cleaned for x in ("<!-- film:", "docs/media/play.gif",
-                                           "github.com/iveezor/JoltCAD/releases/")):
+                                           "/composer-cut", "/signal-cut")):
                 raise SystemExit(f"Unresolved film link or marker: {name}")
             if cleaned != doc:
-                path.write_text(cleaned)
+                path.write_bytes(cleaned.encode())
     return files
 
 

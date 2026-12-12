@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, feature = "desktop"), windows_subsystem = "windows")]
+
 mod mcp;
 mod proof;
 use joltcad::{
@@ -7,7 +9,8 @@ use joltcad::{
 };
 use std::{env, io::Read, path::Path};
 
-const USAGE: &str = "joltcad                         open live studio.forge
+const USAGE: &str = "joltcad                         open the default scene
+joltcad workspace               show the default scene path
 joltcad view [SCENE.forge]      follow a file in a viewport
 joltcad proof SCENE.forge NATIVE.png [--check]     inspect a Studio reference
 joltcad mcp [SCENE.forge]       persistent MCP server on stdio
@@ -59,10 +62,58 @@ fn main() -> std::process::ExitCode {
         }
     }
 }
+fn workspace() -> Result<std::path::PathBuf, String> {
+    // Finder may start an app in / or a read-only translocated directory.
+    // Use the same project outside the installation for both native clients.
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let home = env::home_dir().ok_or("home directory unavailable")?;
+        Ok(home.join("JoltCAD").join("studio.forge"))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        env::current_dir()
+            .map(|dir| dir.join("studio.forge"))
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
+fn seed(path: &Path) -> Result<(), String> {
+    if path.symlink_metadata().is_ok() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(path.parent().ok_or("missing project folder")?)
+        .map_err(|e| e.to_string())?;
+    // No overwrite, even if the editor and the MCP host start simultaneously.
+    match session::write_atomic(path, include_bytes!("../examples/racer.forge"), false) {
+        Err(_) if path.is_file() => Ok(()),
+        result => result,
+    }
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
     let a: Vec<_> = args.iter().map(String::as_str).collect();
-    let path = Path::new(a.get(1).copied().unwrap_or("studio.forge"));
+    if matches!(a.as_slice(), ["workspace"]) {
+        println!("{}", workspace()?.display());
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    let a = if matches!(a.as_slice(), [s] if s.starts_with("-psn_")) {
+        Vec::new()
+    } else {
+        a
+    };
+    let default;
+    let path = if matches!(a.as_slice(), [] | ["view" | "mcp"]) {
+        default = workspace()?;
+        #[cfg(any(windows, target_os = "macos"))]
+        seed(&default)?;
+        &default
+    } else {
+        Path::new(a.get(1).copied().unwrap_or("studio.forge"))
+    };
     match a.as_slice() {
         ["-V" | "--version"] => {
             println!("joltcad {}", env!("CARGO_PKG_VERSION"));
@@ -152,5 +203,26 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         _ => Err(USAGE.into()),
+    }
+}
+
+#[cfg(test)]
+mod desktop_tests {
+    use super::*;
+
+    #[test]
+    fn seed_preserves_work_across_upgrades() {
+        let root = env::temp_dir().join(format!("JoltCAD test {}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let p = root.join("JoltCAD").join("studio.forge");
+        seed(&p).unwrap();
+        assert_eq!(
+            std::fs::read(&p).unwrap(),
+            include_bytes!("../examples/racer.forge")
+        );
+        std::fs::write(&p, b"box my_scene 1 2 3").unwrap();
+        seed(&p).unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"box my_scene 1 2 3");
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

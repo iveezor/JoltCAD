@@ -85,6 +85,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
     let result = (|| {
         file.write_all(bytes)?;
         file.sync_all()?;
+        drop(file);
         if replace {
             fs::rename(&temp, path)
         } else {
