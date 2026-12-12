@@ -24,7 +24,7 @@ def gui(app, env):
                     import ctypes
                     user = ctypes.windll.user32
                     user.FindWindowW.restype = ctypes.c_void_p
-                    handle = user.FindWindowW(None, "JoltCAD")
+                    handle = user.FindWindowW(None, "studio.forge")
                     pid = ctypes.c_ulong()
                     if handle:
                         user.GetWindowThreadProcessId(ctypes.c_void_p(handle), ctypes.byref(pid))

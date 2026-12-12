@@ -112,6 +112,7 @@ fn compare(native: Vec<u32>, local: Vec<u32>, w: usize, h: usize) -> Result<(), 
     .map_err(|e| {
         format!("Could not open comparison window ({e}). Use --check for headless comparison.")
     })?;
+    view::identify(&mut window);
     window.set_target_fps(30);
     let mut wipe = native.clone();
     let mut mode = Key::Key1;

@@ -2,6 +2,12 @@
 
 Type in the AI tool you already use. It translates your request into modeling commands and sends them to JoltCAD over a local connection called MCP. JoltCAD updates a file and returns a short result. An agent can request a still image to inspect its work. The optional viewport watches that same file. It has no chat box.
 
+## Use the viewport shortcut
+
+Open the project from **File**, then select **Connect your AI**. For Codex, use **Copy Codex config** and merge the server section into your Codex configuration. For clients using an `mcpServers` object, use **Copy MCP JSON** and merge the entry into their MCP settings. Preserve other server entries. Review the local paths before saving. Restart the server and ask for `stats;list`.
+
+Opening a file in the viewer changes the document on screen only. To edit that document, reconnect the agent with its new path. The clipboard buttons never write client settings or send a prompt.
+
 ## Connect one client
 
 [Extract a desktop download](BUILDING.md) and open the viewer once. In your AI client, add a local MCP server named `joltcad` using stdio. Point the command at your extracted `joltcad` launcher on Linux or Mac and `joltcad-cli.exe` on Windows. Pass `mcp` as one argument. Do not use the graphical Windows executable as a server.

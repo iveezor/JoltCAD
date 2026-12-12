@@ -621,6 +621,7 @@ mod tests {
             elevation: 24.,
             pan: vec2(-0.2, 0.05),
             zoom: 1.6,
+            perspective: None,
         };
         let f = Frame::fit(&items, 900, 600, camera, None, Mode::Studio);
         let q = Quad::panel(&f, &items[0], Face::Front).unwrap();

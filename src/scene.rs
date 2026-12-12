@@ -65,7 +65,7 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
         Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
         Some("workspace")=>return Ok("joltcad workspace prints the default scene path used by the viewer and MCP server without creating it.".into()),
-        Some("view")=>return Ok("joltcad view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc close.".into()),
+        Some("view")=>return Ok("joltcad view [SCENE.forge]. Middle orbit, Shift+middle pan, wheel zoom, P projection, Tab controls, F fit, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc dismiss/close.".into()),
         _=>()
     };
     let all = format!(

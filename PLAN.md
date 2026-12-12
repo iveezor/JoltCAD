@@ -1,6 +1,6 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.6.1
+## Current build · 0.7.0
 
 The [desktop preview](RELEASE.md) adds a calibrated perspective camera, Studio material previews and [native frame comparison](docs/agent-import.md#compare-with-the-roblox-engine). Recorded performance results below are from earlier versions.
 

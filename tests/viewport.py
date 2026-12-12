@@ -30,11 +30,11 @@ def wait_for(condition, message):
 def check(scene):
     command(BIN, "run", scene, "mat body E74717;box car 3 1 1 .08 :body;require")
     with tempfile.TemporaryFile() as log, subprocess.Popen(
-        [BIN, "view", scene], stderr=log
+        [BIN, "view", scene], stderr=log, env={**os.environ, "HOME": str(scene.parent)}
     ) as viewer:
         try:
             window = command("xdotool", "search", "--sync", "--onlyvisible",
-                             "--pid", str(viewer.pid), "--name", "^JoltCAD$").splitlines()[0]
+                             "--pid", str(viewer.pid), "--name", "^Window test[.]forge$").splitlines()[0]
 
             def capture():
                 return command("xwd", "-silent", "-id", window)
@@ -48,6 +48,9 @@ def check(scene):
                 return pixels if count > 100 else None
 
             wait_for(lambda: colored(True), "initial orange scene did not render")
+            props = command("xprop", "-id", window, "WM_CLASS", "_GTK_APPLICATION_ID", "_NET_WM_NAME", "_NET_WM_ICON")
+            assert b'"joltcad", "JoltCAD"' in props and b"com.iveezor.JoltCAD" in props
+            assert b"Window test.forge" in props and b"128 x 128" in props
             command(BIN, "run", scene, "mat body 103AF0")
             wait_for(lambda: colored(False), "live edit did not change the viewport")
             valid = scene.read_bytes()
@@ -98,6 +101,33 @@ def check(scene):
             assert capture() == solid, "solid mode still animates"
             press("0")
             wait_for(lambda: changed(solid), "saved Studio mode did not resume")
+            press("Home")
+            press("1")
+            time.sleep(.5)
+            before = capture()
+            press("p")
+            wait_for(lambda: changed(before), "orthographic toggle failed")
+            press("Home")
+            wait_for(lambda: capture() == before, "Home did not restore perspective")
+
+            def click(x, y):
+                command("xdotool", "mousemove", "--window", window, str(x), str(y), "mousedown", "1")
+                time.sleep(.2)
+                command("xdotool", "mouseup", "1")
+                time.sleep(.2)
+            click(555, 747)
+            wait_for(lambda: changed(before), "AI setup did not open")
+            command("xdotool", "mousemove", "--window", window, "610", "470")
+            press("Escape")
+            wait_for(lambda: capture() == before, "AI setup did not dismiss")
+            click(91, 48)
+            wait_for(lambda: changed(before), "File menu did not open")
+            previous = scene.read_bytes()
+            click(136, 143)
+            wait_for(lambda: b"R42-1.forge" in command("xdotool", "getwindowname", window), "Title did not follow demo")
+            assert scene.read_bytes() == previous
+            assert (scene.parent / "JoltCAD/Demos/R42-1.forge").read_bytes() == (ROOT / "examples/racer.forge").read_bytes()
+            print("Linux icon and class, title, projection, AI popover and safe File switch passed")
             command("xdotool", "windowfocus", window, "keydown", "Escape")
             assert viewer.wait(timeout=8) == 0
             print("Viewport passed initial render, live edit, invalid edit, recovery, mode changes, live effects and Escape")

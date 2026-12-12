@@ -34,6 +34,7 @@ pub mod exchange;
 pub mod geometry;
 mod scene;
 mod surface;
+pub mod update;
 pub mod view;
 pub use scene::Scene;
 pub mod session;

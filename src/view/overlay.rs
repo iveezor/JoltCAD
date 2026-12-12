@@ -1,0 +1,420 @@
+//! Small non-authoring controls composited only on the live desktop window.
+mod paint;
+mod system;
+
+use glam::{Vec2, vec2};
+use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window};
+use paint::{DIM, HOVER, LIME, Paint, WHITE, width};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver},
+    time::{Duration, Instant},
+};
+
+#[derive(Copy, Clone)]
+struct Rect(f32, f32, f32, f32);
+impl Rect {
+    fn inset(self, d: f32) -> Self {
+        Self(self.0 + d, self.1 + d, self.2 - 2. * d, self.3 - 2. * d)
+    }
+    fn contains(self, p: Vec2) -> bool {
+        p.x >= self.0 && p.y >= self.1 && p.x < self.0 + self.2 && p.y < self.1 + self.3
+    }
+    fn distance(self, p: Vec2, r: f32) -> f32 {
+        let half = vec2(self.2, self.3) * 0.5;
+        let q = (p - vec2(self.0, self.1) - half).abs() - half + r;
+        q.max(Vec2::ZERO).length() + q.max_element().min(0.) - r
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Panel {
+    None,
+    File,
+    Connect,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hit {
+    None,
+    Surface,
+    File,
+    Connect,
+    Open,
+    Demo,
+    Update,
+    Hide,
+    Codex,
+    Other,
+    Close,
+}
+const ROWS: [(Hit, &str, &str); 4] = [
+    (Hit::Open, "open", "Open file…"),
+    (Hit::Demo, "demo", "Open demo"),
+    (Hit::Update, "update", "Check for updates"),
+    (Hit::Hide, "hide", "Hide controls"),
+];
+struct Layout {
+    bar: Rect,
+    menu: Rect,
+    pill: Rect,
+    card: Rect,
+    title: String,
+    scale: f32,
+}
+fn shorten(text: &str, limit: f32) -> String {
+    if width(text, 17.) <= limit {
+        return text.to_owned();
+    }
+    let mut name = text.strip_suffix(".forge").unwrap_or(text).to_owned();
+    while !name.is_empty() && width(&name, 17.) + width("….forge", 17.) > limit {
+        name.pop();
+    }
+    format!("{name}….forge")
+}
+impl Layout {
+    fn new(w: usize, h: usize, doc: &Path) -> Self {
+        let scale = ((w as f32 / 430.).min(h as f32 / 360.)).clamp(0.4, 1.)
+            * (w as f32 / 1750.).clamp(1., 1.65);
+        let (w, h) = (w as f32 / scale, h as f32 / scale);
+        let title = shorten(
+            &doc.file_name().unwrap_or_default().to_string_lossy(),
+            (w - 200.).clamp(80., 260.),
+        );
+        let bar = Rect(24., 24., 151. + width(&title, 17.), 48.);
+        let menu = Rect(69., 80., 240., 176.);
+        let pill = Rect((w - 208.) / 2., h - 76., 208., 48.);
+        let card = Rect((w - 382.) / 2., pill.1 - 193., 382., 181.);
+        Self {
+            bar,
+            menu,
+            pill,
+            card,
+            title,
+            scale,
+        }
+    }
+    fn row(&self, n: usize) -> Rect {
+        Rect(
+            self.menu.0 + 6.,
+            self.menu.1 + 6. + n as f32 * 38. + if n == 3 { 12. } else { 0. },
+            228.,
+            38.,
+        )
+    }
+    fn copy(&self, codex: bool) -> Rect {
+        Rect(
+            self.card.0 + if codex { 18. } else { 183. },
+            self.card.1 + 125.,
+            if codex { 156. } else { 181. },
+            38.,
+        )
+    }
+    fn hit(&self, p: Vec2, panel: Panel) -> Hit {
+        if self.bar.contains(p) {
+            return Hit::File;
+        }
+        if self.pill.contains(p) {
+            return Hit::Connect;
+        }
+        if panel == Panel::File && self.menu.contains(p) {
+            for (n, (id, ..)) in ROWS.iter().enumerate() {
+                if self.row(n).contains(p) {
+                    return *id;
+                }
+            }
+            return Hit::Surface;
+        }
+        if panel == Panel::Connect && self.card.contains(p) {
+            if self.copy(true).contains(p) {
+                return Hit::Codex;
+            }
+            if self.copy(false).contains(p) {
+                return Hit::Other;
+            }
+            if p.x > self.card.0 + 338. && p.y < self.card.1 + 48. {
+                return Hit::Close;
+            }
+            return Hit::Surface;
+        }
+        Hit::None
+    }
+}
+
+pub(super) struct Overlay {
+    pub path: PathBuf,
+    layout: Layout,
+    pub dirty: bool,
+    pub capture: bool,
+    pub close: bool,
+    down: bool,
+    hidden: bool,
+    hover: Hit,
+    panel: Panel,
+    notification: Option<(String, Instant)>,
+    status: Option<Receiver<Result<String, String>>>,
+    next_check: Instant,
+    manual: bool,
+    size: (usize, usize),
+}
+impl Overlay {
+    pub fn new(path: &Path) -> Self {
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.into());
+        let layout = Layout::new(1120, 800, &path);
+        Self {
+            path,
+            layout,
+            dirty: true,
+            capture: false,
+            close: false,
+            down: false,
+            hidden: false,
+            hover: Hit::None,
+            panel: Panel::None,
+            notification: None,
+            status: None,
+            next_check: Instant::now() + Duration::from_secs(2),
+            manual: false,
+            size: (0, 0),
+        }
+    }
+    pub fn opened(&mut self, path: PathBuf) {
+        self.path = path;
+        self.layout = Layout::new(self.size.0, self.size.1, &self.path);
+        self.panel = Panel::None;
+        self.notification = None;
+        self.dirty = true;
+    }
+    pub fn note(&mut self, s: &str) {
+        self.notification = Some((s.into(), Instant::now() + Duration::from_secs(5)));
+        self.dirty = true
+    }
+    fn update(&mut self, manual: bool) {
+        self.manual |= manual;
+        if manual {
+            self.note("Checking for updates…")
+        }
+        if self.status.is_some() {
+            return;
+        }
+        self.next_check = Instant::now() + Duration::from_secs(6 * 3600);
+        let (tx, rx) = mpsc::channel();
+        self.status = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::update::check(false));
+        });
+    }
+    fn tick(&mut self) {
+        if self
+            .notification
+            .as_ref()
+            .is_some_and(|n| Instant::now() >= n.1)
+        {
+            self.notification = None;
+            self.dirty = true;
+        }
+        if crate::update::enabled() && Instant::now() >= self.next_check {
+            self.update(false)
+        }
+        if let Some(result) = self.status.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            match result {
+                Ok(s) if self.manual || s.starts_with("Update ready") => self.note(&s),
+                Err(s) if self.manual => self.note(&s),
+                _ => (),
+            }
+            self.status = None;
+            self.manual = false;
+        }
+    }
+    fn action(&mut self, hit: Hit) -> Result<Option<PathBuf>, String> {
+        let old = self.panel;
+        self.panel = Panel::None;
+        self.dirty = true;
+        match hit {
+            Hit::File if old != Panel::File => self.panel = Panel::File,
+            Hit::Connect if old != Panel::Connect => self.panel = Panel::Connect,
+            Hit::Hide => {
+                self.hidden = !self.hidden;
+                if self.hidden {
+                    self.note("Press Tab to show controls")
+                }
+            }
+            Hit::Open => return system::choose(),
+            Hit::Demo => return system::demo().map(Some),
+            Hit::Update => self.update(true),
+            Hit::Codex | Hit::Other => {
+                self.panel = Panel::Connect;
+                let ok = system::copy(&system::config(&self.path, hit == Hit::Codex));
+                self.note(if !ok {
+                    "Clipboard unavailable · See docs/ai-clients.md"
+                } else if hit == Hit::Codex {
+                    "Copied · Merge into ~/.codex/config.toml"
+                } else {
+                    "Copied · Merge into your MCP settings"
+                })
+            }
+            _ => (),
+        }
+        Ok(None)
+    }
+    pub fn input(&mut self, window: &Window, w: usize, h: usize) -> Option<PathBuf> {
+        self.tick();
+        if self.size != (w, h) {
+            self.layout = Layout::new(w, h, &self.path);
+            self.size = (w, h);
+            self.dirty = true
+        }
+        let pos = window
+            .get_unscaled_mouse_pos(MouseMode::Pass)
+            .map(|(x, y)| vec2(x, y) / self.layout.scale);
+        let hit = pos
+            .filter(|_| !self.hidden)
+            .map_or(Hit::None, |p| self.layout.hit(p, self.panel));
+        if hit != self.hover {
+            self.dirty = true;
+            self.hover = hit;
+        }
+        let down = window.get_mouse_down(MouseButton::Left);
+        let click = down && !self.down;
+        self.down = down;
+        self.capture = if down && !click {
+            self.capture
+        } else {
+            self.panel != Panel::None || hit != Hit::None
+        };
+        let pressed = |k| window.is_key_pressed(k, KeyRepeat::No);
+        let ctrl = [
+            Key::LeftCtrl,
+            Key::RightCtrl,
+            Key::LeftSuper,
+            Key::RightSuper,
+        ]
+        .iter()
+        .any(|k| window.is_key_down(*k));
+        let command = if pressed(Key::Escape) {
+            self.close = self.panel == Panel::None;
+            Hit::Close
+        } else if pressed(Key::Tab) {
+            Hit::Hide
+        } else if ctrl && pressed(Key::O) {
+            Hit::Open
+        } else if click && self.capture {
+            hit
+        } else {
+            return None;
+        };
+        self.action(command).unwrap_or_else(|e| {
+            self.note(&e);
+            None
+        })
+    }
+    pub fn paint(&mut self, pixels: &mut [u32], w: usize, h: usize) {
+        self.dirty = false;
+        let l = &self.layout;
+        let mut p = Paint {
+            pixels,
+            w,
+            h,
+            scale: l.scale * w as f32 / self.size.0.max(1) as f32,
+        };
+        let top = if self.panel == Panel::Connect {
+            l.card.1
+        } else {
+            l.pill.1
+        };
+        if let Some((s, _)) = &self.notification {
+            let text = shorten(s, 400.);
+            let tw = width(&text, 17.) + 32.;
+            let r = Rect(l.pill.0 + 104. - tw / 2., top - 48., tw, 36.);
+            p.panel(r, 12.);
+            p.text(&text, r.0 + 16., r.1 + 18., 17., WHITE);
+        }
+        if self.hidden {
+            return;
+        }
+        let bar = l.bar;
+        p.panel(bar, 12.);
+        p.logo(bar.0 + 25., bar.1 + 24.);
+        if self.panel == Panel::File || self.hover == Hit::File {
+            p.rect(Rect(bar.0 + 47., bar.1 + 7., 68., 34.), 7., HOVER);
+        }
+        p.text("File", bar.0 + 58., bar.1 + 24., 18., WHITE);
+        p.icon("down", bar.0 + 97., bar.1 + 24., DIM);
+        p.rect(Rect(bar.0 + 124., bar.1 + 14., 1., 20.), 0., 0x40414c);
+        p.text(&l.title, bar.0 + 138., bar.1 + 24., 17., DIM);
+        let pill = l.pill;
+        p.panel(pill, 15.);
+        if self.hover == Hit::Connect || self.panel == Panel::Connect {
+            p.rect(pill.inset(1.), 14., HOVER)
+        }
+        p.icon("link", pill.0 + 26., pill.1 + 24., LIME);
+        p.text("Connect your AI", pill.0 + 46., pill.1 + 24., 18., WHITE);
+        p.icon("arrow", pill.0 + 182., pill.1 + 24., DIM);
+        if self.panel == Panel::File {
+            p.panel(l.menu, 12.);
+            for (n, (hit, icon, label)) in ROWS.iter().enumerate() {
+                let r = l.row(n);
+                if self.hover == *hit {
+                    p.rect(r, 7., HOVER)
+                }
+                p.icon(
+                    icon,
+                    r.0 + 20.,
+                    r.1 + 19.,
+                    if self.hover == *hit { LIME } else { DIM },
+                );
+                p.text(label, r.0 + 40., r.1 + 19., 17.5, WHITE);
+                if n == 0 || n == 3 {
+                    let shortcut = if n == 3 {
+                        "Tab"
+                    } else if cfg!(target_os = "macos") {
+                        "Cmd O"
+                    } else {
+                        "Ctrl O"
+                    };
+                    p.text(
+                        shortcut,
+                        r.0 + 216. - width(shortcut, 15.),
+                        r.1 + 19.,
+                        15.,
+                        DIM,
+                    )
+                }
+            }
+            p.rect(Rect(l.menu.0 + 1., l.menu.1 + 125., 238., 1.), 0., 0x32343f)
+        } else if self.panel == Panel::Connect {
+            let c = l.card;
+            p.panel(c, 15.);
+            let x = c.0 + 20.;
+            p.text("Connect your AI", x, c.1 + 26., 21., WHITE);
+            p.icon("close", c.0 + 354., c.1 + 26., DIM);
+            p.text(&shorten(&l.title, 330.), x, c.1 + 51., 17., LIME);
+            p.text(
+                "Add this file to your client’s MCP settings.",
+                x,
+                c.1 + 81.,
+                17.,
+                WHITE,
+            );
+            p.text(
+                "Ask for an edit there. Watch it appear here.",
+                x,
+                c.1 + 103.,
+                17.,
+                DIM,
+            );
+            for (codex, id, text) in [
+                (true, Hit::Codex, "Copy Codex config"),
+                (false, Hit::Other, "Copy MCP JSON"),
+            ] {
+                let b = l.copy(codex);
+                p.rect(b, 8., if self.hover == id { LIME } else { HOVER });
+                p.text(
+                    text,
+                    b.0 + (b.2 - width(text, 16.)) / 2.,
+                    b.1 + 19.,
+                    16.,
+                    if self.hover == id { 0x16171c } else { WHITE },
+                )
+            }
+        }
+    }
+}

@@ -1,4 +1,4 @@
-# JoltCAD 0.6.1 · AI modeling API
+# JoltCAD 0.7.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -144,6 +144,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | Command | Meaning |
 |---|---|
 | `./joltcad` | Open the default scene in a live viewport. Desktop downloads initialize a missing default scene from the bundled car. Existing work is preserved. |
+| `./joltcad update [--check]` | Official downloads only. Verify the release record and stage an update for next launch. With `--check`, check availability without downloading the package. |
 | `./joltcad workspace` | Print the absolute path to the default scene without creating or editing it. |
 | `./joltcad view [SCENE.forge]` | Watch the named document or the default scene. |
 | `./joltcad mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |

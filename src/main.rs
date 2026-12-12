@@ -10,6 +10,7 @@ use joltcad::{
 use std::{env, io::Read, path::Path};
 
 const USAGE: &str = "joltcad                         open the default scene
+joltcad update [--check]        download a verified update or check only
 joltcad workspace               show the default scene path
 joltcad view [SCENE.forge]      follow a file in a viewport
 joltcad proof SCENE.forge NATIVE.png [--check]     inspect a Studio reference
@@ -27,33 +28,22 @@ Session only (standalone): source [offset], export, studio, uvkit, frames, clear
 Use joltcad run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
 fn watch(path: &Path) -> Result<(), String> {
     let mut previous = None;
-    let mut last_error = None;
-    view::live_window(move || {
-        let mut load = || {
-            let src = session::read(path)?;
-            if previous.as_ref() == Some(&src) {
-                return Ok(None);
-            }
-            previous = Some(src);
-            session::compile(path, previous.as_ref().unwrap()).map(Some)
-        };
-        match load() {
-            Ok(Some(items)) => {
-                last_error = None;
-                Some(items)
-            }
-            Ok(None) => None,
-            Err(e) => {
-                if last_error.as_ref() != Some(&e) {
-                    eprintln!("{e}");
-                    last_error = Some(e)
-                }
-                None
-            }
+    let mut current = std::path::PathBuf::new();
+    view::project_window(path, move |path| {
+        let src = session::read(path)?;
+        if current == path && previous.as_ref() == Some(&src) {
+            return Ok(None);
         }
+        let scene = session::compile(path, &src)?;
+        current = path.to_owned();
+        previous = Some(src);
+        Ok(Some(scene))
     })
 }
 fn main() -> std::process::ExitCode {
+    if let Some(code) = joltcad::update::forward() {
+        std::process::exit(code)
+    }
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
@@ -98,6 +88,10 @@ fn seed(path: &Path) -> Result<(), String> {
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
     let a: Vec<_> = args.iter().map(String::as_str).collect();
+    if matches!(a.as_slice(), ["update"] | ["update", "--check"]) {
+        println!("{}", joltcad::update::check(a.len() == 2)?);
+        return Ok(());
+    }
     if matches!(a.as_slice(), ["workspace"]) {
         println!("{}", workspace()?.display());
         return Ok(());

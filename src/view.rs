@@ -1,7 +1,17 @@
 //! Software viewport. PNG and window share the same cameras and shaders.
 //! No display or GPU is touched by render().
+#[cfg(target_os = "linux")]
+mod desktop;
 mod fx;
 mod lighting;
+mod overlay;
+pub fn identify(window: &mut Window) {
+    #[cfg(target_os = "linux")]
+    desktop::identify(window);
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
+}
+use std::path::Path;
 
 use crate::{
     Draw, Scene, Texture,
@@ -22,6 +32,8 @@ struct Camera {
     elevation: f32,
     pan: Vec2,
     zoom: f32,
+    // None preserves the historical preview and Studio export cameras.
+    perspective: Option<bool>,
 }
 impl Default for Camera {
     fn default() -> Self {
@@ -30,7 +42,41 @@ impl Default for Camera {
             elevation: 25.,
             pan: Vec2::ZERO,
             zoom: 1.,
+            perspective: None,
         }
+    }
+}
+
+impl Camera {
+    fn viewport() -> Self {
+        Self {
+            azimuth: 66.16963,
+            elevation: 26.47318,
+            perspective: Some(true),
+            ..Self::default()
+        }
+    }
+    fn key(&mut self, key: Key, ctrl: bool) -> bool {
+        match key {
+            Key::NumPad1 | Key::NumPad3 | Key::NumPad7 => {
+                let (az, el) = match key {
+                    Key::NumPad1 => (if ctrl { 180. } else { 0. }, 0.),
+                    Key::NumPad3 => (if ctrl { -90. } else { 90. }, 0.),
+                    _ => (0., if ctrl { -90. } else { 90. }),
+                };
+                self.azimuth = az;
+                self.elevation = el;
+                self.perspective = Some(false)
+            }
+            Key::NumPad5 | Key::P => self.perspective = Some(!self.perspective.unwrap_or(true)),
+            Key::NumPadDot | Key::F => {
+                self.pan = Vec2::ZERO;
+                self.zoom = 1.;
+            }
+            Key::Home => *self = Self::viewport(),
+            _ => return false,
+        }
+        true
     }
 }
 
@@ -101,6 +147,39 @@ impl Frame {
         let up = eye.cross(right);
         let viewport = vec2(w as f32, h as f32);
         let origin = viewport * (camera.pan + 0.5) - 0.5;
+        if let Some(perspective) = camera.perspective {
+            let (lo, hi) = studio_bounds(items, effects);
+            let center = lo + (hi - lo) * 0.5;
+            let extent = (hi - lo).length().max(1e-6);
+            // Fit the bounding sphere once in world space. Recomputing a
+            // projected box at each orbit angle makes the model breathe.
+            let radius = extent * 0.5;
+            let fit = viewport.min_element() * 0.42;
+            // Blender 50 mm User Perspective has a long-axis matrix entry of
+            // 50 / 36. Keep Studio's original vertical field of view.
+            let focal = if mode == Mode::Studio {
+                viewport.y / (2. * 25f32.to_radians().tan())
+            } else {
+                viewport.max_element() * 50. / 72.
+            };
+            let distance = radius * (1. + (focal / fit).powi(2)).sqrt();
+            let scale = if perspective {
+                focal / distance
+            } else {
+                fit / radius
+            };
+            return Self {
+                center,
+                eye,
+                right,
+                up,
+                origin,
+                scale: scale * camera.zoom,
+                inv_distance: if perspective { distance.recip() } else { 0. },
+                extent,
+                floor: lo.z,
+            };
+        }
         if mode == Mode::Studio {
             let (lo, hi) = studio_bounds(items, effects);
             let center = (lo + hi) * 0.5;
@@ -920,25 +999,51 @@ fn preview(
 }
 
 pub fn window(mut load: impl FnMut() -> Option<Vec<Draw>>) -> Result<(), String> {
-    open_window(move || load().map(|items| (items, None, Vec::new())))
+    open_window(None, move |_| {
+        Ok(load().map(|items| (items, None, Vec::new())))
+    })
 }
 pub fn live_window(mut load: impl FnMut() -> Option<crate::Scene>) -> Result<(), String> {
-    open_window(move || {
-        let scene = load()?;
-        let items = scene.display(0.).map_err(|e| eprintln!("{e}")).ok()?;
-        let bounds = match scene.playing_clip() {
-            Some(id) => motion_bounds(&scene, id)
-                .map_err(|e| eprintln!("{e}"))
-                .ok()?,
-            None => vec![],
-        };
-        Some((items, Some(scene), bounds))
+    open_window(None, move |_| load().map(prepare).transpose())
+}
+pub fn project_window(
+    path: &Path,
+    mut load: impl FnMut(&Path) -> Result<Option<Scene>, String>,
+) -> Result<(), String> {
+    open_window(Some(overlay::Overlay::new(path)), move |path| {
+        load(path)?.map(prepare).transpose()
     })
 }
 type WindowScene = (Vec<Draw>, Option<crate::Scene>, Vec<Draw>);
-fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), String> {
+fn prepare(scene: Scene) -> Result<WindowScene, String> {
+    let items = scene.display(0.)?;
+    let bounds = match scene.playing_clip() {
+        Some(id) => motion_bounds(&scene, id)?,
+        None => vec![],
+    };
+    Ok((items, Some(scene), bounds))
+}
+fn open_window(
+    mut ui: Option<overlay::Overlay>,
+    mut load: impl FnMut(&Path) -> Result<Option<WindowScene>, String>,
+) -> Result<(), String> {
+    let title = |p: &Path| {
+        p.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let caption = ui
+        .as_ref()
+        .map_or_else(|| "JoltCAD".into(), |u| title(&u.path));
+    #[cfg(target_os = "linux")]
+    if ui.is_some()
+        && let Err(e) = desktop::register()
+    {
+        eprintln!("Desktop entry: {e}")
+    }
     let mut window = Window::new(
-        "JoltCAD",
+        &caption,
         1120,
         800,
         WindowOptions {
@@ -957,9 +1062,25 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
         #[cfg(not(target_os = "linux"))]
         format!("could not open a viewport ({e:?}). Check the graphics device or use the headless PNG preview.")
     })?;
+    identify(&mut window);
     window.set_target_fps(60);
-    let mut camera = Camera::default();
-    let (mut items, mut active, mut reference) = load().unwrap_or_default();
+    let mut camera = Camera::viewport();
+    let initial = ui
+        .as_ref()
+        .map(|u| u.path.as_path())
+        .unwrap_or(Path::new(""));
+    let mut last_error = None;
+    let (mut items, mut active, mut reference) = load(initial)
+        .unwrap_or_else(|e| {
+            eprintln!("{e}");
+            last_error = Some(e);
+            if let Some(u) = ui.as_mut() {
+                u.note("Scene unavailable · Open a .forge file")
+            }
+            None
+        })
+        .unwrap_or_default();
+    let mut composed = Vec::new();
     let mut start = Instant::now();
     let mut playing = active.as_ref().is_some_and(|s| s.playing(0.));
     let mut last_mouse = None;
@@ -971,10 +1092,49 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
     let mut presented = (vec![0u32], 1usize, 1usize);
     let mut cache: Option<Backdrop> = None;
     let mut override_mode: Option<Mode> = None;
-    while window.is_open() && !window.is_key_down(Key::Escape) {
-        if poll.elapsed() >= Duration::from_millis(150) {
+    while window.is_open() {
+        let (w, h) = window.get_size();
+        let (w, h) = (w.max(1), h.max(1));
+        let request = ui.as_mut().and_then(|u| u.input(&window, w, h));
+        if ui
+            .as_ref()
+            .map_or_else(|| window.is_key_down(Key::Escape), |u| u.close)
+        {
+            break;
+        }
+        let captured = ui.as_ref().is_some_and(|u| u.capture);
+        if request.is_some() || poll.elapsed() >= Duration::from_millis(150) {
             poll = Instant::now();
-            if let Some(scene) = load() {
+            let path = request
+                .as_deref()
+                .or_else(|| ui.as_ref().map(|u| u.path.as_path()))
+                .unwrap_or(Path::new(""));
+            let scene = match load(path) {
+                Ok(s) => {
+                    last_error = None;
+                    s
+                }
+                Err(e) => {
+                    if last_error.as_ref() != Some(&e) {
+                        eprintln!("{e}");
+                        last_error = Some(e)
+                    }
+                    if request.is_some()
+                        && let Some(u) = ui.as_mut()
+                    {
+                        u.note("Could not open scene · Check the .forge file")
+                    }
+                    None
+                }
+            };
+            if let Some(scene) = scene {
+                if let (Some(next), Some(u)) = (request, ui.as_mut()) {
+                    window.set_title(&title(&next));
+                    u.opened(next);
+                    camera = Camera::viewport();
+                    override_mode = None;
+                    last_mouse = None;
+                }
                 if active.as_ref().map(|s| s.effects.mode)
                     != scene.1.as_ref().map(|s| s.effects.mode)
                 {
@@ -985,6 +1145,11 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
                 playing = active.as_ref().is_some_and(|s| s.playing(0.));
                 redraw = true;
             }
+        }
+        let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
+        let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
+        for key in window.get_keys_pressed(KeyRepeat::No) {
+            redraw |= camera.key(key, ctrl);
         }
         for (key, mode) in [
             (Key::Key1, Some(Mode::Solid)),
@@ -1000,17 +1165,20 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
         let mode = override_mode
             .unwrap_or_else(|| active.as_ref().map(|s| s.effects.mode).unwrap_or_default());
         let animated = mode != Mode::Solid && active.as_ref().is_some_and(|s| s.effects.animated());
-        let (w, h) = window.get_size();
-        let (w, h) = (w.max(1), h.max(1));
         let mut moving = (w, h) != last_size && last_size != (0, 0);
         last_size = (w, h);
         let mouse = window
             .get_unscaled_mouse_pos(MouseMode::Pass)
+            .filter(|_| !captured)
             .map(|(x, y)| vec2(x, y));
         if let (Some(now), Some(prev)) = (mouse, last_mouse) {
             let delta: Vec2 = now - prev;
             if delta != Vec2::ZERO {
-                if window.get_mouse_down(MouseButton::Left) {
+                let middle = window.get_mouse_down(MouseButton::Middle);
+                if middle && ctrl {
+                    camera.zoom = (camera.zoom * (-delta.y * 0.01).exp()).clamp(0.05, 40.);
+                    moving = true;
+                } else if window.get_mouse_down(MouseButton::Left) || (middle && !shift) {
                     camera.azimuth -= delta.x * 0.36;
                     camera.elevation = (camera.elevation + delta.y * 0.36).clamp(-90., 90.);
                     moving = true;
@@ -1023,20 +1191,12 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
             }
         }
         last_mouse = mouse;
-        if let Some((_, dy)) = window.get_scroll_wheel()
+        if !captured
+            && let Some((_, dy)) = window.get_scroll_wheel()
             && dy != 0.
         {
             camera.zoom = (camera.zoom * 1.12f32.powf(dy)).clamp(0.05, 40.);
             moving = true;
-        }
-        if window.is_key_down(Key::F) {
-            camera.pan = Vec2::ZERO;
-            camera.zoom = 1.;
-            redraw = true;
-        }
-        if window.is_key_down(Key::Home) {
-            camera = Camera::default();
-            redraw = true;
         }
         if playing && let Some(scene) = active.as_ref() {
             let t = start.elapsed().as_secs_f32();
@@ -1054,6 +1214,7 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
             draft = false;
             redraw = true;
         }
+        let content_changed = redraw || animated;
         if redraw {
             let budget = if draft { 315_000. } else { MAX_AREA as f32 };
             let scale = (budget / (w as f32 * h as f32)).sqrt().min(1.);
@@ -1090,8 +1251,17 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
             || window.get_mouse_down(MouseButton::Right)
             || window.get_mouse_down(MouseButton::Middle);
         window.set_target_fps(if interacting { 60 } else { 16 });
+        let image = if let Some(u) = ui.as_mut() {
+            if content_changed || u.dirty {
+                composed.clone_from(&presented.0);
+                u.paint(&mut composed, presented.1, presented.2)
+            }
+            &composed
+        } else {
+            &presented.0
+        };
         window
-            .update_with_buffer(&presented.0, presented.1, presented.2)
+            .update_with_buffer(image, presented.1, presented.2)
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -1190,6 +1360,7 @@ mod tests {
                 elevation,
                 pan,
                 zoom: 2.,
+                perspective: None,
             };
             let f = sample(Mode::Studio, camera);
             assert_eq!(f.project(Vec3::ZERO).truncate(), vec2(767.5, 179.5));
@@ -1286,5 +1457,29 @@ mod tests {
         );
         let i = (32 * 96 + 48) * 3;
         assert!(rgb[i] > rgb[i + 1] + 60);
+    }
+}
+
+#[cfg(test)]
+mod desktop_camera_tests {
+    use super::*;
+    #[test]
+    fn factory_view_and_numpad() {
+        let mut c = Camera::viewport();
+        let sample = |c| Frame::fit(&[], 2100, 1264, c, None, Mode::Classic);
+        let f = sample(c);
+        assert!(f.eye.abs_diff_eq(vec3(0.8188, -0.3617, 0.4458), 0.0001));
+        assert!((f.inv_focal().recip() * 2. / 2100. - 1.388889).abs() < 1e-4);
+        c.key(Key::NumPad1, false);
+        assert_eq!(sample(c).eye, Vec3::NEG_Y);
+        assert_eq!(sample(c).inv_distance, 0.);
+        c.key(Key::NumPad3, true);
+        assert_eq!(sample(c).eye, Vec3::NEG_X);
+        c.key(Key::NumPad7, false);
+        assert_eq!(sample(c).eye, Vec3::Z);
+        c.key(Key::NumPad5, false);
+        assert!(sample(c).inv_distance > 0.);
+        c.key(Key::Home, false);
+        assert_eq!(sample(c).eye, f.eye);
     }
 }

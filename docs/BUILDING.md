@@ -1,13 +1,13 @@
 # Build and verify JoltCAD
 
-[Choose your download](../README.md#download-joltcad-061) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/tag/v0.6.1). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
+[Choose your download](../README.md#download-joltcad-070) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
 
 ## Windows x64
 
 Check the digest in PowerShell before extracting. Stop if the files do not match.
 
 ```powershell
-$zip = 'JoltCAD-0.6.1-windows-x86_64.zip'
+$zip = 'JoltCAD-0.7.0-windows-x86_64.zip'
 $expected = (Get-Content "$zip.sha256").Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath JoltCAD-install
@@ -25,7 +25,7 @@ Choose **Apple silicon** for an Apple chip or **Intel** for an Intel processor i
 
 ```sh
 set -e
-archive=JoltCAD-0.6.1-macos-arm64.zip
+archive=JoltCAD-0.7.0-macos-arm64.zip
 shasum -a 256 -c "$archive.sha256"
 mkdir JoltCAD-install
 ditto -x -k "$archive" JoltCAD-install
@@ -45,7 +45,7 @@ Place the archive and its matching `.sha256` file together. From that folder, se
 
 ```sh
 set -e
-archive=JoltCAD-0.6.1-linux-x86_64.tar.gz
+archive=JoltCAD-0.7.0-linux-x86_64.tar.gz
 sha256sum --check "$archive.sha256"
 mkdir JoltCAD-install
 tar -xzf "$archive" -C JoltCAD-install
@@ -53,6 +53,18 @@ cd JoltCAD-install/JoltCAD
 ./joltcad run studio.forge 'stats'
 ./joltcad
 ```
+
+For the Linux file picker, install Zenity or KDialog. The setup buttons use wl-copy on Wayland or xclip on X11. The release viewer creates a per-user application entry pointing to the launcher and icon. Set `JOLTCAD_NO_DESKTOP=1` to skip desktop registration. The window uses its filename as the title. Desktop shells may group all windows under JoltCAD.
+
+## Automatic updates
+
+Install 0.7.0 or later once. Version 0.6.1 and earlier cannot discover updates. Never extract over existing projects. Keep the installed launcher and any working files in place.
+
+- Official viewers check the public GitHub release channel after startup and every six hours while open. No project, client configuration or image is sent. Network requests go to GitHub and its download service. The application remains usable offline.
+- **File → Check for updates** checks immediately. The CLI equivalent is `./joltcad update` or `.\joltcad-cli.exe update`. Append `--check` to verify availability without fetching the archive. Ordinary CLI and MCP commands do not start network checks.
+- The updater verifies a signed Ed25519 record, platform, increasing build number, archive hash and installed executable hashes. Source builds have no release build number and skip the updater. A downloaded update is used on the next launch. Restart any open AI server to load it. The launcher remains the same. A Studio plugin already copied elsewhere must be updated separately from a new export.
+- Downloads use system curl with HTTPS, then tar on Linux and Windows or ditto on Mac. On Linux the package cache lives in `$XDG_DATA_HOME/JoltCAD/updates` or `~/.local/share/JoltCAD/updates`. On Mac it is in `~/Library/Application Support/JoltCAD/updates`. On Windows it is in `%LOCALAPPDATA%\JoltCAD\updates`. Treat the cache as replaceable. Keep projects outside it.
+- Set `JOLTCAD_NO_UPDATE=1` before launching for offline operation with the original installed version. If an update cannot launch, close the app and MCP servers, move the affected numbered cache folder aside and retry. Old cached builds can also be removed after closing those processes.
 
 ## Build from source
 
@@ -126,4 +138,4 @@ cd "$work/JoltCAD"
 
 The script checks the assembled API, version and third-party notices. It rejects symlinks and paths pointing into the builder’s home directory or checkout embedded in staged files. It uses a separate build directory in `target/bundle` and prints the highest glibc symbol version required by the executable to stderr. The binary bundle, source archive and SHA-256 files are in `dist/`. Both archives omit the hosted trailer and its download links. The source archive omits the compiled executable, working scene and Git history. The package test verifies that the remaining files match byte for byte. Verify the runtime requirement on the actual artifact, since linking on newer Linux distributions may raise it.
 
-The [CI workflow](../.github/workflows/ci.yml) tests the source checkout and then runs the launchers and Python MCP SDK against an extracted bundle. For pushes to `main` and manual runs on `main`, it saves both checked archives and checksums as a seven-day [workflow artifact](https://github.com/actions/upload-artifact). The workflow leaves publishing to the maintainer.
+The [CI workflow](../.github/workflows/ci.yml) tests the source checkout and then runs the launchers and Python MCP SDK against an extracted bundle. For pushes to `main` and manual runs on `main`, it saves both checked archives and checksums as a seven-day [workflow artifact](https://github.com/actions/upload-artifact). Successful pushes to main in the official repository also run a separate publishing job. The workflow run number is the monotonic release build. Keep the workflow identity stable. The first build of a version uses its version tag. Later pushes use a build suffix. The job signs a manifest with the repository secret `JOLTCAD_UPDATE_SIGNING_KEY`, checks the signature against `scripts/update-public.pem` and compares the uploaded digests before publishing. Stale builds cannot replace a newer main commit. Pull requests and manual runs do not publish.

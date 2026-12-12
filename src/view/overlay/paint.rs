@@ -1,0 +1,238 @@
+use super::Rect;
+use ab_glyph::{Font, FontRef, ScaleFont, point};
+use glam::{Vec2, vec2};
+use std::sync::LazyLock;
+pub const WHITE: u32 = 0xf6f6f9;
+pub const DIM: u32 = 0xb6bac6;
+pub const LIME: u32 = 0xb3ff50;
+pub const HOVER: u32 = 0x2c2e38;
+static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
+    FontRef::try_from_slice(include_bytes!("../assets/Inter-Medium.otf")).unwrap()
+});
+
+pub fn width(s: &str, size: f32) -> f32 {
+    let f = FONT.as_scaled(size);
+    s.chars().map(|c| f.h_advance(f.glyph_id(c))).sum()
+}
+
+pub struct Paint<'a> {
+    pub pixels: &'a mut [u32],
+    pub w: usize,
+    pub h: usize,
+    pub scale: f32,
+}
+impl Paint<'_> {
+    fn blend(&mut self, x: i32, y: i32, col: u32, a: f32) {
+        if x < 0 || y < 0 || x as usize >= self.w || y as usize >= self.h || a <= 0. {
+            return;
+        }
+        let v = &mut self.pixels[y as usize * self.w + x as usize];
+        if a >= 1. {
+            *v = col;
+            return;
+        }
+        let alpha = (a * 256.) as u32;
+        let mix = |mask| (((*v & mask) * (256 - alpha) + (col & mask) * alpha) >> 8) & mask;
+        *v = mix(0xff00ff) | mix(0xff00);
+    }
+    fn shape(&mut self, r: Rect, pad: f32, color: u32, opacity: impl Fn(Vec2) -> f32) {
+        let s = self.scale;
+        let x0 = ((r.0 - pad) * s).floor() as i32;
+        let y0 = ((r.1 - pad) * s).floor() as i32;
+        for y in y0.max(0)..(((r.1 + r.3 + pad) * s).ceil() as i32).min(self.h as i32) {
+            for x in x0.max(0)..(((r.0 + r.2 + pad) * s).ceil() as i32).min(self.w as i32) {
+                self.blend(x, y, color, opacity((vec2(x as f32, y as f32) + 0.5) / s));
+            }
+        }
+    }
+    pub fn rect(&mut self, r: Rect, radius: f32, color: u32) {
+        let s = self.scale;
+        self.shape(r, 1., color, |p| 0.5 - r.distance(p, radius) * s)
+    }
+    pub fn panel(&mut self, r: Rect, radius: f32) {
+        self.shape(r, 14., 0x090a11, |p| {
+            0.36 * (1. - r.distance(p - vec2(0., 4.), radius).max(0.) / 13.)
+                .max(0.)
+                .powi(2)
+        });
+        self.rect(r, radius, 0x40414c);
+        self.rect(r.inset(1.), radius - 1., 0x18191f)
+    }
+    pub fn text(&mut self, txt: &str, x: f32, center: f32, size: f32, color: u32) {
+        let s = self.scale;
+        let f = FONT.as_scaled(size * s);
+        let base = ((center * s) + (f.descent() + f.ascent()) / 2.).round();
+        let mut cursor = x * s;
+        for ch in txt.chars() {
+            let id = f.glyph_id(ch);
+            let g = id.with_scale_and_position(f.scale(), point(cursor, base));
+            if let Some(outline) = FONT.outline_glyph(g) {
+                let b = outline.px_bounds();
+                outline.draw(|x, y, a| {
+                    self.blend(
+                        b.min.x as i32 + x as i32,
+                        b.min.y as i32 + y as i32,
+                        color,
+                        a,
+                    )
+                });
+            }
+            cursor += f.h_advance(id)
+        }
+    }
+    pub fn path(&mut self, x: f32, y: f32, points: &[(f32, f32)], color: u32) {
+        let s = self.scale;
+        for seg in points.windows(2) {
+            let a = vec2(x + seg[0].0, y + seg[0].1);
+            let b = vec2(x + seg[1].0, y + seg[1].1);
+            let d = b - a;
+            let start = a.min(b);
+            self.shape(
+                Rect(start.x, start.y, d.x.abs(), d.y.abs()),
+                2.,
+                color,
+                |p| {
+                    let u = ((p - a).dot(d) / d.length_squared().max(0.001)).clamp(0., 1.);
+                    0.5 + (0.78 - p.distance(a + d * u)) * s
+                },
+            )
+        }
+    }
+    pub fn logo(&mut self, x: f32, y: f32) {
+        // The three paths of the project's J mark, normalized to the control.
+        let paths: &[&[(f32, f32)]] = &[
+            &[(118., 48.), (223., 48.), (208., 78.), (103., 78.)],
+            &[
+                (115., 91.),
+                (202., 91.),
+                (163., 174.),
+                (145., 195.),
+                (121., 206.),
+                (89., 206.),
+                (66., 194.),
+                (52., 174.),
+                (50., 149.),
+                (93., 149.),
+                (97., 159.),
+                (110., 163.),
+                (123., 157.),
+                (140., 123.),
+                (100., 123.),
+            ],
+            &[(48., 91.), (99., 91.), (84., 123.), (33., 123.)],
+        ];
+        let s = self.scale;
+        self.shape(Rect(x - 13., y - 12., 26., 24.), 1., LIME, |p| {
+            let mut inside = 0;
+            for dy in [-0.25, 0.25] {
+                for dx in [-0.25, 0.25] {
+                    let pt = (p - vec2(x, y) + vec2(dx, dy) / s) * 8. + 128.;
+                    for path in paths {
+                        let mut hit = false;
+                        let mut a = path.last().unwrap();
+                        for b in *path {
+                            if (a.1 > pt.y) != (b.1 > pt.y)
+                                && pt.x < (b.0 - a.0) * (pt.y - a.1) / (b.1 - a.1) + a.0
+                            {
+                                hit = !hit
+                            }
+                            a = b;
+                        }
+                        if hit {
+                            inside += 1
+                        }
+                    }
+                }
+            }
+            inside as f32 / 4.
+        });
+    }
+    pub fn icon(&mut self, name: &str, x: f32, y: f32, color: u32) {
+        let mut line = |p: &[(f32, f32)]| self.path(x - 10., y - 10., p, color);
+        match name {
+            "open" => {
+                line(&[
+                    (2., 15.),
+                    (2., 4.),
+                    (8., 4.),
+                    (10., 6.),
+                    (17., 6.),
+                    (17., 8.),
+                ]);
+                line(&[(2., 16.), (5., 9.), (19., 9.), (16., 16.), (2., 16.)])
+            }
+            "demo" => {
+                line(&[
+                    (2., 6.),
+                    (10., 2.),
+                    (18., 6.),
+                    (18., 14.),
+                    (10., 18.),
+                    (2., 14.),
+                    (2., 6.),
+                    (10., 10.),
+                    (18., 6.),
+                ]);
+                line(&[(10., 10.), (10., 18.)])
+            }
+            "update" => {
+                line(&[
+                    (2., 8.),
+                    (4., 5.),
+                    (7., 3.),
+                    (12., 3.),
+                    (15., 5.),
+                    (17., 8.),
+                ]);
+                line(&[(17., 3.), (17., 8.), (12., 8.)]);
+                line(&[
+                    (18., 12.),
+                    (16., 15.),
+                    (13., 17.),
+                    (8., 17.),
+                    (5., 15.),
+                    (3., 12.),
+                ]);
+                line(&[(3., 17.), (3., 12.), (8., 12.)])
+            }
+            "hide" => {
+                line(&[(2., 2.), (18., 18.)]);
+                line(&[(4., 6.), (1., 10.), (4., 14.), (8., 16.), (12., 16.)]);
+                line(&[(8., 4.), (12., 4.), (16., 6.), (19., 10.), (16., 14.)]);
+                line(&[(7., 8.), (7., 11.), (9., 13.), (12., 13.)])
+            }
+            "link" => {
+                line(&[
+                    (7., 8.),
+                    (4., 11.),
+                    (3., 13.),
+                    (3., 15.),
+                    (5., 17.),
+                    (7., 17.),
+                    (9., 16.),
+                    (12., 13.),
+                ]);
+                line(&[
+                    (13., 12.),
+                    (16., 9.),
+                    (17., 7.),
+                    (17., 5.),
+                    (15., 3.),
+                    (13., 3.),
+                    (11., 4.),
+                    (8., 7.),
+                ]);
+                line(&[(7., 13.), (13., 7.)])
+            }
+            "arrow" => {
+                line(&[(3., 10.), (17., 10.)]);
+                line(&[(11., 4.), (17., 10.), (11., 16.)])
+            }
+            "close" => {
+                line(&[(5., 5.), (15., 15.)]);
+                line(&[(5., 15.), (15., 5.)])
+            }
+            _ => line(&[(6., 8.), (10., 12.), (14., 8.)]),
+        }
+    }
+}

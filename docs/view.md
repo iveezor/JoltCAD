@@ -1,19 +1,24 @@
 # Viewport and image inspection
 
-The viewport follows the default scene shown by `joltcad workspace` (Windows uses `joltcad-cli.exe workspace`). `joltcad view chair.forge` follows a specific scene. The resizable window shows only the scene. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
+The viewport follows the default scene shown by `joltcad workspace` (Windows uses `joltcad-cli.exe workspace`). `joltcad view chair.forge` follows a specific scene. Use **File → Open file** or **Ctrl+O** (**Cmd+O** on Mac) to switch projects. **Open demo** saves a new copy in your home folder under `JoltCAD/Demos`. **Connect your AI** copies setup for the visible document. Existing client sessions keep their current paths. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
 | Control | Effect |
 |---|---|
-| Left drag | Orbit the scene |
-| Right or middle drag | Pan |
-| Wheel | Zoom, 0.05× to 40× |
+| Middle or left drag | Orbit around the model |
+| Shift + middle drag or right drag | Pan |
+| Wheel or Ctrl + middle drag | Zoom, 0.05× to 40× |
+| Numpad 1, 3, 7 | Front, right and top in orthographic view. Hold Ctrl for the opposite side. |
+| Numpad 5 or P | Switch between perspective and orthographic projection |
+| Tab | Hide or restore the controls |
 | 1 | Solid · neutral clay to inspect shapes without paint or effects |
 | 2 | Studio · world-space sun, sky, ambient fill, soft shadows and local lights |
 | 3 | Classic · the original photographic backdrop, key and rim lights |
 | 0 | Resume the mode saved in the scene |
-| F | Center the scene and fit it at the current angles |
+| F or numpad decimal | Center the scene and fit it at the current angles |
 | Home | Reset to the default three-quarter view and fit |
-| Esc | Close the window |
+| Esc | Dismiss an open menu first, then close the window |
+
+The desktop starts in perspective at 66.17° azimuth and 26.47° elevation. Its default lens matches Blender’s 50 mm viewport. Studio lighting keeps its 50° vertical field of view. The viewer orbits the center of the scene bounds with a stable distance. The filename is the window title. The overlay appears only in the desktop viewer.
 
 On Linux the window requires X11 or XWayland. If the desktop input service is unavailable, try `XMODIFIERS=@im=none joltcad view chair.forge`. Rendering PNGs and running the MCP server work without a display.
 
@@ -53,7 +58,7 @@ MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the 
 | Bottom | 0, -90 |
 | Default | 32, 25 |
 
-Solid and Classic preserve parallel lines. Studio uses a [vertical field of view](https://create.roblox.com/docs/reference/engine/classes/Camera#FieldOfView) of 50°. The camera orbits the center of the world bounding box. Each corner must clear the camera by at least 0.1 meters, so very small objects can occupy less of the frame. Zoom with the wheel for inspection. Azimuth in degrees starts on −Y and turns toward +X. Elevation ranges from −90° to +90° above the XY plane. Fit targets 81% of the limiting dimension, using projected vertices in the orthographic views and the projected box in Studio. Holograms and particle emitters expand the fit by a stable envelope. Fast sparks may leave that area. Compare dimensions with `inspect` because this automatic fitting changes pixel scale across views. An empty scene displays the background alone.
+For PNG and animation output, Solid and Classic preserve parallel lines. Studio uses a [vertical field of view](https://create.roblox.com/docs/reference/engine/classes/Camera#FieldOfView) of 50°. The camera orbits the center of the world bounding box. Each corner must clear the camera by at least 0.1 meters, so very small objects can occupy less of the frame. Zoom with the wheel for inspection. Azimuth in degrees starts on −Y and turns toward +X. Elevation ranges from −90° to +90° above the XY plane. Fit targets 81% of the limiting dimension, using projected vertices in the orthographic views and the projected box in Studio. Holograms and particle emitters expand the fit by a stable envelope. Fast sparks may leave that area. Compare dimensions with `inspect` because this automatic fitting changes pixel scale across views. An empty scene displays the background alone.
 
 ## Appearance and limits
 

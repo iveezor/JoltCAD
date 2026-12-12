@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  JOLTCAD_NO_UPDATE: "1"
+  JOLTCAD_NO_DESKTOP: "1"
+
 jobs:
   verify:
     name: Rust · Linux x86-64
@@ -21,7 +25,7 @@ jobs:
       - name: Prepare build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev python3-venv xvfb xauth x11-apps xdotool
+          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev python3-venv xvfb xauth x11-apps x11-utils xdotool
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
       - name: Check API and formatting
@@ -55,6 +59,8 @@ jobs:
           "$RUNNER_TEMP/mcp/bin/python" tests/studio_agent.py
       - name: Verify the Linux archive locally
         id: package
+        env:
+          JOLTCAD_RELEASE_BUILD: ${{ github.run_number }}
         run: |
           archive=$(python3 scripts/package.py)
           python3 tests/packaging.py "$archive"
@@ -120,6 +126,8 @@ jobs:
       - name: Check native targets
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Build, extract and exercise the desktop download
+        env:
+          JOLTCAD_RELEASE_BUILD: ${{ github.run_number }}
         run: python scripts/desktop.py ${{ matrix.name }}
       - name: Save verified desktop bundle
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -130,3 +138,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  publish:
+    name: Sign and publish verified downloads
+    needs: [verify, desktop]
+    if: github.repository == 'iveezor/JoltCAD' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: joltcad-stable
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: JoltCAD-*
+          merge-multiple: true
+          path: dist
+      - name: Sign update metadata and verify draft asset digests
+        run: python3 scripts/publish.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOLTCAD_UPDATE_SIGNING_KEY: ${{ secrets.JOLTCAD_UPDATE_SIGNING_KEY }}

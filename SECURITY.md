@@ -7,6 +7,8 @@ JoltCAD runs with the file permissions of the account that starts it. The MCP se
 - Resource limits reduce accidental overload. Costly geometry, large images and frame sequences can still use substantial memory, CPU and disk space.
 - Check [download hashes](docs/BUILDING.md) against a trusted copy. A matching checksum detects corruption. It does not establish who published the files.
 
+Official desktop releases may contact GitHub for [signed application updates](docs/BUILDING.md#automatic-updates). Set `JOLTCAD_NO_UPDATE=1` to disable automatic updates and use the original installation. Never accept an update signing key from a downloaded package. Release maintainers should restrict writes to main and review changes to the workflow and signing script. The signing key is separate from OS publisher credentials.
+
 ## Report a problem
 
 Use **Security → Report a vulnerability** on the repository if private reporting is available. Otherwise contact the maintainer through an established private channel. Keep sensitive details out of public issues. Include the JoltCAD version, OS, affected workflow, observed behavior and a minimal project with personal data removed.
