@@ -36,7 +36,23 @@ That edit can be expressed as `mat paint 1E6AFF .24 .23;require`. If you use a d
 
 ## How the film was made
 
-The opening illustrates one conversation starting in Codex. Antigravity and Claude Code appear as alternative places to start. The client graphics are illustrative. The preview sequence on the receiving side consists of **12 PNGs returned by the Rust MCP server** as it rebuilt the car. The film uses an authored sequence of commands to show how requests work. It does not record a live AI generating a full design from a sentence.
+[Type it. Build it.](https://github.com/iveezor/JoltCAD/releases/tag/composer-cut) follows six requests in the Codex composer. The host graphic uses OpenAI’s [desktop image](https://images.ctfassets.net/kftzwdyauwt9/40AI6Un4G1ur1Cp8JELmLX/0f57e9ebe377af7d1da1af160c779da5/CodexMini.png) with animated project names, typing, pointer and replies. The first three marks identify possible clients. They come from [OpenAI](https://openai.com/codex/), [Google](https://antigravity.google/press/) and [Anthropic](https://claude.com/product/claude-code). JoltCAD is an independent project.
+
+The conversation is staged. The car previews and model files come from real commands sent through local MCP sessions. The edit compresses the time between a request and its result. It does not measure the time a particular AI would take to design these models.
+
+| Send time | Request in Codex | What changes |
+|---|---|---|
+| 00:09.6 | Build an orange race car with white stripes. | Twelve JoltCAD previews show R42 taking shape. The finished car has 722 parts. |
+| 00:17.6 | Make it blue. Keep the stripes. | One paint material changes. The number, stripes and geometry stay in place. |
+| 00:24.0 | Build a neon cat arcade. | Pixel Purr starts with 2,223 parts and a single bulb under the sign. |
+| 00:30.4 | Add 24 lights under the sign. | One array command places all 24 linked copies. See the [edit test](marquee.md). |
+| 00:41.6 | Build a castle on a rocky island. | The flight through Sunward Reach leads into the [timed comparison](../benchmarks/island/). |
+| 01:00.8 | Export all three for Roblox Studio. | Three static GLBs preserve the blue paint, completed marquee and full island. |
+
+The [film source](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Film.zip) includes the project files, raw previews, timing data, music and the renderer used for the moving cameras, water, headlights and arcade glow. In the extracted folder, use `result/replay_studio.py` to regenerate the [Studio pack](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip) with the JoltCAD executable. The pack includes instructions and local geometry checks. Studio import remains untested.
+
+## Rebuild the race car
+
 
 The [replay](../benchmarks/car/replay.py) uses one temporary document per test. It checks both the preview pass and the three-request speed test against a separately exported reference GLB. For the speed test it times a prewritten car recipe over local MCP, including the saves and replies, with no image requests. The [recorded run](../benchmarks/car/car.json) took 10.05 ms at the median across 21 measured replays. It excludes AI design, startup, preview rendering and export.
 

@@ -9,28 +9,28 @@
 </p>
 
 <p align="center">
- <a href="https://github.com/iveezor/JoltCAD/releases/download/signal-cut/JoltCAD.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
  <a href="API.md">AI handoff</a> &nbsp; · &nbsp;
- <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Models.zip">Download all three models</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip">Get the three Studio exports</a> &nbsp; · &nbsp;
  <a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0">Releases</a>
 </p>
 
 **Describe a model to your AI. Watch it take shape in a live 3D view.** The AI sends short instructions to JoltCAD, a Rust modeling engine that keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Your agent edits the same project and saves the result locally.
 
-<a href="https://github.com/iveezor/JoltCAD/releases/download/signal-cut/JoltCAD.mp4"><img src="docs/media/play.gif" width="100%" alt="Watch Game art with AI. A race car changes color, an arcade lights up and a camera glides past a coastal castle."></a>
+<a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD.mp4"><img src="docs/media/play.gif" width="100%" alt="Watch Type it. Build it. Codex sends the requests. The race car turns blue, an arcade lights up and a castle rises on an island."></a>
 
 <p align="center">
- <a href="https://github.com/iveezor/JoltCAD/releases/download/signal-cut/JoltCAD-4K.mp4">4K · 60 fps</a> &nbsp; · &nbsp;
- <a href="https://github.com/iveezor/JoltCAD/releases/download/signal-cut/JoltCAD-Film.zip">Motion graphics, film source and original score</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-4K.mp4">4K · 60 fps</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Film.zip">Motion graphics, film source and original score</a> &nbsp; · &nbsp;
  <a href="benchmarks/island/">Island timer results</a>
 </p>
 
-**Start in [Codex, Antigravity or Claude Code](docs/ai-clients.md).** Your AI sends modeling instructions to JoltCAD. Its viewport only displays the scene. The 61-second film illustrates one request from Codex and shows [twelve actual model previews](benchmarks/car/car.json) returned by the local server. The later camera moves, lighting, vehicle motion and build reveals use a separate presentation renderer.
+**Start in [Codex, Antigravity or Claude Code](docs/ai-clients.md).** Your AI sends modeling instructions to JoltCAD. Its viewport only displays the scene. The [72-second film](https://github.com/iveezor/JoltCAD/releases/tag/composer-cut) follows six requests in the Codex composer. Watch the race car change color, add 24 lights in one edit, build an island and export all three projects. The conversation is staged. The local server produced [twelve car previews](benchmarks/car/car.json) and the downloadable models. A separate renderer supplies the cinematic shots.
 
 ### How long does the island take to build?
 
-The clocks at **00:30** compare two scripted ways to populate an empty scene with the same 13,398 parts. JoltCAD reads instructions in memory and builds meshes in Rust. The Blender Python script starts with decoded geometry and creates editable meshes, materials and objects, then updates the scene.
+The clocks at **00:48** compare two scripted ways to populate an empty scene with the same 13,398 parts. JoltCAD reads instructions in memory and builds meshes in Rust. The Blender Python script starts with decoded geometry and creates editable meshes, materials and objects, then updates the scene.
 
 | Scripted build | Median of 15 local runs |
 |---|---:|
@@ -39,7 +39,7 @@ The clocks at **00:30** compare two scripted ways to populate an empty scene wit
 
 The Blender script took **62.7× as long in this test**. The ratio uses unrounded medians. These scripts start from different inputs and perform different work. The comparison excludes AI generation, startup, file access, scene export and rendering. The two clocks show the measured finish times in slow motion. The intermediate assembly is animated for illustration.
 
-[Method and matching checks](benchmarks/island/) · [Raw timings](benchmarks/island/results.json) · [Previous film](https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0)
+[Method and matching checks](benchmarks/island/) · [Raw timings](benchmarks/island/results.json) · [Previous film](https://github.com/iveezor/JoltCAD/releases/tag/signal-cut)
 
 ## Start with a project
 
@@ -53,7 +53,9 @@ The Blender script took **62.7× as long in this test**. The ratio uses unrounde
 
 [Rebuild the car and arcade](examples/builders/) · [Rebuild the island](examples/sunward/) · [Fly through Sunward Reach](https://github.com/iveezor/JoltCAD/releases/download/v0.3.0/Sunward-Cinema.zip)
 
-For Roblox Studio, open the [model pack](https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Models.zip). Import the chosen `Studio/Model.glb` with meters as the unit and **Merge Meshes** off. The [Studio guide](docs/studio.md) explains grouping, large mesh splitting and checks before publishing. The three models are static, with editable source included.
+To import the edits shown in the film, open the [Studio exports](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip) and pick a model folder. Import its `Model.glb` with meters as the unit and **Merge Meshes** off. The [Studio guide](docs/studio.md) explains grouping, large mesh splitting and checks before publishing.
+
+For the original scenes, including the orange R42 and editable source, open the [0.4.0 model pack](https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Models.zip). Its Studio files are under `Studio/Model.glb` in each model folder.
 
 ## One request for 24 lights
 
