@@ -288,13 +288,16 @@ fn stage(
         .fill(&mut nonce)
         .map_err(|_| "Cannot create staging area")?;
     let path = root.join(format!(".stage-{}", sha(&nonce)));
-    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .map_err(|e| e.to_string())?;
     }
-    builder.create(&path).map_err(|e| e.to_string())?;
+    #[cfg(not(unix))]
+    fs::create_dir(&path).map_err(|e| e.to_string())?;
     let tmp = Stage(path);
     let record = fetch(
         &format!("{ORIGIN}/latest/download/{RECORD}"),
