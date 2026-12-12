@@ -1,6 +1,41 @@
 # Build and verify JoltCAD
 
-Run commands from the repository root. This development build targets Linux x86-64 with GNU libc. The live viewport uses X11 or XWayland. The Rust library, MCP server, offscreen renderer and test suite run without a display.
+[Choose your download](../README.md#download-joltcad-061) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/tag/v0.6.1). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
+
+## Windows x64
+
+Check the digest in PowerShell before extracting. Stop if the files do not match.
+
+```powershell
+$zip = 'JoltCAD-0.6.1-windows-x86_64.zip'
+$expected = (Get-Content "$zip.sha256").Split(' ')[0]
+if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $expected) { throw 'Checksum mismatch' }
+Expand-Archive -LiteralPath $zip -DestinationPath JoltCAD-install
+Set-Location JoltCAD-install\JoltCAD
+.\joltcad-cli.exe --version
+.\joltcad-cli.exe workspace
+.\JoltCAD.exe
+```
+
+Open `JoltCAD.exe` for the viewport. Use `joltcad-cli.exe` in PowerShell and MCP settings. The default document is `%USERPROFILE%\JoltCAD\studio.forge`. The portable ZIP is unsigned. Windows may show a publisher warning. If local policy blocks it, use a trusted source build or consult the administrator.
+
+## Mac
+
+Choose **Apple silicon** for an Apple chip or **Intel** for an Intel processor in About This Mac. Use macOS 13 or newer. In Terminal, change to the download directory. For Intel, replace `arm64` with `x86_64`.
+
+```sh
+set -e
+archive=JoltCAD-0.6.1-macos-arm64.zip
+shasum -a 256 -c "$archive.sha256"
+mkdir JoltCAD-install
+ditto -x -k "$archive" JoltCAD-install
+cd JoltCAD-install/JoltCAD
+codesign --verify --deep --strict JoltCAD.app
+./joltcad --version
+open JoltCAD.app
+```
+
+The default document is `~/JoltCAD/studio.forge`. Keep the `joltcad` launcher next to the app when using MCP. The ad hoc signature checks bundle integrity. It provides no verified developer identity or notarization. macOS may block downloaded apps. Use a trusted source build if the download cannot run under your system policy.
 
 ## Use the Linux bundle
 
@@ -10,7 +45,7 @@ Place the archive and its matching `.sha256` file together. From that folder, se
 
 ```sh
 set -e
-archive=JoltCAD-0.6.0-linux-x86_64.tar.gz
+archive=JoltCAD-0.6.1-linux-x86_64.tar.gz
 sha256sum --check "$archive.sha256"
 mkdir JoltCAD-install
 tar -xzf "$archive" -C JoltCAD-install
@@ -21,7 +56,7 @@ cd JoltCAD-install/JoltCAD
 
 ## Build from source
 
-Install Rust stable with Cargo via [rustup](https://rustup.rs/). The example build used Rust 1.100.1. Keep the checked-in `Cargo.lock`. On Ubuntu or Debian install the native build tools and X11 headers.
+Install Rust stable with Cargo via [rustup](https://rustup.rs/). The example build used Rust 1.100.1. Keep the checked-in `Cargo.lock`. On Windows use the MSVC Rust toolchain and Visual Studio Build Tools with Desktop development with C++ and a Windows SDK. Run `cargo build --locked --release` and start `.\target\release\joltcad.exe`. On macOS install Xcode command line tools and use `cargo build --locked --release` followed by `./target/release/joltcad`. On Ubuntu or Debian install the native build tools and X11 headers.
 
 ```sh
 sudo apt-get update
@@ -47,13 +82,13 @@ Replace the old executable and MCP tool name `forge` with `joltcad`. Run `./code
 
 ## Open a viewport or start a local agent
 
-Run `./joltcad` to start the live viewer. The launcher seeds a missing `studio.forge` beside itself from [the R42 race car](../examples/racer.forge). It leaves existing files intact, including an empty document. From the project root, `./joltcad mcp` uses that same scene. When running `view` or `mcp` from another folder, specify an absolute scene path to share the same document. The launcher keeps build diagnostics on stderr so the MCP transport owns stdout.
+Run `./joltcad workspace` to find the default scene. On Windows use `.\joltcad-cli.exe workspace`. Launch the app or its default MCP server to initialize a missing scene with [the R42 race car](../examples/racer.forge). Both follow the same file. Linux stores it beside the launcher. Explicit scene arguments take precedence.
 
 To start a fresh project, use an unused path such as `./joltcad run prop.forge 'box base 2 1 .3 .04;require'`. Point `./joltcad view prop.forge` and `./joltcad mcp prop.forge` at that same file. Commands use the caller's working directory for relative paths. See the [API reference](../API.md) for the wire protocol and [viewport controls](view.md) for navigation.
 
 ## Verify
 
-The Python checks use Python 3.11 or later and an isolated environment. Runtime users can skip these development dependencies.
+The full Linux checks below use Python 3.11 or later and an isolated environment. Runtime users can skip these development dependencies.
 
 ```sh
 rustup component add rustfmt clippy
@@ -76,7 +111,9 @@ The optional measurement script uses `tiktoken`. Install it into the same enviro
 
 ## Create a local release
 
-Use a Linux x86-64 Git checkout with Python 3.11+, Rust, Git and GNU binutils. The archive uses **the Git index** for both the build and the copy of the sources. In a clean checkout this is the checked-out commit. For a local candidate, stage only the changes you intend to release and review `git diff --cached`. The package excludes unstaged changes, untracked modules, working scenes and local build outputs.
+For Windows and Mac, use a native Git checkout and Python 3.12 with `mcp>=1.20,<2` and `Pillow` installed. Stage the intended contents and run `python scripts/desktop.py` from the repository root. It uses the Git index, packages the executable and resources, and tests an extracted copy under a path containing spaces. It starts a native viewer on Windows and on Macs with a Metal device. Results appear in `dist/`. The script performs no upload.
+
+For Linux, use a Linux x86-64 Git checkout with Python 3.11+, Rust, Git and GNU binutils. The archive uses **the Git index** for both the build and the copy of the sources. In a clean checkout this is the checked-out commit. For a local candidate, stage only the changes you intend to release and review `git diff --cached`. The package excludes unstaged changes, untracked modules, working scenes and local build outputs.
 
 ```sh
 archive=$(python3 scripts/package.py)

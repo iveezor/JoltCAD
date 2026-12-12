@@ -1,8 +1,8 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.6.0
+## Current build · 0.6.1
 
-The [Linux preview](RELEASE.md) adds a calibrated perspective camera, Studio material previews and [native frame comparison](docs/agent-import.md#compare-with-the-roblox-engine). Recorded performance results below are from earlier versions.
+The [desktop preview](RELEASE.md) adds a calibrated perspective camera, Studio material previews and [native frame comparison](docs/agent-import.md#compare-with-the-roblox-engine). Recorded performance results below are from earlier versions.
 
 The project is now JoltCAD. The [migration guide](docs/contract.md#migrating-a-03-project) covers the executable, MCP name, Rust crate and existing documents. [R42 Sunburst](examples/racer.forge) opens in a new installation. [Pixel Purr](examples/arcade.forge) provides a complete small environment and a [repeatable test of placing 24 lights](docs/marquee.md).
 

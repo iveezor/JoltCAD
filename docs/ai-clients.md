@@ -4,7 +4,22 @@ Type in the AI tool you already use. It translates your request into modeling co
 
 ## Connect one client
 
-[Build JoltCAD or unpack the Linux bundle](BUILDING.md). Run the commands in the JoltCAD directory. Start `./joltcad` to open the local working copy of R42. In another shell in the same directory, use the instructions for your preferred client.
+[Extract a desktop download](BUILDING.md) and open the viewer once. In your AI client, add a local MCP server named `joltcad` using stdio. Point the command at your extracted `joltcad` launcher on Linux or Mac and `joltcad-cli.exe` on Windows. Pass `mcp` as one argument. Do not use the graphical Windows executable as a server.
+
+For a Windows client that accepts JSON, replace the example location with the actual absolute path.
+
+```json
+{
+  "mcpServers": {
+    "joltcad": {
+      "command": "C:\\Tools\\JoltCAD\\joltcad-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+To share a different document, add its full path as the second argument after `mcp` and open that same path with `view`. Keep linked PNGs beside the document. The shell examples below use macOS or Linux from the extracted JoltCAD folder.
 
 ### Codex
 
@@ -15,7 +30,7 @@ Use `./codex-joltcad` to start one Codex CLI session with the server configured 
 The [Antigravity CLI](https://antigravity.google/docs/mcp/?tab=cli) registers a local process with the command below. This changes your MCP settings. Check for an existing server called `joltcad` before adding it.
 
 ```sh
-agy mcp add joltcad -- "$PWD/joltcad" mcp "$PWD/studio.forge"
+agy mcp add joltcad -- "$PWD/joltcad" mcp
 ```
 
 ### Claude Code
@@ -23,7 +38,7 @@ agy mcp add joltcad -- "$PWD/joltcad" mcp "$PWD/studio.forge"
 Use the local process transport described in the [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp). This registers the server for the current project.
 
 ```sh
-claude mcp add --transport stdio joltcad -- "$PWD/joltcad" mcp "$PWD/studio.forge"
+claude mcp add --transport stdio joltcad -- "$PWD/joltcad" mcp
 ```
 
 ## Try the same edit

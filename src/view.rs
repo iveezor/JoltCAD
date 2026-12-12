@@ -947,10 +947,15 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
         },
     )
     .map_err(|e| {
-        match &e {
-            minifb::Error::WindowCreate(msg) if msg.contains("XOpenIM")=> "X11 input method unavailable. Retry with XMODIFIERS=@im=none or use the headless PNG preview.".to_owned(),
-            _=>format!("could not open a viewport ({e:?}). Check DISPLAY, or use the headless PNG preview.")
+        #[cfg(target_os = "linux")]
+        {
+            if matches!(&e, minifb::Error::WindowCreate(msg) if msg.contains("XOpenIM")) {
+                return "X11 input method unavailable. Retry with XMODIFIERS=@im=none or use the headless PNG preview.".to_owned();
+            }
+            format!("could not open a viewport ({e:?}). Check DISPLAY, or use the headless PNG preview.")
         }
+        #[cfg(not(target_os = "linux"))]
+        format!("could not open a viewport ({e:?}). Check the graphics device or use the headless PNG preview.")
     })?;
     window.set_target_fps(60);
     let mut camera = Camera::default();

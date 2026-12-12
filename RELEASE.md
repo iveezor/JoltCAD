@@ -1,6 +1,13 @@
-# JoltCAD 0.6.0 · Studio camera and lighting
+# JoltCAD 0.6.1 · Desktop preview
 
 JoltCAD is a local mesh editor for AI-assisted game assets. Start with the [build guide](docs/BUILDING.md), then try the [client walkthrough](docs/ai-clients.md). Use `./joltcad --version` to check which binary is running.
+
+## New in 0.6.1
+
+- [Get desktop downloads](README.md#download-joltcad-061) for Windows x64, Mac with Apple silicon, Mac with Intel or Linux x86-64. Each includes the viewport, MCP server, Studio plugin, examples and command reference.
+- The Mac app and Windows viewer share a per-user scene with the MCP server. A missing default opens with the demo car. The launcher leaves existing scenes alone. Run `./joltcad workspace` or `.\joltcad-cli.exe workspace` to locate your project.
+- The Linux launcher now selects the same default scene from any working directory. Give `view` and `mcp` an explicit path to follow a different file.
+- CI exercises the extracted downloads with the MCP SDK, a PNG preview and a Studio export. The Windows app has no publisher signature. Mac apps have local ad hoc signatures only. No Apple notarization is included.
 
 ## New in 0.6.0
 
@@ -35,8 +42,9 @@ Keep your original project and its PNGs together. Extract into a new folder. Try
 
 | Area | Scope |
 |---|---|
-| Linux | x86-64 GNU/Linux. Use the Ubuntu 24.04 CI build or compile locally. Check the minimum glibc symbol version printed for each build. X11 or XWayland is needed for the viewport. |
-| macOS and Windows | Planned targets. No verified native installers, launchers or runtime tests in this release. |
+| Linux | x86-64 GNU/Linux. Use the Ubuntu 24.04 CI build or compile locally. The 0.6.1 archive requires glibc 2.34 or newer. X11 or XWayland is needed for the viewport. |
+| Windows | Portable x64 ZIP. Use `JoltCAD.exe` for the viewer and `joltcad-cli.exe` for commands or MCP. |
+| macOS | macOS 13 or newer. Choose the ZIP matching your Mac. The live viewport requires Metal. |
 | Roblox | GLB, plugin and effects transfer. Test saved import, scale, seams, textures, animation and performance in Studio before shipping. See the [Studio checklist](docs/studio.md). |
 | Blender | Mesh and animation interchange. Advanced shaders, sculpting tools and rig constraints are outside the current editor. |
 | Benchmarks | Measures specific scripted edits and builds. The [island comparison](benchmarks/island/) uses different starting inputs. It does not measure total AI generation time. |

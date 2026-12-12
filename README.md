@@ -1,7 +1,7 @@
-<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.6.0 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Target platforms include Linux, macOS and Windows."></a>
+<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.6.1 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Available for Windows, macOS and Linux."></a>
 
 <p align="center">
- <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.6.0"></a>
+ <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.6.1"></a>
  <a href="Cargo.toml"><img src="docs/media/engine.svg" height="27" alt="Rust 2024"></a>
  <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="27" alt="MCP over stdio"></a>
  <a href="docs/exchange.md"><img src="docs/media/output.svg" height="27" alt="glTF 2.0"></a>
@@ -20,7 +20,18 @@
  <a href="RELEASE.md">Release notes</a>
 </p>
 
-**[0.6.0 preview](RELEASE.md) · Linux x86-64.** macOS and Windows are planned. Test final lighting, images and playback in your Studio place.
+## Download JoltCAD 0.6.1
+
+| Your computer | Desktop preview | Open after extracting |
+|---|---|---|
+| Windows · Intel or AMD 64-bit | [Windows ZIP](https://github.com/iveezor/JoltCAD/releases/download/v0.6.1/JoltCAD-0.6.1-windows-x86_64.zip) | `JoltCAD.exe` |
+| Mac · Apple silicon | [Mac ARM64 ZIP](https://github.com/iveezor/JoltCAD/releases/download/v0.6.1/JoltCAD-0.6.1-macos-arm64.zip) | `JoltCAD.app` |
+| Mac · Intel | [Mac Intel ZIP](https://github.com/iveezor/JoltCAD/releases/download/v0.6.1/JoltCAD-0.6.1-macos-x86_64.zip) | `JoltCAD.app` |
+| Linux · x86-64 | [Linux archive](https://github.com/iveezor/JoltCAD/releases/download/v0.6.1/JoltCAD-0.6.1-linux-x86_64.tar.gz) | `./joltcad` |
+
+[Setup and verification](docs/BUILDING.md) · [Checksums and source](https://github.com/iveezor/JoltCAD/releases/tag/v0.6.1) · [License](LICENSE)
+
+Use of the app requires [permission from the owner](LICENSE). The Windows build is unsigned. Mac builds are ad hoc signed and have no Apple notarization. Your computer may warn or block the first launch. Check the download before running it.
 
 **Describe a model to your AI. Watch it take shape in a live 3D view.** The AI sends short instructions to JoltCAD, a Rust modeling engine that keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Your agent edits the same project and saves the result locally.
 
@@ -38,6 +49,8 @@ The [72-second film](https://github.com/iveezor/JoltCAD/releases/tag/composer-cu
 <!-- film:end -->
 
 **Start in [Codex, Antigravity or Claude Code](docs/ai-clients.md).** Your AI sends modeling instructions to JoltCAD. Its viewport only displays the scene.
+
+In the examples below, Windows users can substitute `.\joltcad-cli.exe` for `./joltcad` in PowerShell.
 
 ## Walk through Prism Station
 
@@ -84,7 +97,7 @@ The Blender script took **62.7× as long in this test**. The ratio uses unrounde
 <!-- film:start -->
 To import the edits shown in the film, open the [Studio exports](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip) and pick a model folder. Import its `Model.glb` with meters as the unit and **Merge Meshes** off. The [Studio guide](docs/studio.md) explains grouping, large mesh splitting and checks before publishing.
 
-For the original scenes, including the orange R42 and editable source, open the [0.4.0 model pack](https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Models.zip). Its Studio files are under `Studio/Model.glb` in each model folder.
+The desktop download includes editable originals in `examples/`. Open `racer.forge` to start with the orange car.
 
 <!-- film:end -->
 
@@ -108,33 +121,38 @@ The single request completed **16× faster** with **about 1/26 as much message t
 
 ## Quick start
 
-From the JoltCAD source directory, [install Rust and the Linux dependencies](docs/BUILDING.md#build-from-source), then run the following commands. If you already extracted a [prebuilt bundle](docs/BUILDING.md#use-the-linux-bundle), skip the Cargo step.
+Extract the full download into a new folder and open the app listed above. The first launch creates a working copy of the R42 car. Drag to orbit, right-drag to pan, scroll to zoom and press **F** to fit the scene. Keep this window open while your agent works.
 
-```sh
-cargo build --locked --release
-./joltcad
+Try asking your AI to **turn the orange body blue, keep the stripes, and export the car for Roblox Studio**. To do this yourself on a fresh demo, open a terminal in the extracted JoltCAD folder.
+
+**Windows PowerShell**
+
+```powershell
+$scene = .\joltcad-cli.exe workspace
+.\joltcad-cli.exe run "$scene" 'mat paint 1E6AFF .24 .23;require'
+.\joltcad-cli.exe studio "$scene" BlueCar
 ```
 
-First launch opens a working copy of the R42. Drag to orbit, right-drag to pan and scroll to zoom. Press **F** to fit the scene. In another terminal in that directory, turn the car blue and export it for Studio.
+**macOS and Linux**
 
 ```sh
-./joltcad run studio.forge 'mat paint 1E6AFF .24 .23;require'
-./joltcad render studio.forge blue.png 1920 1080 48 16
-./joltcad studio studio.forge BlueCar
+scene="$(./joltcad workspace)"
+./joltcad run "$scene" 'mat paint 1E6AFF .24 .23;require'
+./joltcad studio "$scene" BlueCar
 ```
 
-Use unused output names. The command line, [embedded Rust library](examples/in_process.rs) and MCP server can run without a display.
+Use a new output folder for each export. Verify lighting, images and playback in Studio. The [Rust library](examples/in_process.rs), command line and MCP server work without a display. [Build from source](docs/BUILDING.md#build-from-source).
 
 ## Connect an AI agent
 
-[Set up your preferred AI client](docs/ai-clients.md). Start Codex CLI with `./codex-joltcad` or register this server in another MCP host. Replace the example paths with absolute paths on your machine.
+[Connect your AI client](docs/ai-clients.md) to a local stdio server. Use the absolute path to `joltcad-cli.exe` on Windows or `joltcad` on Mac and Linux. The sole argument `mcp` shares the viewport’s default project. For another project, add its absolute path as a second argument.
 
 ```json
 {
   "mcpServers": {
     "joltcad": {
       "command": "/absolute/path/to/JoltCAD/joltcad",
-      "args": ["mcp", "/absolute/path/to/JoltCAD/studio.forge"]
+      "args": ["mcp"]
     }
   }
 }
@@ -153,7 +171,7 @@ Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the r
 
 ## Release status
 
-JoltCAD 0.6.0 is a Linux preview. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
+JoltCAD 0.6.1 is a desktop preview for Windows, macOS and Linux. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
 
 [Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Dependency notices](THIRD_PARTY.txt)
 

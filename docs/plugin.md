@@ -10,7 +10,7 @@ An AI working on that scene can instead send the single MCP request `{"code":"st
 
 ## Install the local plugin
 
-1. Open the **Plugins** folder from Studio's Plugins tools. Copy `JoltCAD.lua` from a trusted JoltCAD export or the Linux distribution to that local folder. Use one copy and restart Studio. The plugin runs on the machine running Studio, even when JoltCAD runs on another computer.
+1. Open the **Plugins** folder from Studio's Plugins tools. Copy `JoltCAD.lua` from a trusted JoltCAD export or any desktop download to that local folder. Use one copy and restart Studio. The plugin runs on the machine running Studio, even when JoltCAD runs on another computer.
 2. Start in a spare place in Edit mode. Review the three plugin buttons below. For animated effects Studio may request permission to create a script. The plugin uses the included motion player. Files selected in the dialog are read as data only.
 3. For this example choose **Preview** and select `Model.glb`, `Effects.json` and both `Effect*.png` files **together**. Focus the selected model with F. Select all `Texture*.png` files as well if your project uses them.
 

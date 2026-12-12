@@ -35,7 +35,7 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/mcp/game/motion/atlas/optimize/effects)
+help [command] (also preview/run/view/workspace/mcp/game/motion/atlas/optimize/effects)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4]
 uvflip id u|v|both [island index...]
@@ -64,6 +64,7 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("proof")=>return Ok("joltcad proof IN.forge NATIVE.png [--check]. Use studio_agent.py --native in JoltCADStage.rbxlx. 1 Studio capture, 2 local, 3 mouse wipe. --check prints meanAbsoluteRgbError without a window.".into()),
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
         Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
+        Some("workspace")=>return Ok("joltcad workspace prints the default scene path used by the viewer and MCP server without creating it.".into()),
         Some("view")=>return Ok("joltcad view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc close.".into()),
         _=>()
     };

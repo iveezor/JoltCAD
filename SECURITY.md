@@ -5,7 +5,7 @@ JoltCAD runs with the file permissions of the account that starts it. The MCP se
 - Work in a dedicated project directory. Use a copy when opening unfamiliar scenes and textures. Keep backups of valuable source files and PNGs outside that directory.
 - A client with edit access can read the scene, modify it, clear it with the current revision and create local output files. Revisions help coordinate edits. They do not grant or limit access.
 - Resource limits reduce accidental overload. Costly geometry, large images and frame sequences can still use substantial memory, CPU and disk space.
-- Check [download hashes](docs/BUILDING.md#use-the-linux-bundle) against a trusted copy. A matching checksum detects corruption. It does not establish who published the files.
+- Check [download hashes](docs/BUILDING.md) against a trusted copy. A matching checksum detects corruption. It does not establish who published the files.
 
 ## Report a problem
 

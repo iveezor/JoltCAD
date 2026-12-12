@@ -7,14 +7,14 @@ import tempfile
 import time
 
 
-def gui(app, scene):
+def gui(app, env):
     if sys.platform == "darwin":
         available = subprocess.check_output(
             ["swift", "-e", 'import Metal; print(MTLCreateSystemDefaultDevice() != nil)'], text=True)
         if available.strip() != "true":
             print("No Metal device on this host. Skipping live viewport only.")
             return
-    with subprocess.Popen([app, "view", scene]) as process:
+    with subprocess.Popen([app], env=env) as process:
         try:
             for _ in range(40):
                 time.sleep(0.25)
@@ -66,7 +66,24 @@ def verify(folder, version):
         assert (studio / "Effects.json").is_file()
     subprocess.run([sys.executable, folder / "tests/mcp_smoke.py"], check=True, timeout=120,
                    env={**os.environ, "JOLTCAD_TEST_BIN": str(cli)})
-    gui(app, scene)
+    # Run the actual first-launch path with an isolated user profile. A second
+    # launch through stdio must share that project and preserve modifications.
+    with tempfile.TemporaryDirectory(prefix="Demo home ") as home:
+        env = {**os.environ, "HOME": home, "USERPROFILE": home}
+        path = Path(home) / "JoltCAD/studio.forge"
+        def location():
+            return Path(subprocess.check_output([cli, "workspace"], env=env, text=True).strip())
+        assert location() == path and not path.exists()
+        gui(app, env)
+        if not path.exists() and sys.platform == "darwin":
+            # Headless Mac runners without Metal can still exercise first launch via MCP.
+            subprocess.run([cli, "mcp"], env=env, input=b"", timeout=30, check=True)
+        assert path.read_bytes() == (folder / "examples/racer.forge").read_bytes()
+        project = b"box demo 1 1 1"
+        path.write_bytes(project)
+        subprocess.run([cli, "mcp"], env=env, input=b"", timeout=30, check=True)
+        assert path.read_bytes() == project
+        print("Shared first launch and upgrade preservation passed")
 
 
 if __name__ == "__main__":

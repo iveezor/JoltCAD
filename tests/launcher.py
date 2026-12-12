@@ -87,7 +87,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(args[::2], ["-c", "-c", "hello world"])
         cfg = tomllib.loads("\n".join(args[1::2]))["mcp_servers"]["joltcad"]
         self.assertEqual(cfg["command"], str(root / "joltcad"))
-        self.assertEqual(cfg["args"], ["mcp", str(root / "studio.forge")])
+        self.assertEqual(cfg["args"], ["mcp"])
 
     def test_default_mcp_starts_without_printing_to_stdout(self):
         shutil.copy(ROOT / "target/release/joltcad", self.stub)

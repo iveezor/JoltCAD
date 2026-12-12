@@ -80,14 +80,17 @@ fn workspace() -> Result<std::path::PathBuf, String> {
 
 #[cfg(any(windows, target_os = "macos", test))]
 fn seed(path: &Path) -> Result<(), String> {
-    if path.symlink_metadata().is_ok() {
-        return Ok(());
+    match path.symlink_metadata() {
+        Ok(m) if m.is_file() => return Ok(()),
+        Ok(_) => return Err("default scene must be a regular file".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
     }
     std::fs::create_dir_all(path.parent().ok_or("missing project folder")?)
         .map_err(|e| e.to_string())?;
     // No overwrite, even if the editor and the MCP host start simultaneously.
     match session::write_atomic(path, include_bytes!("../examples/racer.forge"), false) {
-        Err(_) if path.is_file() => Ok(()),
+        Err(_) if path.symlink_metadata().is_ok_and(|m| m.is_file()) => Ok(()),
         result => result,
     }
 }
@@ -223,6 +226,7 @@ mod desktop_tests {
         std::fs::write(&p, b"box my_scene 1 2 3").unwrap();
         seed(&p).unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"box my_scene 1 2 3");
+        assert!(seed(&root).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

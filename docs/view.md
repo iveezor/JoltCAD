@@ -1,6 +1,6 @@
 # Viewport and image inspection
 
-`joltcad` follows `studio.forge` in the working directory. `joltcad view chair.forge` follows a specific scene. The resizable window shows only the scene. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
+The viewport follows the default scene shown by `joltcad workspace` (Windows uses `joltcad-cli.exe workspace`). `joltcad view chair.forge` follows a specific scene. The resizable window shows only the scene. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
 | Control | Effect |
 |---|---|

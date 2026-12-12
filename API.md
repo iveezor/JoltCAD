@@ -87,7 +87,7 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/mcp/game/motion/atlas/optimize/effects)
+help [command] (also preview/run/view/workspace/mcp/game/motion/atlas/optimize/effects)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4]
 uvflip id u|v|both [island index...]
@@ -139,12 +139,13 @@ Success returns `result.content[0].text` containing `rev=HEX` and either query o
 
 ### CLI
 
-Run from the application directory. The release executable is `target/release/joltcad`. The local wrapper `./joltcad` builds it on first use if absent. Use `cargo build --release --locked` after source changes.
+Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` for `./joltcad` and keep `JoltCAD.exe` for the graphical viewer. On macOS, use the executable launcher beside the app. On Windows and macOS the default document is `JoltCAD/studio.forge` under the current user's home folder. On Linux it lives beside the launcher, or in the current directory when running the binary directly. Explicit paths are relative to the caller's directory. Use `cargo build --release --locked` for source builds.
 
 | Command | Meaning |
 |---|---|
-| `./joltcad` | The wrapper opens the project's studio.forge in a viewport. The raw binary with no arguments follows studio.forge in the current directory. |
-| `./joltcad view [SCENE.forge]` | Watch a document, default studio.forge in the working directory. |
+| `./joltcad` | Open the default scene in a live viewport. Desktop downloads initialize a missing default scene from the bundled car. Existing work is preserved. |
+| `./joltcad workspace` | Print the absolute path to the default scene without creating or editing it. |
+| `./joltcad view [SCENE.forge]` | Watch the named document or the default scene. |
 | `./joltcad mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
 | `./joltcad run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
 | `./joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` | Output a new file. Defaults 1280 × 960, 32°, 25°, time zero. |
@@ -221,7 +222,7 @@ Queries see all preceding edits in a batch. They are silent on replay of a saved
 | `materials [name]` | All material names or one linear color, metallic, roughness and texture dimensions. Use source for the image name. |
 | `check [budget=2000000]` | Stats plus flagged object count, number of triangles over budget and the first eight offending objects. Reports only. |
 | `require [budget=2000000]` | Same checks, but a flag or excess triangles rejects the entire batch. Put it last. |
-| `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, game, optimize, motion, effects and atlas. |
+| `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, workspace, game, optimize, motion, effects and atlas. |
 
 `edges` counts local undirected edges without exactly one directed edge each way after welding exact matching positions, including signed zero. `degenerate` counts zero-area local triangles. `uv0` counts zero-area UV triangles. Validation caches shared meshes within one query. These checks do not certify physical fit, self-intersections, UV overlap, texel density, flipped whole shells, outward orientation, surface finish or manufacturing readiness. The camera fits every scene. Use bounds to verify scale.
 
@@ -555,7 +556,7 @@ All folder writers (`studio`, `uvkit`, `frames`) stage files together, allow up 
 
 ## Viewport and image inspection
 
-`joltcad` follows `studio.forge` in the working directory. `joltcad view chair.forge` follows a specific scene. The resizable window shows only the scene. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
+The viewport follows the default scene shown by `joltcad workspace` (Windows uses `joltcad-cli.exe workspace`). `joltcad view chair.forge` follows a specific scene. The resizable window shows only the scene. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
 | Control | Effect |
 |---|---|
@@ -755,7 +756,7 @@ An AI working on that scene can instead send the single MCP request `{"code":"st
 
 ### Install the local plugin
 
-1. Open the **Plugins** folder from Studio's Plugins tools. Copy `JoltCAD.lua` from a trusted JoltCAD export or the Linux distribution to that local folder. Use one copy and restart Studio. The plugin runs on the machine running Studio, even when JoltCAD runs on another computer.
+1. Open the **Plugins** folder from Studio's Plugins tools. Copy `JoltCAD.lua` from a trusted JoltCAD export or any desktop download to that local folder. Use one copy and restart Studio. The plugin runs on the machine running Studio, even when JoltCAD runs on another computer.
 2. Start in a spare place in Edit mode. Review the three plugin buttons below. For animated effects Studio may request permission to create a script. The plugin uses the included motion player. Files selected in the dialog are read as data only.
 3. For this example choose **Preview** and select `Model.glb`, `Effects.json` and both `Effect*.png` files **together**. Focus the selected model with F. Select all `Texture*.png` files as well if your project uses them.
 
