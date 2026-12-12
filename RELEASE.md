@@ -25,4 +25,4 @@ Keep your original project and its PNGs together. Extract into a new folder. Try
 | Blender | Mesh and animation interchange. Advanced shaders, sculpting tools and rig constraints are outside the current editor. |
 | Benchmarks | Measures specific scripted edits and builds. The [island comparison](benchmarks/island/) uses different starting inputs. It does not measure total AI generation time. |
 
-Release maintainers should run the [verification steps](docs/BUILDING.md#verify), inspect the archive and checksum, review the repository history and release attachments for private data and clear any third-party promotional assets. Confirm the intended project license before inviting reuse. The [dependency notices](THIRD_PARTY.txt) cover third-party components.
+Release maintainers should run the [verification steps](docs/BUILDING.md#verify), inspect the archive and checksum, review the repository history and release attachments for private data and clear any third-party promotional assets. Keep the [all-rights-reserved notice](LICENSE) with the code, original examples and binaries. The [dependency notices](THIRD_PARTY.txt) cover third-party components.

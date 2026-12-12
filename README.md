@@ -139,3 +139,7 @@ Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the r
 JoltCAD 0.4.1 is a Linux preview. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. Live Studio import and device-level gameplay performance still need verification.
 
 [Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Dependency notices](THIRD_PARTY.txt)
+
+## License
+
+Copyright © 2026 iveezor. **[All rights reserved](LICENSE).** Contact the copyright holder for permission to reuse JoltCAD code or assets. [Third-party components](THIRD_PARTY.txt) retain their own terms. Promotional films and production assets are separate.

@@ -43,6 +43,11 @@ class StagedSource(unittest.TestCase):
         self.assertNotIn("studio.forge", files)
         self.assertNotIn("src/extra.rs", files)
 
+    def test_missing_license_stops_packaging(self):
+        self.git("rm", "--cached", "-q", "LICENSE")
+        with self.assertRaisesRegex(SystemExit, "Missing from Git index: LICENSE"):
+            bundle.snapshot(self.dest, self.root)
+
     def test_excludes_film_and_private_links(self):
         (self.root / "docs/media").mkdir()
         (self.root / "docs/media/play.gif").write_bytes(b"test film")

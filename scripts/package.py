@@ -17,7 +17,7 @@ INCLUDE = (".gitignore", "Cargo.toml", "Cargo.lock", "AGENTS.md", "API.md", "REA
            "SECURITY.md", "RELEASE.md", "THIRD_PARTY.txt", "joltcad", "codex-joltcad",
            "docs", "examples", "src", "benchmarks", "samples", "scripts", "tests",
            ".github/workflows", "LICENSE*", "NOTICE*")
-REQUIRED = (".gitignore", "README.md", "API.md", "SECURITY.md", "RELEASE.md",
+REQUIRED = (".gitignore", "LICENSE", "README.md", "API.md", "SECURITY.md", "RELEASE.md",
             "docs/BUILDING.md", "examples/racer.forge",
             "src/main.rs", "Cargo.toml", "Cargo.lock", "joltcad", "codex-joltcad",
             "THIRD_PARTY.txt", "benchmarks/island/README.md", "benchmarks/car/replay.py")
