@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="samples/wave.mp4"><strong>Watch Pip wave</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/iveezor/ForgeCAD/releases/tag/v0.2.0"><strong>Download 0.2.0</strong></a> &nbsp; · &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
   <a href="API.md">AI handoff</a> &nbsp; · &nbsp;
   <a href="docs/studio.md">Studio guide</a> &nbsp; · &nbsp;
@@ -20,9 +20,15 @@
 
 **ForgeCAD is a headless Rust modeler for game development.** An AI agent sends short commands through one local MCP tool. Forge keeps the geometry in memory, edits named parts, and returns a small report or a preview. You can watch the result in a live viewport, run everything from a terminal, or [embed the engine in Rust](examples/in_process.rs).
 
+<a href="https://github.com/iveezor/ForgeCAD/releases/download/v0.2.0/ForgeCAD-Showcase.mp4">
+  <img src="docs/media/film.gif" width="100%" alt="Watch the 40-second ForgeCAD film with sound. Download the 1080p MP4.">
+</a>
+
+<p align="center"><a href="https://github.com/iveezor/ForgeCAD/releases/download/v0.2.0/ForgeCAD-Showcase.mp4">Download the film with sound</a> &nbsp; · &nbsp; <a href="https://github.com/iveezor/ForgeCAD/releases/download/v0.2.0/ForgeCAD-Film-Source.zip">Camera, motion graphics and score sources</a></p>
+
 ## Quick start
 
-The development build targets **Linux x86-64**. Build with Rust and the X11 development libraries listed in [Building and testing](docs/BUILDING.md). Only the live window requires a display.
+The development build targets **Linux x86-64**. The [prebuilt archive](https://github.com/iveezor/ForgeCAD/releases/download/v0.2.0/Forge-0.2.0-linux-x86_64.tar.gz) uses glibc 2.43. For older systems, compile locally. Build with Rust and the X11 development libraries listed in [Building and testing](docs/BUILDING.md). Only the live window requires a display.
 
 ```sh
 git clone https://github.com/iveezor/ForgeCAD.git
