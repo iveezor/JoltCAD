@@ -71,6 +71,16 @@ class Launcher(unittest.TestCase):
         result = run()
         self.assertEqual(result.stderr.strip(), str(self.base))
         self.assertEqual(result.stdout, "help\n")
+        # A change confined to a nested module must also invalidate the binary.
+        os.utime(self.stub, (2_000_000_000, 2_000_000_000))
+        self.assertEqual(run().stderr, "")
+        for module in ("scene/sockets.rs", "rig/reduce.rs"):
+            source = self.base / "src" / module
+            source.parent.mkdir()
+            source.touch()
+            os.utime(source, (2_000_000_010, 2_000_000_010))
+            self.assertEqual(run().stderr.strip(), str(self.base))
+            source.unlink()
 
     def test_codex_launcher_handles_spaces_quotes_and_cdpath(self):
         root = self.base.parent / 'demo "42"'
