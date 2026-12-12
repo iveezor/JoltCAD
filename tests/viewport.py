@@ -56,33 +56,43 @@ def check(scene):
             assert capture() == last, "invalid edit replaced the displayed scene"
             scene.write_bytes(valid + b"mat body E74717\n")
             wait_for(lambda: colored(True), "viewport did not recover")
+
             def press(key):
-                command("xdotool","windowfocus",window,"keydown",key)
+                command("xdotool", "windowfocus", window, "keydown", key)
                 time.sleep(.18)
-                command("xdotool","keyup",key)
+                command("xdotool", "keyup", key)
 
             def changed(frame):
                 return capture() != frame
 
+            def stable_solid():
+                # Wait for the clay frame itself, even if rendering the
+                # previous animated frame took longer than a key press.
+                if colored(True):
+                    return None
+                frame = capture()
+                time.sleep(.18)
+                return frame if capture() == frame else None
+
             time.sleep(.3)
             original = capture()
             press("1")
-            wait_for(lambda: changed(original), "solid mode did not activate")
+            solid = wait_for(stable_solid, "solid mode did not activate")
+            assert solid != original
             press("2")
             wait_for(lambda: colored(True), "Studio mode did not restore color")
             wait_for(lambda: changed(original), "Studio lighting is missing")
             press("3")
-            wait_for(lambda: capture()==original, "classic mode did not restore original frame")
+            wait_for(lambda: capture() == original, "classic mode did not restore original frame")
             command(BIN, "run", scene, "lighting studio 18;particles lit fire 0 -1 0 35")
             wait_for(lambda: changed(original), "effects did not appear")
             time.sleep(.5)
             lit = capture()
             wait_for(lambda: changed(lit), "live particle layer froze")
             press("1")
-            time.sleep(.5)
-            solid = capture()
-            time.sleep(.25)
-            assert capture()==solid, "solid mode still animates"
+            wait_for(lambda: capture() == solid, "expected the original solid frame without FX")
+            time.sleep(.4)
+            assert capture() == solid, "solid mode still animates"
             press("0")
             wait_for(lambda: changed(solid), "saved Studio mode did not resume")
             command("xdotool", "windowfocus", window, "keydown", "Escape")
