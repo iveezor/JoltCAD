@@ -1,0 +1,72 @@
+# Geometry reference
+
+Each command builds **one closed triangle mesh in local coordinates**. Use meters in a right-handed frame with +Z up. The object origin stays at local `0,0,0`. Box, cylinder, cone, sphere and torus are centered there. Extrude keeps the supplied XY positions, lathe keeps the supplied heights, and loft and tube keep all supplied coordinates. This matters for rotation and scale.
+
+Append `@x,y,z` for world position, `^rx,ry,rz` for XYZ rotation in degrees or `:material` for an existing material. Omit them for the origin, zero rotation and `default`. Supply each once at most, in any order, after all shape arguments. Use a new object ID. To replace only the local mesh, use `reshape id shape args...` without suffixes. This rebuilds normals and UVs too.
+
+## Signatures
+
+Brackets mark trailing optional positional arguments. The value after `=` is the default. Type only the value. Each comma-separated point or colon-separated section must be one token. The final ellipsis means that more points or sections can follow.
+
+```text
+box      id x y z [bevel=0 [segments=3]]
+cylinder id radius depth [sides=32]
+cone     id bottom_radius top_radius depth [sides=32]
+sphere   id radius [sides=32 [rings=16]]
+torus    id major_radius minor_radius [sides=48 [tube_sides=12]]
+extrude  id depth x,y x,y x,y ...
+lathe    id sides radius,z radius,z ...
+tube     id radius sides x,y,z x,y,z ...
+loft     id z:x,y:x,y:x,y z:x,y:x,y:x,y ...
+```
+
+Lengths are positive unless a zero is explicitly allowed. Coordinates can be negative. Inputs are finite 32-bit floats with absolute value at most 1,000,000. Counts are integers. Every `sides` value is 3–512. Model near the origin with dimensions large enough to survive rounding. The builder rejects collapsed triangles, triangles facing against their average normal, and collapsed or flipped UV triangles.
+
+## Working examples
+
+These lines can be submitted together on an empty scene. Their nominal triangle counts total **2,860**.
+
+```text
+box panel 2 1 .2 .04 3 @-4,-3,0
+cylinder post .35 2 24 @0,-3,0
+cone shade .8 .35 1 32 @4,-3,0
+sphere globe 1 @-4,0,0
+torus ring .9 .15 @0,0,0
+extrude angle .4 0,0 2,0 2,.4 .4,.4 .4,2 0,2 @3,-1,0
+lathe vase 32 .5,0 .8,.7 .3,1.4 .35,1.5 @-4,3,0
+tube rail .06 12 0,0,0 0,0,1 1,0,1 1,0,0 @0,3,0
+loft taper 0:-1,-1:1,-1:1,1:-1,1 2:-.5,-.5:.5,-.5:.5,.5:-.5,.5 @4,3,0
+check
+```
+
+## How the shapes work
+
+| Command | Shape, constraints and shading | Triangles |
+|---|---|---|
+| `box` | Full X, Y, Z dimensions. Bevel is a radius in `[0, min(x,y,z)/2)`. Zero keeps sharp edges. With a bevel, 1 segment produces flat chamfers, 2–32 produce rounded edges and spherical corner patches. Bounds are preserved. | 12 sharp, otherwise `12 + 24s + 8s²` for s segments |
+| `cylinder` | Z axis, full depth, smooth wall with flat end caps. | `4n − 4` |
+| `cone` | Radius at −depth/2 followed by radius at +depth/2. Either can be zero for a tip. Both positive give a frustum. Smooth wall, flat cap at each nonzero end. | `2n − 2` with a tip, otherwise `4n − 4` |
+| `sphere` | UV sphere with n longitude intervals and 2–256 latitude intervals from south pole to north pole. Smooth radial normals. | `2n(rings − 1)` |
+| `torus` | Centerline radius R in XY and circular tube radius r. Require R > r > 0. Outer radius R + r, inner radius R − r. Tube sides 3–256. Smooth radial tube normals. | `2n × tube_sides` |
+| `extrude` | A single simple XY polygon, 3–512 points, either winding. Extends from −depth/2 to +depth/2. Concave outlines work. Omit the repeated closing point. Holes, touching edges, crossings and consecutive collinear points are invalid. Hard side edges and flat caps. | `4p − 4` |
+| `lathe` | Revolve 2–512 radius and height pairs around Z. Heights strictly increase. A zero radius is allowed only at an endpoint, with at least one positive radius in the profile. Ends close automatically. Smooth around each band, sharp at profile breaks. | `2n(p − 1) − nt + (2 − t)(n − 2)` for t tips |
+| `tube` | Sweep a circular section along 2–512 open polyline points. Flat caps, smooth sides. Each section lies normal to the bisector of adjacent unit tangents. The first and last sections follow their end segments. The first and last points must differ. The frame rotates minimally between successive tangents. | `2np − 4` |
+| `loft` | Connect 2–128 strictly convex XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
+
+Here n is `sides` and p counts supplied points. Both `tube` and `lathe` require `n × p ≤ 65,536`. Revolved profiles start at +X and advance toward +Y. Choose multiples of four around full circles and even latitude counts to sample the principal extrema exactly.
+
+### Troubleshooting
+
+- **Loft twists too far.** Pair matching corners first. Each corresponding edge pair must turn less than 90°. After conversion to counterclockwise winding, an edge in either ring must have a positive 2D cross product with the next edge in the other ring. These checks let the engine choose diagonals that preserve convex slices. Add a matching intermediate section or change the starting vertex.
+- **Folded tube.** Keep successive points distinct, avoid reversals and choose a radius smaller than the bend clearance. A valid local triangle check does not guarantee global clearance between distant parts of a path. Inspect tight bends visually.
+- **Unexpected cap or wall.** Lathe and tube generate solid volumes. For a hollow profile, model a separate cutter and use `boolean target difference cutter`. For an exact circular loop use `torus`.
+- **Visible facets.** Shading changes normals. Increase the relevant side, ring or segment count to improve the silhouette. For a circular section of radius R, the maximum chord deviation at n sides is `R × (1 − cos(π/n))`.
+
+## UV layout and topology
+
+UV origin is the top-left of the image. U increases rightward, V downward. Normals point outward and exterior triangles wind counterclockwise. UV seams, hard edges and poles can give multiple vertices the same position. Weld by position for connectivity checks while preserving split attributes for rendering.
+
+- Box uses a 3-column by 2-row atlas. Columns are X, Y and Z face pairs. Positive faces occupy the top row. The vertical walls run upright. Each edge and corner patch projects into an adjoining face cell. A narrow strip is reserved even for small bevels to keep UV triangles distinct.
+- Sphere U follows longitude, V runs from the north pole to the south. Torus U runs around Z, V decreases through a complete tube turn starting at the outer equator.
+- Extrude, lathe, tube and loft reserve V from 0 to 0.25 for caps, with the lower or starting end on the left. Side walls use V from 1 to 0.25. Extrude U follows perimeter from the first vertex, counterclockwise. Lathe and tube U follow section angle, with V proportional to profile or path distance. Loft U advances equally per edge and V follows height.
+- These are deterministic starter charts with no padding for texture baking. Check seams and texel scale with a checker material. Use `uv` for tiling and offset. For authored textures that require a particular unwrap, inspect the exported model before relying on the mapping.

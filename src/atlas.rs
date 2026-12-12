@@ -1,0 +1,688 @@
+//! Charting, albedo transfer and texture-painting guides. The geometry stays
+//! in object space. Only atlas density and normal references use world space.
+use crate::{Draw, Mesh, Texture};
+use glam::{DVec2, Mat3, Vec2, Vec3};
+use serde_json::json;
+use uvunwrap::{Density, MeshInput, Options, Packing};
+
+type Items = [(String, Draw)];
+type Result<T> = std::result::Result<T, String>;
+
+fn validate(items: &Items, size: u32, padding: u32) -> Result<()> {
+    if items.is_empty() {
+        return Err("no objects selected for atlas".into());
+    }
+    if !(64..=4096).contains(&size) || padding > 32 || padding * 2 >= size {
+        return Err("atlas requires size 64..4096 and padding 0..32 below half of size".into());
+    }
+    for (name, d) in items {
+        let m = &d.mesh;
+        if d.mat.texture.as_ref().is_some_and(|t| {
+            t.width == 0
+                || t.height == 0
+                || t.width > 4096
+                || t.height > 4096
+                || t.rgb.len() != t.width as usize * t.height as usize * 3
+        }) {
+            return Err(format!("{name}: invalid source texture"));
+        }
+        if m.indices.is_empty()
+            || !m.indices.len().is_multiple_of(3)
+            || m.indices.iter().any(|&i| i as usize >= m.positions.len())
+            || m.positions.len() != m.normals.len()
+            || m.positions.len() != m.uvs.len()
+            || !d.matrix.is_finite()
+            || d.matrix.determinant() == 0.
+        {
+            return Err(format!(
+                "{name}: atlas requires valid indexed triangles and an invertible transform"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Unwrap each instance independently while preserving the original triangle
+/// and corner order. The returned atlas covers one square image in UV space.
+pub fn unwrap(items: &Items, size: u32, padding: u32) -> Result<Vec<Mesh>> {
+    validate(items, size, padding)?;
+    // Strip legacy UV seams before charting. Keep exactly coincident corners
+    // with different normals distinct, so authored hard edges can guide cuts.
+    let canonical: Vec<_> = items
+        .iter()
+        .map(|(_, d)| {
+            let mut ids = std::collections::HashMap::new();
+            let scale = Vec3::new(
+                d.matrix.x_axis.length(),
+                d.matrix.y_axis.length(),
+                d.matrix.z_axis.length(),
+            );
+            let mut positions = Vec::new();
+            let mut refs = Vec::new();
+            let indices: Vec<u32> = d
+                .mesh
+                .indices
+                .iter()
+                .map(|&i| {
+                    let k = i as usize;
+                    let p = d.mesh.positions[k];
+                    let n = d.mesh.normals[k];
+                    let bits = |x: f32| if x == 0. { 0 } else { x.to_bits() };
+                    *ids.entry((p.map(bits), n.map(bits))).or_insert_with(|| {
+                        positions.push((Vec3::from(p) * scale).into());
+                        refs.push(i);
+                        (positions.len() - 1) as u32
+                    })
+                })
+                .collect();
+            (positions, indices, refs)
+        })
+        .collect();
+    let inputs: Vec<_> = canonical
+        .iter()
+        .map(|(p, i, _)| MeshInput::new(p, i))
+        .collect();
+    let many = items.len() > 32 || inputs.iter().map(|m| m.indices.len()).sum::<usize>() > 120_000;
+    let options = Options {
+        density: Density::Auto { page_size: size },
+        padding,
+        // Bound placement work on entire assemblies and larger atlas requests.
+        packing: if many || size > 1536 {
+            Packing::Fast
+        } else {
+            Packing::Shape
+        },
+        ..Default::default()
+    };
+    let atlas = uvunwrap::generate(&inputs, &options).map_err(|e| format!("unwrap failed: {e}"))?;
+    if atlas.page_count != 1 || atlas.meshes.len() != items.len() {
+        return Err(
+            "charts do not fit one page, increase size or reduce padding or selection".into(),
+        );
+    }
+    // Auto packing may crop unused rows. Undo normalization against the crop
+    // so a square PNG has the intended texel density in both dimensions.
+    let scale = Vec2::new(atlas.width as f32, atlas.height as f32) / size as f32;
+    let offset = (Vec2::ONE - scale) * 0.5;
+    items
+        .iter()
+        .zip(atlas.meshes)
+        .zip(canonical)
+        .map(|(((name, draw), packed), (_, indices, refs))| {
+            let m = &draw.mesh;
+            if packed.indices.len() != m.indices.len() {
+                return Err(format!("{name}: unwrap changed triangle count"));
+            }
+            let mut out = Mesh {
+                positions: Vec::with_capacity(packed.vertices.len()),
+                normals: Vec::with_capacity(packed.vertices.len()),
+                uvs: Vec::with_capacity(packed.vertices.len()),
+                indices: packed.indices,
+            };
+            for v in &packed.vertices {
+                let i = refs[v.xref as usize] as usize;
+                if v.page != Some(0) || i >= m.positions.len() {
+                    return Err(format!("{name}: degenerate geometry cannot be charted"));
+                }
+                out.positions.push(m.positions[i]);
+                out.normals.push(m.normals[i]);
+                out.uvs.push((Vec2::from(v.uv) * scale + offset).into());
+            }
+            if out
+                .indices
+                .iter()
+                .zip(&indices)
+                .any(|(&to, &from)| packed.vertices[to as usize].xref != from)
+            {
+                return Err(format!("{name}: unwrap changed triangle order"));
+            }
+            Ok(out)
+        })
+        .collect()
+}
+
+// Pixel centers use one half-open edge convention. A diagonal shared by two
+// triangles must yield exactly one sample even with reversed triangle winding.
+fn raster_centers(
+    mesh: &Mesh,
+    size: u32,
+    name: &str,
+    occupied: &mut [u8],
+    mut emit: impl FnMut(usize, usize, Vec3, f32),
+) -> Result<Vec<usize>> {
+    let mut tiny = Vec::new();
+    let point = |i: u32| DVec2::from(Vec2::from(mesh.uvs[i as usize])) * size as f64;
+    for (face, tri) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
+        let mut seen = false;
+        let p = tri.map(point);
+        let lo = p[0].min(p[1]).min(p[2]);
+        let hi = p[0].max(p[1]).max(p[2]);
+        if p.iter().any(|q| !q.is_finite())
+            || lo.min_element() < 0.
+            || hi.max_element() > size as f64
+        {
+            return Err(format!(
+                "{name}: UVs outside 0..1, unwrap selection before painting"
+            ));
+        }
+        let signed_area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
+        if signed_area == 0. {
+            return Err(format!(
+                "{name}: UV triangle {face} is collapsed, unwrap first"
+            ));
+        }
+        let ccw = signed_area > 0.;
+        let area = signed_area.abs();
+        let edges = [0, 1, 2].map(|i| {
+            let a = p[(i + if ccw { 1 } else { 2 }) % 3];
+            let b = p[(i + if ccw { 2 } else { 1 }) % 3];
+            let edge = b - a;
+            let inclusive = edge.y > 0. || (edge.y == 0. && edge.x < 0.);
+            // Line in implicit form. Opposite directions evaluate to exact negatives.
+            (
+                -edge.y,
+                edge.x,
+                a.perp_dot(b),
+                inclusive,
+                1. / edge.length(),
+            )
+        });
+        // Tiny triangles use thinner wire; avoid covering dense tessellation.
+        let wire = (area.sqrt() / 10.).clamp(0.08, 1.);
+        for y in lo.y.floor() as usize..hi.y.ceil() as usize {
+            let cy = y as f64 + 0.5;
+            let row = edges.map(|(_, b, c, _, _)| cy * b + c);
+            'col: for x in lo.x.floor() as usize..hi.x.ceil() as usize {
+                let cx = x as f64 + 0.5;
+                let mut bary = [0f32; 3];
+                let mut nearest = f64::MAX;
+                for i in 0..3 {
+                    let (a, _, _, inc, inv_len) = edges[i];
+                    let e = cx * a + row[i];
+                    if e < 0. || (e == 0. && !inc) {
+                        continue 'col;
+                    }
+                    bary[i] = (e / area) as f32;
+                    nearest = nearest.min(e * inv_len);
+                }
+                let idx = y * size as usize + x;
+                if occupied[idx] != 0 {
+                    return Err(format!(
+                        "{name}: overlapping UVs at ({x},{y}), unwrap the whole selection first"
+                    ));
+                }
+                seen = true;
+                occupied[idx] = 255;
+                let line = ((0.9 - nearest).max(0.) * wire) as f32;
+                emit(idx, face, Vec3::from(bary), line);
+            }
+        }
+        if !seen {
+            tiny.push(face);
+        }
+    }
+    Ok(tiny)
+}
+
+// Very thin bevels or distant details can occupy less than a texel. Reserve
+// uncovered texels along each such triangle's long axis after all center
+// samples have claimed their texels. Never overwrite an interior sample.
+fn raster(
+    items: &Items,
+    targets: Option<&[Mesh]>,
+    size: u32,
+    occupied: &mut [u8],
+    mut emit: impl FnMut(usize, usize, usize, Vec3, f32),
+) -> Result<()> {
+    let mut tiny = Vec::with_capacity(items.len());
+    let mut counts = vec![0usize; items.len()];
+    let layout = |k: usize| targets.map_or(&*items[k].1.mesh, |ms| &ms[k]);
+    for (k, (name, _)) in items.iter().enumerate() {
+        tiny.push(raster_centers(
+            layout(k),
+            size,
+            name,
+            occupied,
+            |i, f, b, line| {
+                counts[k] += 1;
+                emit(k, i, f, b, line);
+            },
+        )?);
+    }
+    for (k, missing) in tiny.into_iter().enumerate() {
+        let m = layout(k);
+        let side = size as usize;
+        for f in missing {
+            let p = [0, 1, 2].map(|j| {
+                DVec2::from(Vec2::from(m.uvs[m.indices[f * 3 + j] as usize])) * size as f64
+            });
+            let mut axis = 0;
+            let mut len = 0f64;
+            for j in 0..3 {
+                let dist = p[j].distance_squared(p[(j + 1) % 3]);
+                if dist > len {
+                    len = dist;
+                    axis = j
+                }
+            }
+            let steps = (2. * len.sqrt()).ceil().max(1.) as usize;
+            let (a, b, c) = (axis, (axis + 1) % 3, (axis + 2) % 3);
+            for j in 0..steps {
+                let t = (j as f64 + 0.5) / steps as f64;
+                let spread = (1. - (t * 2. - 1.).abs()) / 3.;
+                let v = 1. - spread;
+                let w = [(1. - t) * v, t * v, spread];
+                let center = p[a] * w[0] + p[b] * w[1] + p[c] * w[2];
+                let idx =
+                    (center.y as usize).min(side - 1) * side + (center.x as usize).min(side - 1);
+                if occupied[idx] != 0 {
+                    continue;
+                }
+                let mut bary = Vec3::ZERO;
+                bary[a] = w[0] as f32;
+                bary[b] = w[1] as f32;
+                bary[c] = w[2] as f32;
+                occupied[idx] = 255;
+                counts[k] += 1;
+                emit(k, idx, f, bary, 0.);
+            }
+        }
+        if counts[k] == 0 {
+            return Err(format!(
+                "{}: no texels, increase size or unwrap separately",
+                items[k].0
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn srgb(c: Vec3) -> [u8; 3] {
+    c.to_array().map(|x| {
+        let x = x.clamp(0., 1.);
+        let v = if x <= 0.0031308 {
+            x * 12.92
+        } else {
+            1.055 * x.powf(1. / 2.4) - 0.055
+        };
+        (v * 255.).round() as u8
+    })
+}
+fn albedo(d: &Draw, face: usize, bary: Vec3) -> Vec3 {
+    let color = Vec3::from(d.mat.color);
+    if let Some(t) = &d.mat.texture {
+        let uv = [0, 1, 2].map(|i| Vec2::from(d.mesh.uvs[d.mesh.indices[face * 3 + i] as usize]));
+        color * crate::view::texture(t, uv[0] * bary.x + uv[1] * bary.y + uv[2] * bary.z)
+    } else {
+        color
+    }
+}
+
+fn empty(size: u32) -> Texture {
+    Texture {
+        width: size,
+        height: size,
+        rgb: vec![0; size as usize * size as usize * 3],
+    }
+}
+fn pixels(s: &mut [u8]) -> &mut [[u8; 3]] {
+    s.as_chunks_mut::<3>().0
+}
+
+/// Simultaneous 8-connected expansion. A filled sample is never changed,
+/// and only boundary pixels enter the queue. Render a fixed number of rings.
+fn bleed(t: &mut Texture, mut mask: Vec<u8>, padding: u32) {
+    if padding == 0 {
+        return;
+    }
+    let n = t.width as usize;
+    let px = pixels(&mut t.rgb);
+    let mut frontier = Vec::new();
+    for (i, &v) in mask.iter().enumerate() {
+        if v == 0 {
+            continue;
+        }
+        let x = i % n;
+        let y = i / n;
+        if (x > 0 && mask[i - 1] == 0)
+            || (x + 1 < n && mask[i + 1] == 0)
+            || (y > 0 && mask[i - n] == 0)
+            || (y + 1 < n && mask[i + n] == 0)
+        {
+            frontier.push(i as u32);
+        }
+    }
+    let mut next = Vec::new();
+    for _ in 0..padding {
+        if frontier.is_empty() {
+            break;
+        }
+        for &i in &frontier {
+            let i = i as usize;
+            let x = i % n;
+            let y = i / n;
+            for yy in y.saturating_sub(1)..=(y + 1).min(n - 1) {
+                for xx in x.saturating_sub(1)..=(x + 1).min(n - 1) {
+                    let j = yy * n + xx;
+                    if mask[j] == 0 {
+                        mask[j] = 255;
+                        px[j] = px[i];
+                        next.push(j as u32);
+                    }
+                }
+            }
+        }
+        frontier.clear();
+        std::mem::swap(&mut frontier, &mut next);
+    }
+}
+
+pub fn bake(old_items: &Items, new_meshes: &[Mesh], size: u32, padding: u32) -> Result<Texture> {
+    validate(old_items, size, padding)?;
+    if old_items.len() != new_meshes.len() {
+        return Err("atlas needs one new mesh per source".into());
+    }
+    let mut t = empty(size);
+    let px = pixels(&mut t.rgb);
+    let mut mask = vec![0; px.len()];
+    for ((name, d), m) in old_items.iter().zip(new_meshes) {
+        if d.mesh.indices.len() != m.indices.len()
+            || m.indices.iter().any(|&i| i as usize >= m.uvs.len())
+        {
+            return Err(format!("{name}: incompatible atlas target"));
+        }
+    }
+    let flat: Vec<_> = old_items
+        .iter()
+        .map(|(_, d)| srgb(d.mat.color.into()))
+        .collect();
+    raster(
+        old_items,
+        Some(new_meshes),
+        size,
+        &mut mask,
+        |k, i, f, b, _| {
+            let d = &old_items[k].1;
+            px[i] = if d.mat.texture.is_none() {
+                flat[k]
+            } else {
+                srgb(albedo(d, f, b))
+            };
+        },
+    )?;
+    bleed(&mut t, mask, padding);
+    Ok(t)
+}
+
+pub fn paint(items: &Items, texture: &Texture, padding: u32) -> Result<Texture> {
+    let size = texture.width;
+    validate(items, size, padding)?;
+    if texture.height != size || texture.rgb.len() != size as usize * size as usize * 3 {
+        return Err("painting requires an opaque square RGB image".into());
+    }
+    let mut out = empty(size);
+    let px = pixels(&mut out.rgb);
+    let src = texture.rgb.as_chunks::<3>().0;
+    let mut mask = vec![0; px.len()];
+    raster(items, None, size, &mut mask, |_, i, _, _, _| px[i] = src[i])?;
+    bleed(&mut out, mask, padding);
+    Ok(out)
+}
+
+fn png(size: u32, data: &[u8], kind: png::ColorType) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, size, size);
+        encoder.set_color(kind);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut w = encoder.write_header().map_err(|e| e.to_string())?;
+        w.write_image_data(data).map_err(|e| e.to_string())?;
+        w.finish().map_err(|e| e.to_string())?;
+    }
+    Ok(bytes)
+}
+
+// Distinct, reproducible color labels for up to 4,096 selected draw calls.
+fn label(i: usize) -> [u8; 3] {
+    let k = (i + 1) * 2659;
+    [8, 4, 0].map(|shift| 40 + 14 * ((k >> shift) & 15) as u8)
+}
+#[derive(Default)]
+struct Legend {
+    samples: usize,
+    lo: [usize; 2],
+    hi: [usize; 2],
+    normals: Vec3,
+}
+impl Legend {
+    fn add(&mut self, x: usize, y: usize, n: Vec3) {
+        if self.samples == 0 {
+            self.lo = [x, y]
+        }
+        self.samples += 1;
+        self.lo = [x.min(self.lo[0]), y.min(self.lo[1])];
+        self.hi = [x.max(self.hi[0]), y.max(self.hi[1])];
+        self.normals += n;
+    }
+    fn info(&self) -> serde_json::Value {
+        let mean = self.normals / self.samples.max(1) as f32;
+        json!({
+            "pixels":self.samples,
+            "bounds_inclusive":[self.lo[0],self.lo[1],self.hi[0],self.hi[1]],
+            "mean_normal": mean.to_array().map(|s|(f64::from(s)*1000.).round()/1000.),
+        })
+    }
+}
+
+// Group faces whose UV corners coincide. Chart boundaries may already be
+// split into many duplicate vertices for hard normals and smoothing groups.
+/// Returns one zero-based UV island index per triangle, plus island count.
+/// Indices are local to this object, ordered by the first face encountered.
+pub fn islands(m: &Mesh) -> (Vec<usize>, usize) {
+    use std::collections::HashMap;
+    fn root(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    let mut parents: Vec<_> = (0..m.indices.len() / 3).collect();
+    let mut corners = HashMap::new();
+    for (i, t) in m.indices.as_chunks::<3>().0.iter().enumerate() {
+        for &v in t {
+            let bits = |u: f32| if u == 0. { 0 } else { u.to_bits() };
+            let coord = (
+                m.uvs[v as usize].map(bits),
+                m.positions[v as usize].map(bits),
+            );
+            let other = *corners.entry(coord).or_insert(i);
+            let a = root(&mut parents, i);
+            let b = root(&mut parents, other);
+            parents[a] = b;
+        }
+    }
+    let mut ids = HashMap::new();
+    let labels = (0..parents.len())
+        .map(|i| {
+            let n = ids.len();
+            *ids.entry(root(&mut parents, i)).or_insert(n)
+        })
+        .collect();
+    (labels, ids.len())
+}
+
+pub fn kit(items: &Items, size: u32, padding: u32) -> Result<Vec<(String, Vec<u8>)>> {
+    validate(items, size, padding)?;
+    let side = size as usize;
+    let mut mask = vec![0u8; side * side];
+    let mut parts = empty(size);
+    let mut guide = empty(size);
+    let mut normals = empty(size);
+    let mut base = empty(size);
+    let p = pixels(&mut parts.rgb);
+    let g = pixels(&mut guide.rgb);
+    g.fill([245, 241, 229]);
+    let n = pixels(&mut normals.rgb);
+    let b = pixels(&mut base.rgb);
+    let mut manifest = Vec::new();
+    let mut summary = String::new();
+    let mut missed = 0usize;
+    let mut total_islands = 0usize;
+    let mut count = 0usize;
+    struct Part {
+        normal: Mat3,
+        flat: [u8; 3],
+        cloth: Vec3,
+        tint: [u8; 3],
+        labels: Vec<usize>,
+        charts: Vec<Legend>,
+        object: Legend,
+    }
+    let mut legend: Vec<_> = items
+        .iter()
+        .enumerate()
+        .map(|(id, (_, d))| {
+            let normal = Mat3::from_mat4(d.matrix).inverse().transpose();
+            let tint = label(id);
+            let flat = srgb(d.mat.color.into());
+            let (labels, num) = islands(&d.mesh);
+            let charts = (0..num).map(|_| Legend::default()).collect();
+            let cloth =
+                Vec3::from_array(tint.map(f32::from)).lerp(Vec3::new(250., 245., 233.), 0.34);
+            Part {
+                normal,
+                tint,
+                flat,
+                labels,
+                charts,
+                cloth,
+                object: Legend::default(),
+            }
+        })
+        .collect();
+    raster(items, None, size, &mut mask, |k, i, f, bary, line| {
+        let d = &items[k].1;
+        let part = &mut legend[k];
+        let [v0, v1, v2] =
+            [0, 1, 2].map(|j| Vec3::from(d.mesh.normals[d.mesh.indices[f * 3 + j] as usize]));
+        let dir = (part.normal * (v0 * bary.x + v1 * bary.y + v2 * bary.z)).normalize_or_zero();
+        let (x, y) = (i % side, i / side);
+        part.charts[part.labels[f]].add(x, y, dir);
+        part.object.add(x, y, dir);
+        n[i] = dir.to_array().map(|v| ((v + 1.) * 127.5).round() as u8);
+        p[i] = part.tint;
+        // With unchanged UVs the current image already lives on this grid.
+        // Preserve original pixel values for a lossless kit round-trip,
+        // including subpixel fallback samples near the island boundary.
+        b[i] = match &d.mat.texture {
+            None => part.flat,
+            Some(t) if t.width == size && t.height == size && d.mat.color == [1.; 3] => {
+                t.rgb.as_chunks::<3>().0[i]
+            }
+            Some(_) => srgb(albedo(d, f, bary)),
+        };
+        g[i] = part
+            .cloth
+            .lerp(Vec3::new(36., 52., 63.), line)
+            .to_array()
+            .map(|v| v.round() as u8);
+    })?;
+    for (
+        (name, _),
+        Part {
+            charts,
+            object,
+            tint,
+            labels,
+            ..
+        },
+    ) in items.iter().zip(legend)
+    {
+        let num = charts.len();
+        let skipped = charts.iter().filter(|c| c.samples == 0).count();
+        missed += skipped;
+        total_islands += num;
+        count += object.samples;
+        let [r, green, blue] = tint;
+        let color = format!("#{r:02x}{green:02x}{blue:02x}");
+        if items.len() <= 24 {
+            summary += &format!("\n{color}  {name}");
+        }
+        let mut info = object.info();
+        info["part"] = json!(name);
+        info["parts_rgb"] = json!(color);
+        info["triangles"] = json!(labels.len());
+        info["island_count"] = json!(num);
+        info["unsampled_islands"] = json!(skipped);
+        info["islands"] = json!(
+            charts
+                .iter()
+                .enumerate()
+                .map(|(index, c)| {
+                    let mut info = c.info();
+                    info["index"] = json!(index);
+                    info
+                })
+                .collect::<Vec<_>>()
+        );
+        manifest.push(info);
+    }
+
+    // Emphasize seam boundaries separately from the triangle lines. Keep
+    // reference marks out of base.png so a direct reimport stays clean.
+    for i in 0..mask.len() {
+        if mask[i] == 0 {
+            continue;
+        }
+        let x = i % side;
+        if i < side
+            || i + side >= mask.len()
+            || x == 0
+            || x + 1 == side
+            || [i - 1, i + 1, i - side, i + side]
+                .iter()
+                .any(|&j| mask[j] == 0 || p[j] != p[i])
+        {
+            g[i] = [35, 47, 53];
+        }
+    }
+
+    let data = json!({
+        "schema":"forge.uvkit.v1","size":size,"padding":padding,
+        "origin":"top left, +U right, +V down. Bounds are [min_x,min_y,max_x,max_y] inclusive.",
+        "normal_space":"world XYZ. RGB encodes normal * 0.5 + 0.5. Orientation reference only.",
+        "coverage_pixels":count,
+        "island_count":total_islands,"unsampled_islands":missed,
+        "objects":manifest
+    });
+    let prompt=format!(
+"Edit base.png into an unlit game-ready albedo texture. Keep its exact {size} by {size} pixel square layout.
+Use mask.png as a selection. Paint only white areas. Fill each island up to its edge.
+Keep all islands at their current position, orientation and scale. Preserve alignment at matching seams.
+Use guide.png for mesh edges and parts.png for object labels. normals.png shows world-space directions.
+Apply the requested design across connected surfaces. Leave wire lines, mask colors, lighting, highlights, shadows, labels and borders out of the result.
+Return one opaque RGB 8-bit sRGB PNG at the same dimensions. No crop, rotation, perspective, rearrangement or tiled previews.
+The label key is in manifest.json.{summary}\n");
+    let mut files = Vec::new();
+    files.push((
+        "mask.png".into(),
+        png(size, &mask, png::ColorType::Grayscale)?,
+    ));
+    bleed(&mut base, mask, padding);
+    for (name, texture) in [
+        ("base.png", base),
+        ("guide.png", guide),
+        ("parts.png", parts),
+        ("normals.png", normals),
+    ] {
+        files.push((name.into(), png(size, &texture.rgb, png::ColorType::Rgb)?));
+    }
+    files.push((
+        "manifest.json".into(),
+        serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?,
+    ));
+    files.push(("prompt.txt".into(), prompt.into_bytes()));
+    Ok(files)
+}

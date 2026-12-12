@@ -1,0 +1,13 @@
+/target/
+*.forge.lock
+.forge-*.tmp
+*.blend1
+/studio.forge
+/.codex/config.toml
+/dist/
+
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.DS_Store

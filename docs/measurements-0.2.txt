@@ -1,0 +1,35 @@
+protocol 2025-11-25
+tool listing tokens 215
+help response tokens 691
+help game response tokens 70
+help atlas response tokens 83
+help motion response tokens 133
+help optimize response tokens 81
+help studio response tokens 22
+source tokens: bpy 200 forge 29
+rev=61f56d93b9fa711d 20 objects 3120 tris 2 mats response tokens 22
+rev=61f56d93b9fa711d min=[-2.0, -0.4, -0.099999994] max=[2.0, 17.5, 0.099999994] size=[4.0, 17.9, 0.19999999]
+20 objects 3120 tris 2 mats flagged=0 over_budget=0
+empty protocol ping          n=200 median=0.0111 ms p95=0.0141 ms
+20 objects stats             n=200 median=0.0232 ms p95=0.0262 ms
+20 planks rebuild            n=200 median=0.0644 ms p95=0.0956 ms
+one edit + commit            n=200 median=0.0596 ms p95=0.0891 ms
+two edits batched            n=200 median=0.0662 ms p95=0.1135 ms
+two edits separately         n=200 median=0.1457 ms p95=0.1943 ms
+radio rebuild                n= 30 median=9.6152 ms p95=9.6587 ms
+rev=2734b66a4e7dfa31 126 objects 22056 tris 12 mats flagged=0 over_budget=0
+radio one edit + commit      n=200 median=0.0778 ms p95=0.1137 ms
+radio check                  n= 50 median=2.0853 ms p95=2.1373 ms
+radio image 640x512          n= 20 median=60.4104 ms p95=62.9323 ms
+equivalent motion source tokens and statements key 1410 103 track 1045 25
+rev=c68085e945f212da 17 joints 90 bound 3 clips 1 packs
+Root Hips Torso Head Mast Beacon Tip Arm_L Hand_L Arm_R Hand_R Thigh_L Shin_L Foot_L Thigh_R Shin_R Foot_R
+idle 2.8s loop 17 keys
+walk 1s loop 42 keys
+wave 2.4s once 44 keys
+90 parts, 19760 -> 19760 tris incl cuts, max 876/20000
+courier pose + commit        n=100 median=0.0736 ms p95=0.0872 ms
+courier pose 640x512         n= 20 median=40.6154 ms p95=43.8807 ms
+courier Studio 3 clips       n= 10 median=11.4930 ms p95=11.5631 ms
+rev=b5f89dcd37869447 3 parts, 36864 -> 43008 tris incl cuts, max 19584/20000
+36,864 tri split dry run     n= 20 median=21.4867 ms p95=22.0422 ms

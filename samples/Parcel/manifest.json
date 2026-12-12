@@ -1,0 +1,27 @@
+{
+  "files": [
+    "Model.glb"
+  ],
+  "generator": "Forge",
+  "maxTriangles": 20000,
+  "mergeMeshes": false,
+  "parts": [
+    {
+      "baseColorLinear": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "node": "parcel",
+      "roughness": 0.7599999904632568,
+      "source": "parcel",
+      "texture": "Texture001.png",
+      "triangles": 156,
+      "vertices": 120
+    }
+  ],
+  "sourceTriangles": 156,
+  "trianglesIncludingCuts": 156,
+  "unit": "meter"
+}

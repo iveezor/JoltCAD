@@ -1,0 +1,253 @@
+//! Single-document session. The MCP process retains a compiled scene. Other
+//! clients coordinate via an advisory lock and atomic file replacement.
+use crate::{Scene, delivery, view};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+};
+type Res<T> = Result<T, String>;
+const MAX: usize = 1_048_576;
+const SEPARATOR: &str = "// forge:batch\n";
+pub struct Session {
+    path: PathBuf,
+    source: String,
+    scene: Scene,
+    revision: String,
+}
+#[derive(Default)]
+pub struct Request<'a> {
+    pub code: &'a str,
+    pub revision: Option<&'a str>,
+    pub replace: bool,
+    pub preview: Option<(u32, u32, f32, f32)>,
+}
+pub struct Response {
+    pub text: String,
+    pub png: Option<Vec<u8>>,
+}
+fn revision(source: &str) -> String {
+    let h = source.bytes().fold(0xcbf29ce484222325u64, |a, b| {
+        (a ^ b as u64).wrapping_mul(0x100000001b3)
+    });
+    format!("{h:016x}")
+}
+fn err(e: std::io::Error) -> String {
+    e.to_string()
+}
+fn parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+pub fn read(path: &Path) -> Res<String> {
+    match path.symlink_metadata() {
+        Ok(m) if m.is_file() && m.len() <= MAX as u64 => fs::read_to_string(path).map_err(err),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        _ => Err("scene must be a regular UTF-8 file <=1 MiB".into()),
+    }
+}
+pub fn compile(path: &Path, source: &str) -> Res<Scene> {
+    let (s, _, _) = Scene::default().batch(source, parent(path))?;
+    Ok(s.unwrap_or_default())
+}
+pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
+    let temp = parent(path).join(format!(
+        ".forge-{}-{}.tmp",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(err)?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        if replace {
+            fs::rename(&temp, path)
+        } else {
+            fs::hard_link(&temp, path)
+        }
+    })();
+    if !replace || result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result.map_err(err)
+}
+impl Session {
+    pub fn open(path: &Path) -> Res<Self> {
+        if path.extension().and_then(|v| v.to_str()) != Some("forge") {
+            return Err("scene path must end .forge".into());
+        }
+        let source = read(path)?;
+        let scene = compile(path, &source)?;
+        Ok(Self {
+            path: path.into(),
+            revision: revision(&source),
+            source,
+            scene,
+        })
+    }
+    pub fn scene(&self) -> &Scene {
+        &self.scene
+    }
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
+    pub fn apply(&mut self, req: Request<'_>) -> Res<Response> {
+        if req.code.len() > 65536 {
+            return Err("code exceeds 64 KiB".into());
+        }
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.path.with_extension("forge.lock"))
+            .map_err(err)?;
+        lock.try_lock().map_err(|_| "document busy, retry")?;
+        let source = read(&self.path)?;
+        if source != self.source {
+            self.scene = compile(&self.path, &source)?;
+            self.revision = revision(&source);
+            self.source = source;
+        }
+        let code = req.code.trim();
+        if req.replace && matches!(code, "clear" | "undo") {
+            return Err("do not combine replace with undo or clear".into());
+        }
+        let special = matches!(code, "undo" | "clear") || req.replace;
+        if (special || req.revision.is_some()) && req.revision != Some(self.revision.as_str()) {
+            return Err(format!(
+                "need current rev={} for this edit, inspect before retrying",
+                self.revision
+            ));
+        }
+        let dir = parent(&self.path);
+        let mut text = String::new();
+        let mut update = None;
+        if code == "undo" {
+            let (previous, _) = self
+                .source
+                .rsplit_once(SEPARATOR)
+                .ok_or("no appended batch to undo")?;
+            update = Some((compile(&self.path, previous)?, previous.to_string()));
+        } else if code == "clear" {
+            update = Some((Scene::default(), String::new()));
+        } else if matches!(
+            code.split_whitespace().next(),
+            Some("studio" | "uvkit" | "frames" | "export")
+        ) {
+            if req.replace || req.preview.is_some() {
+                return Err("output command must be alone".into());
+            }
+            text = delivery::session(
+                &self.scene,
+                dir,
+                &code.split_whitespace().collect::<Vec<_>>(),
+            )?;
+        } else if code == "source" || code.starts_with("source ") {
+            if req.replace {
+                return Err("source is read only".into());
+            }
+            let offset = code[6..].trim();
+            let offset = if offset.is_empty() {
+                0
+            } else {
+                offset
+                    .parse::<usize>()
+                    .map_err(|_| "expected command offset")?
+            };
+            let mut rows = self
+                .source
+                .lines()
+                .flat_map(|l| l.split("//").next().unwrap().split(';'))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .skip(offset)
+                .peekable();
+            for _ in 0..24 {
+                let Some(row) = rows.next() else { break };
+                if !text.is_empty() {
+                    text.push(';')
+                }
+                text += row;
+            }
+            if text.is_empty() {
+                text = "(empty)".into()
+            }
+            if rows.peek().is_some() {
+                text += " ..."
+            }
+            if text.len() > 32768 {
+                return Err("source page too large, read file locally".into());
+            }
+        } else {
+            let empty = Scene::default();
+            let base = if req.replace { &empty } else { &self.scene };
+            let (s, log, answer) = base.batch(code, dir)?;
+            text = answer;
+            if let Some(scene) = s {
+                let mut new = if req.replace {
+                    String::new()
+                } else {
+                    self.source.clone()
+                };
+                if !new.is_empty() && !new.ends_with('\n') {
+                    new.push('\n')
+                }
+                new += SEPARATOR;
+                new += &log;
+                new.push('\n');
+                if new.len() > MAX
+                    || new
+                        .lines()
+                        .map(|l| {
+                            l.split("//")
+                                .next()
+                                .unwrap()
+                                .split(';')
+                                .filter(|s| !s.trim().is_empty())
+                                .count()
+                        })
+                        .sum::<usize>()
+                        > 32768
+                {
+                    return Err(
+                        "scene history exceeds 1 MiB or 32768 commands, compact with replace"
+                            .into(),
+                    );
+                }
+                update = Some((scene, new))
+            } else if req.replace {
+                return Err("replace needs edits, use clear to empty".into());
+            }
+        }
+        let scene = update.as_ref().map(|a| &a.0).unwrap_or(&self.scene);
+        let png = req
+            .preview
+            .map(|(w, h, az, el)| view::render(&scene.display(0.)?, w, h, az, el))
+            .transpose()?;
+        if let Some((scene, new)) = update {
+            if read(&self.path)? != self.source {
+                return Err("document changed externally, retry".into());
+            }
+            write_atomic(&self.path, new.as_bytes(), true)?;
+            self.revision = revision(&new);
+            self.source = new;
+            self.scene = scene;
+        }
+        if text.is_empty() {
+            text = self.scene.stats();
+        }
+        Ok(Response {
+            text: format!("rev={} {text}", self.revision),
+            png,
+        })
+    }
+}

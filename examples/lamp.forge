@@ -1,0 +1,93 @@
+// Finch   /   counterbalanced drafting light, 469 mm tall
+mat enamel 18817B .30 .25
+mat edge 10494B .33 .32
+mat iron 263038 .62 .30
+mat boot 151B20 .05 .62
+mat brass E3A655 .81 .27 brushed
+mat nickel CABFA7 .74 .25
+mat amber F76828 .20 .32
+mat opal FFF2CC 0 .37
+
+// Weighted plinth, rolled edge and inset rotary switch
+lathe foot 80 .084,0 .087,.002 .087,.005 .085,.007 :boot
+cylinder reveal .088 .003 80 @0,0,.0065 :brass
+lathe base 80 .089,.008 .092,.009 .093,.011 .093,.014 .092,.016 .089,.019 .079,.025 .072,.027 .064,.028 :enamel
+shade base 43
+torus trim .071 .0009 80 8 @0,0,.027 :brass
+cylinder dialSocket .016 .004 48 @.046,0,.029 :iron
+torus dialRim .014 .0014 @.046,0,.031 :brass
+lathe dial 48 .011,.03 .011,.04 .010,.041 .008,.042 @.046,0,0 :amber
+box pointer .007 .0018 .001 .0004 @.051,0,.042 :opal
+lathe pivotSocket 56 .033,.027 .033,.031 .031,.033 .026,.034 .025,.042 @-.02,0,0 :edge
+cylinder turntable .025 .006 56 @-.02,0,.044 :brass
+cylinder pedestal .021 .017 56 @-.02,0,.054 :iron
+extrude cheek .023 -.039,.056 -.039,.083 .027,.080 .034,.077 .034,.067 .026,.064 .001,.055 ^90,0,0 :edge
+
+// The paired rails meet inside the two halves of the elbow
+box lowerA .011 .014 .266 .002 @-.068732,0,.209295 ^0,-26.185,0 :enamel
+copy lowerA lowerB @-.090269,0,.198705
+box upperA .010 .012 .273 .002 @-.007195,0,.369504 ^0,66.3943,0 :enamel
+copy upperA upperB @-.016805,0,.391496
+
+// Pivot drums and slotted retaining screws
+cylinder heel .021 .032 48 @-.02,0,.083 ^90,0,0 :iron
+copy heel elbow @-.139,0,.325
+copy heel wrist @.115,0,.436
+cylinder heelCap .018 .005 48 @-.02,-.017,.083 ^90,0,0 :enamel
+copy heelCap elbowCap @-.139,-.017,.325
+copy heelCap wristCap @.115,-.017,.436
+mirror heelCap heelBack y
+mirror elbowCap elbowBack y
+mirror wristCap wristBack y
+torus heelBand .015 .0014 @-.02,-.019,.083 ^90,0,0 :brass
+copy heelBand elbowBand @-.139,-.019,.325
+copy heelBand wristBand @.115,-.019,.436
+mirror heelBand heelBead y
+mirror elbowBand elbowBead y
+mirror wristBand wristBead y
+cylinder heelAxle .0085 .044 40 @-.02,0,.083 ^90,0,0 :brass
+copy heelAxle elbowAxle @-.139,0,.325
+copy heelAxle wristAxle @.115,0,.436
+box heelSlot .011 .001 .002 .0004 @-.02,-.022,.083 ^0,30,0 :iron
+copy heelSlot elbowSlot @-.139,-.022,.325 ^0,-35,0
+copy heelSlot wristSlot @.115,-.022,.436 ^0,80,0
+mirror heelSlot heelBackSlot y
+mirror elbowSlot elbowBackSlot y
+mirror wristSlot wristBackSlot y
+
+// Pneumatic stays, mounted either side of the lower rail
+cylinder hinge .009 .041 32 @.027,0,.072 ^90,0,0 :iron
+copy hinge link @-.052035,0,.175341
+cylinder hingePin .005 .044 24 @.027,0,.072 ^90,0,0 :brass
+copy hingePin linkPin @-.052035,0,.175341
+cylinder barrel .006 .067 @.004523,-.013,.101396 ^0,-37.41,0 :iron
+cylinder ferrule .0066 .009 @-.014918,-.013,.126798 ^0,-37.41,0 :brass
+cylinder ram .0035 .061 @-.032533,-.013,.149848 ^0,-37.41,0 :nickel
+mirror barrel farBarrel y
+mirror ferrule farFerrule y
+mirror ram farRam y
+
+// Spun bell with opal diffuser and rolled lip
+lathe neck 56 .022,-.071 .022,-.032 .021,-.029 .017,-.027 .014,-.026 .012,-.009 @.115,0,.436 ^0,-33,0 :iron
+lathe body 64 .031,-.079 .031,-.071 .030,-.068 .026,-.065 .026,-.036 .025,-.034 .022,-.032 @.115,0,.436 ^0,-33,0 :enamel
+cylinder socketBand .0265 .005 64 @.135152,0,.404969 ^0,-33,0 :brass
+cylinder spacer .032 .005 64 @.156937,0,.371422 ^0,-33,0 :brass
+lathe bell 80 .093,-.176 .093,-.171 .092,-.167 .084,-.151 .068,-.12 .061,-.105 .055,-.095 .048,-.087 .040,-.082 .031,-.079 @.115,0,.436 ^0,-33,0 :enamel
+shade bell 48
+torus fillet .09145 .00105 80 8 @.20541,0,.296781 ^0,-33,0 :brass
+torus roll .092 .003 80 12 @.210856,0,.288394 ^0,-33,0 :brass
+lathe glass 80 .022,-.190 .045,-.188 .062,-.185 .078,-.181 .090,-.176 .09,-.174 @.115,0,.436 ^0,-33,0 :opal
+shade glass 42
+torus rib .026 .0016 64 8 @.140053,0,.397421 ^0,-33,0 :edge
+copy rib rib2 @.142232,0,.394066
+copy rib rib3 @.144411,0,.390712
+copy rib rib4 @.146589,0,.387357
+
+// Flexible lead, slack loops at each joint, four brass keepers
+tube cord .0026 12 -.036,0,.047 -.03775,0,.04775 -.04125,0,.04925 -.0445,0,.051 -.0475,0,.053 -.05025,0,.0555 -.05275,0,.0585 -.05475,0,.06175 -.05625,0,.06525 -.05725,0,.069 -.05775,0,.073 -.058,0,.077 -.058,0,.081 -.05775,0,.086 -.05725,0,.092 -.05725,0,.098 -.05775,0,.104 -.05875,0,.1095 -.06025,0,.1145 -.06252,0,.12026 -.06557,0,.12679 -.06908,0,.13409 -.07305,0,.14216 -.0875,0,.17155 -.11243,0,.22225 -.12666,0,.25119 -.1302,0,.25837 -.13447,0,.26597 -.13949,0,.27399 -.14525,0,.2815 -.15175,0,.2885 -.1575,0,.29475 -.1625,0,.30025 -.1665,0,.3055 -.1695,0,.3105 -.17175,0,.3155 -.17325,0,.3205 -.174,0,.3255 -.174,0,.3305 -.17325,0,.3355 -.17175,0,.3405 -.16975,0,.34475 -.16725,0,.34825 -.1645,0,.35125 -.1615,0,.35375 -.15775,0,.356 -.15325,0,.358 -.14875,0,.3595 -.14425,0,.3605 -.13725,0,.36125 -.12775,0,.36175 -.11925,0,.3625 -.11175,0,.3635 -.1055,0,.3645 -.1005,0,.3655 -.09597,0,.36698 -.09191,0,.36895 -.08576,0,.37173 -.07751,0,.37533 -.0475,0,.38845 .00427,0,.41107 .03382,0,.42399 .04115,0,.42719 .04911,0,.43084 .0577,0,.43495 .066,0,.4395 .074,0,.4445 .08225,0,.45 .09075,0,.456 .09775,0,.46025 .10325,0,.46275 .1085,0,.4645 .1135,0,.4655 .11825,0,.466 .12275,0,.466 .12725,0,.4655 .13175,0,.4645 .1365,0,.46275 .1415,0,.46025 .146,0,.4575 .15,0,.4545 .1535,0,.451 .1565,0,.447 .159,0,.44275 .161,0,.43825 .1625,0,.434 .1635,0,.43 .164,0,.426 .164,0,.422 .1635,0,.4185 .1625,0,.4155 .16112,0,.41285 .15938,0,.41055 .1585,0,.4094 :boot
+box heelKeeper .019 .016 .010 .002 @-.070101,0,.148627 ^0,-26.185,0 :brass
+copy heelKeeper elbowKeeper @-.119965,0,.25003
+copy heelKeeper upperKeeper @-.071185,0,.372097 ^0,66.3943,0
+copy upperKeeper wristKeeper @.03236,0,.417347
+cylinder grommet .0055 .008 @.1629,0,.4122 ^0,48,0 :iron
+

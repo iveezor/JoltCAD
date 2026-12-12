@@ -1,0 +1,123 @@
+{
+  "coverage_pixels": 849076,
+  "island_count": 6,
+  "normal_space": "world XYZ. RGB encodes normal * 0.5 + 0.5. Orientation reference only.",
+  "objects": [
+    {
+      "bounds_inclusive": [
+        8,
+        9,
+        993,
+        1014
+      ],
+      "island_count": 6,
+      "islands": [
+        {
+          "bounds_inclusive": [
+            29,
+            703,
+            369,
+            1014
+          ],
+          "index": 0,
+          "mean_normal": [
+            -0.997,
+            0.0,
+            -0.0
+          ],
+          "pixels": 105114
+        },
+        {
+          "bounds_inclusive": [
+            387,
+            703,
+            727,
+            1014
+          ],
+          "index": 1,
+          "mean_normal": [
+            0.997,
+            -0.0,
+            -0.0
+          ],
+          "pixels": 105114
+        },
+        {
+          "bounds_inclusive": [
+            8,
+            375,
+            492,
+            685
+          ],
+          "index": 2,
+          "mean_normal": [
+            0.0,
+            -0.99,
+            -0.001
+          ],
+          "pixels": 150331
+        },
+        {
+          "bounds_inclusive": [
+            8,
+            9,
+            492,
+            357
+          ],
+          "index": 3,
+          "mean_normal": [
+            0.0,
+            0.001,
+            -0.982
+          ],
+          "pixels": 169093
+        },
+        {
+          "bounds_inclusive": [
+            509,
+            9,
+            993,
+            357
+          ],
+          "index": 4,
+          "mean_normal": [
+            0.0,
+            -0.001,
+            0.982
+          ],
+          "pixels": 169093
+        },
+        {
+          "bounds_inclusive": [
+            509,
+            375,
+            993,
+            685
+          ],
+          "index": 5,
+          "mean_normal": [
+            0.0,
+            0.99,
+            0.001
+          ],
+          "pixels": 150331
+        }
+      ],
+      "mean_normal": [
+        0.0,
+        -0.0,
+        -0.0
+      ],
+      "part": "parcel",
+      "parts_rgb": "#b47c52",
+      "pixels": 849076,
+      "triangles": 156,
+      "unsampled_islands": 0
+    }
+  ],
+  "origin": "top left, +U right, +V down. Bounds are [min_x,min_y,max_x,max_y] inclusive.",
+  "padding": 8,
+  "schema": "forge.uvkit.v1",
+  "size": 1024,
+  "unsampled_islands": 0
+}

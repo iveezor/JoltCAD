@@ -1,0 +1,828 @@
+use crate::{Draw, Material, Mesh, Texture, atlas, geometry, optimize, rig, studio, surface};
+use glam::{EulerRot, Mat4, Quat, Vec3};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+    sync::Arc,
+};
+
+type Res<T> = Result<T, String>;
+const MAX_TRIS: usize = 2_000_000;
+const MAX_OBJECTS: usize = 4096;
+pub const COMMANDS: &str = "append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
+mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
+at|move|rotate|scale id x y z (absolute except move)
+paint id mat
+uv id u v [du dv] (relative)
+shade id angle_degrees (0 flat)
+reshape id shape args...
+copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
+mirror src dst x|y|z
+array src total dx dy dz (incl src, copies src.1, src.2, ...)
+radial src total [arc=360] (world Z, incl src)
+boolean target union|difference|intersect tool (consumes tool)
+delete id
+list [prefix] [offset]
+inspect id
+bounds [id|prefix*]
+materials [name]
+origin id x y z (world pivot, bake local offset)
+require [triangle_budget] (abort if check flags issues)
+check [triangle_budget]
+stats
+help [command] (also preview/run/view/mcp/game/motion/atlas/optimize)
+unwrap S [size=1024 [padding=4]]
+paintmap S texture.png [padding=4]
+uvflip id u|v|both [island index...]
+play clip
+pose clip second
+rest
+studio_check [limit=20000]
+Session commands (alone)
+source [offset]
+export name.glb [clip|@pack]
+studio folder [limit=20000 [clip|@pack]]
+uvkit S folder [size=1024 [padding=4]]
+frames clip folder [fps=24 [width height [az el]]]
+undo (rev required)
+clear (rev required)
+Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.";
+pub fn help(op: Option<&str>) -> Res<String> {
+    match op {
+        Some("game")=>return Ok("Refine: help optimize. Finish UVs: help atlas. Rig: help motion. Use studio_check for 20000 triangles per mesh. Standalone studio folder [limit [clip|@pack]] writes sealed parts in aligned GLBs. Studio: import with Meters, Merge Meshes off.".into()),
+        Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip folder [fps [width height [az el]]]",rig::HELP)),
+        Some("optimize")=>return Ok(format!("{}\nSmooth first, then reduce. character defaults to 20000 per object. For an unchanged master, use studio instead.",optimize::HELP)),
+        Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png [padding=4]. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
+        Some("render"|"preview")=>return Ok("forge render IN.forge NEW.png [width height [azimuth elevation]] defaults 1280 960 32 25. MCP preview:[32,25] is 640x512. 0,0 from -Y, 90,0 from +X, 0,90 top. Orthographic fit.".into()),
+        Some("run")=>return Ok("forge run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
+        Some("mcp")=>return Ok("forge mcp [SCENE.forge] serves the forge tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
+        Some("view")=>return Ok("forge view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, Esc close.".into()),
+        _=>()
+    };
+    let all = format!(
+        "{}\n{}\n{}\n{COMMANDS}",
+        geometry::HELP,
+        optimize::HELP,
+        rig::HELP
+    );
+    match op {
+        None => Ok(all),
+        Some(q) => all
+            .lines()
+            .find(|l| {
+                l.split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .split('|')
+                    .any(|x| x == q)
+            })
+            .map(str::to_string)
+            .ok_or_else(|| "unknown command, use help".into()),
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Object {
+    mesh: Arc<Mesh>,
+    mat: String,
+    position: Vec3,
+    rotation: Quat,
+    scale: Vec3,
+}
+impl Object {
+    fn draw(&self, scene: &Scene) -> Draw {
+        Draw {
+            mesh: self.mesh.clone(),
+            mat: scene.materials[&self.mat].clone(),
+            matrix: Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.position),
+        }
+    }
+    fn tris(&self) -> usize {
+        self.mesh.indices.len() / 3
+    }
+    fn transform(&mut self, op: &str, v: Vec3) -> Res<()> {
+        match op {
+            "at" => self.position = v,
+            "move" => self.position += v,
+            "rotate" => {
+                self.rotation = Quat::from_euler(
+                    EulerRot::XYZEx,
+                    v.x.to_radians(),
+                    v.y.to_radians(),
+                    v.z.to_radians(),
+                )
+                .normalize()
+            }
+            "scale" if v.abs().min_element() >= 1e-5 => self.scale = v,
+            _ => return Err("each scale magnitude must be >=1e-5".into()),
+        }
+        if self.position.abs().max_element() > 1e6 {
+            return Err("position out of range".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Scene {
+    pub(crate) rig: rig::Rig,
+    playback: Option<(String, Option<f32>)>,
+    atlas_mats: std::collections::BTreeSet<String>,
+    objects: BTreeMap<String, Object>,
+    materials: BTreeMap<String, Material>,
+    tris: usize,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self {
+            objects: BTreeMap::new(),
+            rig: rig::Rig::default(),
+            playback: None,
+            atlas_mats: Default::default(),
+            materials: BTreeMap::from([(
+                "default".into(),
+                Material {
+                    color: [0.65, 0.65, 0.65],
+                    metallic: 0.,
+                    roughness: 0.48,
+                    texture: None,
+                },
+            )]),
+            tris: 0,
+        }
+    }
+}
+fn id(s: &str) -> Res<()> {
+    if s.is_empty()
+        || s.len() > 64
+        || !s
+            .bytes()
+            .all(|v| v.is_ascii_alphanumeric() || b"._-".contains(&v))
+    {
+        Err("id needs 1..64 ASCII letters/digits/._-".into())
+    } else {
+        Ok(())
+    }
+}
+fn scalar(v: &str) -> Res<f32> {
+    v.parse::<f32>()
+        .ok()
+        .filter(|n| n.abs() <= 1e6)
+        .ok_or_else(|| format!("expected number within ±1e6, got {v:.32}"))
+}
+fn vec3(a: &[&str]) -> Res<Vec3> {
+    let [x, y, z] = a else {
+        return Err("expected 3 coordinates".into());
+    };
+    Ok(Vec3::new(scalar(x)?, scalar(y)?, scalar(z)?))
+}
+fn shape(op: &str, a: &[&str]) -> Res<Arc<Mesh>> {
+    geometry::build(op, a).map(Arc::new)
+}
+fn split_suffix<'a>(a: &'a [&'a str]) -> (&'a [&'a str], &'a [&'a str]) {
+    a.split_at(
+        a.iter()
+            .position(|v| v.starts_with(['@', '^', ':']))
+            .unwrap_or(a.len()),
+    )
+}
+
+impl Scene {
+    pub fn rig(&self) -> &rig::Rig {
+        &self.rig
+    }
+    pub fn glb(&self, clip: Option<&str>) -> Res<Vec<u8>> {
+        self.rig.glb(
+            &self.draws(),
+            &self.objects.keys().cloned().collect::<Vec<_>>(),
+            clip,
+        )
+    }
+    pub fn pose(&self, clip: &str, t: f32) -> Res<Vec<Draw>> {
+        Ok(self
+            .rig
+            .pose(&self.draws(), clip, t)?
+            .into_iter()
+            .map(|(_, d)| d)
+            .collect())
+    }
+    pub fn display(&self, t: f32) -> Res<Vec<Draw>> {
+        match &self.playback {
+            None => Ok(self.items()),
+            Some((clip, second)) => self.pose(clip, second.unwrap_or(t)),
+        }
+    }
+    pub fn playing_clip(&self) -> Option<&str> {
+        match &self.playback {
+            Some((clip, None)) => Some(clip),
+            _ => None,
+        }
+    }
+    pub fn playing(&self, t: f32) -> bool {
+        if let Some((c, None)) = &self.playback {
+            return self.rig.looping(c).unwrap_or(false) || t < self.rig.duration(c).unwrap_or(0.);
+        }
+        false
+    }
+    pub fn selected(&self, selector: &str) -> Res<Vec<(String, Draw)>> {
+        self.select(selector)?
+            .into_iter()
+            .map(|id| Ok((id.clone(), self.get(&id)?.draw(self))))
+            .collect()
+    }
+    fn texture_budget(&self) -> Res<()> {
+        let mut seen = std::collections::HashSet::new();
+        let total: usize = self
+            .materials
+            .values()
+            .filter_map(|m| m.texture.as_ref())
+            .filter(|t| seen.insert(Arc::as_ptr(t)))
+            .map(|t| t.rgb.len())
+            .sum();
+        if total > 96 << 20 {
+            return Err("96 MiB texture limit".into());
+        }
+        if self.materials.len() > 256 {
+            return Err("256 material limit".into());
+        }
+        Ok(())
+    }
+    fn apply_atlas(&mut self, items: &[(String, Draw)], texture: Texture) -> Res<()> {
+        let tex = Arc::new(texture);
+        let mut names = HashMap::new();
+        for (id, d) in items {
+            let key = (d.mat.metallic.to_bits(), d.mat.roughness.to_bits());
+            let mat = names.entry(key).or_insert_with(|| {
+                let mut i = 1;
+                while self.materials.contains_key(&format!("atlas_{i}")) {
+                    i += 1;
+                }
+                let name = format!("atlas_{i}");
+                self.materials.insert(
+                    name.clone(),
+                    Material {
+                        color: [1.; 3],
+                        texture: Some(tex.clone()),
+                        ..d.mat.clone()
+                    },
+                );
+                self.atlas_mats.insert(name.clone());
+                name
+            });
+            self.objects.get_mut(id).unwrap().mat = mat.clone();
+        }
+        self.atlas_mats.retain(|id| {
+            if self.objects.values().any(|o| o.mat == *id) {
+                true
+            } else {
+                self.materials.remove(id);
+                false
+            }
+        });
+        self.texture_budget()
+    }
+    pub fn draws(&self) -> Vec<(String, Draw)> {
+        self.objects
+            .iter()
+            .map(|(s, o)| (s.clone(), o.draw(self)))
+            .collect()
+    }
+    pub fn items(&self) -> Vec<Draw> {
+        self.objects.values().map(|o| o.draw(self)).collect()
+    }
+    pub fn stats(&self) -> String {
+        format!(
+            "{} objects {} tris {} mats",
+            self.objects.len(),
+            self.tris,
+            self.materials.len()
+        )
+    }
+    fn get(&self, name: &str) -> Res<&Object> {
+        self.objects
+            .get(name)
+            .ok_or_else(|| format!("unknown object {name:.64}"))
+    }
+    fn mat(&self, name: &str) -> Res<()> {
+        if !self.materials.contains_key(name) {
+            return Err(format!("unknown material {name:.64}"));
+        }
+        Ok(())
+    }
+    fn insert(&mut self, name: &str, o: Object) -> Res<()> {
+        id(name)?;
+        if self.objects.contains_key(name) {
+            return Err(format!("{name} exists, use reshape or a new id"));
+        }
+        if self.objects.len() >= MAX_OBJECTS || self.tris + o.tris() > MAX_TRIS {
+            return Err("scene exceeds 4096 objects or 2M triangles".into());
+        }
+        if o.position.abs().max_element() > 1e6 {
+            return Err("position out of range".into());
+        }
+        self.tris += o.tris();
+        self.objects.insert(name.into(), o);
+        Ok(())
+    }
+    fn replace(&mut self, name: &str, m: Arc<Mesh>) -> Res<()> {
+        let count = self.tris - self.get(name)?.tris() + m.indices.len() / 3;
+        if count > MAX_TRIS {
+            return Err("triangle limit".into());
+        }
+        self.objects.get_mut(name).unwrap().mesh = m;
+        self.tris = count;
+        Ok(())
+    }
+    fn suffix(&self, o: &mut Object, fields: &[&str]) -> Res<()> {
+        let mut seen = String::new();
+        for field in fields {
+            let key = field.chars().next().unwrap();
+            if seen.contains(key) || !"@^:".contains(key) {
+                return Err("expected @x,y,z ^rx,ry,rz :mat once each".into());
+            }
+            seen.push(key);
+            let value = &field[1..];
+            if key == ':' {
+                self.mat(value)?;
+                o.mat = value.into();
+            } else {
+                o.transform(
+                    if key == '@' { "at" } else { "rotate" },
+                    vec3(&value.split(',').collect::<Vec<_>>())?,
+                )?;
+            }
+        }
+        Ok(())
+    }
+    fn select(&self, name: &str) -> Res<Vec<String>> {
+        if let Some(prefix) = name.strip_suffix('*') {
+            let keys: Vec<_> = self
+                .objects
+                .keys()
+                .filter(|k| k.starts_with(prefix))
+                .cloned()
+                .collect();
+            if keys.is_empty() {
+                return Err("no matching objects".into());
+            }
+            Ok(keys)
+        } else {
+            self.get(name)?;
+            Ok(vec![name.to_string()])
+        }
+    }
+    fn remove(&mut self, name: &str) {
+        self.rig.forget(name);
+        self.tris -= self.objects.remove(name).unwrap().tris()
+    }
+    pub fn check(&self, budget: usize) -> String {
+        self.report(budget).0
+    }
+    fn report(&self, budget: usize) -> (String, bool) {
+        let mut cache = HashMap::new();
+        let mut bad = 0;
+        let mut detail = String::new();
+        for (id, o) in &self.objects {
+            let issues = *cache
+                .entry(Arc::as_ptr(&o.mesh))
+                .or_insert_with(|| surface::audit(&o.mesh));
+            if issues != [0; 3] {
+                bad += 1;
+                if bad <= 8 {
+                    detail += &format!(
+                        "\n{id} edges={} degenerate={} uv0={}",
+                        issues[0], issues[1], issues[2]
+                    );
+                }
+            }
+        }
+        (
+            format!(
+                "{} flagged={} over_budget={}{detail}",
+                self.stats(),
+                bad,
+                self.tris.saturating_sub(budget)
+            ),
+            bad == 0 && self.tris <= budget,
+        )
+    }
+    fn enforce(&self, budget: usize) -> Res<String> {
+        let (report, valid) = self.report(budget);
+        if valid { Ok(report) } else { Err(report) }
+    }
+    fn query(&self, fields: &[&str]) -> Res<Option<String>> {
+        Ok(Some(match fields {
+            ["help"] => help(None)?,
+            ["help", s] => help(Some(s))?,
+            ["stats"] => self.stats(),
+            ["studio_check", args @ ..] if args.len() <= 1 => studio::Prepared::new(
+                self,
+                args.first()
+                    .copied()
+                    .unwrap_or("20000")
+                    .parse()
+                    .map_err(|_| "expected triangle limit")?,
+            )?
+            .summary(),
+            ["require"] => self.enforce(MAX_TRIS)?,
+            ["require", b] => self.enforce(b.parse().map_err(|_| "expected triangle budget")?)?,
+            ["materials"] => self
+                .materials
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" "),
+            ["materials", name] => {
+                self.mat(name)?;
+                let m = &self.materials[*name];
+                let tex = m
+                    .texture
+                    .as_ref()
+                    .map(|t| format!("{}x{}", t.width, t.height))
+                    .unwrap_or_else(|| "none".into());
+                format!(
+                    "{name} linear={:?} metal={} rough={} texture={tex}",
+                    m.color, m.metallic, m.roughness
+                )
+            }
+            ["bounds"] | ["bounds", _] => {
+                let mut lo = Vec3::splat(f32::INFINITY);
+                let mut hi = -lo;
+                for name in self.select(fields.get(1).copied().unwrap_or("*"))? {
+                    let d = self.get(&name)?.draw(self);
+                    for &p in &d.mesh.positions {
+                        let w = d.matrix.transform_point3(p.into());
+                        lo = lo.min(w);
+                        hi = hi.max(w);
+                    }
+                }
+                format!(
+                    "min={:?} max={:?} size={:?}",
+                    lo.to_array(),
+                    hi.to_array(),
+                    (hi - lo).to_array()
+                )
+            }
+            ["list", rest @ ..] if rest.len() <= 2 => {
+                let prefix = rest.first().copied().unwrap_or("").trim_end_matches('*');
+                let offset: usize = rest
+                    .get(1)
+                    .map(|s| s.parse())
+                    .transpose()
+                    .map_err(|_| "bad list offset")?
+                    .unwrap_or(0);
+                let ids: Vec<_> = self
+                    .objects
+                    .keys()
+                    .filter(|n| n.starts_with(prefix))
+                    .skip(offset)
+                    .take(33)
+                    .map(String::as_str)
+                    .collect();
+                format!(
+                    "{}{}",
+                    ids[..ids.len().min(32)].join(" "),
+                    if ids.len() > 32 {
+                        " ..."
+                    } else if ids.is_empty() {
+                        "(empty)"
+                    } else {
+                        ""
+                    }
+                )
+            }
+            ["inspect", name] => {
+                let o = self.get(name)?;
+                let d = o.draw(self);
+                let mut lo = Vec3::splat(f32::INFINITY);
+                let mut hi = -lo;
+                for &p in &o.mesh.positions {
+                    let w = d.matrix.transform_point3(p.into());
+                    lo = lo.min(w);
+                    hi = hi.max(w);
+                }
+                let (x, y, z) = o.rotation.to_euler(EulerRot::XYZEx);
+                format!(
+                    "{name} :{} {} tris @{:?} ^{:?} scale={:?} min={:?} max={:?}",
+                    o.mat,
+                    o.tris(),
+                    o.position.to_array(),
+                    [x, y, z].map(f32::to_degrees),
+                    o.scale.to_array(),
+                    lo.to_array(),
+                    hi.to_array()
+                )
+            }
+            ["check"] => self.check(MAX_TRIS),
+            ["check", b] => self.check(b.parse().map_err(|_| "expected triangle budget")?),
+            _ => return self.rig.query(fields),
+        }))
+    }
+
+    fn edit(&mut self, fields: &[&str], dir: &Path) -> Res<()> {
+        if fields == ["rest"] {
+            self.playback = None;
+            return Ok(());
+        }
+        if rig::is_edit(fields[0]) {
+            let ids = if matches!(fields[0], "skin" | "bind" | "unbind") {
+                self.objects.keys().cloned().collect()
+            } else {
+                vec![]
+            };
+            return self.rig.edit(fields, &ids);
+        }
+        let [op, name, a @ ..] = fields else {
+            return Err("expected operation and id, use help".into());
+        };
+        let (op, name) = (*op, *name);
+        match (op, a) {
+            ("play", []) | ("pose", [_]) => {
+                self.rig.duration(name)?;
+                let t = a.first().map(|t| scalar(t)).transpose()?;
+                if t.is_some_and(|v| v < 0.) {
+                    return Err("expected nonnegative time".into());
+                }
+                self.playback = Some((name.to_string(), t));
+            }
+            ("unwrap", args) if args.len() <= 2 => {
+                let items = self.selected(name)?;
+                let (size, padding) = atlas_params(args)?;
+                let meshes = atlas::unwrap(&items, size, padding)?;
+                let texture = atlas::bake(&items, &meshes, size, padding)?;
+                for ((id, _), m) in items.iter().zip(meshes) {
+                    self.replace(id, Arc::new(m))?;
+                }
+                self.apply_atlas(&items, texture)?;
+            }
+            ("uvflip", [axis, selected @ ..]) if matches!(*axis, "u" | "v" | "both") => {
+                let mut mesh = self.get(name)?.mesh.clone();
+                let m = Arc::make_mut(&mut mesh);
+                let (labels, n) = atlas::islands(m);
+                let mut enabled = vec![selected.is_empty(); n];
+                for token in selected {
+                    let id = token
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|&i| i < n)
+                        .ok_or_else(|| format!("expected island 0..{}", n - 1))?;
+                    enabled[id] = true;
+                }
+                let mut lo = vec![glam::Vec2::splat(f32::INFINITY); n];
+                let mut hi = vec![glam::Vec2::splat(f32::NEG_INFINITY); n];
+                let mut lookup = vec![None; m.uvs.len()];
+                for (tri, label) in m.indices.as_chunks::<3>().0.iter().zip(labels) {
+                    for &v in tri {
+                        let index = v as usize;
+                        let uv = glam::Vec2::from(m.uvs[index]);
+                        lo[label] = lo[label].min(uv);
+                        hi[label] = hi[label].max(uv);
+                        lookup[index] = Some(label);
+                    }
+                }
+                for (uv, label) in m.uvs.iter_mut().zip(lookup) {
+                    if let Some(i) = label
+                        && enabled[i]
+                    {
+                        let flip =
+                            |j: usize| (lo[i][j] as f64 + hi[i][j] as f64 - uv[j] as f64) as f32;
+                        let corrected = [flip(0), flip(1)];
+                        if *axis != "v" {
+                            uv[0] = corrected[0]
+                        }
+                        if *axis != "u" {
+                            uv[1] = corrected[1]
+                        }
+                    }
+                }
+                self.replace(name, mesh)?;
+            }
+            ("paintmap", [file, opts @ ..]) if opts.len() <= 1 => {
+                let items = self.selected(name)?;
+                let padding = opts
+                    .first()
+                    .map(|x| x.parse())
+                    .transpose()
+                    .map_err(|_| "expected padding")?
+                    .unwrap_or(4);
+                let t = surface::read_texture(dir, file)?;
+                let texture = atlas::paint(&items, &t, padding)?;
+                self.apply_atlas(&items, texture)?;
+            }
+            (op, args) if optimize::is_edit(op) => {
+                let m = optimize::edit(&self.get(name)?.mesh, op, args)?;
+                self.replace(name, Arc::new(m))?;
+            }
+            ("origin", args) => {
+                let location = vec3(args)?;
+                let o = self.get(name)?;
+                let offset = o.rotation.inverse() * (o.position - location) / o.scale;
+                let mut mesh = o.mesh.clone();
+                for p in &mut Arc::make_mut(&mut mesh).positions {
+                    let q = Vec3::from(*p) + offset;
+                    if !q.is_finite() || q.abs().max_element() > 1e6 {
+                        return Err("local vertex outside ±1e6".into());
+                    }
+                    *p = q.into();
+                }
+                self.replace(name, mesh)?;
+                self.objects.get_mut(name).unwrap().position = location;
+            }
+            ("mat", args) => {
+                id(name)?;
+                if self.materials.len() >= 256 && !self.materials.contains_key(name) {
+                    return Err("256 material limit".into());
+                }
+                let mat = surface::material(args, dir)?;
+                self.atlas_mats.remove(name);
+                self.materials.insert(name.into(), mat);
+                self.texture_budget()?;
+            }
+            ("copy", [dest, opts @ ..]) => {
+                let mut o = self.get(name)?.clone();
+                self.suffix(&mut o, opts)?;
+                self.insert(dest, o)?;
+            }
+            ("at" | "move" | "rotate" | "scale", v) => {
+                let v = vec3(v)?;
+                for k in self.select(name)? {
+                    self.objects.get_mut(&k).unwrap().transform(op, v)?;
+                }
+            }
+            ("paint", [mat]) => {
+                self.mat(mat)?;
+                for k in self.select(name)? {
+                    self.objects.get_mut(&k).unwrap().mat = mat.to_string();
+                }
+            }
+            ("delete", []) => {
+                for k in self.select(name)? {
+                    self.remove(&k)
+                }
+            }
+            ("mirror", [dest, axis]) => {
+                let mut o = self.get(name)?.clone();
+                let axis = match *axis {
+                    "x" => 0,
+                    "y" => 1,
+                    "z" => 2,
+                    _ => return Err("expected x/y/z".into()),
+                };
+                o.position[axis] *= -1.;
+                o.scale[axis] *= -1.;
+                let mut q = o.rotation.to_array();
+                for (i, x) in q[..3].iter_mut().enumerate() {
+                    if i != axis {
+                        *x = -*x
+                    }
+                }
+                o.rotation = Quat::from_array(q);
+                self.insert(dest, o)?;
+            }
+            ("array" | "radial", [count, more @ ..]) => {
+                let o = self.get(name)?.clone();
+                let count = count
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| (2..=MAX_OBJECTS).contains(n))
+                    .ok_or("total must be 2..4096")?;
+                let (step, angle) = match (op, more) {
+                    ("array", v) => (vec3(v)?, 0.),
+                    ("radial", []) => (Vec3::ZERO, 360.),
+                    ("radial", [deg]) => (Vec3::ZERO, scalar(deg)?),
+                    _ => return Err("radial id total [arc]".into()),
+                };
+                for i in 1..count {
+                    let mut next = o.clone();
+                    let r = Quat::from_rotation_z(angle.to_radians() * i as f32 / count as f32);
+                    next.position = r * o.position + step * i as f32;
+                    next.rotation = (r * o.rotation).normalize();
+                    self.insert(&format!("{name}.{i}"), next)?;
+                }
+            }
+            ("reshape", [kind, args @ ..]) => {
+                self.get(name)?;
+                self.replace(name, shape(kind, args)?)?;
+            }
+            ("boolean", [kind, tool]) if name != *tool => {
+                let m = surface::csg(
+                    &self.get(name)?.draw(self),
+                    &self.get(tool)?.draw(self),
+                    kind,
+                )?;
+                self.remove(tool);
+                self.replace(name, Arc::new(m))?;
+            }
+            ("uv", v) if v.len() == 2 || v.len() == 4 => {
+                let mut m = self.get(name)?.mesh.clone();
+                let values: Vec<_> = v.iter().map(|x| scalar(x)).collect::<Res<_>>()?;
+                for uv in &mut Arc::make_mut(&mut m).uvs {
+                    for i in 0..2 {
+                        uv[i] = uv[i] * values[i] + values.get(i + 2).copied().unwrap_or(0.);
+                        if !uv[i].is_finite() || uv[i].abs() > 1e8 {
+                            return Err("UV exceeds ±1e8".into());
+                        }
+                    }
+                }
+                self.replace(name, m)?;
+            }
+            ("shade", [deg]) => {
+                let angle = scalar(deg)?;
+                if !(0.0..=180.).contains(&angle) {
+                    return Err("expected 0..180 degrees".into());
+                }
+                let m = surface::shade(&self.get(name)?.mesh, angle)?;
+                self.replace(name, Arc::new(m))?;
+            }
+            (
+                "box" | "sphere" | "cylinder" | "cone" | "torus" | "extrude" | "lathe" | "tube"
+                | "loft",
+                args,
+            ) => {
+                let (args, opts) = split_suffix(args);
+                let mut o = Object {
+                    mesh: shape(op, args)?,
+                    mat: "default".into(),
+                    position: Vec3::ZERO,
+                    rotation: Quat::IDENTITY,
+                    scale: Vec3::ONE,
+                };
+                self.suffix(&mut o, opts)?;
+                self.insert(name, o)?;
+            }
+            _ => {
+                return Err(format!(
+                    "unknown command or arguments for {op:.40}, use help"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Stage edits on a cheap copy. Queries see earlier edits. Nothing is applied on failure.
+    pub fn batch(&self, code: &str, dir: &Path) -> Res<(Option<Self>, String, String)> {
+        let mut next = None;
+        let mut log = String::new();
+        let mut result = String::new();
+        let mut count = 0;
+        for line in code.lines() {
+            for cmd in line
+                .split("//")
+                .next()
+                .unwrap()
+                .split(';')
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+            {
+                count += 1;
+                if count > 32768 {
+                    return Err("too many commands".into());
+                }
+                let fields: Vec<_> = cmd.split_whitespace().collect();
+                let error = |s: String| format!("command {count} ({cmd:.70}): {s:.256}");
+                if let Some(s) = next
+                    .as_ref()
+                    .unwrap_or(self)
+                    .query(&fields)
+                    .map_err(error)?
+                {
+                    if !result.is_empty() {
+                        result.push('\n')
+                    }
+                    result += &s;
+                    if result.len() > 32768 {
+                        return Err("query output exceeds 32 KiB, narrow your query".into());
+                    }
+                } else {
+                    next.get_or_insert_with(|| self.clone())
+                        .edit(&fields, dir)
+                        .map_err(error)?;
+                    if !log.is_empty() {
+                        log.push(';')
+                    }
+                    log += cmd;
+                }
+            }
+        }
+        Ok((next, log, result))
+    }
+}
+
+pub(crate) fn atlas_params(a: &[&str]) -> Res<(u32, u32)> {
+    if a.len() > 2 {
+        return Err("expected [size [padding]]".into());
+    }
+    Ok((
+        a.first()
+            .copied()
+            .unwrap_or("1024")
+            .parse()
+            .map_err(|_| "expected pixel size")?,
+        a.get(1)
+            .copied()
+            .unwrap_or("4")
+            .parse()
+            .map_err(|_| "expected padding")?,
+    ))
+}

@@ -1,0 +1,1 @@
+126 objects 22056 tris 12 mats | in-memory radio edit, no disk or RPC, 1000 trials | median 0.0076 ms p95 0.0085 ms

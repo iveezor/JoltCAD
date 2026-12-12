@@ -1,0 +1,176 @@
+// Pip, a pocket courier. Front faces -Y. All lengths are meters.
+mat shell FFDFA9 .08 .33
+mat blue 25787C .28 .29
+mat deep 183C45 .46 .34
+mat ink 10232F .23 .19
+mat pad 293843 .12 .64
+mat flame FE7141 .18 .29
+mat chrome F8B85B .7 .29 brushed
+mat coral E94533 .18 .25
+mat light 96FFDF 0 .23
+mat ivory FFF5D7 0 .34
+
+// Rounded display, inset frame, status lights and a tiny grin
+box h.case 1.008 .65 .703 .194 9 @0,0,1.585 :shell
+box h.gasket .944 .443 .622 .186 8 @0,-.148,1.584 :deep
+box h.screen .885 .377 .562 .166 8 @0,-.196,1.584 :ink
+box h.eye .114 .113 .204 .056 5 @.192,-.375,1.596 :light
+mirror h.eye h.eye2 x
+box h.glint .038 .021 .054 .010 @.177,-.429,1.64 :ivory
+copy h.glint h.glint2 @-.207,-.429,1.64
+box h.blush .087 .029 .03 .014 @.27,-.383,1.486 :flame
+mirror h.blush h.blush2 x
+tube h.smile .012 8 -.067,-.39,1.509 -.05,-.39,1.49 0,-.39,1.48 .05,-.39,1.49 .067,-.39,1.509 :light
+sphere h.corner .012 10 6 @.067,-.39,1.509 :light
+mirror h.corner h.corner2 x
+box h.brow .178 .024 .035 .011 @0,-.328,1.853 :chrome
+// Earpieces, rear details, mast
+cylinder h.pad .213 .132 32 @.496,0,1.58 ^0,90,0 :deep
+mirror h.pad h.pad2 x
+cylinder h.disc .19 .093 32 @.551,0,1.58 ^0,90,0 :flame
+mirror h.disc h.disc2 x
+torus h.roll .168 .02 36 8 @.592,0,1.58 ^0,90,0 :chrome
+mirror h.roll h.roll2 x
+cylinder h.ring .104 .058 28 @.591,0,1.58 ^0,90,0 :shell
+mirror h.ring h.ring2 x
+box h.dash .027 .134 .035 .012 @.622,0,1.58 ^-36,0,0 :deep
+mirror h.dash h.dash2 x
+box h.panel .609 .034 .298 .015 @0,.319,1.59 :deep
+box h.vent .041 .026 .188 .011 @-.217,.342,1.59 :blue
+array h.vent 8 .062 0 0
+lathe h.anchor 24 .102,1.93 .094,1.971 .06,1.992 :deep
+tube h.aerial .025 14 0,0,1.975 0,0,2.005 0,0,2.035 0,0,2.065 0,0,2.095 0,0,2.125 :chrome
+torus h.coil .036 .011 20 6 @0,0,2.01 :chrome
+array h.coil 3 0 0 .029
+sphere h.beacon .091 22 12 @0,0,2.172 :coral
+torus h.beam .088 .009 24 8 @0,0,2.171 :shell
+
+// Body and messenger pack
+box b.coat .653 .436 .543 .126 7 @0,0,.943 :blue
+box b.reveal .61 .327 .46 .095 6 @0,-.092,.943 :deep
+box b.plate .56 .26 .405 .084 6 @0,-.148,.943 :flame
+box b.badge .272 .04 .186 .019 @0,-.284,.961 :shell
+tube b.fold .011 8 -.124,-.31,1.036 0,-.31,.948 .124,-.31,1.036 :flame
+box b.line .194 .025 .021 .009 @0,-.276,.778 :chrome
+cylinder b.rivet .021 .026 12 @.21,-.279,1.085 ^90,0,0 :chrome
+mirror b.rivet b.rivet2 x
+box b.pack .503 .241 .415 .079 4 @0,.271,.948 :deep
+box b.packFlap .475 .136 .212 .054 @0,.335,1.033 :flame
+box b.latch .138 .047 .124 .022 @0,.404,.965 :chrome
+cylinder b.collar .218 .096 32 @0,0,1.215 :deep
+torus b.trim .211 .022 32 8 @0,0,1.228 :chrome
+lathe p.waist 34 .208,.56 .248,.59 .262,.63 .241,.703 :pad
+torus p.belt .24 .023 32 8 @0,0,.669 :chrome
+
+// Paired shoulder bearings, elbow sleeves and mitts
+sphere au.socket .108 18 10 @.391,0,1.065 :deep
+mirror au.socket av.socket x
+box au.cap .209 .253 .24 .088 5 @.437,0,1.034 ^0,-12,0 :shell
+mirror au.cap av.cap x
+cylinder au.piston .062 .258 16 @.454,0,.96 ^0,-16,0 :chrome
+mirror au.piston av.piston x
+sphere al.elbow .089 18 10 @.498,0,.831 :pad
+mirror al.elbow am.elbow x
+cylinder al.hub .063 .054 20 @.564,0,.831 ^0,90,0 :chrome
+mirror al.hub am.hub x
+box al.sleeve .202 .217 .203 .069 @.526,0,.728 ^0,-15,0 :blue
+mirror al.sleeve am.sleeve x
+cylinder al.cuff .118 .058 24 @.551,0,.639 ^0,-15,0 :flame
+mirror al.cuff am.cuff x
+box al.mitt .189 .214 .193 .083 @.571,-.006,.551 ^0,-15,0 :shell
+mirror al.mitt am.mitt x
+sphere al.thumb .063 18 10 @.502,-.079,.578 :shell
+mirror al.thumb am.thumb x
+
+// Knees and wide boots
+cylinder lu.axle .091 .223 18 @.16,0,.488 :deep
+mirror lu.axle lv.axle x
+cylinder lu.cover .104 .137 20 @.16,0,.494 :shell
+mirror lu.cover lv.cover x
+sphere ll.knee .104 20 12 @.16,0,.361 :pad
+mirror ll.knee lm.knee x
+box ll.kneecap .152 .063 .116 .03 @.16,-.078,.357 :chrome
+mirror ll.kneecap lm.kneecap x
+cylinder ll.shin .078 .167 18 @.16,0,.272 :deep
+mirror ll.shin lm.shin x
+box lr.boot .287 .424 .21 .082 @.16,-.064,.135 :flame
+mirror lr.boot ls.boot x
+box lr.sole .291 .432 .076 .034 @.16,-.064,.038 :pad
+mirror lr.sole ls.sole x
+box lr.toe .207 .071 .081 .034 @.16,-.264,.132 :shell
+mirror lr.toe ls.toe x
+cylinder lr.sock .115 .086 20 @.16,0,.224 :blue
+mirror lr.sock ls.sock x
+
+// Parent and absolute rest pivot. The unwelded display, hands and feet are rigid.
+// The mast blends across two bones with a painted falloff from the centerline.
+joint Root - 0 0 0
+joint Hips Root 0 0 .59
+joint Torso Hips 0 0 .675
+joint Head Torso 0 0 1.23
+joint Mast Head 0 0 1.98
+joint Beacon Mast 0 0 2.08
+joint Tip Beacon 0 0 2.17
+joint Arm_L Torso .406 0 1.065
+joint Hand_L Arm_L .498 0 .831
+joint Arm_R Torso -.406 0 1.065
+joint Hand_R Arm_R -.498 0 .831
+joint Thigh_L Hips .16 0 .59
+joint Shin_L Thigh_L .16 0 .361
+joint Foot_L Shin_L .16 0 .17
+joint Thigh_R Hips -.16 0 .59
+joint Shin_R Thigh_R -.16 0 .361
+joint Foot_R Shin_R -.16 0 .17
+bind h.* Head
+bind h.beacon Beacon
+bind h.beam Beacon
+bind h.coil* Mast
+skin h.aerial .025 Mast Beacon
+bind b.* Torso
+bind p.* Hips
+bind au.* Arm_L
+bind av.* Arm_R
+bind al.* Hand_L
+bind am.* Hand_R
+bind lu.* Thigh_L
+bind lv.* Thigh_R
+bind ll.* Shin_L
+bind lm.* Shin_R
+bind lr.* Foot_L
+bind ls.* Foot_R
+
+// Idle, with a little anticipatory look and delayed antenna sway.
+clip idle 2.8 loop
+track idle Torso 0,0,0,0 .65,-1,0,0,0,0,.022 1.4,0,0,0 2.12,-1,0,0,0,0,.021
+track idle Head 0,-1,0,-4 .59,-4,4,-8 1.24,0,0,-3 1.84,0,-4,14 2.32,-5,-3,12
+track idle Mast 0,0,1,0 .74,0,-8,0 1.51,0,4,0 2.19,0,7,0
+track idle Beacon 0,0,-5,0 .83,0,9,0 1.6,0,-6,0 2.34,0,-4,0
+
+// A friendly wave with follow-through at the elbow and antenna.
+clip wave 2.4 once
+track wave Torso 0,0,0,0 .28,0,-5,-7 .68,0,2,0 1.79,0,2,0 2.25,0,0,0
+track wave Head 0,0,0,0 .29,4,3,10 .63,-3,-9,5 1.3,0,-7,8 1.9,-2,-6,5 2.32,0,0,0
+track wave Arm_L 0,0,0,0 .22,12,5,0 .52,-15,-65,-11 .74,-10,-69,-8 1.68,-10,-69,-8 1.96,-15,-59,-8 2.29,-6,-3,0 2.4,0,0,0
+track wave Hand_L 0,0,0,0 .27,-4,0,0 .59,-7,-68,0 .8,-9,-107,0 1.06,-7,-65,0 1.32,-9,-108,0 1.58,-7,-66,0 1.83,-6,-101,0 2.14,-4,-28,0 2.4,0,0,0
+track wave Arm_R 0,0,0,0 .54,4,15,0 1.91,-4,9,0 2.4,0,0,0
+track wave Mast 0,0,0,0 .47,0,10,0 .91,0,-5,0 1.31,0,5,0 1.91,0,-8,0 2.4,0,0,0
+track wave Beacon 0,0,0,0 .61,0,15,0 1.11,0,-10,0 1.81,0,7,0 2.4,0,0,0
+
+// Walk in place. The supporting foot counter-rotates as the knee flexes.
+clip walk 1 loop
+track walk Hips 0,0,0,0,0,0,-.034 .25,0,0,0,-.015,0,0 .5,0,0,0,0,0,-.034 .75,0,0,0,.015,0,0
+track walk Thigh_L 0,-23,0,0 .25,0,0,0 .5,23,0,0 .75,-27,0,0
+track walk Shin_L 0,0,0,0 .5,0,0,0 .75,58,0,0
+track walk Foot_L 0,23,0,0 .25,0,0,0 .5,-23,0,0 .75,-25,0,0
+track walk Thigh_R 0,23,0,0 .25,-27,0,0 .5,-23,0,0 .75,0,0,0
+track walk Shin_R 0,0,0,0 .25,58,0,0 .5,0,0,0
+track walk Foot_R 0,-23,0,0 .25,-25,0,0 .5,23,0,0 .75,0,0,0
+track walk Torso 0,0,0,-8 .5,0,0,8
+track walk Head 0,0,0,6 .5,0,0,-6
+track walk Arm_L 0,22,-4,0 .5,-22,-4,0
+track walk Arm_R 0,-22,4,0 .5,22,4,0
+track walk Hand_L 0,-9,0,0 .5,-20,0,0
+track walk Hand_R 0,-20,0,0 .5,-9,0,0
+track walk Beacon 0,-9,0,0 .25,9,0,0 .5,-9,0,0 .75,9,0,0
+pack courier idle wave walk
+play idle

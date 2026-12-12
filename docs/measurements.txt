@@ -1,0 +1,18 @@
+protocol 2025-11-25
+tool listing tokens 196
+help response tokens 434
+source tokens: bpy 200 forge 29
+rev=61f56d93b9fa711d 20 objects 3120 tris 2 mats response tokens 22
+rev=61f56d93b9fa711d min=[-2.0, -0.4, -0.099999994] max=[2.0, 17.5, 0.099999994] size=[4.0, 17.9, 0.19999999]
+20 objects 3120 tris 2 mats flagged=0 over_budget=0
+empty protocol ping          n=200 median=0.0119 ms p95=0.0438 ms
+20 objects stats             n=200 median=0.0259 ms p95=0.0632 ms
+20 planks rebuild            n=200 median=0.0620 ms p95=0.1076 ms
+one edit + commit            n=200 median=0.0599 ms p95=0.1123 ms
+two edits batched            n=200 median=0.0736 ms p95=0.1262 ms
+two edits separately         n=200 median=0.1594 ms p95=0.2477 ms
+radio rebuild                n= 30 median=9.6680 ms p95=10.0589 ms
+rev=2734b66a4e7dfa31 126 objects 22056 tris 12 mats flagged=0 over_budget=0
+radio one edit + commit      n=200 median=0.0839 ms p95=0.1421 ms
+radio check                  n= 50 median=2.1062 ms p95=2.1903 ms
+radio image 640x512          n= 20 median=62.8626 ms p95=65.1094 ms

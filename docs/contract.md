@@ -1,0 +1,235 @@
+# Forge 0.2.0 · AI modeling API
+
+This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
+
+## Start here
+
+Forge builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `forge` MCP call per coherent edit. The server owns one .forge document and remembers its contents. Ask for `stats` first on an unfamiliar scene. Keep the returned `rev` for the next write.
+
+```json
+{"code":"mat clay C45A33 .1 .34;box tile 1 .65 .08 .02 :clay;array tile 4 1.06 0 0;require 800","preview":[32,25]}
+```
+
+On an empty document this creates four rounded tiles, 624 triangles. It fails as a unit if the budget or a structural check fails. A reply starts with `rev=`. Supply just the value after the equals sign in `rev`. The following edit keeps the other tiles intact.
+
+```json
+{"code":"reshape tile.2 box 1 .65 .14 .02;move tile.2 0 0 .03;inspect tile.2;check"}
+```
+
+- Statements run left to right. Separate by semicolon or newline. `//` comments out the rest of a line. Whitespace separates arguments. Omit punctuation around argument lists. Names are case-sensitive.
+- Create with `shape id dimensions... @x,y,z ^rx,ry,rz :material`. Suffixes are optional. Use XYZ degrees and full lengths, except for radii. `copy src dst` shares mesh data. `move` adds world distance. `at`, `rotate` and `scale` set absolute values. `array` and `radial` include the source as instance zero and append `.1`, `.2`, etc.
+- Use `help` for signatures, `help lathe` for one, `list` for names, `bounds` for size, `materials` for the palette. Use `source 0` alone for the first 24 commands. Never send raw vertices through the model when a profile will do.
+- For game assets use `help game`, `help optimize`, `help atlas` or `help motion` to fetch a small workflow. S means an exact object ID, trailing-star prefix or `*`. Finalize geometry before unwrapping and skinning. Keep a high-detail source. The `character` command simplifies explicitly. The `studio` command preserves detail by partitioning meshes over 20,000 triangles.
+- End with `check` to report defects or `require 50000` to reject defects and excess triangles. Review the silhouette with `"preview":[0,0]` and a three-quarter view. Use `export asset.glb` by itself. For Roblox call `studio_check` for the **per-mesh** plan and `studio Delivery` alone to write it. Use a fresh output name.
+- A tool error leaves the document unchanged. Fix the numbered command, then retry the complete failed batch. A stale revision means someone else edited the file. Reinspect before retrying. Never clear a user's scene merely to run an example.
+- The desktop is a live viewer. `./forge run work.forge 'box base 1 1 .1;check'` uses the identical language. `./forge view work.forge` shows the result. Headless operation requires no display or running Blender.
+
+### All verbs at a glance
+
+Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
+
+```text
+box id x y z [bevel=0 [segments=3]]
+cylinder id radius depth [sides=32]
+cone id bottom_radius top_radius depth [sides=32]
+sphere id radius [sides=32 [rings=16]]
+torus id major_radius minor_radius [sides=48 [tube_sides=12]]
+extrude id depth x,y x,y x,y ...
+lathe id sides radius,z radius,z ... (ascending z)
+tube id radius sides x,y,z x,y,z ...
+loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, convex rings)
+subdivide id [levels=1 [crease=180]]
+catmull id [levels=1 [crease=180]]
+decimate id target [polish=1]
+character id [target=20000 [polish=1]]
+joint id parent|- x y z (first root at 0 0 0)
+bind id|prefix* joint
+skin id|prefix* radius [joint...]
+unbind id|prefix*
+clip name seconds [loop|once]
+key clip joint second rx ry rz [dx dy dz]
+track clip joint t,rx,ry,rz[,dx,dy,dz] ...
+unkey clip joint second
+pack name clip...
+rig [joint]
+clips
+packs
+keys clip [joint]
+append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
+mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
+at|move|rotate|scale id x y z (absolute except move)
+paint id mat
+uv id u v [du dv] (relative)
+shade id angle_degrees (0 flat)
+reshape id shape args...
+copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
+mirror src dst x|y|z
+array src total dx dy dz (incl src, copies src.1, src.2, ...)
+radial src total [arc=360] (world Z, incl src)
+boolean target union|difference|intersect tool (consumes tool)
+delete id
+list [prefix] [offset]
+inspect id
+bounds [id|prefix*]
+materials [name]
+origin id x y z (world pivot, bake local offset)
+require [triangle_budget] (abort if check flags issues)
+check [triangle_budget]
+stats
+help [command] (also preview/run/view/mcp/game/motion/atlas/optimize)
+unwrap S [size=1024 [padding=4]]
+paintmap S texture.png [padding=4]
+uvflip id u|v|both [island index...]
+play clip
+pose clip second
+rest
+studio_check [limit=20000]
+Session commands (alone)
+source [offset]
+export name.glb [clip|@pack]
+studio folder [limit=20000 [clip|@pack]]
+uvkit S folder [size=1024 [padding=4]]
+frames clip folder [fps=24 [width height [az el]]]
+undo (rev required)
+clear (rev required)
+Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.
+```
+
+## Exact wire and file contract
+
+### MCP
+
+Launch `forge mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or script interpreter. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"forge","arguments":{"code":"stats;list"}}}
+```
+
+| Argument | Type and effect |
+|---|---|
+| `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
+| `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
+| `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
+| `preview` | Optional two-number array [azimuth, elevation] in degrees. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles cancel the batch. |
+
+Success returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Keep a frame below 1 MiB. Oversized frames terminate this server. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
+
+### CLI
+
+Run from the application directory. The release executable is `target/release/forge`. The local wrapper `./forge` builds it on first use if absent. Use `cargo build --release --locked` after source changes.
+
+| Command | Meaning |
+|---|---|
+| `./forge` | The wrapper opens the project's studio.forge in a viewport. The raw binary with no arguments follows studio.forge in the current directory. |
+| `./forge view [SCENE.forge]` | Watch a document, default studio.forge in the working directory. |
+| `./forge mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
+| `./forge run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
+| `./forge render IN.forge NEW.png [width height [azimuth elevation]]` | Output a new file. Defaults 1280 × 960, 32°, 25°. |
+| `./forge export IN.forge NEW.glb [clip\|@pack]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
+| `./forge studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. |
+| `./forge uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
+| `./forge frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. |
+| `./forge help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
+
+### Language and state
+
+Commands use lowercase verbs. Names use 1–64 ASCII letters, digits, underscore, dot or hyphen. Separate namespaces for materials and objects. New objects require unused IDs. There is no hidden selection or cursor. Mesh transforms are independent. Joints have explicit parents. Identifiers and numeric tuples have no spaces. Numbers parse as finite f32 with magnitude ≤1,000,000 unless a narrower range is given. Decimal and exponent notation work. Integer counts use unsigned base 10. Optional arguments always trail required ones. Brackets indicate syntax only.
+
+A geometry command creates a sealed local mesh with position, normal, UV and triangle indices. The scene stores an independent translation, rotation, scale and material name per object. The default matrix is identity. A point maps to world space as `T · Rz · Ry · Rx · S · p` using column vectors. Positive rotations follow the right-hand rule. All rotations use degrees. Scale precedes rotation. Scale and rotation act about the local origin. Positions are limited to ±1,000,000 per axis. Rounding becomes visible far from the origin. Use realistic dimensions near zero.
+
+Scene limit is 4,096 objects, 2,000,000 displayed triangles including copies, 256 materials including default and 96 MiB of unique decoded RGB across named materials. Input documents hold at most 1 MiB and 32,768 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. A changed mesh detaches from its siblings. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
+
+The document is the authority. Cooperative writers use a sibling `.forge.lock` advisory lock, compare source again before commit and sync the staged file before renaming it. A busy writer returns a retryable error. Ordinary text editors can race this protocol. Use one writer when possible. The revision is a noncryptographic FNV-1a fingerprint of the source bytes. It is neither an authorization token nor a version counter. Reverting text can restore an older revision. Keep external images immutable and version filenames because the revision excludes their contents. Changing an image in place requires reloading the session and refreshing the viewer. Use a trusted working directory, especially for imported programs and textures.
+
+## Edits
+
+In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`. `*` alone means all objects. Empty matches fail. Matching is literal, case-sensitive and sorted by ID. Every other object argument requires one exact name.
+
+| Syntax | Operation and constraints |
+|---|---|
+| `at S x y z` | Set each world origin to the same point. A prefix here collapses spacing. Use move to preserve spacing. |
+| `move S dx dy dz` | Add a world-space displacement, regardless of rotation or scale. |
+| `rotate S x y z` | Replace each local XYZ orientation about its own origin. To orbit copies around world Z, use radial. |
+| `scale S x y z` | Replace local multipliers. Each magnitude must be 0.00001–1,000,000. Negative entries reflect axes. Nonuniform scaling also stretches bevels. |
+| `origin id x y z` | Relocate the pivot to world coordinates without moving visible vertices. Bakes the inverse-transformed offset into local positions. Each result coordinate must stay within ±1,000,000. UVs and normals stay fixed. A later reshape builds around this new origin. |
+| `reshape id shape args...` | Replace one mesh using the generator's arguments after its ID. Preserve object name, transform and material. Discard old UV edits, shading edits, pivot offsets inside the mesh and boolean cuts. No suffixes. |
+| `copy src dst [@x,y,z] [^rx,ry,rz] [:mat]` | Snapshot the source. Share geometry until changed. Optional suffixes replace individual fields. Scale always carries over. |
+| `mirror src dst axis` | Reflect the entire posed object across the world plane perpendicular to x, y or z through zero. Keep the source. Implemented with a reflected translation, conjugated rotation and one negative scale factor. |
+| `array src total dx dy dz` | Create total−1 copies in world space at source + i × step for i=1…total−1. Names are src.1, src.2, etc. Total 2–4,096. Duplicate names or exceeded limits roll back the batch. |
+| `radial src total [arc=360]` | Same naming and count. Rotate position and orientation about world Z by i × arc / total degrees. Upper endpoint excluded. Negative arcs reverse direction. Offset the source from the axis first. |
+| `boolean target mode tool` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Consume tool on success. Target retains transform, name and material. See details below. |
+| `delete S` | Remove matched objects. Materials remain defined. No cascading deletes. |
+
+### Boolean behavior
+
+The pure Rust boolmesh backend receives world-space triangles, merges coincident positions, corrects reflected winding and computes in double precision from f32 inputs. Limit 20,000 input triangles per operand. Empty, invalid or failed solids cause a tool error. Nearly coincident faces, self-intersection, very thin features and tangent contact can fail. Extend a through-cutter beyond both faces. Duplicate the cutter first if it is needed again. Output is triangulated back in target-local coordinates. It receives flat normals and dominant-axis planar UVs, one repeat per local unit. Old UV seams and custom normals do not survive. Reapply `shade` and `uv` as needed. Check the cut visually.
+
+```text
+box plate 2 1 .2 .025
+cylinder hole .18 .4 48 @.48,0,0
+mirror hole other x
+boolean plate difference hole
+boolean plate difference other
+shade plate 35
+require 2000
+```
+
+### Materials, normals and UVs
+
+| Syntax | Semantics |
+|---|---|
+| `mat name RRGGBB [metallic=0 [roughness=.48 [texture]]]` | Define or replace a named opaque material. Optional leading # on six sRGB hex digits. Convert channels to linear RGB. Both factors are 0–1. Omitted texture removes any old one. Built-in `default` starts at linear RGB (.65,.65,.65), metal 0, roughness .48. |
+| `paint S name` | Assign an existing material to each whole object. Split parts for multiple finishes. |
+| `uv id u v [du dv]` | Set each existing UV to (oldU × u + du, oldV × v + dv). Both offsets default to zero. Repeated operations compound. Negative multipliers flip. Zero collapses a dimension. Results must stay within ±100,000,000. |
+| `shade id degrees` | Rebuild split normals from local geometry. Zero makes flat faces. Up to 180 blends incident triangles at exactly coincident points whose normal is within the threshold of the current face. Corner angles weight the sum. Maximum 1,024 incident corners. Preserves UVs and triangle count. |
+
+Texture is `oak`, `linen`, `checker`, `brushed` or a sibling PNG basename. Procedural patterns are deterministic 512 × 512 grayscale color multipliers. Oak has lengthwise grain, linen has a woven pattern, checker has 8 × 8 squares and brushed has fine striations. Patterns do not create displacement or normal maps. PNG input must be a regular, nonsymlink file up to 64 MiB with each side ≤4,096. Use opaque 8-bit RGB, opaque RGBA or grayscale. Palette inputs expand before checking. Animated PNGs are unsupported. Basenames use the ID character set, ≤128 bytes, may not start with a dot and must end with lowercase .png. Sampling repeats. Use white `FFFFFF` to preserve image albedo. Color tint multiplies decoded texture in linear light. Preview lighting is approximate.
+
+## Queries and quality gates
+
+Queries see all preceding edits in a batch. They are silent on replay of a saved session log. Multiple answers appear in order, one per line. A query before a later edit describes the intermediate state. The revision always refers to the final committed text.
+
+| Syntax | Response |
+|---|---|
+| `stats` | Object, triangle and material counts, including unused materials. Also the default reply for edit-only batches. |
+| `list [prefix [offset=0]]` | Up to 32 lexicographically sorted IDs starting with prefix. Use `list * 32` for page two. Ellipsis means more. Empty pages say (empty). |
+| `inspect id` | Name, material, triangle count, world origin, XYZ Euler decomposition, scale and exact sampled world bounds. Equivalent Euler triples can differ around singularities. |
+| `bounds [id or prefix*]` | World axis-aligned minimum, maximum and size over transformed mesh vertices. Defaults to all. An empty selection fails. |
+| `materials [name]` | All material names or one linear color, metallic, roughness and texture dimensions. Use source for the image name. |
+| `check [budget=2000000]` | Stats plus flagged object count, number of triangles over budget and the first eight offending objects. Reports only. |
+| `require [budget=2000000]` | Same checks, but a flag or excess triangles rejects the entire batch. Put it last. |
+| `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, game, optimize, motion and atlas. |
+
+`edges` counts local undirected edges without exactly one directed edge each way after welding exact matching positions, including signed zero. `degenerate` counts zero-area local triangles. `uv0` counts zero-area UV triangles. Validation caches shared meshes within one query. These checks do not certify physical fit, self-intersections, UV overlap, texel density, flipped whole shells, outward orientation, surface finish or manufacturing readiness. The camera fits every scene. Use bounds to verify scale.
+
+## Standalone session operations
+
+Pass exactly one of these as the entire code string. For file and folder outputs omit preview and replace. No trailing semicolon, extra comment or batch. The same document stays open after completion.
+
+| Syntax | Effect |
+|---|---|
+| `source [offset=0]` | Return up to 24 noncomment source statements, at most 32 KiB. Ellipsis means more. Offset is a zero-based statement index. |
+| `studio folder [limit [clip\|@pack]]` | Write a Studio bundle. Default 20,000 triangles per mesh. |
+| `uvkit S folder [size [padding]]` | Write a UV kit using the current UVs. Defaults 1,024 pixels, 4 pixels of padding. |
+| `frames clip folder [fps [width height [az el]]]` | Write a PNG sequence. Defaults 24 fps, 640 × 640, 32°, 18°. |
+| `export new.glb [clip\|@pack]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
+| `undo` | Requires current rev. Remove the last server-appended batch and replay the prefix. No redo. A hand-written source with no marker has nothing to undo. |
+| `clear` | Requires current rev. Permanently empty the document, including its undo history. Default material returns. |
+
+A successful replace starts fresh history. Undoing that first replacement empties the scene. It does not recover the pre-replace file. Use separate documents or version control for long-lived revisions.
+
+## Mapping Blender knowledge
+
+| Blender habit | Forge equivalent or boundary |
+|---|---|
+| Set Dimensions, apply scale, bevel | Give box the finished dimensions and radius at creation. Keep scale at one for a circular bevel. |
+| Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect convex sections with loft. There is no arbitrary edit-mode selection. |
+| Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
+| Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
+| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. The local shader supports base color, scalar metallic and scalar roughness. |
+| Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. Forge keeps triangles. |
+| UV unwrap, layout export and image texture | `unwrap`, `uvkit`, `paintmap`. Review with a preview before exporting. |
+| Armature, weight groups, actions, keyframes | `joint`, `bind` or `skin`, `clip`, `key` or `track`, `pack`, `play`. |
+| Sculpt, hand-retopologize, use IK constraints, bake high-to-low normals or build shader graphs | Export the GLB and finish the evaluated geometry in Blender. Save the original Forge program for future parameter edits. |
+
+The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer. No model training or external AI service is bundled with Forge.

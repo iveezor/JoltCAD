@@ -1,0 +1,55 @@
+{
+  "files": [
+    "Model.glb"
+  ],
+  "generator": "Forge",
+  "maxTriangles": 20000,
+  "mergeMeshes": false,
+  "parts": [
+    {
+      "baseColorLinear": [
+        0.8631572723388672,
+        0.30946895480155945,
+        0.11697067320346832
+      ],
+      "metallic": 0.1599999964237213,
+      "node": "loop_Part001",
+      "roughness": 0.41999998688697815,
+      "source": "loop",
+      "texture": "Texture001.png",
+      "triangles": 19584,
+      "vertices": 11375
+    },
+    {
+      "baseColorLinear": [
+        0.8631572723388672,
+        0.30946895480155945,
+        0.11697067320346832
+      ],
+      "metallic": 0.1599999964237213,
+      "node": "loop_Part002",
+      "roughness": 0.41999998688697815,
+      "source": "loop",
+      "texture": "Texture001.png",
+      "triangles": 9984,
+      "vertices": 8275
+    },
+    {
+      "baseColorLinear": [
+        0.8631572723388672,
+        0.30946895480155945,
+        0.11697067320346832
+      ],
+      "metallic": 0.1599999964237213,
+      "node": "loop_Part003",
+      "roughness": 0.41999998688697815,
+      "source": "loop",
+      "texture": "Texture001.png",
+      "triangles": 13440,
+      "vertices": 8287
+    }
+  ],
+  "sourceTriangles": 36864,
+  "trianglesIncludingCuts": 43008,
+  "unit": "meter"
+}

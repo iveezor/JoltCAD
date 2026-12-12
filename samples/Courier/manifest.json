@@ -1,0 +1,1275 @@
+{
+  "files": [
+    "01_idle.glb",
+    "02_wave.glb",
+    "03_walk.glb"
+  ],
+  "generator": "Forge",
+  "maxTriangles": 20000,
+  "mergeMeshes": false,
+  "parts": [
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "al.cuff",
+      "roughness": 0.28999999165534973,
+      "source": "al.cuff",
+      "texture": null,
+      "triangles": 92,
+      "vertices": 98
+    },
+    {
+      "baseColorLinear": [
+        0.022173883393406868,
+        0.039546236395835876,
+        0.05612849444150925
+      ],
+      "metallic": 0.11999999731779099,
+      "node": "al.elbow",
+      "roughness": 0.6399999856948853,
+      "source": "al.elbow",
+      "texture": null,
+      "triangles": 324,
+      "vertices": 207
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "al.hub",
+      "roughness": 0.28999999165534973,
+      "source": "al.hub",
+      "texture": "Texture001.png",
+      "triangles": 76,
+      "vertices": 82
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "al.mitt",
+      "roughness": 0.33000001311302185,
+      "source": "al.mitt",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "al.sleeve",
+      "roughness": 0.28999999165534973,
+      "source": "al.sleeve",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "al.thumb",
+      "roughness": 0.33000001311302185,
+      "source": "al.thumb",
+      "texture": null,
+      "triangles": 324,
+      "vertices": 207
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "am.cuff",
+      "roughness": 0.28999999165534973,
+      "source": "am.cuff",
+      "texture": null,
+      "triangles": 92,
+      "vertices": 98
+    },
+    {
+      "baseColorLinear": [
+        0.022173883393406868,
+        0.039546236395835876,
+        0.05612849444150925
+      ],
+      "metallic": 0.11999999731779099,
+      "node": "am.elbow",
+      "roughness": 0.6399999856948853,
+      "source": "am.elbow",
+      "texture": null,
+      "triangles": 324,
+      "vertices": 207
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "am.hub",
+      "roughness": 0.28999999165534973,
+      "source": "am.hub",
+      "texture": "Texture001.png",
+      "triangles": 76,
+      "vertices": 82
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "am.mitt",
+      "roughness": 0.33000001311302185,
+      "source": "am.mitt",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "am.sleeve",
+      "roughness": 0.28999999165534973,
+      "source": "am.sleeve",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "am.thumb",
+      "roughness": 0.33000001311302185,
+      "source": "am.thumb",
+      "texture": null,
+      "triangles": 324,
+      "vertices": 207
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "au.cap",
+      "roughness": 0.33000001311302185,
+      "source": "au.cap",
+      "texture": null,
+      "triangles": 332,
+      "vertices": 336
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "au.piston",
+      "roughness": 0.28999999165534973,
+      "source": "au.piston",
+      "texture": "Texture001.png",
+      "triangles": 60,
+      "vertices": 66
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "au.socket",
+      "roughness": 0.3400000035762787,
+      "source": "au.socket",
+      "texture": null,
+      "triangles": 324,
+      "vertices": 207
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "av.cap",
+      "roughness": 0.33000001311302185,
+      "source": "av.cap",
+      "texture": null,
+      "triangles": 332,
+      "vertices": 336
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "av.piston",
+      "roughness": 0.28999999165534973,
+      "source": "av.piston",
+      "texture": "Texture001.png",
+      "triangles": 60,
+      "vertices": 66
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "av.socket",
+      "roughness": 0.3400000035762787,
+      "source": "av.socket",
+      "texture": null,
+      "triangles": 324,
+      "vertices": 207
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "b.badge",
+      "roughness": 0.33000001311302185,
+      "source": "b.badge",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "b.coat",
+      "roughness": 0.28999999165534973,
+      "source": "b.coat",
+      "texture": null,
+      "triangles": 572,
+      "vertices": 504
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "b.collar",
+      "roughness": 0.3400000035762787,
+      "source": "b.collar",
+      "texture": null,
+      "triangles": 124,
+      "vertices": 130
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "b.fold",
+      "roughness": 0.28999999165534973,
+      "source": "b.fold",
+      "texture": null,
+      "triangles": 44,
+      "vertices": 43
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "b.latch",
+      "roughness": 0.28999999165534973,
+      "source": "b.latch",
+      "texture": "Texture001.png",
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "b.line",
+      "roughness": 0.28999999165534973,
+      "source": "b.line",
+      "texture": "Texture001.png",
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "b.pack",
+      "roughness": 0.3400000035762787,
+      "source": "b.pack",
+      "texture": null,
+      "triangles": 236,
+      "vertices": 264
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "b.packFlap",
+      "roughness": 0.28999999165534973,
+      "source": "b.packFlap",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "b.plate",
+      "roughness": 0.28999999165534973,
+      "source": "b.plate",
+      "texture": null,
+      "triangles": 444,
+      "vertices": 416
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "b.reveal",
+      "roughness": 0.3400000035762787,
+      "source": "b.reveal",
+      "texture": null,
+      "triangles": 444,
+      "vertices": 416
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "b.rivet",
+      "roughness": 0.28999999165534973,
+      "source": "b.rivet",
+      "texture": "Texture001.png",
+      "triangles": 44,
+      "vertices": 50
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "b.rivet2",
+      "roughness": 0.28999999165534973,
+      "source": "b.rivet2",
+      "texture": "Texture001.png",
+      "triangles": 44,
+      "vertices": 50
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "b.trim",
+      "roughness": 0.28999999165534973,
+      "source": "b.trim",
+      "texture": "Texture001.png",
+      "triangles": 512,
+      "vertices": 297
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "h.aerial",
+      "roughness": 0.28999999165534973,
+      "source": "h.aerial",
+      "texture": "Texture001.png",
+      "triangles": 164,
+      "vertices": 118
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "h.anchor",
+      "roughness": 0.3400000035762787,
+      "source": "h.anchor",
+      "texture": null,
+      "triangles": 140,
+      "vertices": 148
+    },
+    {
+      "baseColorLinear": [
+        0.8148466944694519,
+        0.05951124057173729,
+        0.03310476243495941
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "h.beacon",
+      "roughness": 0.25,
+      "source": "h.beacon",
+      "texture": null,
+      "triangles": 484,
+      "vertices": 297
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "h.beam",
+      "roughness": 0.33000001311302185,
+      "source": "h.beam",
+      "texture": null,
+      "triangles": 384,
+      "vertices": 225
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "h.blush",
+      "roughness": 0.28999999165534973,
+      "source": "h.blush",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "h.blush2",
+      "roughness": 0.28999999165534973,
+      "source": "h.blush2",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "h.brow",
+      "roughness": 0.28999999165534973,
+      "source": "h.brow",
+      "texture": "Texture001.png",
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "h.case",
+      "roughness": 0.33000001311302185,
+      "source": "h.case",
+      "texture": null,
+      "triangles": 876,
+      "vertices": 704
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "h.coil",
+      "roughness": 0.28999999165534973,
+      "source": "h.coil",
+      "texture": "Texture001.png",
+      "triangles": 240,
+      "vertices": 147
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "h.coil.1",
+      "roughness": 0.28999999165534973,
+      "source": "h.coil.1",
+      "texture": "Texture001.png",
+      "triangles": 240,
+      "vertices": 147
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "h.coil.2",
+      "roughness": 0.28999999165534973,
+      "source": "h.coil.2",
+      "texture": "Texture001.png",
+      "triangles": 240,
+      "vertices": 147
+    },
+    {
+      "baseColorLinear": [
+        0.304987370967865,
+        1.0,
+        0.7379105687141418
+      ],
+      "metallic": 0.0,
+      "node": "h.corner",
+      "roughness": 0.23000000417232513,
+      "source": "h.corner",
+      "texture": null,
+      "triangles": 100,
+      "vertices": 75
+    },
+    {
+      "baseColorLinear": [
+        0.304987370967865,
+        1.0,
+        0.7379105687141418
+      ],
+      "metallic": 0.0,
+      "node": "h.corner2",
+      "roughness": 0.23000000417232513,
+      "source": "h.corner2",
+      "texture": null,
+      "triangles": 100,
+      "vertices": 75
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "h.dash",
+      "roughness": 0.3400000035762787,
+      "source": "h.dash",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "h.dash2",
+      "roughness": 0.3400000035762787,
+      "source": "h.dash2",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "h.disc",
+      "roughness": 0.28999999165534973,
+      "source": "h.disc",
+      "texture": null,
+      "triangles": 124,
+      "vertices": 130
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "h.disc2",
+      "roughness": 0.28999999165534973,
+      "source": "h.disc2",
+      "texture": null,
+      "triangles": 124,
+      "vertices": 130
+    },
+    {
+      "baseColorLinear": [
+        0.304987370967865,
+        1.0,
+        0.7379105687141418
+      ],
+      "metallic": 0.0,
+      "node": "h.eye",
+      "roughness": 0.23000000417232513,
+      "source": "h.eye",
+      "texture": null,
+      "triangles": 332,
+      "vertices": 336
+    },
+    {
+      "baseColorLinear": [
+        0.304987370967865,
+        1.0,
+        0.7379105687141418
+      ],
+      "metallic": 0.0,
+      "node": "h.eye2",
+      "roughness": 0.23000000417232513,
+      "source": "h.eye2",
+      "texture": null,
+      "triangles": 332,
+      "vertices": 336
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "h.gasket",
+      "roughness": 0.3400000035762787,
+      "source": "h.gasket",
+      "texture": null,
+      "triangles": 716,
+      "vertices": 600
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.9130986928939819,
+        0.6795425415039062
+      ],
+      "metallic": 0.0,
+      "node": "h.glint",
+      "roughness": 0.3400000035762787,
+      "source": "h.glint",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.9130986928939819,
+        0.6795425415039062
+      ],
+      "metallic": 0.0,
+      "node": "h.glint2",
+      "roughness": 0.3400000035762787,
+      "source": "h.glint2",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "h.pad",
+      "roughness": 0.3400000035762787,
+      "source": "h.pad",
+      "texture": null,
+      "triangles": 124,
+      "vertices": 130
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "h.pad2",
+      "roughness": 0.3400000035762787,
+      "source": "h.pad2",
+      "texture": null,
+      "triangles": 124,
+      "vertices": 130
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "h.panel",
+      "roughness": 0.3400000035762787,
+      "source": "h.panel",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "h.ring",
+      "roughness": 0.33000001311302185,
+      "source": "h.ring",
+      "texture": null,
+      "triangles": 108,
+      "vertices": 114
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "h.ring2",
+      "roughness": 0.33000001311302185,
+      "source": "h.ring2",
+      "texture": null,
+      "triangles": 108,
+      "vertices": 114
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "h.roll",
+      "roughness": 0.28999999165534973,
+      "source": "h.roll",
+      "texture": "Texture001.png",
+      "triangles": 576,
+      "vertices": 333
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "h.roll2",
+      "roughness": 0.28999999165534973,
+      "source": "h.roll2",
+      "texture": "Texture001.png",
+      "triangles": 576,
+      "vertices": 333
+    },
+    {
+      "baseColorLinear": [
+        0.005181516986340284,
+        0.016807375475764275,
+        0.0284260381013155
+      ],
+      "metallic": 0.23000000417232513,
+      "node": "h.screen",
+      "roughness": 0.1899999976158142,
+      "source": "h.screen",
+      "texture": null,
+      "triangles": 716,
+      "vertices": 600
+    },
+    {
+      "baseColorLinear": [
+        0.304987370967865,
+        1.0,
+        0.7379105687141418
+      ],
+      "metallic": 0.0,
+      "node": "h.smile",
+      "roughness": 0.23000000417232513,
+      "source": "h.smile",
+      "texture": null,
+      "triangles": 76,
+      "vertices": 61
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "h.vent",
+      "roughness": 0.28999999165534973,
+      "source": "h.vent",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "h.vent.1",
+      "roughness": 0.28999999165534973,
+      "source": "h.vent.1",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "h.vent.2",
+      "roughness": 0.28999999165534973,
+      "source": "h.vent.2",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "h.vent.3",
+      "roughness": 0.28999999165534973,
+      "source": "h.vent.3",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "h.vent.4",
+      "roughness": 0.28999999165534973,
+      "source": "h.vent.4",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "h.vent.5",
+      "roughness": 0.28999999165534973,
+      "source": "h.vent.5",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "h.vent.6",
+      "roughness": 0.28999999165534973,
+      "source": "h.vent.6",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "h.vent.7",
+      "roughness": 0.28999999165534973,
+      "source": "h.vent.7",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.022173883393406868,
+        0.039546236395835876,
+        0.05612849444150925
+      ],
+      "metallic": 0.11999999731779099,
+      "node": "ll.knee",
+      "roughness": 0.6399999856948853,
+      "source": "ll.knee",
+      "texture": null,
+      "triangles": 440,
+      "vertices": 271
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "ll.kneecap",
+      "roughness": 0.28999999165534973,
+      "source": "ll.kneecap",
+      "texture": "Texture001.png",
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "ll.shin",
+      "roughness": 0.3400000035762787,
+      "source": "ll.shin",
+      "texture": null,
+      "triangles": 68,
+      "vertices": 74
+    },
+    {
+      "baseColorLinear": [
+        0.022173883393406868,
+        0.039546236395835876,
+        0.05612849444150925
+      ],
+      "metallic": 0.11999999731779099,
+      "node": "lm.knee",
+      "roughness": 0.6399999856948853,
+      "source": "lm.knee",
+      "texture": null,
+      "triangles": 440,
+      "vertices": 271
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "lm.kneecap",
+      "roughness": 0.28999999165534973,
+      "source": "lm.kneecap",
+      "texture": "Texture001.png",
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "lm.shin",
+      "roughness": 0.3400000035762787,
+      "source": "lm.shin",
+      "texture": null,
+      "triangles": 68,
+      "vertices": 74
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "lr.boot",
+      "roughness": 0.28999999165534973,
+      "source": "lr.boot",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "lr.sock",
+      "roughness": 0.28999999165534973,
+      "source": "lr.sock",
+      "texture": null,
+      "triangles": 76,
+      "vertices": 82
+    },
+    {
+      "baseColorLinear": [
+        0.022173883393406868,
+        0.039546236395835876,
+        0.05612849444150925
+      ],
+      "metallic": 0.11999999731779099,
+      "node": "lr.sole",
+      "roughness": 0.6399999856948853,
+      "source": "lr.sole",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "lr.toe",
+      "roughness": 0.33000001311302185,
+      "source": "lr.toe",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.9911022186279297,
+        0.16513222455978394,
+        0.05286065489053726
+      ],
+      "metallic": 0.18000000715255737,
+      "node": "ls.boot",
+      "roughness": 0.28999999165534973,
+      "source": "ls.boot",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.01850021816790104,
+        0.18782076239585876,
+        0.2015562355518341
+      ],
+      "metallic": 0.2800000011920929,
+      "node": "ls.sock",
+      "roughness": 0.28999999165534973,
+      "source": "ls.sock",
+      "texture": null,
+      "triangles": 76,
+      "vertices": 82
+    },
+    {
+      "baseColorLinear": [
+        0.022173883393406868,
+        0.039546236395835876,
+        0.05612849444150925
+      ],
+      "metallic": 0.11999999731779099,
+      "node": "ls.sole",
+      "roughness": 0.6399999856948853,
+      "source": "ls.sole",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "ls.toe",
+      "roughness": 0.33000001311302185,
+      "source": "ls.toe",
+      "texture": null,
+      "triangles": 156,
+      "vertices": 200
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "lu.axle",
+      "roughness": 0.3400000035762787,
+      "source": "lu.axle",
+      "texture": null,
+      "triangles": 68,
+      "vertices": 74
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "lu.cover",
+      "roughness": 0.33000001311302185,
+      "source": "lu.cover",
+      "texture": null,
+      "triangles": 76,
+      "vertices": 82
+    },
+    {
+      "baseColorLinear": [
+        0.009134056977927685,
+        0.045186202973127365,
+        0.05951124057173729
+      ],
+      "metallic": 0.46000000834465027,
+      "node": "lv.axle",
+      "roughness": 0.3400000035762787,
+      "source": "lv.axle",
+      "texture": null,
+      "triangles": 68,
+      "vertices": 74
+    },
+    {
+      "baseColorLinear": [
+        1.0,
+        0.7379105687141418,
+        0.39675530791282654
+      ],
+      "metallic": 0.07999999821186066,
+      "node": "lv.cover",
+      "roughness": 0.33000001311302185,
+      "source": "lv.cover",
+      "texture": null,
+      "triangles": 76,
+      "vertices": 82
+    },
+    {
+      "baseColorLinear": [
+        0.9386858940124512,
+        0.479320228099823,
+        0.10461649298667908
+      ],
+      "metallic": 0.699999988079071,
+      "node": "p.belt",
+      "roughness": 0.28999999165534973,
+      "source": "p.belt",
+      "texture": "Texture001.png",
+      "triangles": 512,
+      "vertices": 297
+    },
+    {
+      "baseColorLinear": [
+        0.022173883393406868,
+        0.039546236395835876,
+        0.05612849444150925
+      ],
+      "metallic": 0.11999999731779099,
+      "node": "p.waist",
+      "roughness": 0.6399999856948853,
+      "source": "p.waist",
+      "texture": null,
+      "triangles": 268,
+      "vertices": 278
+    }
+  ],
+  "sourceTriangles": 19760,
+  "trianglesIncludingCuts": 19760,
+  "unit": "meter"
+}

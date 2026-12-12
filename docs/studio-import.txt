@@ -1,0 +1,15 @@
+Forge → Roblox Studio
+
+Choose File > Import and select the GLB. Set Scale Unit to Meters.
+Leave Merge Meshes OFF. Keep all children and imported pivots enabled.
+Use the general model workflow, not automatic avatar conversion.
+For local review disable Upload to Roblox. Review warnings, then import.
+Studio creates one Model with multiple aligned MeshParts. Move it by the Model pivot.
+For static scenery keep parts anchored. Optional WeldStatic.luau joins a selected
+static Model for movement. It is unnecessary for grouped scenery or a skinned rig.
+When several GLBs are present, each is the same asset with one separate clip.
+Use one character in your place and import the other animations onto that rig.
+Do not stack duplicate characters. Verify textures and rig playback before publishing.
+The companion manifest reports geometry including the internal faces sealing the cuts.
+Images are embedded in the GLB. TextureNNN.png files are backup copies for
+manual material repair. See manifest.json for the mesh mapping and linear tint.

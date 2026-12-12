@@ -1,0 +1,286 @@
+use crate::{Draw, Material, Mesh, Texture};
+use glam::{Vec2, Vec3};
+use std::{collections::HashMap, path::Path, sync::Arc};
+
+type Res<T> = Result<T, String>;
+
+fn linear(c: u8) -> f32 {
+    let x = c as f32 / 255.;
+    if x <= 0.04045 {
+        x / 12.92
+    } else {
+        ((x + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
+    let [hex, rest @ ..] = args else {
+        return Err("mat name RRGGBB [metallic roughness texture]".into());
+    };
+    let hex = hex.strip_prefix('#').unwrap_or(hex);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) || rest.len() > 3 {
+        return Err("mat name RRGGBB [metallic roughness texture]".into());
+    }
+    let color = [0, 2, 4].map(|i| linear(u8::from_str_radix(&hex[i..i + 2], 16).unwrap()));
+    let scalar = |i: usize, default: f32| -> Res<f32> {
+        let Some(v) = rest.get(i) else {
+            return Ok(default);
+        };
+        v.parse()
+            .ok()
+            .filter(|v| (0.0..=1.0).contains(v))
+            .ok_or("expected 0..1".into())
+    };
+    let metallic = scalar(0, 0.)?;
+    let roughness = scalar(1, 0.48)?;
+    let texture = match rest.get(2) {
+        None => None,
+        Some(&name) => Some(Arc::new(match name {
+            "oak" | "linen" | "checker" | "brushed" => pattern(name),
+            _ => read_texture(dir, name)?,
+        })),
+    };
+    Ok(Material {
+        color,
+        metallic,
+        roughness,
+        texture,
+    })
+}
+
+pub(crate) fn read_texture(dir: &Path, name: &str) -> Res<Texture> {
+    if !name.ends_with(".png")
+        || name.starts_with('.')
+        || name.len() > 128
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    {
+        return Err(
+            "texture must be oak, linen, checker, brushed or a sibling filename.png".into(),
+        );
+    }
+    let path = dir.join(name);
+    let meta = path
+        .symlink_metadata()
+        .map_err(|e| format!("{name}: {e}"))?;
+    if !meta.is_file() || meta.len() > 64 << 20 {
+        return Err("expected regular PNG <=64 MiB".into());
+    }
+    let mut d = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(path).map_err(|e| e.to_string())?,
+    ));
+    d.set_transformations(png::Transformations::EXPAND);
+    let mut r = d.read_info().map_err(|e| e.to_string())?;
+    if r.info().width > 4096
+        || r.info().height > 4096
+        || r.info().bit_depth != png::BitDepth::Eight
+        || r.info().animation_control.is_some()
+    {
+        return Err("expected static 8-bit PNG up to 4096 per side".into());
+    }
+    let mut rgb = vec![0; r.output_buffer_size()];
+    let f = r.next_frame(&mut rgb).map_err(|e| e.to_string())?;
+    match f.color_type {
+        png::ColorType::Rgb => {}
+        png::ColorType::Rgba if rgb.as_chunks::<4>().0.iter().all(|c| c[3] == 255) => {
+            rgb = rgb
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2]])
+                .collect()
+        }
+        png::ColorType::Grayscale => rgb = rgb.into_iter().flat_map(|c| [c; 3]).collect(),
+        _ => return Err("expected opaque RGB, RGBA or gray PNG".into()),
+    }
+    Ok(Texture {
+        width: f.width,
+        height: f.height,
+        rgb,
+    })
+}
+
+// Tileable albedo multipliers. Separate UV density from color and reflectivity.
+fn pattern(kind: &str) -> Texture {
+    use std::f32::consts::TAU;
+    let mut rgb = Vec::with_capacity(512 * 512 * 3);
+    let mut seed = 123_u32;
+    for y in 0..512 {
+        let v = y as f32 / 512. * TAU;
+        for x in 0..512 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = (seed >> 24) as f32 / 255. - 0.5;
+            let u = x as f32 / 512. * TAU;
+            let value = match kind {
+                "checker" => {
+                    if (x / 64 + y / 64) % 2 == 0 {
+                        255.
+                    } else {
+                        96.
+                    }
+                }
+                "linen" => {
+                    215. + 14. * (u * 64.).cos()
+                        + 14. * (v * 64.).cos()
+                        + 12. * (u * 32.).sin() * (v * 32.).sin()
+                        + 20. * noise
+                }
+                "brushed" => 231. + 7. * (v * 173.).cos() + 9. * (v * 89.).sin() + 16. * noise,
+                _ => {
+                    let ring = v * 11.
+                        + (2. * u + v * 3.).sin() * 0.6
+                        + 1.8 * (u + v * 2.).sin()
+                        + 0.3 * (3. * u - v * 7.).cos();
+                    223. + 10. * ring.sin() - 35. * (0.5 + 0.5 * ring.cos()).powi(5)
+                        + 7. * (ring * 7.).sin()
+                        + 19. * noise
+                }
+            };
+            rgb.extend([value.clamp(0., 255.) as u8; 3])
+        }
+    }
+    Texture {
+        width: 512,
+        height: 512,
+        rgb,
+    }
+}
+
+pub fn csg(a: &Draw, b: &Draw, op: &str) -> Res<Mesh> {
+    use boolmesh::prelude::*;
+    let kind = match op {
+        "union" => OpType::Add,
+        "difference" => OpType::Subtract,
+        "intersect" => OpType::Intersect,
+        _ => return Err("expected union, difference or intersect".into()),
+    };
+    let solid = |d: &Draw| -> Res<Manifold> {
+        if d.mesh.indices.len() > 60_000 {
+            return Err("boolean operand exceeds 20k triangles".into());
+        }
+        let positions: Vec<_> = d
+            .mesh
+            .positions
+            .iter()
+            .flat_map(|&p| {
+                d.matrix
+                    .transform_point3(p.into())
+                    .to_array()
+                    .map(|x| if x == 0. { 0. } else { x as f64 })
+            })
+            .collect();
+        let mut indices: Vec<_> = d.mesh.indices.iter().map(|&i| i as usize).collect();
+        if d.matrix.determinant() < 0. {
+            indices.reverse()
+        }
+        Manifold::new(&positions, &indices)
+    };
+    std::panic::catch_unwind(|| {
+        let result = compute_boolean(&solid(a)?, &solid(b)?, kind)?;
+        if result.nf == 0 {
+            return Err("boolean is empty".into());
+        }
+        let local = a.matrix.inverse();
+        let mut out = Mesh::default();
+        for face in result.hs.as_chunks::<3>().0 {
+            let mut p = [0, 1, 2].map(|i| {
+                local.transform_point3(Vec3::from_array(
+                    result.ps[face[i].tail].to_array().map(|x| x as f32),
+                ))
+            });
+            if a.matrix.determinant() < 0. {
+                p.swap(1, 2)
+            }
+            let normal = (p[1] - p[0])
+                .cross(p[2] - p[0])
+                .try_normalize()
+                .ok_or("degenerate boolean output")?;
+            let abs = normal.abs();
+            for point in p {
+                let uv = if abs.z >= abs.x.max(abs.y) {
+                    Vec2::new(point.x, -point.y)
+                } else if abs.x > abs.y {
+                    Vec2::new(point.y, -point.z)
+                } else {
+                    Vec2::new(point.x, -point.z)
+                };
+                out.indices.push(out.positions.len() as u32);
+                out.positions.push(point.into());
+                out.normals.push(normal.into());
+                out.uvs.push(uv.into());
+            }
+        }
+        Ok(out)
+    })
+    .unwrap_or_else(|_| Err("boolean failed, try a non-tangent cut".into()))
+}
+
+fn key(p: [f32; 3]) -> [u32; 3] {
+    p.map(|x| if x == 0. { 0 } else { x.to_bits() })
+}
+
+pub fn shade(src: &Mesh, angle: f32) -> Res<Mesh> {
+    let mut out = Mesh::default();
+    let mut neighbors = HashMap::new();
+    for tri in src.indices.as_chunks::<3>().0 {
+        let p = [0, 1, 2].map(|i| Vec3::from(src.positions[tri[i] as usize]));
+        let n = (p[1] - p[0])
+            .cross(p[2] - p[0])
+            .try_normalize()
+            .ok_or("zero-area triangle")?;
+        for i in 0..3 {
+            let a = p[(i + 1) % 3] - p[i];
+            let b = p[(i + 2) % 3] - p[i];
+            let w = a.cross(b).length().atan2(a.dot(b));
+            let neighbors = neighbors.entry(key(p[i].into())).or_insert_with(Vec::new);
+            if neighbors.len() >= 1024 {
+                return Err("excessive vertex valence".into());
+            }
+            neighbors.push((n, w));
+            out.indices.push(out.positions.len() as u32);
+            out.positions.push(p[i].into());
+            out.normals.push(n.into());
+            out.uvs.push(src.uvs[tri[i] as usize]);
+        }
+    }
+    if angle > 0. {
+        let threshold = angle.to_radians().cos();
+        for (p, n) in out.positions.iter().zip(out.normals.iter_mut()) {
+            let normal = Vec3::from(*n);
+            let sum: Vec3 = neighbors[&key(*p)]
+                .iter()
+                .filter(|(v, _)| v.dot(normal) >= threshold)
+                .map(|(v, w)| *v * *w)
+                .sum();
+            *n = sum.try_normalize().unwrap_or(normal).into()
+        }
+    }
+    Ok(out)
+}
+
+pub fn audit(m: &Mesh) -> [usize; 3] {
+    let mut edges = HashMap::new();
+    let mut degenerate = 0;
+    let mut bad_uv = 0;
+    for face in m.indices.as_chunks::<3>().0 {
+        let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(m.positions[face[i] as usize]));
+        if (b - a).cross(c - a).length_squared() == 0. {
+            degenerate += 1;
+        }
+        let [u, v, w] = [0, 1, 2].map(|i| Vec2::from(m.uvs[face[i] as usize]));
+        if (v - u).perp_dot(w - u) == 0. {
+            bad_uv += 1
+        }
+        for (a, b) in [(a, b), (b, c), (c, a)] {
+            let (a, b) = (key(a.into()), key(b.into()));
+            let count = edges.entry((a.min(b), a.max(b))).or_insert([0, 0]);
+            count[usize::from(a < b)] += 1;
+        }
+    }
+    [
+        edges.values().filter(|&&v| v != [1, 1]).count(),
+        degenerate,
+        bad_uv,
+    ]
+}

@@ -1,0 +1,75 @@
+# Skeletons, skinning and animation packs
+
+A scene supports one named joint hierarchy for a custom character or articulated prop. Build geometry in its rest pose, author a skeleton in the same world coordinates, assign objects, then animate the joints. The Rust engine performs forward kinematics, linear blend skinning and glTF animation export. Unbound parts remain stationary.
+
+## First motion
+
+This complete batch starts with an empty document. The arm points along +X. At one second the tip sits above the hinge. At two seconds the turn loops back to its initial orientation.
+
+```text
+box arm 1 .1 .1 .025 @.5,0,.6
+sphere tip .12 @1,0,.6
+joint Root - 0 0 0
+joint Hinge Root 0 0 .6
+bind * Hinge
+clip lift 2 loop
+track lift Hinge 0,0,0,0 1,0,-90,0
+pack demo lift
+pose lift 1
+```
+
+Use `play lift` to watch motion in the live viewer. Use `rest` to return to the bind pose. Sample poses in a preview before export. Keep dimensions, selection and mesh checks in the rest pose. These display commands do not bake deformed vertices into the authoring mesh.
+
+## Edit commands
+
+All names in the joint, clip and pack namespaces accept 1–60 ASCII letters, digits, dots, underscores and hyphens. A lone hyphen is reserved. Commands execute in order. Use existing object names and parent joints. A selector S matches a single object, a literal trailing-star prefix or `*`. An empty match fails. Selection covers objects present when the command runs. Later copies and mirrors need their own binding.
+
+| Command | Contract |
+|---|---|
+| `joint id parent x y z` | Create a unique joint at an absolute world-space rest pivot in meters. First create `joint Root - 0 0 0`. The first joint can have a different name but must be at the origin. Every later joint names an existing parent. Rest axes align to world XYZ. Create at most 256 joints. Parent-first creation prevents cycles. |
+| `bind S joint` | Give every vertex in each selected object a single 100% rigid influence. Replaces previous assignments. The root is excluded. Use for armor, hard-surface components and accessories. |
+| `skin S radius [joint...]` | Compute smooth weights for the selected objects. Radius in meters is the Gaussian falloff width, from 0.000001 to 1,000,000. The optional space-separated list restricts candidates. Omitting it takes all current non-root joints. Each vertex gets at most four influences. Replaces previous bindings. |
+| `unbind S` | Remove influence assignments from selected objects. Existing unbound objects are unchanged. Deleting an object forgets its binding. |
+| `clip name seconds [once or loop]` | Create or update a clip, retaining keys. Default once. Duration 0.001–3,600 seconds inclusive. Cannot shorten past the last existing key. At most 128 clips. Requires a skeleton. |
+| `key clip joint second rx ry rz [dx dy dz]` | Insert or replace one absolute local orientation in XYZ degrees plus an optional translation offset in parent axes. Translation defaults to zero meters. Time must be inside the duration, including endpoints. A root key moves all bound descendants. |
+| `track clip joint t,rx,ry,rz[,dx,dy,dz] ...` | Compact equivalent of multiple keys. Each tuple has four or seven numbers without internal spaces. Upserts only the specified times, sorts them and keeps the last value for equal times. Errors abort the batch. |
+| `unkey clip joint second` | Delete one existing key at that exact f32 timestamp. Removes an empty track. A clip with no remaining keys cannot be exported. |
+| `pack name clip...` | Create or replace a named ordered set of one or more unique existing clips. At most 128 packs. Refer to a pack as `@name` in an export selector. |
+
+The first key on each track holds back to time zero. To start at rest, explicitly add a zero-angle key at zero seconds. Rotations take the shortest quaternion path between keys. For a full revolution, include intermediate keys separated by less than 180°. Translation interpolates linearly. Unkeyed joints retain their rest transform relative to their animated parent. Once-clips hold their last key and clamp playback at the duration. Loop-clips wrap time modulo duration. If the end key is missing, the last key interpolates back to the first pose at the end. An explicit, mismatched end key creates a jump at the loop seam.
+
+## Queries and corrections
+
+| Query | Response |
+|---|---|
+| `rig` | Joint, bound object, clip and pack counts followed by joint names in parent-first order. |
+| `rig joint` | Parent, absolute rest pivot and bound object IDs. A tilde marks candidate objects for automatic skinning. |
+| `clips` | Clip names, seconds, loop mode and authored key counts. |
+| `packs` | Pack names and ordered clip members. |
+| `keys clip [joint]` | Authored keys in joint order then time, with XYZ Euler decomposition and translation offset. Equivalent angles can differ from the input. |
+
+Use `key` for a small correction and `track` for a motion phrase. Rebinding a selection changes its influence strategy without touching the animation. To move or reparent joints, revise the corresponding joint lines in the source and replay a fresh document. The engine does not provide an IK solver, manual vertex painting, retargeting, animation blending or a universal R15 avatar generator.
+
+## Weighting and export fidelity
+
+A joint influences points near its outgoing rest segments to children. A leaf contributes just its pivot. For each vertex, rank candidate joints by squared distance to those segments in world space. Keep the four nearest, breaking ties by joint creation order. For each retained joint compute `exp(-(d² - nearest²) / (2 × radius²))` and normalize the retained values to sum to one. Increasing radius spreads the blend. Radius is a falloff scale, so distant geometry still gets a binding. Restrict the candidates by body region to avoid opposite limbs affecting each other. Give a long terminal bone an extra tip joint to define its segment.
+
+CPU previews reuse rigid meshes, cache smooth weights by source geometry and transform, and deform smooth positions and normals. Derived split pieces look up assignments by original object ID. The same world-space weighting function applies at newly cut vertices, so coincident cut vertices agree. They can still deviate from interpolated weights on the original, unsplit surface. Check extreme bends after subdivision, decimation or splitting. Linear skinning can lose volume under large twists.
+
+The GLB writer bakes bound mesh transforms into rest vertices, corrects mirrored winding, and keeps UVs, outward normals and materials. One skin carries inverse rest matrices, joint hierarchy and four-slot normalized weights. Each joint matrix applies the animated parent transform, the local rest offset plus keyed translation, and the keyed rotation. Multiplication by the inverse global rest matrix produces its deformation matrix. The writer converts positions, pivots and quaternions to glTF Y up. See [Khronos skinning mathematics](https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html).
+
+Regular GLB export includes all clips in name order unless a clip or `@pack` is selected. Pack order is preserved. Clips have independent samplers and reuse matching timestamp arrays. An otherwise absent animated channel receives a reset track when switching actions could leak the previous pose. Loop intent appears as animation metadata. Configure looping in the target engine as needed. Exporting a skeleton requires at least one bound mesh. Bound meshes use world rest vertices, so their original object-space editing pivots are preserved only in the Forge document.
+
+For Studio, follow the [Roblox general rigging requirements](https://create.roblox.com/docs/art/modeling/specifications), including a zero-position root, no root vertex influences and a maximum of four bones per vertex. Use a separate animation file per Studio clip. The included courier is a custom articulated game asset. Publishing an avatar body requires additional [character specifications](https://create.roblox.com/docs/avatar/character-bodies/specifications).
+
+## Reproducible character example
+
+`examples/character.forge` defines Pip, an original courier with 17 joints and 90 art objects. Rigid pieces follow their pivots. The flexible antenna blends across the mast. `@courier` groups a 2.8-second idle loop, a 2.4-second wave and a one-second walk in place. Inspect the wave at 1.06 s with a 19° azimuth and 10° elevation. The walk is a stylized motion sketch, with no IK or guaranteed foot locking.
+
+Run the following from the project directory with Blender available. The Rust fixture exports animation GLBs, reference PNGs and posed bounds. Blender switches actions and compares world-aligned bounds of 90 objects at seven sampled times with a tolerance of 0.0001 m. This checks pose transfer for the sample, including smooth weights and mirrored pieces.
+
+```sh
+work=$(mktemp -d)
+FORGE_RIG_FIXTURE="$work" cargo test --release --locked --test rig
+blender -b --factory-startup --python-exit-code 1 -P tests/rig_blender.py -- "$work"
+```

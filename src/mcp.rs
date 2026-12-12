@@ -1,0 +1,120 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
+use forge_cad::session::{Request, Session};
+use serde_json::{Value, json};
+use std::io::{BufRead, Read, Write};
+
+fn tool() -> Value {
+    json!({
+        "name":"forge",
+        "description":"Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize. Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev).",
+        "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
+            "code":{"type":"string","maxLength":65536},
+            "rev":{"type":"string","description":"Only edit this revision"},
+            "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
+            "preview":{"type":"array","description":"Optional PNG [azimuth,elevation] degrees, e.g. [32,25]","items":{"type":"number"},"minItems":2,"maxItems":2}
+        }}
+    })
+}
+fn call(session: &mut Session, args: &Value) -> Result<Value, String> {
+    let a = args.as_object().ok_or("expected arguments object")?;
+    if a.keys()
+        .any(|k| !matches!(k.as_str(), "code" | "rev" | "replace" | "preview"))
+    {
+        return Err("unknown argument".into());
+    }
+    let code = args["code"].as_str().ok_or("code string required")?;
+    let revision = a
+        .get("rev")
+        .map(|v| v.as_str().ok_or("expected rev string"))
+        .transpose()?;
+    let replace = a
+        .get("replace")
+        .map(|v| v.as_bool().ok_or("expected replace boolean"))
+        .transpose()?
+        .unwrap_or(false);
+    let preview = if let Some(p) = a.get("preview") {
+        let p = p
+            .as_array()
+            .filter(|p| p.len() == 2)
+            .ok_or("preview is [azimuth,elevation]")?;
+        Some((
+            640,
+            512,
+            p[0].as_f64().ok_or("expected azimuth")? as f32,
+            p[1].as_f64().ok_or("expected elevation")? as f32,
+        ))
+    } else {
+        None
+    };
+    let response = session.apply(Request {
+        code,
+        revision,
+        replace,
+        preview,
+    })?;
+    let mut blocks = vec![json!({"type":"text","text":response.text})];
+    if let Some(png) = response.png {
+        blocks.push(json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(png)}))
+    }
+    Ok(json!({"content":blocks}))
+}
+fn error(id: &Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+}
+fn handle(s: &mut Session, r: &Value) -> Option<Value> {
+    let id = &r["id"];
+    if r["jsonrpc"] != "2.0"
+        || !r["method"].is_string()
+        || !(id.is_null() || id.is_number() || id.is_string())
+    {
+        return Some(error(&Value::Null, -32600, "Invalid Request"));
+    }
+    r.get("id")?;
+    let p = &r["params"];
+    let result = match r["method"].as_str()? {
+        "initialize" => {
+            let v = p["protocolVersion"]
+                .as_str()
+                .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
+                .unwrap_or("2025-11-25");
+            json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"forge","version":env!("CARGO_PKG_VERSION")}})
+        }
+        "ping" => json!({}),
+        "tools/list" => json!({"tools":[tool()]}),
+        "tools/call" if p["name"] == "forge" => match call(s, &p["arguments"]) {
+            Ok(v) => v,
+            Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
+        },
+        "tools/call" => return Some(error(id, -32602, "Unknown tool")),
+        _ => return Some(error(id, -32601, "Method not found")),
+    };
+    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
+pub fn serve(mut session: Session) -> Result<(), String> {
+    let mut input = std::io::stdin().lock();
+    let mut out = std::io::stdout().lock();
+    loop {
+        let mut bytes = Vec::new();
+        let n = input
+            .by_ref()
+            .take(1 << 20)
+            .read_until(b'\n', &mut bytes)
+            .map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        if n == 1 << 20 && !bytes.ends_with(b"\n") {
+            return Err("oversize RPC frame".into());
+        }
+        let reply = match serde_json::from_slice(&bytes) {
+            Ok(r) => handle(&mut session, &r),
+            Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
+        };
+        if let Some(r) = reply {
+            writeln!(out, "{r}")
+                .and_then(|_| out.flush())
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}

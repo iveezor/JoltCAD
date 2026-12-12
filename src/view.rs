@@ -1,0 +1,894 @@
+//! Orthographic software studio. PNG and window share the same camera and shader.
+//! No display or GPU is touched by render().
+use crate::{Draw, Texture};
+use glam::{Mat3, Vec2, Vec3, vec2, vec3};
+use minifb::{Key, MouseButton, MouseMode, Window, WindowOptions};
+use rayon::prelude::*;
+use std::time::{Duration, Instant};
+
+const MAX_AREA: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+struct Camera {
+    azimuth: f32,
+    elevation: f32,
+    pan: Vec2,
+    zoom: f32,
+}
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            azimuth: 32.,
+            elevation: 25.,
+            pan: Vec2::ZERO,
+            zoom: 1.,
+        }
+    }
+}
+
+struct Frame {
+    center: Vec3,
+    eye: Vec3,
+    right: Vec3,
+    up: Vec3,
+    origin: Vec2,
+    scale: f32,
+    extent: f32,
+    floor: f32,
+}
+impl Frame {
+    fn fit(items: &[Draw], w: usize, h: usize, camera: Camera) -> Self {
+        // Avoid tiny shears in orthographic front, side and top views.
+        fn sin_cos(deg: f32) -> (f32, f32) {
+            let d = deg.rem_euclid(360.);
+            match d {
+                0. | 360. => (0., 1.),
+                90. => (1., 0.),
+                180. => (0., -1.),
+                270. => (-1., 0.),
+                _ => d.to_radians().sin_cos(),
+            }
+        }
+        let (sa, ca) = sin_cos(camera.azimuth);
+        let (se, ce) = sin_cos(camera.elevation);
+        let eye = vec3(ce * sa, -ce * ca, se);
+        let right = vec3(ca, sa, 0.);
+        let up = eye.cross(right);
+        // Fit the projected geometry, not the corners of a loose world AABB.
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = -lo;
+        let mut floor = f32::INFINITY;
+        for obj in items {
+            for pos in &obj.mesh.positions {
+                let p = obj.matrix.transform_point3(Vec3::from(*pos));
+                let q = vec3(p.dot(right), p.dot(up), p.dot(eye));
+                floor = floor.min(p.z);
+                lo = lo.min(q);
+                hi = hi.max(q);
+            }
+        }
+        if !floor.is_finite() {
+            lo = Vec3::NEG_ONE;
+            hi = Vec3::ONE;
+            floor = -1.;
+        }
+        let size = (hi - lo).max(Vec3::splat(1e-7));
+        let c = (lo + hi) * 0.5;
+        let viewport = vec2(w as f32, h as f32);
+        Self {
+            center: right * c.x + up * c.y + eye * c.z,
+            eye,
+            right,
+            up,
+            floor,
+            origin: viewport * (camera.pan + 0.5) - 0.5,
+            scale: camera.zoom * 0.81 * (viewport / size.truncate()).min_element(),
+            extent: size.length(),
+        }
+    }
+}
+
+// Triangle packet at a visible sample. Saving barycentrics instead of material
+// and normal buffers lets shading proceed in parallel after visibility is known.
+#[derive(Clone, Copy)]
+struct Hit {
+    z: f32,
+    id: u32,
+    first: u32,
+    b: u16,
+    c: u16,
+}
+const EMPTY: Hit = Hit {
+    z: f32::NEG_INFINITY,
+    id: 0,
+    first: 0,
+    b: 0,
+    c: 0,
+};
+
+fn raster(
+    items: &[Draw],
+    w: usize,
+    h: usize,
+    project: impl Fn(Vec3) -> Vec3,
+    mut emit: impl FnMut(usize, usize, usize, f32, f32, f32),
+) {
+    let mut verts = Vec::new();
+    for (id, obj) in items.iter().enumerate() {
+        verts.clear();
+        verts.extend(
+            obj.mesh
+                .positions
+                .iter()
+                .map(|p| project(obj.matrix.transform_point3(Vec3::from(*p)))),
+        );
+        for (t, idx) in obj.mesh.indices.as_chunks::<3>().0.iter().enumerate() {
+            let a = verts[idx[0] as usize];
+            let b = verts[idx[1] as usize];
+            let c = verts[idx[2] as usize];
+            let min = a.min(b).min(c).ceil();
+            let max = a.max(b).max(c).floor();
+            let x0 = min.x as usize;
+            let x1 = ((max.x + 1.) as usize).min(w);
+            let y0 = min.y as usize;
+            let y1 = ((max.y + 1.) as usize).min(h);
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            let u = b - a;
+            let v = c - a;
+            let det = u.x * v.y - u.y * v.x;
+            if det.abs() < 1e-8 {
+                continue;
+            }
+            let dx = vec2(v.y, -u.y) / det;
+            let dy = vec2(-v.x, u.x) / det;
+            for y in y0..y1 {
+                let row = dy * (y as f32 - a.y);
+                let (mut left, mut right) = (x0, x1);
+                // Avoid traversing a near-empty bounding box for long diagonal
+                // slivers, such as caps from triangulated curved profiles.
+                if x1 - x0 > 32 {
+                    for (offset, gradient) in [
+                        (row.x, dx.x),
+                        (row.y, dx.y),
+                        (1. - row.x - row.y, -dx.x - dx.y),
+                    ] {
+                        let at = a.x - (offset + 1.0e-6) / gradient;
+                        if gradient > 0. {
+                            left = left.max((at - 1.) as usize);
+                        }
+                        if gradient < 0. {
+                            right = right.min((at + 2.) as usize);
+                        }
+                    }
+                }
+                for x in left..right {
+                    let bc = row + dx * (x as f32 - a.x);
+                    if bc.x >= -1e-6 && bc.y >= -1e-6 && bc.x + bc.y <= 1.000001 {
+                        let z = a.z + u.z * bc.x + v.z * bc.y;
+                        emit(y * w + x, id, 3 * t, z, bc.x, bc.y);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Orthographic shadow catcher. Render the nearest surface above the floor,
+// then blur two height-weighted masks for broad shade and contact detail.
+const SIDE: usize = 384;
+fn blur(mask: &mut [f32], radius: usize) {
+    let mut temp = vec![0.; mask.len()];
+    fn pass(input: &[f32], out: &mut [f32], r: usize) {
+        for y in 0..SIDE {
+            let row = &input[y * SIDE..(y + 1) * SIDE];
+            let mut acc: f32 = row[..r].iter().sum();
+            for x in 0..SIDE {
+                if x + r < SIDE {
+                    acc += row[x + r];
+                }
+                if x > r {
+                    acc -= row[x - r - 1];
+                }
+                out[x * SIDE + y] = acc / (2 * r + 1) as f32;
+            }
+        }
+    }
+    for _ in 0..3 {
+        pass(mask, &mut temp, radius);
+        pass(&temp, mask, radius);
+    }
+}
+struct Shade {
+    mask: Vec<f32>,
+    origin: Vec2,
+    scale: f32,
+}
+impl Shade {
+    fn new(items: &[Draw], f: &Frame) -> Self {
+        let scale = SIDE as f32 * 0.74 / f.extent;
+        let origin = Vec2::splat(SIDE as f32 * 0.5) - f.center.truncate() * scale;
+        let mut heights = vec![f32::INFINITY; SIDE * SIDE];
+        raster(
+            items,
+            SIDE,
+            SIDE,
+            |p| (p.truncate() * scale + origin).extend((p.z - f.floor) / f.extent),
+            |i, _, _, z, _, _| heights[i] = heights[i].min(z),
+        );
+        let mut contact = heights.iter().map(|h| (-h * 70.).exp()).collect::<Vec<_>>();
+        for x in &mut heights {
+            *x = (-*x * 6.).exp();
+        }
+        blur(&mut contact, 3);
+        blur(&mut heights, 16);
+        for (a, b) in heights.iter_mut().zip(contact) {
+            *a = *a * 0.28 + b * 0.46;
+        }
+        Self {
+            mask: heights,
+            origin,
+            scale,
+        }
+    }
+    fn sample(&self, ground: Vec2) -> f32 {
+        let p = ground * self.scale + self.origin;
+        if p.min_element() < 0. || p.max_element() >= (SIDE - 1) as f32 {
+            return 0.;
+        }
+        let i = p.y as usize * SIDE + p.x as usize;
+        let tx = p.x.fract();
+        let ty = p.y.fract();
+        let a = &self.mask[i..];
+        (a[0] * (1. - tx) + a[1] * tx) * (1. - ty) + (a[SIDE] * (1. - tx) + a[SIDE + 1] * tx) * ty
+    }
+}
+
+fn srgb_to_linear(x: u8) -> f32 {
+    // One 8-bit decode LUT avoids twelve gamma evaluations per bilinear fetch.
+    static TABLE: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|v| {
+            let u = v as f32 / 255.;
+            if u <= 0.04045 {
+                u / 12.92
+            } else {
+                ((u + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    TABLE[x as usize]
+}
+pub(crate) fn texture(tex: &Texture, uv: Vec2) -> Vec3 {
+    let a = tex.width as usize;
+    let b = tex.height as usize;
+    let p = (uv - uv.floor()) * vec2(a as f32, b as f32) - 0.5;
+    let px = p.floor();
+    let d = p - px;
+    let x = (px.x as isize).rem_euclid(a as isize) as usize;
+    let y = (px.y as isize).rem_euclid(b as isize) as usize;
+    let sample = |x: usize, y: usize| {
+        let i = (y * a + x) * 3;
+        let rgb = &tex.rgb[i..i + 3];
+        vec3(
+            srgb_to_linear(rgb[0]),
+            srgb_to_linear(rgb[1]),
+            srgb_to_linear(rgb[2]),
+        )
+    };
+    let nx = (x + 1) % a;
+    let ny = (y + 1) % b;
+    sample(x, y)
+        .lerp(sample(nx, y), d.x)
+        .lerp(sample(x, ny).lerp(sample(nx, ny), d.x), d.y)
+}
+
+// Low-discrepancy spiral. Neighbors outside the local sphere or below the
+// tangent plane do not occlude this sample. Screen space distances are in pixels.
+fn occlusion(
+    hits: &[Hit],
+    (w, h): (usize, usize),
+    (x, y): (usize, usize),
+    n: Vec3,
+    z: f32,
+    taps: &[Vec2],
+    radius: f32,
+) -> f32 {
+    let mut sum = 0.;
+    for t in taps {
+        let xx = x as i32 + t.x as i32;
+        let yy = y as i32 + t.y as i32;
+        if xx < 0 || xx >= w as i32 || yy < 0 || yy >= h as i32 {
+            continue;
+        }
+        let dz = hits[yy as usize * w + xx as usize].z - z;
+        if dz.abs() > radius {
+            continue;
+        }
+        let v = t.extend(dz);
+        let d2 = v.length_squared();
+        let cosine = n.dot(v) / d2.max(1.).sqrt();
+        sum += (cosine - 0.04).max(0.) * (1. - d2 / (radius * radius)).max(0.);
+    }
+    (1. - sum * 2.8 / taps.len() as f32).max(0.33)
+}
+
+// Soft shadows from a broad key. Estimate the penumbra from local blocker
+// depths. Compare against the receiver plane, so sloped faces don't shadow
+// themselves when sampling a large disk.
+struct KeyShadow {
+    depth: Vec<f32>,
+    basis: Mat3,
+    scale: f32,
+    side: usize,
+    offsets: Vec<Vec<Vec2>>,
+}
+
+impl KeyShadow {
+    fn new(items: &[Draw], f: &Frame, key: Vec3, fast: bool) -> Self {
+        let side = if fast { 384 } else { 1024 };
+        let x = key.cross(Vec3::Z).normalize();
+        let basis = Mat3::from_cols(x, key.cross(x), key).transpose();
+        let scale = 0.995 * (side as f32) / f.extent;
+        let mut depth = vec![f32::NEG_INFINITY; side * side];
+        raster(
+            items,
+            side,
+            side,
+            |p| basis * (p - f.center) * scale + vec3(0.5, 0.5, 0.) * (side as f32),
+            |i, _, _, z, _, _| depth[i] = depth[i].max(z),
+        );
+        let count = if fast { 4 } else { 20 };
+        let offsets = (0..16)
+            .map(|r| {
+                (0..count)
+                    .map(|i| {
+                        let theta = (i as f32) * 2.399963 + (r as f32) * 0.393;
+                        let radius = ((i as f32 + 0.5) / count as f32).sqrt();
+                        Vec2::from_angle(theta) * radius
+                    })
+                    .collect()
+            })
+            .collect();
+        Self {
+            depth,
+            basis,
+            scale,
+            side,
+            offsets,
+        }
+    }
+    fn visibility(&self, p: Vec3, n: Vec3, phase: usize) -> f32 {
+        let normal = self.basis * n;
+        if normal.z < 0.025 {
+            return 1.;
+        }
+        let pos = self.basis * (p * self.scale) + normal * 0.8;
+        let center = pos.truncate() + 0.5 * self.side as f32;
+        let slope = -normal.truncate() / normal.z;
+        let blocker = |delta: Vec2| -> f32 {
+            let uv = (center + delta).round();
+            if uv.min_element() < 0. || uv.max_element() >= self.side as f32 {
+                return 0.;
+            }
+            let z = self.depth[uv.y as usize * self.side + uv.x as usize];
+            (z - pos.z - slope.dot(uv - center) - 0.5).max(0.)
+        };
+        let offsets = &self.offsets[phase];
+        let mut max_h = blocker(Vec2::ZERO);
+        let mut occupied = 0;
+        for &d in offsets.iter().take(5) {
+            let q = blocker(d * (self.side as f32 * 0.03));
+            if q > 0. {
+                occupied += 1;
+            }
+            max_h = max_h.max(q);
+        }
+        if max_h == 0. {
+            return 1.;
+        }
+        let radius = 1.5 + (max_h * 0.19).min(self.side as f32 * 0.053);
+        let mut amt = 0.;
+        for &d in offsets {
+            amt += blocker(d * radius).min(1.);
+        }
+        let shadow = amt / (offsets.len() as f32);
+        let confidence = (occupied as f32 * 0.35 + 0.1).min(1.);
+        1. - shadow * (0.87 + confidence * 0.13)
+    }
+}
+
+struct Lighting {
+    key: Vec3,
+    half_key: Vec3,
+    rim: Vec3,
+    half_rim: Vec3,
+}
+impl Lighting {
+    fn new(f: &Frame) -> Self {
+        let key = (-0.8 * f.right + 0.4 * f.eye + Vec3::Z).normalize();
+        let rim = (0.6 * f.right - 0.9 * f.eye + 0.8 * Vec3::Z).normalize();
+        Self {
+            key,
+            half_key: (key + f.eye).normalize(),
+            rim,
+            half_rim: (rim + f.eye).normalize(),
+        }
+    }
+    fn shade(
+        &self,
+        eye: Vec3,
+        n: Vec3,
+        base: Vec3,
+        metal: f32,
+        rough: f32,
+        visibility: f32,
+    ) -> Vec3 {
+        let sky = (0.5 + n.z * 0.5).clamp(0., 1.);
+        let key = n.dot(self.key).max(0.);
+        let rim = n.dot(self.rim).max(0.);
+        let warm = vec3(1.0, 0.94, 0.85);
+        let cool = vec3(0.77, 0.88, 1.);
+        let light = Vec3::splat(0.103)
+            + cool * (0.295 * sky)
+            + warm * (0.95 * key * visibility)
+            + cool * (0.49 * rim);
+        let facing = n.dot(eye).abs().clamp(0., 1.);
+        let refl_z = 2. * n.z * facing - eye.z;
+        let sky_refl = (0.5 + refl_z / (rough + 0.08)).clamp(0., 1.);
+        let env = 0.09 + 0.49 * sky_refl + 0.34 * refl_z.abs();
+        let fresnel = (1. - facing).powi(5) * (1. - rough * 0.82);
+        let f0 = Vec3::splat(0.04).lerp(base, metal);
+        let spec = f0.lerp(Vec3::ONE, fresnel);
+        let width = 0.018 + 0.36 * rough * rough;
+        let lobe = |half: Vec3| {
+            let x = n.dot(half).max(0.);
+            width * 0.23 / (width + 1. - x * x).powi(2)
+        };
+        let glints = warm * lobe(self.half_key) * visibility + cool * lobe(self.half_rim);
+        base * light * (1. - metal) + spec * (env + glints)
+    }
+}
+
+fn frame(
+    items: &[Draw],
+    width: usize,
+    height: usize,
+    camera: Camera,
+    fast: bool,
+    reference: &[Draw],
+) -> Vec<u32> {
+    let ss = if !fast && width * height <= MAX_AREA / 4 {
+        2
+    } else {
+        1
+    };
+    let (w, h) = (width * ss, height * ss);
+    let f = Frame::fit(
+        if reference.is_empty() {
+            items
+        } else {
+            reference
+        },
+        w,
+        h,
+        camera,
+    );
+    let ground = Shade::new(items, &f);
+    let lighting = Lighting::new(&f);
+    let shadows = KeyShadow::new(items, &f, lighting.key, fast);
+    let mut hits = vec![EMPTY; w * h];
+    raster(
+        items,
+        w,
+        h,
+        |p| {
+            let d = (p - f.center) * f.scale;
+            (f.origin + vec2(d.dot(f.right), -d.dot(f.up))).extend(d.dot(f.eye))
+        },
+        |i, id, first, z, b, c| {
+            if z > hits[i].z {
+                hits[i] = Hit {
+                    z,
+                    id: id as u32,
+                    first: first as u32,
+                    b: (b * 65535.).round() as u16,
+                    c: (c * 65535.).round() as u16,
+                };
+            }
+        },
+    );
+    let nm = items
+        .iter()
+        .map(|obj| Mat3::from_mat4(obj.matrix).inverse().transpose())
+        .collect::<Vec<_>>();
+    let radius = (f.extent * f.scale * 0.08).clamp(3., w.max(h) as f32 + 3.);
+    let count = if fast { 6 } else { 24 };
+    let taps = (0..16)
+        .map(|phase| {
+            (0..count)
+                .map(|i| {
+                    let r = (i as f32 + 1.) / count as f32;
+                    (Vec2::from_angle(i as f32 * 2.399963 + phase as f32 * 0.393)
+                        * ((radius - 2.) * r * r + 2.))
+                        .round()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let sample = |x: usize, y: usize| {
+        let hit = hits[y * w + x];
+        if !hit.z.is_finite() {
+            let uv = vec2(x as f32 / w as f32, y as f32 / h as f32);
+            let glow = (1. - (uv - vec2(0.36, 0.52)).length_squared() * 1.42).max(0.);
+            let back = vec3(0.015, 0.019, 0.029)
+                + vec3(0.086, 0.094, 0.12) * glow
+                + Vec3::splat(0.018 * uv.y);
+            if f.eye.z < 0.001 {
+                return back;
+            }
+            let d = (vec2(x as f32, y as f32) - f.origin) / f.scale;
+            let p = f.center + f.right * d.x - f.up * d.y;
+            let on_plane = p + f.eye * ((f.floor - p.z) / f.eye.z);
+            return back * (1. - ground.sample(on_plane.truncate()) * (f.eye.z * 8.).min(1.));
+        }
+        let id = hit.id as usize;
+        let obj = &items[id];
+        let mesh = &obj.mesh;
+        let mat = &obj.mat;
+        let index = hit.first as usize;
+        let idx = &mesh.indices[index..index + 3];
+        let a = idx[0] as usize;
+        let b = idx[1] as usize;
+        let c = idx[2] as usize;
+        let wb = hit.b as f32 / 65535.;
+        let wc = hit.c as f32 / 65535.;
+        let wa = 1. - wb - wc;
+        let norm = |j: usize| Vec3::from(mesh.normals[j]);
+        let mut n = (nm[id] * (norm(a) * wa + norm(b) * wb + norm(c) * wc)).normalize_or_zero();
+        if n.dot(f.eye) < 0. {
+            n = -n;
+        }
+        let mut base = Vec3::from(mat.color);
+        if let Some(tex) = &mat.texture {
+            let uv = |j: usize| Vec2::from(mesh.uvs[j]);
+            base *= texture(tex, uv(a) * wa + uv(b) * wb + uv(c) * wc);
+        }
+        let local = vec3(n.dot(f.right), -n.dot(f.up), n.dot(f.eye));
+        let phase = (x * 3 + y * 5 + x * y * 4) % 16;
+        let ao = occlusion(&hits, (w, h), (x, y), local, hit.z, &taps[phase], radius);
+        let delta = vec2(x as f32, y as f32) - f.origin;
+        let relative = (f.right * delta.x - f.up * delta.y + f.eye * hit.z) / f.scale;
+        let visibility = shadows.visibility(relative, n, phase);
+        let color = lighting.shade(f.eye, n, base, mat.metallic, mat.roughness, visibility) * ao;
+        // Shoulder on bright reflections only. Keep diffuse midtones stable.
+        color.min(Vec3::splat(0.65))
+            + (color - 0.65).max(Vec3::ZERO) / (1. + (color - 0.65).max(Vec3::ZERO) / 0.35)
+    };
+    let mut pixels = vec![0; width * height];
+    pixels
+        .par_chunks_mut(width)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, pixel) in row.iter_mut().enumerate() {
+                let mut color = Vec3::ZERO;
+                for j in 0..ss {
+                    for i in 0..ss {
+                        color += sample(ss * x + i, ss * y + j);
+                    }
+                }
+                let rgb = color / (ss * ss) as f32;
+                let encode = |x: f32| {
+                    let s = if x < 0.0031308 {
+                        x * 12.92
+                    } else {
+                        1.055 * x.powf(1. / 2.4) - 0.055
+                    };
+                    (255. * s + 0.5).clamp(0., 255.) as u32
+                };
+                *pixel = (encode(rgb.x) << 16) | (encode(rgb.y) << 8) | encode(rgb.z);
+            }
+        });
+    pixels
+}
+
+pub fn render(
+    items: &[Draw],
+    width: u32,
+    height: u32,
+    azimuth: f32,
+    elevation: f32,
+) -> Result<Vec<u8>, String> {
+    render_with_bounds(items, width, height, azimuth, elevation, &[])
+}
+
+// Sample the animation extent once so the camera stays still during movement.
+pub(crate) fn motion_bounds(scene: &crate::Scene, clip: &str) -> Result<Vec<Draw>, String> {
+    let duration = scene.rig().duration(clip)?;
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = -lo;
+    let mut reference = scene.items();
+    reference.truncate(1);
+    if reference.is_empty() {
+        return Ok(reference);
+    }
+    for i in 0..=16 {
+        for item in scene.pose(clip, duration * (i as f32 / 16.))? {
+            for &p in &item.mesh.positions {
+                let q = item.matrix.transform_point3(p.into());
+                lo = lo.min(q);
+                hi = hi.max(q);
+            }
+        }
+    }
+    let mut bounds = crate::Mesh::default();
+    for x in [lo.x, hi.x] {
+        for y in [lo.y, hi.y] {
+            for z in [lo.z, hi.z] {
+                bounds.positions.push([x, y, z])
+            }
+        }
+    }
+    reference[0].matrix = glam::Mat4::IDENTITY;
+    reference[0].mesh = std::sync::Arc::new(bounds);
+    Ok(reference)
+}
+
+pub(crate) fn render_with_bounds(
+    items: &[Draw],
+    width: u32,
+    height: u32,
+    azimuth: f32,
+    elevation: f32,
+    reference: &[Draw],
+) -> Result<Vec<u8>, String> {
+    if !(1..=4096).contains(&width)
+        || !(1..=4096).contains(&height)
+        || width * height > MAX_AREA as u32
+    {
+        return Err("PNG requires 1..4096 per side, at most 8388608 pixels".into());
+    }
+    if !azimuth.is_finite() || !elevation.is_finite() || !(-90.0..=90.0).contains(&elevation) {
+        return Err("finite azimuth and elevation -90..90 required".into());
+    }
+    let pixels = frame(
+        items,
+        width as usize,
+        height as usize,
+        Camera {
+            azimuth,
+            elevation,
+            ..Camera::default()
+        },
+        false,
+        reference,
+    );
+    let mut bytes = Vec::with_capacity(pixels.len() * 3);
+    for p in pixels {
+        bytes.extend_from_slice(&p.to_be_bytes()[1..]);
+    }
+    let mut png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png, width, height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&bytes).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())?;
+    }
+    Ok(png)
+}
+
+pub fn window(mut load: impl FnMut() -> Option<Vec<Draw>>) -> Result<(), String> {
+    open_window(move || load().map(|items| (items, None, Vec::new())))
+}
+pub fn live_window(mut load: impl FnMut() -> Option<crate::Scene>) -> Result<(), String> {
+    open_window(move || {
+        let scene = load()?;
+        let items = scene.display(0.).map_err(|e| eprintln!("{e}")).ok()?;
+        let bounds = match scene.playing_clip() {
+            Some(id) => motion_bounds(&scene, id)
+                .map_err(|e| eprintln!("{e}"))
+                .ok()?,
+            None => vec![],
+        };
+        Some((items, Some(scene), bounds))
+    })
+}
+type WindowScene = (Vec<Draw>, Option<crate::Scene>, Vec<Draw>);
+fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), String> {
+    let mut window = Window::new(
+        "Forge",
+        1120,
+        800,
+        WindowOptions {
+            resize: true,
+            ..WindowOptions::default()
+        },
+    )
+    .map_err(|e| {
+        match &e {
+            minifb::Error::WindowCreate(msg) if msg.contains("XOpenIM")=> "X11 input method unavailable. Retry with XMODIFIERS=@im=none or use the headless PNG preview.".to_owned(),
+            _=>format!("could not open a viewport ({e:?}). Check DISPLAY, or use the headless PNG preview.")
+        }
+    })?;
+    window.set_target_fps(60);
+    let mut camera = Camera::default();
+    let (mut items, mut active, mut reference) = load().unwrap_or_default();
+    let mut start = Instant::now();
+    let mut playing = active.as_ref().is_some_and(|s| s.playing(0.));
+    let mut last_mouse = None;
+    let mut poll = Instant::now();
+    let mut settled = Instant::now();
+    let mut last_size = (0, 0);
+    let mut redraw = true;
+    let mut draft = false;
+    let mut presented = (vec![0u32], 1usize, 1usize);
+    while window.is_open() && !window.is_key_down(Key::Escape) {
+        if poll.elapsed() >= Duration::from_millis(150) {
+            poll = Instant::now();
+            if let Some(scene) = load() {
+                (items, active, reference) = scene;
+                start = Instant::now();
+                playing = active.as_ref().is_some_and(|s| s.playing(0.));
+                redraw = true;
+            }
+        }
+        let (w, h) = window.get_size();
+        let (w, h) = (w.max(1), h.max(1));
+        let mut moving = (w, h) != last_size && last_size != (0, 0);
+        last_size = (w, h);
+        let mouse = window
+            .get_unscaled_mouse_pos(MouseMode::Pass)
+            .map(|(x, y)| vec2(x, y));
+        if let (Some(now), Some(prev)) = (mouse, last_mouse) {
+            let delta: Vec2 = now - prev;
+            if delta != Vec2::ZERO {
+                if window.get_mouse_down(MouseButton::Left) {
+                    camera.azimuth -= delta.x * 0.36;
+                    camera.elevation = (camera.elevation + delta.y * 0.36).clamp(-90., 90.);
+                    moving = true;
+                } else if window.get_mouse_down(MouseButton::Right)
+                    || window.get_mouse_down(MouseButton::Middle)
+                {
+                    camera.pan += delta / vec2(w as f32, h as f32);
+                    moving = true;
+                }
+            }
+        }
+        last_mouse = mouse;
+        if let Some((_, dy)) = window.get_scroll_wheel()
+            && dy != 0.
+        {
+            camera.zoom = (camera.zoom * 1.12f32.powf(dy)).clamp(0.05, 40.);
+            moving = true;
+        }
+        if window.is_key_down(Key::F) {
+            camera.pan = Vec2::ZERO;
+            camera.zoom = 1.;
+            redraw = true;
+        }
+        if window.is_key_down(Key::Home) {
+            camera = Camera::default();
+            redraw = true;
+        }
+        if playing && let Some(scene) = active.as_ref() {
+            let t = start.elapsed().as_secs_f32();
+            items = scene.display(t)?;
+            playing = scene.playing(t);
+            moving = playing;
+            redraw = true;
+        }
+        if moving {
+            settled = Instant::now();
+            draft = true;
+            redraw = true;
+        }
+        if draft && settled.elapsed() > Duration::from_millis(120) {
+            draft = false;
+            redraw = true;
+        }
+        if redraw {
+            let budget = if draft { 315_000. } else { MAX_AREA as f32 };
+            let scale = (budget / (w as f32 * h as f32)).sqrt().min(1.);
+            let x = ((w as f32 * scale) as usize).max(1);
+            let y = ((h as f32 * scale) as usize).max(1);
+            presented = (frame(&items, x, y, camera, draft, &reference), x, y);
+            redraw = false;
+        }
+        // Keep the cached frame available for expose events without rasterizing it again.
+        let interacting = draft
+            || window.get_mouse_down(MouseButton::Left)
+            || window.get_mouse_down(MouseButton::Right)
+            || window.get_mouse_down(MouseButton::Middle);
+        window.set_target_fps(if interacting { 60 } else { 16 });
+        window
+            .update_with_buffer(&presented.0, presented.1, presented.2)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Material;
+    use glam::Mat4;
+    use std::sync::Arc;
+
+    #[test]
+    fn camera_axes() {
+        let view = |azimuth, elevation| {
+            Frame::fit(
+                &[],
+                100,
+                100,
+                Camera {
+                    azimuth,
+                    elevation,
+                    ..Camera::default()
+                },
+            )
+        };
+        let front = view(0., 0.);
+        assert_eq!(front.eye, Vec3::NEG_Y);
+        assert_eq!(front.right, Vec3::X);
+        assert_eq!(front.up, Vec3::Z);
+        assert_eq!(view(450., 0.).eye, Vec3::X);
+        assert_eq!(view(-90., 0.).eye, Vec3::NEG_X);
+        assert_eq!(view(0., 90.).up, Vec3::Y);
+        assert_eq!(view(0., -90.).eye, Vec3::NEG_Z);
+    }
+
+    #[test]
+    fn reject_invalid_png_requests() {
+        for (w, h, a, e) in [
+            (0, 1, 0., 0.),
+            (1, 4097, 0., 0.),
+            (4096, 4096, 0., 0.),
+            (100, 80, 0., 91.),
+            (10, 10, f32::NAN, 0.),
+        ] {
+            assert!(render(&[], w, h, a, e).is_err());
+        }
+    }
+
+    #[test]
+    fn texture_origin_wrap_and_filter() {
+        let tex = Texture {
+            width: 2,
+            height: 2,
+            rgb: vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255],
+        };
+        assert_eq!(texture(&tex, vec2(0.25, 0.25)), Vec3::X);
+        assert_eq!(texture(&tex, vec2(0.25, -0.25)), Vec3::Z);
+        assert_eq!(texture(&tex, vec2(1.75, 0.25)), Vec3::Y);
+        assert_eq!(texture(&tex, Vec2::ZERO), Vec3::splat(0.5));
+    }
+
+    #[test]
+    fn offscreen_uses_depth_and_writes_rgb_png() {
+        let mesh = Arc::new(crate::geometry::build("box", &["1", "1", "1"]).unwrap());
+        let obj = |y, color| Draw {
+            mesh: mesh.clone(),
+            matrix: Mat4::from_translation(vec3(0., y, 0.)),
+            mat: Material {
+                color,
+                metallic: 0.,
+                roughness: 0.45,
+                texture: None,
+            },
+        };
+        let objects = [obj(-2., [1., 0., 0.]), obj(2., [0., 1., 0.])];
+        let png = render(&objects, 96, 64, 0., 0.).unwrap();
+        let mut reader = png::Decoder::new(png.as_slice()).read_info().unwrap();
+        let mut rgb = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut rgb).unwrap();
+        assert_eq!(
+            (info.width, info.height, info.color_type),
+            (96, 64, png::ColorType::Rgb)
+        );
+        let i = (32 * 96 + 48) * 3;
+        assert!(rgb[i] > rgb[i + 1] + 60);
+    }
+}

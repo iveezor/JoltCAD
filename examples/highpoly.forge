@@ -1,0 +1,4 @@
+// Closed torus with a hole through the cut plane. One source, several sealed pieces.
+mat weave EF9760 .16 .42 linen
+torus loop .38 .104 192 96 :weave ^62,0,18 @0,0,.48
+uv loop 4 1

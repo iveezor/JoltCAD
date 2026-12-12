@@ -1,0 +1,5 @@
+mat paper F7CC84 0 .76
+box parcel .68 .49 .45 .015 3 :paper @0,0,.225
+unwrap parcel 1024 8
+uvflip parcel v
+paintmap parcel parcel.png 8
