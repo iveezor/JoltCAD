@@ -1,4 +1,4 @@
-# JoltCAD 0.8.1 · AI modeling API
+# JoltCAD 0.8.2 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 

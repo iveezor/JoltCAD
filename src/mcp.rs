@@ -118,7 +118,11 @@ fn handle(s: &mut Session, peer: &mut Peer, r: &Value) -> Option<Value> {
             match call(s, &p["arguments"]) {
                 Ok(v) => {
                     // Some small stdio clients start directly with a tool call.
-                    peer.connect();
+                    if peer.client.is_none() {
+                        peer.connect();
+                        // Record even a read-only first call from such a client.
+                        drop(peer.client.as_ref().and_then(Client::working));
+                    }
                     if s.revision() != before
                         && let Some(client) = &peer.client
                     {

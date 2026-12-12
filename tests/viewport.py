@@ -52,14 +52,22 @@ def mcp(scene, env):
 
 
 def check_connection(scene, env, capture, click, press, window):
-    # The camera and scene are stationary. Only this region should animate.
+    # Only the pill animates when idle. Calls also light the four edges.
     idle = capture()
     def pill(image):
         px = image[-(1120 * 800 * 4):]
         return b"".join(px[(y*1120+453)*4:(y*1120+667)*4] for y in range(721,776))
 
+    def edges(image):
+        px = image[-1120*800*4:]
+        return [px[(1120*y+x)*4+1] for x,y in ((560, 0),(560,799),(0,400),(1119,400))]
+
+    def lit(image):
+        return all(g > base+7 for g,base in zip(edges(image),edges(idle)))
+
     with mcp(scene.with_name("Other.forge"), env) as (_, other), mcp(scene, env) as (server, send):
         other("notifications/initialized")
+        other("tools/call", 2, name="joltcad", arguments={"code":"stats"})
         send("ping", 2)
         time.sleep(.35)
         assert capture() == idle, "unrelated or uninitialized client lit the pill"
@@ -69,6 +77,10 @@ def check_connection(scene, env, capture, click, press, window):
         connected = capture()
         assert connected[:-100*1120*4] == idle[:-100*1120*4]
         wait_for(lambda: pill(capture()) != pill(connected), "idle glow froze")
+        send("ping", 3)
+        send("tools/list", 4)
+        time.sleep(.32)
+        assert edges(capture()) == edges(idle), "heartbeat lit up the frame"
         with mcp(scene, env) as (_, second):
             second("notifications/initialized")
             server.kill()
@@ -78,6 +90,17 @@ def check_connection(scene, env, capture, click, press, window):
             old = scene.read_bytes()
             reply = second("tools/call", 3, name="joltcad", arguments={"code":"trial move car 1 0 0;require"})
             assert not reply.get("isError") and scene.read_bytes() == old
+            wait_for(lambda: lit(capture()), "short trial did not light all four edges")
+            time.sleep(.32)
+            working = capture()
+            # Check a full strip across the model while the border is active.
+            span = slice(-401*1120*4+160, -400*1120*4-160)
+            assert working[span] == idle[span]
+            assert pill(working) != pill(connected)
+            wait_for(lambda: edges(capture()) == edges(idle), "activity glow stuck on")
+            assert pill(capture()) != pill(idle), "lost connection when work finished"
+            second("tools/call", 4, name="joltcad", arguments={"code":"stats"})
+            wait_for(lambda: lit(capture()), "fast query was missed")
             click(556, 749)
             assert capture()[:-100*1120*4] != idle[:-100*1120*4], "connected setup is inaccessible"
             press("Escape")
@@ -85,6 +108,7 @@ def check_connection(scene, env, capture, click, press, window):
             press("Tab")
             time.sleep(.35)
             hidden = capture()
+            assert edges(hidden) == edges(idle), "Tab left the activity border visible"
             time.sleep(.30)
             assert capture() == hidden, "hidden controls still animate"
             press("Tab")
@@ -94,10 +118,12 @@ def check_connection(scene, env, capture, click, press, window):
         send("notifications/initialized")
         wait_for(lambda: capture() != idle, "reconnection was missed")
         time.sleep(.45)
+        send("tools/call", 2, name="joltcad", arguments={"code":"stats"})
+        wait_for(lambda: lit(capture()), "no glow on second connection")
         server.kill()
         server.wait(timeout=5)
         wait_for(lambda: capture() == idle, "killed MCP server left the scene connected")
-    print("Connection handshake, animated outline, setup, multiple clients, Tab and crash recovery passed")
+    print("Connection handshake, active frame, idle recovery, setup, multiple clients, Tab and crash recovery passed")
 
 
 def check(scene):

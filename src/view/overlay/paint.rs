@@ -45,6 +45,14 @@ impl Paint<'_> {
         };
         (range(r.0, r.2, self.w), range(r.1, r.3, self.h))
     }
+    pub(super) fn restore(&mut self, base: &[u32], rect: Rect, pad: f32) {
+        let (xs, ys) = self.bounds(rect, pad);
+        for y in ys {
+            let start = y as usize * self.w;
+            let range = start + xs.start as usize..start + xs.end as usize;
+            self.pixels[range.clone()].copy_from_slice(&base[range]);
+        }
+    }
     pub(super) fn shape(&mut self, r: Rect, pad: f32, color: u32, opacity: impl Fn(Vec2) -> f32) {
         let s = self.scale;
         let (xs, ys) = self.bounds(r, pad);
@@ -130,8 +138,12 @@ impl Paint<'_> {
             ],
             &[(48., 91.), (99., 91.), (84., 123.), (33., 123.)],
         ];
+        self.silhouette(x, y, paths, LIME);
+    }
+    // Paths use the same 256-unit artboard as the J mark.
+    fn silhouette(&mut self, x: f32, y: f32, paths: &[&[(f32, f32)]], color: u32) {
         let s = self.scale;
-        self.shape(Rect(x - 13., y - 12., 26., 24.), 1., LIME, |p| {
+        self.shape(Rect(x - 13., y - 12., 26., 24.), 1., color, |p| {
             let mut inside = 0;
             for dy in [-0.25, 0.25] {
                 for dx in [-0.25, 0.25] {
@@ -210,6 +222,19 @@ impl Paint<'_> {
                 line(&[(8., 4.), (12., 4.), (16., 6.), (19., 10.), (16., 14.)]);
                 line(&[(7., 8.), (7., 11.), (9., 13.), (12., 13.)])
             }
+            "bolt" => self.silhouette(
+                x,
+                y,
+                &[&[
+                    (209., 33.),
+                    (143., 112.),
+                    (191., 118.),
+                    (46., 223.),
+                    (112., 142.),
+                    (65., 136.),
+                ]],
+                color,
+            ),
             "connected" => {
                 line(&[
                     (8., 6.5),

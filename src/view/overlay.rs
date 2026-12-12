@@ -339,28 +339,31 @@ impl Overlay {
         h: usize,
         content_changed: bool,
     ) {
-        if !content_changed && !self.dirty {
-            if !self.animating() {
-                return;
-            }
-            if self.panel == Panel::None && self.notification.is_none() {
-                // For a stationary model only the pill and its halo change.
-                let mut p = self.painter(pixels, w, h);
-                let (xs, ys) = p.bounds(self.layout.pill, 22.);
-                for y in ys {
-                    let start = y as usize * w;
-                    let range = start + xs.start as usize..start + xs.end as usize;
-                    p.pixels[range.clone()].copy_from_slice(&base[range]);
-                }
-                self.pill(&mut p);
-                return;
-            }
+        let cached = !content_changed && !self.dirty;
+        if cached && !self.animating() {
+            return;
         }
-        pixels.clear();
-        pixels.extend_from_slice(base);
+        let partial = cached && self.panel == Panel::None && self.notification.is_none();
+        if !partial {
+            pixels.clear();
+            pixels.extend_from_slice(base);
+        }
         self.dirty = false;
         let l = &self.layout;
         let mut p = self.painter(pixels, w, h);
+        if partial {
+            // The breathing edge overlaps the toolbar shadow and the pill.
+            // Refresh just those controls and the narrow perimeter on a still model.
+            p.restore(base, l.pill, 22.);
+            if !self.connection.glowing() {
+                self.pill(&mut p);
+                return;
+            }
+            p.restore(base, l.bar, 19.);
+        }
+        if !self.hidden && self.connection.glowing() {
+            self.connection.paint_frame(&mut p, base);
+        }
         let top = if self.panel == Panel::Connect {
             l.card.1
         } else {
@@ -424,8 +427,11 @@ impl Overlay {
             p.panel(c, 15.);
             let x = c.0 + 20.;
             let connected = self.connection.connected();
+            let working = self.connection.jolting();
             p.text(
-                if connected {
+                if working {
+                    "Jolting..."
+                } else if connected {
                     "Connected"
                 } else {
                     "Connect your AI"
@@ -438,7 +444,9 @@ impl Overlay {
             p.icon("close", c.0 + 354., c.1 + 26., DIM);
             p.text(&shorten(&l.title, 330.), x, c.1 + 51., 17., LIME);
             p.text(
-                if connected {
+                if working {
+                    "Your AI is working on this file."
+                } else if connected {
                     "Your AI is connected to this file."
                 } else {
                     "Add this file to your client’s MCP settings."

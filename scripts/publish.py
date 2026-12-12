@@ -108,9 +108,9 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-The viewport now shows **Connected** when your AI client connects to the open file. The gradient around the pill brightens as the AI works. [Check connection status]({base}/blob/{tag}/docs/ai-clients.md#check-connection-status).
+A lightning bolt, the green **Jolting...** pill and a gentle glow at the edges of the viewport show when your AI uses JoltCAD on the open file. The rainbow **Connected** pill returns when work pauses. Press **Tab** to hide the controls and glow. [Check connection status]({base}/blob/{tag}/docs/ai-clients.md#check-connection-status).
 
-On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to enable connection status. Linux downloads target Ubuntu 24.04 with glibc 2.39.
+On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to enable activity feedback. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 
 **Upgrading from 0.6.1 or earlier?** Download once and extract into a new folder. Keep your existing project and linked PNGs. The new viewer downloads signed updates in the background. Restart the viewer and your AI server to use them.
 

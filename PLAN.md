@@ -1,6 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.8.1
+## Current build · 0.8.2
+
+A green **Jolting...** pill and soft edge glow show local tool activity. The viewport reuses the stationary scene and redraws the controls and narrow edge strips.
+
+## Historical build · 0.8.1
 
 The desktop tracks MCP connections per document. A small animated outline shows connection and tool activity without rerendering a stationary model.
 

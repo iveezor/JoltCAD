@@ -14,6 +14,7 @@ pub struct Status {
     pub connected: bool,
     pub busy: bool,
     pub last_edit: Option<SystemTime>,
+    pub last_call: Option<SystemTime>,
 }
 
 pub struct Channel(Option<PathBuf>);
@@ -87,12 +88,13 @@ fn share(path: &Path) -> Option<File> {
     None
 }
 
-fn held(path: &Path) -> Option<File> {
-    let file = marker(path, false)?;
-    match file.try_lock() {
-        Err(TryLockError::WouldBlock) => Some(file),
-        _ => None,
-    }
+fn probe(path: &Path) -> (bool, Option<SystemTime>) {
+    let Some(file) = marker(path, false) else {
+        return (false, None);
+    };
+    let modified = file.metadata().and_then(|m| m.modified()).ok();
+    let locked = matches!(file.try_lock(), Err(TryLockError::WouldBlock));
+    (locked, modified)
 }
 
 impl Channel {
@@ -119,22 +121,27 @@ impl Channel {
         let Some(path) = self.0.as_ref() else {
             return Status::default();
         };
-        let Some(f) = held(path) else {
+        let (connected, last_edit) = probe(path);
+        if !connected {
             return Status::default();
-        };
+        }
+        let (busy, last_call) = probe(&path.with_extension("busy"));
         Status {
-            connected: true,
-            busy: held(&path.with_extension("busy")).is_some(),
-            last_edit: f.metadata().and_then(|m| m.modified()).ok(),
+            connected,
+            busy,
+            last_edit,
+            last_call,
         }
     }
 }
 
 impl Client {
-    /// Keep long calls visible. Short edits also change the connection marker's
-    /// timestamp so an edit wholly between two viewport polls still pulses.
+    /// Lock for the whole call. Touch the separate activity marker so even
+    /// a quick preview between viewport polls is visible, including on first use.
     pub fn working(&self) -> Option<File> {
-        share(&self.activity)
+        let guard = share(&self.activity)?;
+        let _ = guard.set_modified(SystemTime::now());
+        Some(guard)
     }
     pub fn edited(&self) {
         let _ = self.connection.set_modified(SystemTime::now());
@@ -157,10 +164,15 @@ mod tests {
         assert!(channel.status().connected);
         assert!(!other.status().connected);
         assert!(!channel.status().busy);
+        assert!(channel.status().last_call.is_none());
         let busy = first.working().unwrap();
+        let other_busy = second.working().unwrap();
         assert!(channel.status().busy);
         drop(busy);
+        assert!(channel.status().busy);
+        drop(other_busy);
         assert!(!channel.status().busy);
+        assert!(channel.status().last_call.is_some());
         drop(first);
         assert!(channel.status().connected);
         drop(second);

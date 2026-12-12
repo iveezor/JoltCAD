@@ -12,7 +12,7 @@ use std::{env, io::Read, path::Path};
 const USAGE: &str = "joltcad                         open the default scene
 joltcad update [--check]        download a verified update or check only
 joltcad workspace               show the default scene path
-joltcad view [SCENE.forge]      follow a file in a viewport
+joltcad view [SCENE.forge]      follow a file in a viewport (Tab hides controls and activity glow)
 joltcad proof SCENE.forge NATIVE.png [--check]     inspect a Studio reference
 joltcad mcp [SCENE.forge]       persistent MCP server on stdio
 joltcad run SCENE.forge CODE    atomic edit/query, use - for stdin

@@ -1,4 +1,4 @@
-# JoltCAD 0.8.1 · AI modeling API
+# JoltCAD 0.8.2 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -671,7 +671,7 @@ All folder writers (`studio`, `uvkit`, `frames`) stage files together, allow up 
 
 The viewport follows the default scene shown by `joltcad workspace` (Windows uses `joltcad-cli.exe workspace`). `joltcad view chair.forge` follows a specific scene. Use **File → Open file** or **Ctrl+O** (**Cmd+O** on Mac) to switch projects. **Open demo** saves a new copy in your home folder under `JoltCAD/Demos`. **Connect your AI** copies setup for the visible document. Existing client sessions keep their current paths. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
-When a local MCP client connects to this file, **Connect your AI** changes to **Connected**. A gradient travels around the pill and brightens during tool activity. Click either state to open setup. The last client disconnecting restores the original label. Switching files checks the new file immediately. **Tab** hides the indicator with the other controls. Previews and exports stay free of desktop overlays.
+When a local MCP client connects to this file, **Connect your AI** changes to **Connected**. While the client runs a JoltCAD tool, a lightning bolt and **Jolting...** replace the link icon and label. The pill turns green and a faint green glow rises and falls along the four edges every three seconds. The rainbow **Connected** state returns after a short pause. Click the pill in any state to open setup. The last client disconnecting restores the original label. Switching files checks the new file immediately. **Tab** hides the indicator with the other controls. Previews and exports stay free of desktop overlays.
 
 | Control | Effect |
 |---|---|
