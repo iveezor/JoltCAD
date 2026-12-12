@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="32" viewBox="0 0 132 32" role="img" aria-label="MCP stdio">
+ <title>MCP stdio</title>
+ <defs><clipPath id="pill"><rect width="132" height="32" rx="7"/></clipPath></defs>
+ <g clip-path="url(#pill)"><path fill="#242727" d="M0 0h132v32H0z"/><path fill="#97e0c8" d="M72 0H132v32H72z"/></g>
+ <path transform="translate(7,5) scale(.9)" fill="none" stroke="#97e0c8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M8 5H6A2 2 0 0 0 4 7V18A2 2 0 0 0 6 20H18A2 2 0 0 0 20 18V7A2 2 0 0 0 18 5H8M8 9L11 12L8 15M13 15H16"/>
+ <g font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle"><text x="50.5" y="21" fill="#fff">MCP</text><text x="102.0" y="21" fill="#171919">stdio</text></g>
+</svg>
