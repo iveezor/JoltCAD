@@ -108,9 +108,9 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-**Jolting...** and the green glow now stay on through pauses between edits. JoltCAD asks each AI client to send `done` after the final checks for the whole task. If several clients work on the same file, the glow stays on until the last one finishes, cancels or disconnects.
+Orbit and playback retain native resolution through 4K. Press **Space** to pause and inspect a pose. Use `help workflow` for a separate project from a local command file and `help shots` for a camera sequence.
 
-On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to enable activity feedback. Linux downloads target Ubuntu 24.04 with glibc 2.39.
+On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to use the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 
 **Upgrading from 0.6.1 or earlier?** Download once and extract into a new folder. Keep your existing project and linked PNGs. The new viewer downloads signed updates in the background. Restart the viewer and your AI server to use them.
 

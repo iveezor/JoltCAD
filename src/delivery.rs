@@ -233,15 +233,48 @@ pub fn frames(scene: &Scene, clip: &str, dir: &Path, opts: &[&str]) -> Res<Strin
     })
 }
 
+/// A single camera track uses the saved playback, including animated effects.
+/// The reference bounds are computed just once for the whole sequence.
+pub fn shots(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
+    let [fps, w, h, keys @ ..] = opts else {
+        return Err("expected fps width height and camera keys".into());
+    };
+    let integer = |s: &str| s.parse::<u32>().map_err(|_| "expected whole number");
+    let (fps, w, h) = (integer(fps)?, integer(w)?, integer(h)?);
+    if !(1..=60).contains(&fps)
+        || !(1..=4096).contains(&w)
+        || !(1..=4096).contains(&h)
+        || w * h > 2_097_152
+    {
+        return Err("shots needs 1..60 fps, sides 1..4096 and <=2,097,152 pixels".into());
+    }
+    let path = view::Track::parse(keys)?;
+    let count = path.count(fps)?;
+    let reference = match scene.playing_clip() {
+        Some(clip) => view::motion_bounds(scene, clip)?,
+        None => scene.display(0.)?,
+    };
+    bundle(dir, |out| {
+        for i in 0..count {
+            let t = i as f32 / fps as f32;
+            let png = path.render(scene, t, (w, h), &reference)?;
+            out.put(&format!("{i:04}.png"), &png)?;
+        }
+        Ok(format!("{count} frames at {fps} fps"))
+    })
+}
+
 pub fn session(scene: &Scene, dir: &Path, words: &[&str]) -> Res<String> {
     let child = |name: &str| {
         if safe(name) {
             Ok(dir.join(name))
         } else {
-            Err("expected a sibling directory name, ASCII letters digits . _ -")
+            Err("use a sibling name (no paths), ASCII letters digits . _ -")
         }
     };
     match words {
+        ["build", dest, src] => crate::session::build_file(&child(dest)?, &child(src)?),
+        ["shots", dest, opts @ ..] => shots(scene, &child(dest)?, opts),
         ["studio", dest, opts @ ..] => studio_bundle(scene, &child(dest)?, opts),
         ["uvkit", id, dest, opts @ ..] => uvkit(scene, id, &child(dest)?, opts),
         ["frames", clip, dest, opts @ ..] => frames(scene, clip, &child(dest)?, opts),

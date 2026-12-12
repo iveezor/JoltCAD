@@ -213,6 +213,13 @@ def check(scene):
             time.sleep(.5)
             lit = capture()
             wait_for(lambda: changed(lit), "live particle layer froze")
+            press("space")
+            time.sleep(.55)
+            still = capture()
+            time.sleep(.45)
+            assert capture() == still, "pause left effects running"
+            press("space")
+            wait_for(lambda: changed(still), "Space did not resume the scene clock")
             press("1")
             wait_for(lambda: capture() == solid, "expected the original solid frame without FX")
             time.sleep(.4)

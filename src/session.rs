@@ -3,7 +3,7 @@
 use crate::{Scene, delivery, view};
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 type Res<T> = Result<T, String>;
@@ -52,6 +52,36 @@ pub fn compile(path: &Path, source: &str) -> Res<Scene> {
     let (s, _, _) = Scene::default().batch(source, parent(path))?;
     Ok(s.unwrap_or_default())
 }
+/// Compile generator output as one new project. No commands reach the
+/// connected scene. Only the replayable edit log is published.
+pub fn build(path: &Path, input: impl Read) -> Res<String> {
+    if path.extension().and_then(|s| s.to_str()) != Some("forge") {
+        return Err("new project must end in .forge".into());
+    }
+    let mut code = String::new();
+    input
+        .take(MAX as u64 + 1)
+        .read_to_string(&mut code)
+        .map_err(err)?;
+    if code.len() > MAX {
+        return Err("project input exceeds 4 MiB".into());
+    }
+    let (scene, log, _) = Scene::default().batch(&code, parent(path))?;
+    let scene = scene.ok_or("build needs scene edits")?;
+    let report = scene.enforce(crate::scene::MAX_TRIS)?;
+    write_atomic(path, log.as_bytes(), false)?;
+    Ok(format!("created_rev={} {report}", revision(&log)))
+}
+
+pub fn build_file(path: &Path, source: &Path) -> Res<String> {
+    if source.extension().and_then(|s| s.to_str()) != Some("jolt")
+        || !source.symlink_metadata().map_err(err)?.is_file()
+    {
+        return Err("expected a regular .jolt source file".into());
+    }
+    build(path, fs::File::open(source).map_err(err)?)
+}
+
 pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
     let temp = parent(path).join(format!(
         ".forge-{}-{}.tmp",
@@ -150,7 +180,18 @@ impl Session {
                 || code.is_empty()
                 || matches!(
                     code.split_whitespace().next(),
-                    Some("undo" | "clear" | "source" | "studio" | "uvkit" | "frames" | "export")
+                    Some(
+                        "undo"
+                            | "clear"
+                            | "source"
+                            | "workspace"
+                            | "studio"
+                            | "uvkit"
+                            | "frames"
+                            | "shots"
+                            | "build"
+                            | "export"
+                    )
                 ))
         {
             return Err("trial needs a scene batch without replace or session commands".into());
@@ -183,16 +224,31 @@ impl Session {
             update = Some((Scene::default(), String::new()));
         } else if matches!(
             code.split_whitespace().next(),
-            Some("studio" | "uvkit" | "frames" | "export")
+            Some("studio" | "uvkit" | "frames" | "shots" | "build" | "export")
         ) {
             if req.replace || req.preview.is_some() {
                 return Err("output command must be alone".into());
             }
-            text = delivery::session(
-                &self.scene,
-                dir,
-                &code.split_whitespace().collect::<Vec<_>>(),
-            )?;
+            let words = code.split_whitespace().collect::<Vec<_>>();
+            if let ["build", name, _] = words[..]
+                && self
+                    .path
+                    .file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(std::ffi::OsStr::new(name)))
+            {
+                return Err("build needs a different project name".into());
+            }
+            text = delivery::session(&self.scene, dir, &words)?;
+        } else if code == "workspace" {
+            if req.replace || req.preview.is_some() {
+                return Err("workspace must be alone".into());
+            }
+            text = serde_json::json!({
+                "scene": std::path::absolute(&self.path).map_err(err)?,
+                "launcher": crate::update::launcher(),
+                "version": env!("CARGO_PKG_VERSION"),
+            })
+            .to_string();
         } else if code == "source" || code.starts_with("source ") {
             if req.replace {
                 return Err("source is read only".into());

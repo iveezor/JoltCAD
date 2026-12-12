@@ -12,6 +12,7 @@ When a local MCP client connects to this file, **Connect your AI** changes to **
 | Numpad 1, 3, 7 | Front, right and top in orthographic view. Hold Ctrl for the opposite side. |
 | Numpad 5 or P | Switch between perspective and orthographic projection |
 | Tab | Hide or restore the controls |
+| Space | Pause or resume the rig, flipbooks and particles together in this window |
 | 1 | Solid · neutral clay to inspect shapes without paint or effects |
 | 2 | Studio · world-space sun, sky, ambient fill, soft shadows and local lights |
 | 3 | Classic · the original photographic backdrop, key and rim lights |
@@ -19,6 +20,8 @@ When a local MCP client connects to this file, **Connect your AI** changes to **
 | F or numpad decimal | Center the scene and fit it at the current angles |
 | Home | Reset to the default three-quarter view and fit |
 | Esc | Dismiss an open menu first, then close the window |
+
+Orbit, zoom and playback keep the same pixel dimensions as the still viewport, up to 8,388,608 pixels (including 3840 × 2160). Larger views scale proportionally. Motion uses fewer shading samples and smooths high-contrast corners. Pause and release the camera for the highest still quality. Space leaves the source and exported playback unchanged. Reloading starts the clock again.
 
 The desktop starts in perspective at 66.17° azimuth and 26.47° elevation. Its default lens matches Blender’s 50 mm viewport. Studio lighting keeps its 50° vertical field of view. The viewer orbits the center of the scene bounds with a stable distance. The filename is the window title. The overlay appears only in the desktop viewer.
 
@@ -43,6 +46,20 @@ Studio mode approximates [Roblox global lighting](https://create.roblox.com/docs
 These edits persist in the document. Static previews and `joltcad render` default to time zero. Set the preview time to sample a playing clip and its effects together. A held `pose` fixes the skeleton while the effects continue. Queries such as `bounds` and geometry exports refer to rest geometry. The window uses draft resolution during motion.
 
 Use standalone `frames clip folder [fps [width height [az el]]]` or `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` to write a new sequence from the named clip regardless of display state. Use complete argument pairs for dimensions and angles. Defaults are 24 fps, 640 × 640, 32°, 18°. Limits are 1–60 fps, up to 600 frames, 1–4,096 pixels per axis and 2,097,152 pixels total per frame. Files begin at `0000.png`. Frame i samples i/fps seconds. The count is ceil(duration × fps), excluding the endpoint. Camera fitting uses a common envelope sampled at 17 times. Very fast excursions can still leave that frame. For example, run `./joltcad frames examples/character.forge wave WaveFrames 24 720 800 19 10`.
+
+## Camera sequences
+
+Use the standalone tool command `shots NEW_FOLDER fps width height KEY KEY ...`. Each key is `seconds,azimuth,elevation,zoom` or `seconds,azimuth,elevation,zoom,panX,panY` with no spaces inside. This example orbits for two seconds, then cuts to a close-up for another two seconds.
+
+```text
+shots Tour 24 960 720 0,35,16,1 2,65,12,1.3 2,90,12,2,0,.12 4,110,10,2
+```
+
+The CLI equivalent starts with `joltcad shots model.forge Tour` followed by the same numbers. One load and one set of reference bounds serve the sequence. The camera uses desktop perspective and the document's saved lighting, playback and timed layers. Use `play` first to animate a rig. Camera keys never change the document. Values interpolate linearly. Use unwrapped degrees for a full orbit. Later keys at the same time make a cut. The scene clock keeps advancing through cuts.
+
+- Supply 2–128 keys starting at zero, in time order, up to 600 seconds. Use finite numbers. Azimuth is limited to ±1,000,000°, elevation ±90°, zoom 0.05–40. Pan moves the image by fractions of the whole frame, right and down positive, ±40 per axis, default zero.
+- Use 1–60 integer fps and 1–4096 pixels per side with at most 2,097,152 pixels per frame. The final key time is exclusive. The frame count is the duration times fps rounded up, 1–600 frames.
+- Output is a new folder containing `0000.png` onwards, at most 1 GiB in total. The session uses a safe sibling name. A failed sequence leaves no partial destination. Encoding video and audio is a separate step.
 
 ## Headless previews
 

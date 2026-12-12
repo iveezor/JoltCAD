@@ -1,4 +1,4 @@
-# JoltCAD 0.8.3 · AI modeling API
+# JoltCAD 0.8.4 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -19,6 +19,7 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 ```
 
 - Statements run left to right. Separate by semicolon or newline. `//` comments out the rest of a line. Whitespace separates arguments. Omit punctuation around argument lists. Names are case-sensitive.
+- Keep unrelated work separate. For large generated projects use `help workflow` and `build NEW.forge SOURCE.jolt` to validate one local command file. Use `help shots` for a camera sequence with synchronized animation and effects.
 - Create with `shape id dimensions... @x,y,z ^rx,ry,rz :material`. Suffixes are optional. Use XYZ degrees and full lengths, except for radii. `copy src dst` creates an independent snapshot. `link src dst` follows geometry changes. `move` adds world distance. `at`, `rotate` and `scale` set absolute values. `array` and `radial` include the source as instance zero and append `.1`, `.2`, etc.
 - Try a change with `trial` before the batch. Review the draft, then repeat without the prefix using the returned revision. Use `loops` and `region` for local edits, `links` for shared parts and `drift` before accepting a reduced clip.
 - Use `help` for signatures, `help lathe` for one, `list` for names, `bounds` for size, `materials` for the palette. Use `source 0` alone for the first 24 commands. Never send raw vertices through the model when a profile will do.
@@ -107,7 +108,7 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/mcp/game/motion/atlas/optimize/effects)
+help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4]
 uvflip id u|v|both [island index...]
@@ -116,6 +117,9 @@ pose clip second
 rest
 studio_check [limit=20000]
 Session commands (alone)
+workspace
+build NEW.forge SOURCE.jolt
+shots folder fps width height t,az,el,zoom[,panX,panY] ...
 trial batch... (preview edits without saving)
 source [offset]
 export name.glb [clip|@pack]
@@ -137,7 +141,7 @@ The executable, Cargo package and MCP tool are now named `joltcad`. Replace `tes
 2. Update the MCP command path from `forge` to `joltcad` and change calls to use the advertised tool name `joltcad`. Keep the `mcp` argument and your existing scene path. Restart the client and refresh its tool list. Embedded Rust callers now import `joltcad::Scene` in place of `forge_cad::Scene`.
 3. Open the original `.forge` file in place with its texture files. The document extension, undo marker and `forge.uvkit.v1` interchange identifier remain stable. Large scenes saved with 0.3 may exceed the limits in older builds.
 
-For world-scale projects use the file as a shared source and send compact edits to named parts. A document may be 4 MiB while the maximum size of a single `code` argument stays at 64 KiB. A compact `stats` or `require` request can inspect the full scene. Split a large new source into files or write a complete local document before opening the session.
+For world-scale projects use the file as a shared source and send compact edits to named parts. A document may be 4 MiB while the maximum size of a single `code` argument stays at 64 KiB. A compact `stats` or `require` request can inspect the full scene. For a new generated model, use `build` to avoid splitting large sources across requests.
 
 ## Exact wire and file contract
 
@@ -172,12 +176,26 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad view [SCENE.forge]` | Watch the named document or the default scene. |
 | `./joltcad mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
 | `./joltcad run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
+| `./joltcad build NEW.forge SOURCE.jolt` | Validate and create a new project. The CLI accepts `-` for UTF-8 commands on stdin. |
+| `./joltcad shots IN.forge NEW_FOLDER fps width height KEY KEY ...` | Render a camera sequence using saved playback and lighting. See Camera sequences. |
 | `./joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` | Output a new file. Defaults 1280 × 960, 32°, 25°, time zero. |
 | `./joltcad export IN.forge NEW.glb [clip\|@pack]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
 | `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. Studio mode or attached effects add Effects.json and the native effects importer. |
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
 | `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
+
+### Find the active file
+
+When local paths are needed, send `{"code":"workspace"}` alone. The session returns `rev=HEX` followed by JSON with `scene` (absolute path), `launcher` (local CLI executable) and `version`. The caller will see local paths, which may include a username. Keep them out of shared logs. Pass paths as separate arguments. Avoid hardcoding a numbered update folder. The top-level CLI `joltcad workspace` still reports the default document.
+
+### Create a separate project
+
+Use `build NEW.forge SOURCE.jolt` as a standalone MCP or session call. Both arguments are sibling filenames in the active project directory. Use ASCII letters, numbers, period, underscore or hyphen, up to 128 characters with no leading period. The source must be a regular UTF-8 file up to 4 MiB. Write it locally and send only the two filenames. The CLI accepts explicit paths. Place all referenced PNGs beside the **new** project.
+
+The engine evaluates up to 65,536 scene commands from an empty scene. Use the ordinary scene language, without session commands. At least one edit is required. JoltCAD enforces the same final mesh checks as `require`, strips comments and queries, and atomically publishes the edit log as a new file. Existing destinations are refused. The initial build has no undo marker. Keep the generator as editable source. Further edits use normal undo history.
+
+A successful MCP call returns `rev=ACTIVE created_rev=NEW` followed by the mesh report. The connected file, revision and undo history stay unchanged. The CLI response starts at `created_rev`. Open the new document explicitly with `joltcad view NEW.forge` or start `joltcad mcp NEW.forge` for continued editing. For example, save `box part 2 1 1;require` as `assembly.jolt`, then send `{"code":"build Assembly.forge assembly.jolt"}`. Use a fresh name for each build. Omit `preview` and `replace` for both `build` and `shots`.
 
 ### Language and state
 

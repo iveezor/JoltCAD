@@ -11,7 +11,7 @@ const TASK_RULE: &str = "Each task starts automatically. After ALL calls and fin
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. Prefix a batch with 'trial ' for an unsaved draft. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev)."),
+        "description":format!("{TASK_RULE} Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. Prefix a batch with 'trial ' for an unsaved draft. code='workspace' for local scene and CLI paths, 'help' for grammar, 'help workflow' for large builds or separate projects, 'help shots' for camera animation. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev)."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},

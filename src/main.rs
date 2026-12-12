@@ -16,6 +16,8 @@ joltcad view [SCENE.forge]      follow a file in a viewport (Tab hides controls 
 joltcad proof SCENE.forge NATIVE.png [--check]     inspect a Studio reference
 joltcad mcp [SCENE.forge]       persistent MCP server on stdio (send done or cancel alone to end a task)
 joltcad run SCENE.forge CODE    atomic edit/query, use - for stdin
+joltcad build NEW.forge SOURCE.jolt   validate a new project, use - for stdin
+joltcad shots IN.forge NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ...
 joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]
 joltcad export IN.forge NEW.glb [clip|@pack]
 joltcad studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
@@ -24,7 +26,7 @@ joltcad frames IN.forge CLIP|fx:SECONDS NEW_FOLDER [fps=24 [width height [az el]
 Camera 0 0 looks from -Y, 90 0 from +X, 0 90 from above. Defaults 32 25 degrees.
 joltcad --version
 joltcad help [command]
-Session only (standalone): trial BATCH, source [offset], export, studio, uvkit, frames, clear, undo.
+Session only (standalone): trial BATCH, source [offset], workspace, build, export, studio, uvkit, frames, shots, clear, undo.
 Use joltcad run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
 fn watch(path: &Path) -> Result<(), String> {
     let mut previous = None;
@@ -155,6 +157,25 @@ fn run() -> Result<(), String> {
             println!(
                 "{}",
                 delivery::uvkit(Session::open(path)?.scene(), id, Path::new(folder), opts)?
+            );
+            Ok(())
+        }
+        ["build", _, source] => {
+            let report = if *source == "-" {
+                session::build(path, std::io::stdin().lock())?
+            } else {
+                session::build_file(path, Path::new(source))?
+            };
+            println!("{report}");
+            Ok(())
+        }
+        ["shots", _, folder, opts @ ..] => {
+            if !path.is_file() {
+                return Err("input scene missing".into());
+            }
+            println!(
+                "{}",
+                delivery::shots(Session::open(path)?.scene(), Path::new(folder), opts)?
             );
             Ok(())
         }

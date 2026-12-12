@@ -3,6 +3,7 @@
 use super::{Draw, Frame, Hit, Scene, lighting::linear, srgb_to_linear};
 use crate::effects::{Effect, Effects, Face, Image, Kind, Sheet};
 use glam::{Mat2, Vec2, Vec3, Vec4, vec2, vec3};
+use rayon::prelude::*;
 use std::{collections::HashMap, f32::consts::TAU, sync::LazyLock};
 
 pub(super) fn envelopes(effects: &Effects, mut include: impl FnMut(Vec3, Vec2)) {
@@ -158,7 +159,7 @@ pub(super) struct Backdrop {
     frame: Frame,
     size: (usize, usize),
     pixels: Vec<u32>,
-    depth: Vec<(f32, u32)>,
+    depth: Vec<Hit>,
     panels: Vec<Panel>,
     emitters: Vec<(u32, Effect)>,
 }
@@ -211,16 +212,24 @@ impl Backdrop {
                 }
             }
         }
+        // Motion frames are already at display resolution. Keep their hit
+        // buffer for depth testing instead of copying every pixel again.
         let depth = if emitters.is_empty() && panels.is_empty() {
             vec![]
+        } else if ss == 1 {
+            hits
         } else {
-            let stride = size.0 * ss;
-            (0..pixels.len())
-                .map(|i| {
-                    let h = hits[((i / size.0) * stride + i % size.0) * ss];
-                    (h.z / (ss as f32), h.id)
-                })
-                .collect()
+            let mut depth = vec![super::EMPTY; pixels.len()];
+            depth
+                .par_chunks_mut(size.0)
+                .zip(hits.par_chunks(size.0 * ss * ss))
+                .for_each(|(dst, src)| {
+                    for (slot, row) in dst.iter_mut().zip(src.chunks_exact(ss)) {
+                        *slot = row[0];
+                        slot.z /= ss as f32;
+                    }
+                });
+            depth
         };
         let mut base = Self {
             frame,
@@ -256,8 +265,36 @@ impl Backdrop {
 
     fn panel(&self, panel: &Panel, time: f32, pixels: &mut [u32]) {
         if let Some(tile) = Tile::sheet(&panel.sheet, time) {
-            self.draw(pixels, panel.quad, Some(panel.id), 0., |uv| {
-                let mut pixel = tile.sample(uv);
+            let q = panel.quad;
+            let axes = Mat2::from_cols(q.right.truncate(), q.down.truncate());
+            if axes.determinant().abs() < 1e-6 {
+                return;
+            }
+            let inv = axes.inverse();
+            let texels = vec2(tile.size.0 as f32, tile.size.1 as f32);
+            let minified = (inv.x_axis * texels)
+                .length_squared()
+                .max((inv.y_axis * texels).length_squared())
+                > 2.;
+            self.draw((0, pixels), q, Some(panel.id), 0., |uv| {
+                // Area sample receding artwork in premultiplied linear space.
+                // Reproject each subpixel and clamp within this animation cell.
+                let mut pixel = if minified {
+                    let rel = uv - 0.5;
+                    let w = 1. - rel.dot(q.slope);
+                    let tap = |offset| {
+                        let delta = rel + (inv * offset) * w;
+                        let coord = delta / (w + q.slope.dot(delta)) + 0.5;
+                        tile.sample(coord.clamp(Vec2::ZERO, Vec2::ONE))
+                    };
+                    (tap(vec2(-0.25, -0.25))
+                        + tap(vec2(0.25, -0.25))
+                        + tap(vec2(-0.25, 0.25))
+                        + tap(vec2(0.25, 0.25)))
+                        * 0.25
+                } else {
+                    tile.sample(uv)
+                };
                 if self.frame.inv_distance != 0. && pixel.w > 0. {
                     // Unpremultiply before applying the Studio display curve
                     // and leave coverage independent of color.
@@ -307,28 +344,50 @@ impl Backdrop {
             }
         }
         sprites.sort_by(|a, b| a.quad.center.z.total_cmp(&b.quad.center.z));
-        for sprite in sprites {
-            let additive = match sprite.kind {
-                Some(Kind::Smoke) => 0.,
-                Some(Kind::Sparks) => 0.45,
-                Some(Kind::Fire) if sprite.tile.is_none() => 0.78,
-                Some(Kind::Fire) => 0.4,
-                None => 0.,
-            };
-            self.draw(pixels, sprite.quad, None, additive, |uv| sprite.sample(uv));
+        // Each band blends in the same back-to-front order as the serial
+        // path. Partition large sprites across cores, never across time.
+        if sprites.is_empty() {
+            return;
         }
+        let w = self.size.0;
+        let rows = self
+            .size
+            .1
+            .div_ceil((rayon::current_num_threads() * 4).min(48))
+            .max(24);
+        pixels
+            .par_chunks_mut(w * rows)
+            .enumerate()
+            .for_each(|(i, dst)| {
+                for sprite in &sprites {
+                    let additive = match sprite.kind {
+                        Some(Kind::Smoke) => 0.,
+                        Some(Kind::Sparks) => 0.45,
+                        Some(Kind::Fire) if sprite.tile.is_none() => 0.78,
+                        Some(Kind::Fire) => 0.4,
+                        None => 0.,
+                    };
+                    self.draw((i * rows, dst), sprite.quad, None, additive, |uv| {
+                        sprite.sample(uv)
+                    });
+                }
+            });
     }
 
     fn draw(
         &self,
-        pixels: &mut [u32],
+        (start, pixels): (usize, &mut [u32]),
         q: Quad,
         wall: Option<u32>,
         emission: f32,
         sample: impl Fn(Vec2) -> Vec4,
     ) {
-        let (w, h) = self.size;
+        let w = self.size.0;
+        let end = start + pixels.len() / w;
         let (lo, hi) = q.bounds();
+        if hi.y < start as f32 || lo.y >= end as f32 {
+            return;
+        }
         let min = lo.ceil();
         let max = hi.floor() + 1.;
         let matrix = Mat2::from_cols(q.right.truncate(), q.down.truncate());
@@ -336,13 +395,13 @@ impl Backdrop {
             return;
         }
         let inverse = matrix.inverse();
-        for y in min.y as usize..(max.y as usize).min(h) {
+        for y in (min.y as usize).max(start)..(max.y as usize).min(end) {
             for x in min.x as usize..(max.x as usize).min(w) {
                 let Some(uv) = q.uv(inverse, vec2(x as f32, y as f32)) else {
                     continue;
                 };
-                let i = y * w + x;
-                let (z, id) = self.depth[i];
+                let i = (y - start) * w + x;
+                let Hit { z, id, .. } = self.depth[y * w + x];
                 if let Some(wall) = wall {
                     let depth = q.center.z + vec2(q.right.z, q.down.z).dot(uv - 0.5);
                     if self.frame.inv_distance == 0. && (!z.is_finite() || id != wall)
@@ -455,7 +514,7 @@ fn noise(mut x: u32) -> f32 {
 
 // Cache sRGB encoding for the translucent layers. Most affected pixels
 // receive several samples per frame near a fire or smoke emitter.
-fn encode(v: Vec3) -> u32 {
+pub(super) fn encode(v: Vec3) -> u32 {
     static TABLE: LazyLock<[u8; 4096]> = LazyLock::new(|| {
         std::array::from_fn(|i| {
             let a = i as f32 / 4095.;

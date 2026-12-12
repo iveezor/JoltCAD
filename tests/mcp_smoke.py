@@ -89,6 +89,21 @@ async def main():
             assert (delivery/"Effect001.png").read_bytes()==(Path(tmp)/"skin.png").read_bytes()
             assert "buildJoltPreview" in (delivery/"JoltCAD.lua").read_text()
             assert (delivery/"ApplyEffects.luau").is_file()
+            active = path.read_bytes()
+            info = json.loads((await request("workspace"))[0].text.split(" ",1)[1])
+            assert Path(info["scene"])==path and Path(info["launcher"]).is_file()
+            assert info["version"]==server.serverInfo.version
+            project = Path(tmp)/"other.forge"
+            (Path(tmp)/"design.jolt").write_text("box plate 2 1 1;require")
+            await request("build ../other.forge design.jolt",True)
+            await request("build other.forge design.jolt",True, preview=[0,0])
+            assert not project.exists()
+            assert "created_rev=" in (await request("build other.forge design.jolt"))[0].text
+            await request("build other.forge design.jolt",True)
+            await request("shots Cut 2 96 64 0,35,10,1 1,90,18,1.2")
+            frames = sorted((Path(tmp)/"Cut").glob("*.png"))
+            assert len(frames)==2 and frames[0].read_bytes()!=frames[1].read_bytes()
+            assert path.read_bytes()==active
             await request("done")
             print("MCP",server.protocolVersion, "SDK smoke passed")
 if __name__=="__main__":

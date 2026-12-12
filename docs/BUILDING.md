@@ -1,13 +1,13 @@
 # Build and verify JoltCAD
 
-[Choose your download](../README.md#download-joltcad-083) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
+[Choose your download](../README.md#download-joltcad-084) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
 
 ## Windows x64
 
 Check the digest in PowerShell before extracting. Stop if the files do not match.
 
 ```powershell
-$zip = 'JoltCAD-0.8.3-windows-x86_64.zip'
+$zip = 'JoltCAD-0.8.4-windows-x86_64.zip'
 $expected = (Get-Content "$zip.sha256").Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath JoltCAD-install
@@ -25,7 +25,7 @@ Choose **Apple silicon** for an Apple chip or **Intel** for an Intel processor i
 
 ```sh
 set -e
-archive=JoltCAD-0.8.3-macos-arm64.zip
+archive=JoltCAD-0.8.4-macos-arm64.zip
 shasum -a 256 -c "$archive.sha256"
 mkdir JoltCAD-install
 ditto -x -k "$archive" JoltCAD-install
@@ -45,7 +45,7 @@ Place the archive and its matching `.sha256` file together. From that folder, se
 
 ```sh
 set -e
-archive=JoltCAD-0.8.3-linux-x86_64.tar.gz
+archive=JoltCAD-0.8.4-linux-x86_64.tar.gz
 sha256sum --check "$archive.sha256"
 mkdir JoltCAD-install
 tar -xzf "$archive" -C JoltCAD-install
@@ -139,3 +139,7 @@ cd "$work/JoltCAD"
 The script checks the assembled API, version and third-party notices. It rejects symlinks and paths pointing into the builder’s home directory or checkout embedded in staged files. It uses a separate build directory in `target/bundle` and prints the highest glibc symbol version required by the executable to stderr. The binary bundle, source archive and SHA-256 files are in `dist/`. Both archives omit the hosted trailer and its download links. The source archive omits the compiled executable, working scene and Git history. The package test verifies that the remaining files match byte for byte. Verify the runtime requirement on the actual artifact, since linking on newer Linux distributions may raise it.
 
 The [CI workflow](../.github/workflows/ci.yml) tests the source checkout and then runs the launchers and Python MCP SDK against an extracted bundle. For pushes to `main` and manual runs on `main`, it saves both checked archives and checksums as a seven-day [workflow artifact](https://github.com/actions/upload-artifact). Successful pushes to main in the official repository also run a separate publishing job. The workflow run number is the monotonic release build. Keep the workflow identity stable. The first build of a version uses its version tag. Later pushes use a build suffix. The job signs a manifest with the repository secret `JOLTCAD_UPDATE_SIGNING_KEY`, checks the signature against `scripts/update-public.pem` and compares the uploaded digests before publishing. Stale builds cannot replace a newer main commit. Pull requests and manual runs do not publish.
+
+## Measure motion on your project
+
+Set `JOLTCAD_BENCH_SCENE` to an animated document containing `play CLIP`, then run `cargo test --release --locked --lib motion_benchmark -- --ignored --nocapture`. Each camera path warms up for four frames and measures 48 frames. Times cover posing, visibility, shading and effects. Window presentation and PNG encoding are excluded. Keep CPU thread count, scene and build profile constant for comparisons.

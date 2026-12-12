@@ -1,7 +1,7 @@
-<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.8.3 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Available for Windows, macOS and Linux."></a>
+<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.8.4 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Available for Windows, macOS and Linux."></a>
 
 <p align="center">
- <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.8.3"></a>
+ <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.8.4"></a>
  <a href="Cargo.toml"><img src="docs/media/engine.svg" height="27" alt="Rust 2024"></a>
  <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="27" alt="MCP over stdio"></a>
  <a href="docs/exchange.md"><img src="docs/media/output.svg" height="27" alt="glTF 2.0"></a>
@@ -20,14 +20,14 @@
  <a href="RELEASE.md">Release notes</a>
 </p>
 
-## Download JoltCAD 0.8.3
+## Download JoltCAD 0.8.4
 
 | Your computer | Desktop preview | Open after extracting |
 |---|---|---|
-| Windows · Intel or AMD 64-bit | [Windows ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.3-windows-x86_64.zip) | `JoltCAD.exe` |
-| Mac · Apple silicon | [Mac ARM64 ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.3-macos-arm64.zip) | `JoltCAD.app` |
-| Mac · Intel | [Mac Intel ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.3-macos-x86_64.zip) | `JoltCAD.app` |
-| Linux · x86-64 | [Linux archive](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.3-linux-x86_64.tar.gz) | `./joltcad` |
+| Windows · Intel or AMD 64-bit | [Windows ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.4-windows-x86_64.zip) | `JoltCAD.exe` |
+| Mac · Apple silicon | [Mac ARM64 ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.4-macos-arm64.zip) | `JoltCAD.app` |
+| Mac · Intel | [Mac Intel ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.4-macos-x86_64.zip) | `JoltCAD.app` |
+| Linux · x86-64 | [Linux archive](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.4-linux-x86_64.tar.gz) | `./joltcad` |
 
 [Setup and verification](docs/BUILDING.md) · [Checksums and source](https://github.com/iveezor/JoltCAD/releases/latest) · [License](LICENSE)
 
@@ -68,6 +68,8 @@ The gondolas move across a 16-frame wall display. A crystal floats over the pede
 ./joltcad view examples/prism/Station.forge
 ./joltcad studio examples/prism/Station.forge Prism
 ```
+
+Press **Space** to pause an animation for inspection. Orbit and playback keep native resolution through 4K. Use [camera sequences](docs/view.md#camera-sequences) to render an orbit or a cut in one command.
 
 Use **1** for Solid, **2** for Studio lighting, **3** for Classic and **0** for the saved view. Your AI can switch modes, place images and control motion through [one MCP tool](docs/effects.md).
 
@@ -182,7 +184,7 @@ Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the r
 
 ## Release status
 
-JoltCAD 0.8.3 is a desktop preview for Windows, macOS and Linux. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
+JoltCAD 0.8.4 is a desktop preview for Windows, macOS and Linux. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
 
 [Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Dependency notices](THIRD_PARTY.txt)
 

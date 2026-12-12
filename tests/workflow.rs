@@ -513,3 +513,43 @@ fn linked_kits_resolve_sockets_and_keep_materials_and_independent_copies() {
     );
     reopened.apply(req("delete bay*;require 12")).unwrap();
 }
+
+#[test]
+fn build_is_atomic_bounded_and_leaves_the_active_scene_alone() {
+    let temp = Temp::new();
+    let dst = temp.0.join("scene.forge");
+    let input = temp.0.join("input.jolt");
+    let mut active = Session::open(&temp.0.join("keep.forge")).unwrap();
+    let rev = active.revision().to_owned();
+    fs::write(&input, "box a 1 1 1;missing").unwrap();
+    assert!(active.apply(req("build scene.forge input.jolt")).is_err());
+    assert!(!dst.exists());
+    let code = format!(
+        "{}box a 1 1 1;require",
+        "// generator output\n".repeat(5000)
+    );
+    fs::write(&input, &code).unwrap();
+    for bad in [
+        "build keep.forge input.jolt",
+        "build scene.forge ../input.jolt",
+        "trial build scene.forge input.jolt",
+        "build scene.forge keep.forge",
+    ] {
+        assert!(active.apply(req(bad)).is_err());
+    }
+    assert!(
+        active
+            .apply(req("build scene.forge input.jolt"))
+            .unwrap()
+            .text
+            .contains("flagged=0")
+    );
+    assert_eq!(active.revision(), rev);
+    let saved = fs::read(&dst).unwrap();
+    assert_eq!(saved, b"box a 1 1 1");
+    assert!(active.apply(req("build scene.forge input.jolt")).is_err());
+    assert_eq!(saved, fs::read(&dst).unwrap());
+    let fail = temp.0.join("bad.forge");
+    assert!(joltcad::session::build(&fail, vec![b'x'; 4 * 1024 * 1024 + 1].as_slice()).is_err());
+    assert!(!fail.exists());
+}

@@ -20,6 +20,10 @@ If the indicator stays off, restart the viewer and the MCP server with JoltCAD 0
 
 JoltCAD uses local locks on empty files named by a hash of the document path. It stores no client names, prompts or scene contents in these files. Stale files cannot keep the indicator on after a process exits.
 
+## Build a different project
+
+When needed, the standalone `workspace` tool command shares the active document and launcher paths with your AI. These can contain your local username. If the active file contains previous work, ask your AI to keep it intact. A client with local file access can save scene commands in a sibling `.jolt` file, then send `build NewProject.forge Design.jolt`. This validates the full project in one pass. The session stays with the original file until you connect to the new one. Use `help workflow` for the short recipe, `help shots` for a camera tour and **Space** to inspect an animated pose.
+
 ## Connect one client
 
 [Extract a desktop download](BUILDING.md) and open the viewer once. In your AI client, add a local MCP server named `joltcad` using stdio. Point the command at your extracted `joltcad` launcher on Linux or Mac and `joltcad-cli.exe` on Windows. Pass `mcp` as one argument. Do not use the graphical Windows executable as a server.

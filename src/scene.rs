@@ -48,7 +48,7 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/mcp/game/motion/atlas/optimize/effects)
+help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4]
 uvflip id u|v|both [island index...]
@@ -57,6 +57,9 @@ pose clip second
 rest
 studio_check [limit=20000]
 Session commands (alone)
+workspace
+build NEW.forge SOURCE.jolt
+shots folder fps width height t,az,el,zoom[,panX,panY] ...
 trial batch... (preview edits without saving)
 source [offset]
 export name.glb [clip|@pack]
@@ -68,6 +71,8 @@ clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.";
 pub fn help(op: Option<&str>) -> Res<String> {
     match op {
+        Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB omits effects and panels.".into()),
+        Some("shots")=>return Ok("shots NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ... . Example: shots Film 24 960 720 0,35,16,1 3,65,12,1.4. Stable perspective, plays the document with effects. Pan by fractions of the frame (+right,+down). Start at 0s, linear keys, repeat a time for a cut. End time exclusive, 1..600 PNGs. CLI: joltcad shots IN.forge NEW_FOLDER ...".into()),
         Some("lighting")=>return Ok(effects::HELP.lines().take(2).collect::<Vec<_>>().join("\n")),
         Some("effects")=>return Ok(effects::HELP.into()),
         Some("game")=>return Ok("Refine: help optimize. Finish UVs: help atlas. Rig: help motion. Lighting and VFX: help effects. Use studio_check for 20000 triangles per mesh. Standalone studio folder [limit [clip|@pack]] writes sealed parts in aligned GLBs. Studio: import with Meters, Merge Meshes off.".into()),
@@ -78,8 +83,8 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("proof")=>return Ok("joltcad proof IN.forge NATIVE.png [--check]. Use studio_agent.py --native in JoltCADStage.rbxlx. 1 Studio capture, 2 local, 3 mouse wipe. --check prints meanAbsoluteRgbError without a window.".into()),
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
         Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
-        Some("workspace")=>return Ok("joltcad workspace prints the default scene path used by the viewer and MCP server without creating it.".into()),
-        Some("view")=>return Ok("joltcad view [SCENE.forge]. Middle orbit, Shift+middle pan, wheel zoom, P projection, Tab controls, F fit, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc dismiss/close.".into()),
+        Some("workspace")=>return Ok("Standalone workspace in a session returns the active scene and launcher paths plus the running version. CLI joltcad workspace prints the default scene path.".into()),
+        Some("view")=>return Ok("joltcad view [SCENE.forge]. Middle orbit, Shift+middle pan, wheel zoom, P projection, Tab controls, F fit, Space pause/resume, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc dismiss/close.".into()),
         _=>()
     };
     let all = format!(
@@ -504,7 +509,7 @@ impl Scene {
             bad == 0 && self.tris <= budget,
         )
     }
-    fn enforce(&self, budget: usize) -> Res<String> {
+    pub(crate) fn enforce(&self, budget: usize) -> Res<String> {
         let (report, valid) = self.report(budget);
         if valid { Ok(report) } else { Err(report) }
     }

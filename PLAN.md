@@ -1,6 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.8.3
+## Current build · 0.8.4
+
+Motion retains viewport resolution up to the renderer's pixel limit. Geometry and effect layers render in parallel. `build` validates generated files atomically. `shots` reuses one scene and reference frame across a camera track.
+
+## Historical build · 0.8.3
 
 Each MCP client keeps its task active across planning gaps until it sends `done` or `cancel`, or disconnects. Other clients on the same file finish independently.
 

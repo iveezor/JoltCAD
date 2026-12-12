@@ -1,10 +1,14 @@
 //! Software viewport. PNG and window share the same cameras and shaders.
 //! No display or GPU is touched by render().
+#[cfg(test)]
+mod bench;
 #[cfg(target_os = "linux")]
 mod desktop;
 mod fx;
 mod lighting;
 mod overlay;
+mod track;
+pub(crate) use track::Track;
 pub fn identify(window: &mut Window) {
     #[cfg(target_os = "linux")]
     desktop::identify(window);
@@ -80,6 +84,7 @@ impl Camera {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
 struct Frame {
     center: Vec3,
     eye: Vec3,
@@ -314,92 +319,138 @@ const EMPTY: Hit = Hit {
     c: 0,
 };
 
-fn raster(
+// Project each vertex once. Assign disjoint row bands to workers so even
+// coplanar ties use the original scene order without locks or per-core images.
+fn raster<T: Send>(
     items: &[Draw],
     w: usize,
-    h: usize,
+    target: &mut [T],
     inv_focal: f32,
-    project: impl Fn(Vec3) -> Vec3,
-    mut emit: impl FnMut(usize, usize, usize, f32, f32, f32),
+    project: impl Fn(Vec3) -> Vec3 + Sync,
+    emit: impl Fn(&mut T, usize, usize, f32, f32, f32) + Sync,
 ) {
-    let mut verts = Vec::new();
-    for (id, obj) in items.iter().enumerate() {
-        verts.clear();
-        verts.extend(
-            obj.mesh
+    let h = target.len() / w;
+    let rows = h
+        .div_ceil((rayon::current_num_threads() * 6).min(64))
+        .max(12);
+    let projected: Vec<_> = items
+        .par_iter()
+        .map(|obj| {
+            let verts: Vec<_> = obj
+                .mesh
                 .positions
                 .iter()
-                .map(|p| project(obj.matrix.transform_point3(Vec3::from(*p)))),
-        );
-        for (t, idx) in obj.mesh.indices.as_chunks::<3>().0.iter().enumerate() {
-            let a = verts[idx[0] as usize];
-            let b = verts[idx[1] as usize];
-            let c = verts[idx[2] as usize];
-            let min = a.min(b).min(c).ceil();
-            let max = a.max(b).max(c).floor();
-            let x0 = min.x as usize;
-            let x1 = ((max.x + 1.) as usize).min(w);
-            let y0 = min.y as usize;
-            let y1 = ((max.y + 1.) as usize).min(h);
-            if x0 >= x1 || y0 >= y1 {
-                continue;
-            }
-            let u = b - a;
-            let v = c - a;
-            let det = u.x * v.y - u.y * v.x;
-            if det.abs() < 1e-8 {
-                continue;
-            }
-            // Screen-space triangle weights are affine in reciprocal depth.
-            // Convert back to mesh-space weights before interpolating depth,
-            // normals or texture coordinates. Orthographic shadow maps skip it.
-            let inverse_w = if inv_focal == 0. {
-                Vec3::ONE
-            } else {
-                let depths = Vec3::ONE - vec3(a.z, b.z, c.z) * inv_focal;
-                if depths.min_element() <= 0. {
-                    continue;
-                }
-                depths.recip()
-            };
-            let dx = vec2(v.y, -u.y) / det;
-            let dy = vec2(-v.x, u.x) / det;
-            for y in y0..y1 {
-                let row = dy * (y as f32 - a.y);
-                let (mut left, mut right) = (x0, x1);
-                // Avoid traversing a near-empty bounding box for long diagonal
-                // slivers, such as caps from triangulated curved profiles.
-                if x1 - x0 > 32 {
-                    for (offset, gradient) in [
-                        (row.x, dx.x),
-                        (row.y, dx.y),
-                        (1. - row.x - row.y, -dx.x - dx.y),
-                    ] {
-                        let at = a.x - (offset + 1.0e-6) / gradient;
-                        if gradient > 0. {
-                            left = left.max((at - 1.) as usize);
-                        }
-                        if gradient < 0. {
-                            right = right.min((at + 2.) as usize);
-                        }
+                .map(|p| project(obj.matrix.transform_point3(Vec3::from(*p))))
+                .collect();
+            // Bound small batches as well as objects, so a single large mesh
+            // doesn't force every band to scan its full triangle list.
+            let spans: Vec<_> = obj
+                .mesh
+                .indices
+                .chunks(3 * 128)
+                .map(|indices| {
+                    let mut lo = f32::INFINITY;
+                    let mut hi = f32::NEG_INFINITY;
+                    for &i in indices {
+                        let y = verts[i as usize].y;
+                        lo = lo.min(y);
+                        hi = hi.max(y);
                     }
-                }
-                for x in left..right {
-                    let bc = row + dx * (x as f32 - a.x);
-                    if bc.x >= -1e-6 && bc.y >= -1e-6 && bc.x + bc.y <= 1.000001 {
-                        let bc = if inv_focal == 0. {
-                            bc
+                    (lo as usize, hi as usize, indices)
+                })
+                .collect();
+            (verts, spans)
+        })
+        .collect();
+    target
+        .par_chunks_mut(rows * w)
+        .enumerate()
+        .for_each(|(band, dst)| {
+            let start = band * rows;
+            let end = start + dst.len() / w;
+            for (id, (verts, spans)) in projected.iter().enumerate() {
+                for (block, &(lo, hi, indices)) in spans.iter().enumerate() {
+                    if hi < start || lo >= end {
+                        continue;
+                    }
+                    for (t, idx) in indices.as_chunks::<3>().0.iter().enumerate() {
+                        let a = verts[idx[0] as usize];
+                        let b = verts[idx[1] as usize];
+                        let c = verts[idx[2] as usize];
+                        let min = a.min(b).min(c).ceil();
+                        let max = a.max(b).max(c).floor();
+                        let x0 = min.x as usize;
+                        let x1 = ((max.x + 1.) as usize).min(w);
+                        let y0 = (min.y as usize).max(start);
+                        let y1 = ((max.y + 1.) as usize).min(end);
+                        if x0 >= x1 || y0 >= y1 {
+                            continue;
+                        }
+                        let u = b - a;
+                        let v = c - a;
+                        let det = u.x * v.y - u.y * v.x;
+                        if det.abs() < 1e-8 {
+                            continue;
+                        }
+                        // Screen-space triangle weights are affine in reciprocal depth.
+                        // Convert back to mesh-space weights before interpolating depth,
+                        // normals or texture coordinates. Orthographic shadow maps skip it.
+                        let inverse_w = if inv_focal == 0. {
+                            Vec3::ONE
                         } else {
-                            let w = vec3(1. - bc.x - bc.y, bc.x, bc.y) * inverse_w;
-                            vec2(w.y, w.z) / w.element_sum()
+                            let depths = Vec3::ONE - vec3(a.z, b.z, c.z) * inv_focal;
+                            if depths.min_element() <= 0. {
+                                continue;
+                            }
+                            depths.recip()
                         };
-                        let z = a.z + u.z * bc.x + v.z * bc.y;
-                        emit(y * w + x, id, 3 * t, z, bc.x, bc.y);
+                        let dx = vec2(v.y, -u.y) / det;
+                        let dy = vec2(-v.x, u.x) / det;
+                        for y in y0..y1 {
+                            let row = dy * (y as f32 - a.y);
+                            let (mut left, mut right) = (x0, x1);
+                            // Avoid traversing a near-empty bounding box for long diagonal
+                            // slivers, such as caps from triangulated curved profiles.
+                            if x1 - x0 > 32 {
+                                for (offset, gradient) in [
+                                    (row.x, dx.x),
+                                    (row.y, dx.y),
+                                    (1. - row.x - row.y, -dx.x - dx.y),
+                                ] {
+                                    let at = a.x - (offset + 1.0e-6) / gradient;
+                                    if gradient > 0. {
+                                        left = left.max((at - 1.) as usize);
+                                    }
+                                    if gradient < 0. {
+                                        right = right.min((at + 2.) as usize);
+                                    }
+                                }
+                            }
+                            for x in left..right {
+                                let bc = row + dx * (x as f32 - a.x);
+                                if bc.x >= -1e-6 && bc.y >= -1e-6 && bc.x + bc.y <= 1.000001 {
+                                    let bc = if inv_focal == 0. {
+                                        bc
+                                    } else {
+                                        let w = vec3(1. - bc.x - bc.y, bc.x, bc.y) * inverse_w;
+                                        vec2(w.y, w.z) / w.element_sum()
+                                    };
+                                    let z = a.z + u.z * bc.x + v.z * bc.y;
+                                    emit(
+                                        &mut dst[(y - start) * w + x],
+                                        id,
+                                        3 * (block * 128 + t),
+                                        z,
+                                        bc.x,
+                                        bc.y,
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
+        });
 }
 
 // Orthographic shadow catcher. Render the nearest surface above the floor,
@@ -440,10 +491,10 @@ impl Shade {
         raster(
             items,
             SIDE,
-            SIDE,
+            &mut heights,
             0.,
             |p| (p.truncate() * scale + origin).extend((p.z - f.floor) / f.extent),
-            |i, _, _, z, _, _| heights[i] = heights[i].min(z),
+            |d, _, _, z, _, _| *d = d.min(z),
         );
         let mut contact = heights.iter().map(|h| (-h * 70.).exp()).collect::<Vec<_>>();
         for x in &mut heights {
@@ -567,10 +618,10 @@ impl KeyShadow {
         raster(
             items,
             side,
-            side,
+            &mut depth,
             0.,
             |p| basis * (p - f.center) * scale + vec3(0.5, 0.5, 0.) * (side as f32),
-            |i, _, _, z, _, _| depth[i] = depth[i].max(z),
+            |d, _, _, z, _, _| *d = d.max(z),
         );
         let count = if fast { 4 } else { 20 };
         let offsets = (0..16)
@@ -684,15 +735,103 @@ impl Lighting {
     }
 }
 
+// Resolve high-contrast stair steps in motion without blurring the whole
+// frame. Two perpendicular differences indicate a corner. Opposing pairs
+// alone indicate a straight edge or a one-pixel line, which we keep sharp.
+// The UI, particle sprites and text on image panels are drawn afterwards.
+fn smooth_steps(pixels: &[u32], width: usize) -> Vec<u32> {
+    let mut result = pixels.to_vec();
+    if width < 3 || pixels.len() < width * 3 {
+        return result;
+    }
+    let luma = |p: u32| ((p >> 16 & 255) + (p >> 8 & 255) * 2 + (p & 255)) as i32;
+    result[width..pixels.len() - width]
+        .par_chunks_mut(width)
+        .enumerate()
+        .for_each(|(row, dst)| {
+            let start = (row + 1) * width;
+            for (x, slot) in dst.iter_mut().enumerate().take(width - 1).skip(1) {
+                let i = start + x;
+                let c = pixels[i];
+                let v = luma(c);
+                let (left, right) = (pixels[i - 1], pixels[i + 1]);
+                let gx = luma(left) - luma(right);
+                if gx.abs() < 88 {
+                    continue;
+                }
+                let (up, down) = (pixels[i - width], pixels[i + width]);
+                let gy = luma(up) - luma(down);
+                if gy.abs() < 88 {
+                    continue;
+                }
+                let far = |a, b| {
+                    if (luma(a) - v).abs() > (luma(b) - v).abs() {
+                        a
+                    } else {
+                        b
+                    }
+                };
+                let a = far(left, right);
+                let b = far(up, down);
+                if (luma(a) - v).signum() != (luma(b) - v).signum() {
+                    continue;
+                }
+                // One eighth from each neighbor. Integer lanes stay independent.
+                let mix = |mask| (((c & mask) * 6 + (a & mask) + (b & mask)) >> 3) & mask;
+                *slot = mix(0xff00ff) | mix(0xff00);
+            }
+        });
+    result
+}
+
+// Only Studio has an opaque sky independent of moving geometry. Save it
+// after two matching views. Orbiting never precomputes a throwaway sky.
+#[derive(Default)]
+struct SkyCache {
+    key: Option<((usize, usize), Frame, f32)>,
+    pixels: Vec<u32>,
+}
+impl SkyCache {
+    fn get(
+        &mut self,
+        size: (usize, usize),
+        f: &Frame,
+        lights: &Lights,
+        clock: f32,
+    ) -> Option<&[u32]> {
+        let key = Some((size, *f, clock));
+        if self.key != key {
+            self.key = key;
+            self.pixels.clear();
+            return None;
+        }
+        if self.pixels.is_empty() {
+            let (w, h) = size;
+            self.pixels.resize(w * h, 0);
+            self.pixels
+                .par_chunks_mut(w)
+                .enumerate()
+                .for_each(|(y, row)| {
+                    for (x, pixel) in row.iter_mut().enumerate() {
+                        let plane = f.image_plane(vec2(x as f32, y as f32));
+                        *pixel = fx::encode(lights.background(-f.toward_eye(plane)));
+                    }
+                });
+        }
+        Some(&self.pixels)
+    }
+}
+
 fn frame(
     items: &[Draw],
     (width, height): (usize, usize),
     camera: Camera,
-    fast: bool,
+    motion: Option<&mut SkyCache>,
     reference: &[Draw],
     scene: Option<&Scene>,
     mode: Mode,
 ) -> Backdrop {
+    let fast = motion.is_some();
     let visible = scene.filter(|_| mode != Mode::Solid);
     let ss = if !fast && width * height <= MAX_AREA / 4 {
         2
@@ -713,6 +852,9 @@ fn frame(
         mode,
     );
     let lights = Lights::new(&f, mode, scene.map(|s| &s.effects));
+    let sky = motion
+        .filter(|_| mode == Mode::Studio)
+        .and_then(|cache| cache.get((w, h), &f, &lights, scene.map_or(14., |s| s.effects.clock)));
     let ground = (mode != Mode::Studio).then(|| Shade::new(items, &f));
     let lighting = Lighting::new(&f);
     let key = if mode == Mode::Studio {
@@ -721,16 +863,16 @@ fn frame(
         lighting.key
     };
     let shadows = KeyShadow::new(items, &f, key, fast);
-    let mut hits = vec![EMPTY; w * h];
+    let mut hits: Vec<_> = (0..w * h).into_par_iter().map(|_| EMPTY).collect();
     raster(
         items,
         w,
-        h,
+        &mut hits,
         f.inv_focal(),
         |p| f.project(p),
-        |i, id, first, z, b, c| {
-            if z > hits[i].z {
-                hits[i] = Hit {
+        |hit, id, first, z, b, c| {
+            if z > hit.z {
+                *hit = Hit {
                     z,
                     id: id as u32,
                     first: first as u32,
@@ -843,6 +985,12 @@ fn frame(
         .enumerate()
         .for_each(|(y, row)| {
             for (x, pixel) in row.iter_mut().enumerate() {
+                if let Some(bg) = sky
+                    && !hits[y * w + x].z.is_finite()
+                {
+                    *pixel = bg[y * w + x];
+                    continue;
+                }
                 let mut color = Vec3::ZERO;
                 for j in 0..ss {
                     for i in 0..ss {
@@ -850,6 +998,10 @@ fn frame(
                     }
                 }
                 let rgb = color / (ss * ss) as f32;
+                if fast {
+                    *pixel = fx::encode(rgb);
+                    continue;
+                }
                 let encode = |x: f32| {
                     let s = if x < 0.0031308 {
                         x * 12.92
@@ -861,6 +1013,9 @@ fn frame(
                 *pixel = (encode(rgb.x) << 16) | (encode(rgb.y) << 8) | encode(rgb.z);
             }
         });
+    if fast {
+        pixels = smooth_steps(&pixels, width);
+    }
     Backdrop::new(visible, items, f, pixels, hits, (width, height), ss)
 }
 
@@ -976,12 +1131,16 @@ fn preview(
             elevation,
             ..Camera::default()
         },
-        false,
+        None,
         reference,
         scene,
         scene.map(|s| s.effects.mode).unwrap_or_default(),
     );
     let pixels = backdrop.flatten(time);
+    encode_png(pixels, width, height)
+}
+
+fn encode_png(pixels: Vec<u32>, width: u32, height: u32) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::with_capacity(pixels.len() * 3);
     for p in pixels {
         bytes.extend_from_slice(&p.to_be_bytes()[1..]);
@@ -1023,6 +1182,15 @@ fn prepare(scene: Scene) -> Result<WindowScene, String> {
     };
     Ok((items, Some(scene), bounds))
 }
+// Only very large displays exceed the renderer’s working-set limit.
+// Movement changes sampling quality, never the viewport dimensions.
+fn viewport_size(w: usize, h: usize) -> (usize, usize) {
+    let scale = (MAX_AREA as f64 / (w as f64 * h as f64)).sqrt().min(1.);
+    let x = ((w as f64 * scale) as usize).clamp(1, MAX_AREA);
+    let y = ((h as f64 * scale) as usize).clamp(1, MAX_AREA / x);
+    (x, y)
+}
+
 fn open_window(
     mut ui: Option<overlay::Overlay>,
     mut load: impl FnMut(&Path) -> Result<Option<WindowScene>, String>,
@@ -1082,6 +1250,7 @@ fn open_window(
         .unwrap_or_default();
     let mut composed = Vec::new();
     let mut start = Instant::now();
+    let mut paused = None;
     let mut playing = active.as_ref().is_some_and(|s| s.playing(0.));
     let mut last_mouse = None;
     let mut poll = Instant::now();
@@ -1089,6 +1258,7 @@ fn open_window(
     let mut last_size = (0, 0);
     let mut redraw = true;
     let mut draft = false;
+    let mut sky = SkyCache::default();
     let mut presented = (vec![0u32], 1usize, 1usize);
     let mut cache: Option<Backdrop> = None;
     let mut override_mode: Option<Mode> = None;
@@ -1142,6 +1312,7 @@ fn open_window(
                 }
                 (items, active, reference) = scene;
                 start = Instant::now();
+                paused = None;
                 playing = active.as_ref().is_some_and(|s| s.playing(0.));
                 redraw = true;
             }
@@ -1164,7 +1335,22 @@ fn open_window(
         }
         let mode = override_mode
             .unwrap_or_else(|| active.as_ref().map(|s| s.effects.mode).unwrap_or_default());
-        let animated = mode != Mode::Solid && active.as_ref().is_some_and(|s| s.effects.animated());
+        let effects = mode != Mode::Solid && active.as_ref().is_some_and(|s| s.effects.animated());
+        if !captured
+            && (playing || effects || paused.is_some())
+            && window.is_key_pressed(Key::Space, KeyRepeat::No)
+        {
+            if let Some(elapsed) = paused.take() {
+                start = Instant::now() - elapsed;
+            } else {
+                paused = Some(start.elapsed());
+                draft = false;
+            }
+            redraw = true;
+        }
+        // Sample bones and sprites at one time even on a slow frame.
+        let time = paused.unwrap_or_else(|| start.elapsed()).as_secs_f32();
+        let animated = effects && paused.is_none();
         let mut moving = (w, h) != last_size && last_size != (0, 0);
         last_size = (w, h);
         let mouse = window
@@ -1198,11 +1384,13 @@ fn open_window(
             camera.zoom = (camera.zoom * 1.12f32.powf(dy)).clamp(0.05, 40.);
             moving = true;
         }
-        if playing && let Some(scene) = active.as_ref() {
-            let t = start.elapsed().as_secs_f32();
-            items = scene.display(t)?;
-            playing = scene.playing(t);
-            moving |= playing;
+        if playing
+            && (paused.is_none() || redraw)
+            && let Some(scene) = active.as_ref()
+        {
+            items = scene.display(time)?;
+            playing = scene.playing(time);
+            moving |= playing && paused.is_none();
             redraw = true;
         }
         if moving {
@@ -1216,33 +1404,30 @@ fn open_window(
         }
         let content_changed = redraw || animated;
         if redraw {
-            let budget = if draft { 315_000. } else { MAX_AREA as f32 };
-            let scale = (budget / (w as f32 * h as f32)).sqrt().min(1.);
-            let x = ((w as f32 * scale) as usize).max(1);
-            let y = ((h as f32 * scale) as usize).max(1);
+            let (x, y) = viewport_size(w, h);
             cache = None;
             let base = frame(
                 &items,
                 (x, y),
                 camera,
-                draft,
+                draft.then_some(&mut sky),
                 &reference,
                 active.as_ref(),
                 mode,
             );
-            if animated {
+            if animated && !playing {
                 cache = Some(base);
                 presented.1 = x;
                 presented.2 = y;
             } else {
-                presented = (base.flatten(0.), x, y);
+                presented = (base.flatten(time), x, y);
             }
             redraw = false;
         }
         // With a stationary camera, animated layers reuse the shaded image
         // and depth. Rebuild only on camera, mesh, lighting or scene changes.
         if let Some(backdrop) = &cache {
-            backdrop.compose(start.elapsed().as_secs_f32(), &mut presented.0);
+            backdrop.compose(time, &mut presented.0);
         }
         // Keep the cached frame available for expose events without rasterizing it again.
         let interacting = animated
@@ -1284,6 +1469,57 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn viewport_keeps_native_motion_pixels_through_4k() {
+        for size in [(1, 1), (1120, 800), (1920, 1080), (3840, 2160)] {
+            assert_eq!(viewport_size(size.0, size.1), size);
+        }
+        let (w, h) = viewport_size(5120, 2880);
+        assert!(w * h <= MAX_AREA && (w as f32 / h as f32 - 16. / 9.).abs() < 0.01);
+        let line = vec![0, 0xffffff, 0, 0, 0xffffff, 0, 0, 0xffffff, 0];
+        assert_eq!(smooth_steps(&line, 3), line);
+        let corner = vec![0, 0, 0, 0, 0xffffff, 0xffffff, 0, 0xffffff, 0xffffff];
+        assert_eq!(smooth_steps(&corner, 3)[4], 0xbfbfbf);
+    }
+
+    #[test]
+    fn bands_and_sky_cache_match_a_cold_frame_after_camera_and_light_changes() {
+        let scene=Scene::default().batch("lighting studio 14;box a 1 2 1;box b 1 2 1;torus c 2 .4 48 16;particles ember fire 0 -2 .4 25",Path::new(".")).unwrap().0.unwrap();
+        let items = scene.items();
+        let mut sky = SkyCache::default();
+        let pool = |n| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(n)
+                .build()
+                .unwrap()
+        };
+        let one = pool(1);
+        let many = pool(4);
+        for (clock, azimuth) in [(14., 21.), (14., 21.), (14., 90.), (21., 90.), (21., 90.)] {
+            let mut scene = scene.clone();
+            scene.effects.clock = clock;
+            let sample = |cache: &mut SkyCache| {
+                frame(
+                    &items,
+                    (231, 177),
+                    Camera {
+                        azimuth,
+                        ..Camera::viewport()
+                    },
+                    Some(cache),
+                    &[],
+                    Some(&scene),
+                    Mode::Studio,
+                )
+                .flatten(0.7)
+            };
+            let cold = one.install(|| sample(&mut SkyCache::default()));
+            let hot = many.install(|| sample(&mut sky));
+            assert!(cold == hot);
+        }
+        assert_eq!(sky.pixels.len(), 231 * 177);
+    }
+
+    #[test]
     fn cached_effect_playback_matches_direct_seek_without_ghosting() {
         let scene = Scene::default()
             .batch(
@@ -1299,7 +1535,7 @@ mod tests {
                 &items,
                 (160, 128),
                 Camera::default(),
-                false,
+                None,
                 &[],
                 Some(&scene),
                 Mode::Studio,
@@ -1392,14 +1628,15 @@ mod tests {
             .unwrap();
         let items = scene.items();
         let f = Frame::fit(&items, 240, 320, Camera::default(), None, Mode::Studio);
-        let mut count = 0;
+        let mut samples: Vec<_> = (0..240 * 320).map(|i| (i, 0)).collect();
         raster(
             &items,
             240,
-            320,
+            &mut samples,
             f.inv_focal(),
             |p| f.project(p),
-            |i, id, first, depth, b, c| {
+            |sample, id, first, depth, b, c| {
+                let i = sample.0;
                 let item = &items[id];
                 let vertex = |n: usize| {
                     Vec3::from(item.mesh.positions[item.mesh.indices[first + n] as usize])
@@ -1410,10 +1647,10 @@ mod tests {
                 let pixel = vec2((i % 240) as f32, (i / 240) as f32);
                 let recovered = f.relative(f.image_plane(pixel), depth) + f.center;
                 assert!(recovered.abs_diff_eq(p, 1e-4));
-                count += 1;
+                sample.1 += 1;
             },
         );
-        assert!(count > 1_000);
+        assert!(samples.iter().map(|v| v.1).sum::<usize>() > 1_000);
     }
 
     #[test]
