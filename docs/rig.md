@@ -58,7 +58,7 @@ CPU previews reuse rigid meshes, cache smooth weights by source geometry and tra
 
 The GLB writer bakes bound mesh transforms into rest vertices, corrects mirrored winding, and keeps UVs, outward normals and materials. One skin carries inverse rest matrices, joint hierarchy and four-slot normalized weights. Each joint matrix applies the animated parent transform, the local rest offset plus keyed translation, and the keyed rotation. Multiplication by the inverse global rest matrix produces its deformation matrix. The writer converts positions, pivots and quaternions to glTF Y up. See [Khronos skinning mathematics](https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html).
 
-Regular GLB export includes all clips in name order unless a clip or `@pack` is selected. Pack order is preserved. Clips have independent samplers and reuse matching timestamp arrays. An otherwise absent animated channel receives a reset track when switching actions could leak the previous pose. Loop intent appears as animation metadata. Configure looping in the target engine as needed. Exporting a skeleton requires at least one bound mesh. Bound meshes use world rest vertices, so their original object-space editing pivots are preserved only in the Forge document.
+Regular GLB export includes all clips in name order unless a clip or `@pack` is selected. Pack order is preserved. Clips have independent samplers and reuse matching timestamp arrays. An otherwise absent animated channel receives a reset track when switching actions could leak the previous pose. Loop intent appears as animation metadata. Configure looping in the target engine as needed. Exporting a skeleton requires at least one bound mesh. Bound meshes use world rest vertices, so their original object-space editing pivots are preserved only in the Tesseralto document.
 
 For Studio, follow the [Roblox general rigging requirements](https://create.roblox.com/docs/art/modeling/specifications), including a zero-position root, no root vertex influences and a maximum of four bones per vertex. Use a separate animation file per Studio clip. The included courier is a custom articulated game asset. Publishing an avatar body requires additional [character specifications](https://create.roblox.com/docs/avatar/character-bodies/specifications).
 
@@ -70,6 +70,6 @@ Run the following from the project directory with Blender available. The Rust fi
 
 ```sh
 work=$(mktemp -d)
-FORGE_RIG_FIXTURE="$work" cargo test --release --locked --test rig
+TESSERALTO_RIG_FIXTURE="$work" cargo test --release --locked --test rig
 blender -b --factory-startup --python-exit-code 1 -P tests/rig_blender.py -- "$work"
 ```

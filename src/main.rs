@@ -1,24 +1,24 @@
 mod mcp;
-use forge_cad::{
+use std::{env, path::Path};
+use tesseralto::{
     delivery, help,
     session::{self, Request, Session},
     view,
 };
-use std::{env, path::Path};
 
-const USAGE: &str = "forge                         open live studio.forge
-forge view [SCENE.forge]      follow a file in a viewport
-forge mcp [SCENE.forge]       persistent MCP server on stdio
-forge run SCENE.forge CODE    atomic edit/query, use - for stdin
-forge render IN.forge NEW.png [width height [azimuth elevation]]
-forge export IN.forge NEW.glb [clip|@pack]
-forge studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
-forge uvkit IN.forge SELECTOR NEW_FOLDER [size=1024 [padding=4]]
-forge frames IN.forge CLIP NEW_FOLDER [fps=24 [width height [az el]]]
+const USAGE: &str = "tesseralto                         open live studio.forge
+tesseralto view [SCENE.forge]      follow a file in a viewport
+tesseralto mcp [SCENE.forge]       persistent MCP server on stdio
+tesseralto run SCENE.forge CODE    atomic edit/query, use - for stdin
+tesseralto render IN.forge NEW.png [width height [azimuth elevation]]
+tesseralto export IN.forge NEW.glb [clip|@pack]
+tesseralto studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
+tesseralto uvkit IN.forge SELECTOR NEW_FOLDER [size=1024 [padding=4]]
+tesseralto frames IN.forge CLIP NEW_FOLDER [fps=24 [width height [az el]]]
 Camera 0 0 looks from -Y, 90 0 from +X, 0 90 from above. Defaults 32 25 degrees.
-forge help [command]
+tesseralto help [command]
 Session only (standalone): source [offset], export, studio, uvkit, frames, clear, undo.
-Use forge run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
+Use tesseralto run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
 fn watch(path: &Path) -> Result<(), String> {
     let mut previous = None;
     let mut last_error = None;
@@ -51,7 +51,7 @@ fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("forge: {e}");
+            eprintln!("tesseralto: {e}");
             std::process::ExitCode::FAILURE
         }
     }

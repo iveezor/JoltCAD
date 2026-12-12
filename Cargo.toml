@@ -1,11 +1,11 @@
 [package]
-name = "forge-cad"
-version = "0.2.0"
+name = "tesseralto"
+version = "0.3.0"
 edition = "2024"
-default-run = "forge"
+default-run = "tesseralto"
 
 [[bin]]
-name = "forge"
+name = "tesseralto"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,10 +1,10 @@
-# Forge 0.2.0 · AI modeling API
+# Tesseralto 0.3.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
 ## Start here
 
-Forge builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `forge` MCP call per coherent edit. The server owns one .forge document and remembers its contents. Ask for `stats` first on an unfamiliar scene. Keep the returned `rev` for the next write.
+Tesseralto builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `tesseralto` MCP call per coherent edit. The server owns one .forge document and remembers its contents. Ask for `stats` first on an unfamiliar scene. Keep the returned `rev` for the next write.
 
 ```json
 {"code":"mat clay C45A33 .1 .34;box tile 1 .65 .08 .02 :clay;array tile 4 1.06 0 0;require 800","preview":[32,25]}
@@ -22,7 +22,7 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 - For game assets use `help game`, `help optimize`, `help atlas` or `help motion` to fetch a small workflow. S means an exact object ID, trailing-star prefix or `*`. Finalize geometry before unwrapping and skinning. Keep a high-detail source. The `character` command simplifies explicitly. The `studio` command preserves detail by partitioning meshes over 20,000 triangles.
 - End with `check` to report defects or `require 50000` to reject defects and excess triangles. Review the silhouette with `"preview":[0,0]` and a three-quarter view. Use `export asset.glb` by itself. For Roblox call `studio_check` for the **per-mesh** plan and `studio Delivery` alone to write it. Use a fresh output name.
 - A tool error leaves the document unchanged. Fix the numbered command, then retry the complete failed batch. A stale revision means someone else edited the file. Reinspect before retrying. Never clear a user's scene merely to run an example.
-- The desktop is a live viewer. `./forge run work.forge 'box base 1 1 .1;check'` uses the identical language. `./forge view work.forge` shows the result. Headless operation requires no display or running Blender.
+- The desktop is a live viewer. `./tesseralto run work.forge 'box base 1 1 .1;check'` uses the identical language. `./tesseralto view work.forge` shows the result. Headless operation requires no display or running Blender.
 
 ### All verbs at a glance
 
@@ -95,14 +95,22 @@ clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.
 ```
 
+## Migrating a 0.2 project
+
+1. Rebuild with `cargo build --locked --release`. The current launcher is `./tesseralto`. Replace `./codex-forge` with `./codex-tesseralto` for the optional Codex launcher.
+2. Update the MCP command path from `forge` to `tesseralto` and change calls to use the advertised tool name `tesseralto`. Keep the `mcp` argument and your existing scene path. Restart the client and refresh its tool list. Embedded Rust callers now import `tesseralto::Scene` in place of `forge_cad::Scene`.
+3. Open the original `.forge` file in place with its texture files. The document extension, undo marker and `forge.uvkit.v1` interchange identifier remain stable. Large scenes saved with 0.3 may exceed the limits in older builds.
+
+For world-scale projects use the file as a shared source and send compact edits to named parts. A document may be 4 MiB while the maximum size of a single `code` argument stays at 64 KiB. A compact `stats` or `require` request can inspect the full scene. Split a large new source into files or write a complete local document before opening the session.
+
 ## Exact wire and file contract
 
 ### MCP
 
-Launch `forge mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or script interpreter. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
+Launch `tesseralto mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or script interpreter. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
 
 ```json
-{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"forge","arguments":{"code":"stats;list"}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tesseralto","arguments":{"code":"stats;list"}}}
 ```
 
 | Argument | Type and effect |
@@ -116,20 +124,20 @@ Success returns `result.content[0].text` containing `rev=HEX` and either query o
 
 ### CLI
 
-Run from the application directory. The release executable is `target/release/forge`. The local wrapper `./forge` builds it on first use if absent. Use `cargo build --release --locked` after source changes.
+Run from the application directory. The release executable is `target/release/tesseralto`. The local wrapper `./tesseralto` builds it on first use if absent. Use `cargo build --release --locked` after source changes.
 
 | Command | Meaning |
 |---|---|
-| `./forge` | The wrapper opens the project's studio.forge in a viewport. The raw binary with no arguments follows studio.forge in the current directory. |
-| `./forge view [SCENE.forge]` | Watch a document, default studio.forge in the working directory. |
-| `./forge mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
-| `./forge run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
-| `./forge render IN.forge NEW.png [width height [azimuth elevation]]` | Output a new file. Defaults 1280 × 960, 32°, 25°. |
-| `./forge export IN.forge NEW.glb [clip\|@pack]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
-| `./forge studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. |
-| `./forge uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
-| `./forge frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. |
-| `./forge help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
+| `./tesseralto` | The wrapper opens the project's studio.forge in a viewport. The raw binary with no arguments follows studio.forge in the current directory. |
+| `./tesseralto view [SCENE.forge]` | Watch a document, default studio.forge in the working directory. |
+| `./tesseralto mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
+| `./tesseralto run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
+| `./tesseralto render IN.forge NEW.png [width height [azimuth elevation]]` | Output a new file. Defaults 1280 × 960, 32°, 25°. |
+| `./tesseralto export IN.forge NEW.glb [clip\|@pack]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
+| `./tesseralto studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. |
+| `./tesseralto uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
+| `./tesseralto frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. |
+| `./tesseralto help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Language and state
 
@@ -137,7 +145,7 @@ Commands use lowercase verbs. Names use 1–64 ASCII letters, digits, underscore
 
 A geometry command creates a sealed local mesh with position, normal, UV and triangle indices. The scene stores an independent translation, rotation, scale and material name per object. The default matrix is identity. A point maps to world space as `T · Rz · Ry · Rx · S · p` using column vectors. Positive rotations follow the right-hand rule. All rotations use degrees. Scale precedes rotation. Scale and rotation act about the local origin. Positions are limited to ±1,000,000 per axis. Rounding becomes visible far from the origin. Use realistic dimensions near zero.
 
-Scene limit is 4,096 objects, 2,000,000 displayed triangles including copies, 256 materials including default and 96 MiB of unique decoded RGB across named materials. Input documents hold at most 1 MiB and 32,768 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. A changed mesh detaches from its siblings. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
+Scene limit is 32,768 objects, 2,000,000 displayed triangles including copies, 512 materials including default and 96 MiB of unique decoded RGB across named materials. Input documents hold at most 4 MiB and 65,536 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. A changed mesh detaches from its siblings. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
 
 The document is the authority. Cooperative writers use a sibling `.forge.lock` advisory lock, compare source again before commit and sync the staged file before renaming it. A busy writer returns a retryable error. Ordinary text editors can race this protocol. Use one writer when possible. The revision is a noncryptographic FNV-1a fingerprint of the source bytes. It is neither an authorization token nor a version counter. Reverting text can restore an older revision. Keep external images immutable and version filenames because the revision excludes their contents. Changing an image in place requires reloading the session and refreshing the viewer. Use a trusted working directory, especially for imported programs and textures.
 
@@ -155,7 +163,7 @@ In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`
 | `reshape id shape args...` | Replace one mesh using the generator's arguments after its ID. Preserve object name, transform and material. Discard old UV edits, shading edits, pivot offsets inside the mesh and boolean cuts. No suffixes. |
 | `copy src dst [@x,y,z] [^rx,ry,rz] [:mat]` | Snapshot the source. Share geometry until changed. Optional suffixes replace individual fields. Scale always carries over. |
 | `mirror src dst axis` | Reflect the entire posed object across the world plane perpendicular to x, y or z through zero. Keep the source. Implemented with a reflected translation, conjugated rotation and one negative scale factor. |
-| `array src total dx dy dz` | Create total−1 copies in world space at source + i × step for i=1…total−1. Names are src.1, src.2, etc. Total 2–4,096. Duplicate names or exceeded limits roll back the batch. |
+| `array src total dx dy dz` | Create total−1 copies in world space at source + i × step for i=1…total−1. Names are src.1, src.2, etc. Total 2–32,768. Duplicate names or exceeded limits roll back the batch. |
 | `radial src total [arc=360]` | Same naming and count. Rotate position and orientation about world Z by i × arc / total degrees. Upper endpoint excluded. Negative arcs reverse direction. Offset the source from the axis first. |
 | `boolean target mode tool` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Consume tool on success. Target retains transform, name and material. See details below. |
 | `delete S` | Remove matched objects. Materials remain defined. No cascading deletes. |
@@ -220,16 +228,16 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 
 ## Mapping Blender knowledge
 
-| Blender habit | Forge equivalent or boundary |
+| Blender habit | Tesseralto equivalent or boundary |
 |---|---|
 | Set Dimensions, apply scale, bevel | Give box the finished dimensions and radius at creation. Keep scale at one for a circular bevel. |
 | Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect convex sections with loft. There is no arbitrary edit-mode selection. |
 | Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
 | Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
 | Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. The local shader supports base color, scalar metallic and scalar roughness. |
-| Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. Forge keeps triangles. |
+| Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. Tesseralto keeps triangles. |
 | UV unwrap, layout export and image texture | `unwrap`, `uvkit`, `paintmap`. Review with a preview before exporting. |
 | Armature, weight groups, actions, keyframes | `joint`, `bind` or `skin`, `clip`, `key` or `track`, `pack`, `play`. |
-| Sculpt, hand-retopologize, use IK constraints, bake high-to-low normals or build shader graphs | Export the GLB and finish the evaluated geometry in Blender. Save the original Forge program for future parameter edits. |
+| Sculpt, hand-retopologize, use IK constraints, bake high-to-low normals or build shader graphs | Export the GLB and finish the evaluated geometry in Blender. Save the original Tesseralto program for future parameter edits. |
 
-The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer. No model training or external AI service is bundled with Forge.
+The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer. No model training or external AI service is bundled with Tesseralto.

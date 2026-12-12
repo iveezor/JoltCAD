@@ -1,0 +1,85 @@
+{
+  "server": {
+    "name": "tesseralto",
+    "version": "0.3.0"
+  },
+  "platform": "Linux x86_64",
+  "protocol": "2025-11-25",
+  "temporary_scene_bytes": 1686868,
+  "temporary_scene_sha256": "c0d38f8600414bad492b2cf59c679276dd6e0b0149dee6089e084d351f1a7062",
+  "scene_check": "rev=7a2034011fc299ed 13398 objects 686718 tris 188 mats flagged=0 over_budget=0",
+  "mesh_instances": 13398,
+  "scene_triangles": 686718,
+  "command": "mat p.ivory 164658",
+  "before": "p.ivory linear=[1.0, 0.79910284, 0.49693304] metal=0.01 rough=0.64 texture=none",
+  "after": "p.ivory linear=[0.008023192, 0.06124607, 0.09758736] metal=0 rough=0.48 texture=none",
+  "changed_mesh_instances": 1037,
+  "triangles_on_changed_instances": 57992,
+  "warmups": 3,
+  "trials": 20,
+  "median_ms": 6.826186,
+  "p95_nearest_rank_ms": 7.623026,
+  "samples_ms": [
+    6.524597,
+    6.114798,
+    6.625058,
+    6.917805,
+    6.870345,
+    6.941359,
+    6.782026,
+    6.60511,
+    6.745157,
+    6.588288,
+    7.034697,
+    7.119118,
+    7.050166,
+    6.65258,
+    6.38952,
+    6.916632,
+    7.012525,
+    6.720108,
+    7.623026,
+    8.515303
+  ],
+  "wire_request_bytes": 147,
+  "wire_reply_bytes": 131,
+  "wire_request": {
+    "jsonrpc": "2.0",
+    "method": "tools/call",
+    "params": {
+      "name": "tesseralto",
+      "arguments": {
+        "code": "mat p.ivory 164658",
+        "rev": "7a2034011fc299ed"
+      }
+    },
+    "id": 144
+  },
+  "wire_reply": {
+    "id": 144,
+    "jsonrpc": "2.0",
+    "result": {
+      "content": [
+        {
+          "text": "rev=29a13e570731c217 13398 objects 686718 tris 188 mats",
+          "type": "text"
+        }
+      ]
+    }
+  },
+  "o200k_base_tokens": {
+    "source_command": 7,
+    "wire_request": 51,
+    "wire_reply": 47,
+    "reply_text": 21
+  },
+  "method": [
+    "Existing scene, one warm local stdio MCP process, guarded command, no preview.",
+    "Time from writing prepared JSON through newline reply, including engine validation and file save.",
+    "Undo and verify original temporary bytes after each edit, outside the timer.",
+    "Compare pre/post GLB material factors by named instance, including instances outside the camera.",
+    "Wire sizes include JSON-RPC and trailing newline. Token counts are separate, not additive.",
+    "Excludes startup, client JSON encoding/decoding, export, inference, rendering and scene generation.",
+    "These timings describe this machine, filesystem, workload and scene only."
+  ]
+}

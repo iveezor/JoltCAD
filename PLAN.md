@@ -1,6 +1,14 @@
-# Forge · engineering and production plan
+# Tesseralto · engineering and production plan
 
-## Current build · 0.2.0
+## Current build · 0.3.0
+
+The [current release](API.md) supports 32,768 objects, 512 materials, two million triangles, four MiB of document source and 65,536 commands per file. MCP batches retain their 64 KiB input limit. Keep a compiled scene open. Reuse its revision and send the specific edit. The [migration notes](docs/contract.md#migrating-a-02-project) explain how to reopen 0.2 scenes.
+
+[Sunward Reach](examples/sunward/) exercises the engine with 13,398 mesh instances and 686,718 triangles. The [measurement script](examples/sunward/measure_world.py) applies one material replacement, checks revision and undo, compares GLB instances, and reports the [original run](examples/sunward/benchmark.json). The seven-token source instruction changes 1,037 instances (57,992 triangles). The measured outgoing MCP request costs 51 tokens and its reply costs 47 tokens using o200k_base. A warm edit including persistence takes 6.826 ms median and 7.623 ms p95 over 20 trials on the development host. The time excludes model inference, scene loading, preview rendering, GLB export and undo. This measures an edit to a shared material. It does not measure the cost of generating a world.
+
+The film and flight demo use a separate renderer with lights, water, atmosphere, cameras, presentation effects and a custom material pass. Those effects do not transfer in a GLB. A shippable game also needs draw-call budgets, occlusion, streaming, collision and target-device tests. Studio live import is unverified.
+
+## Historical build · 0.2.0
 
 [API.md](API.md) specifies the running application. It produces static props and skinned game characters, with a persistent MCP tool, embedded Rust API, headless CLI, replayable documents and an optional X11/XWayland viewport. It adds smooth subdivision, seam-aware reduction, UV packing and albedo transfer, weighted joint hierarchies, named animation packs and local GLB delivery to Roblox Studio. Operate on meshes in meters. Preserve the detailed source before any lossy edits.
 
@@ -26,7 +34,7 @@ The source of truth is a program yielding f32 triangle meshes. Blender scenes ca
 
 ## Why this architecture
 
-1. **Keep the modeling state next to the tool.** An AI host that can link Rust can own `forge_cad::Scene` and invoke `batch` in its own process. See [the in-process example](examples/in_process.rs). A standard MCP host launches the modeler once and writes to its pipes using the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). All geometric commands in a batch are function calls inside one process. A cloud-hosted model still incurs its own inference and client latency. No local program can merge itself into that provider's runtime.
+1. **Keep the modeling state next to the tool.** An AI host that can link Rust can own `tesseralto::Scene` and invoke `batch` in its own process. See [the in-process example](examples/in_process.rs). A standard MCP host launches the modeler once and writes to its pipes using the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). All geometric commands in a batch are function calls inside one process. A cloud-hosted model still incurs its own inference and client latency. No local program can merge itself into that provider's runtime.
 2. **Keep the wire small.** MCP [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) carry a single compact schema. Commands have familiar verbs and stable names. Repeated patterns, material generation, calculations, validation and model export run locally. Return IDs, bounds, counts and issues. Never return vertex buffers or image strings as prompt text. Request the image block only at review points. This follows the context-management techniques discussed in [Anthropic's MCP engineering article](https://www.anthropic.com/engineering/code-execution-with-mcp). The Forge interpreter accepts modeling instructions only.
 3. **Measure document cost separately.** The MCP process retains compiled geometry, checks disk for external edits and applies a batch to a shallow copy. Each commit writes a new journal image. The viewer polls at approximately 150 ms, replays changed documents and draws independently. The viewer may skip intermediate revisions. The CLI starts a fresh process per command. Neither viewer polling nor CLI startup sits inside the MCP geometry call.
 4. **Choose a representation by required result.** [boolmesh](https://github.com/komietty/boolmesh) handles triangle booleans today. Mesh normals, UV seams, shared geometry, transforms and image bytes have independent tests. Precision CAD requires a separate boundary representation with surfaces, trims, topology and tolerances. Evaluate [Truck](https://github.com/ricosjp/truck) alongside [Open CASCADE](https://dev.opencascade.org/doc/overview/html/index.html) using identical fixtures before choosing. Open CASCADE would introduce a native C++ dependency behind the Rust API.

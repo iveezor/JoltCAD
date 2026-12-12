@@ -1,6 +1,6 @@
 # Surface refinement and triangle budgets
 
-Use `catmull` on box-like control cages, `subdivide` on triangle meshes and `shade` for a shading change alone. Build the detailed source before reducing it. Review the reduced silhouette and UVs, then unwrap, paint, bind and animate. Separate files for the master and the export variant make it easy to revisit the budget. Forge operates in local mesh space, so design at the final proportions before a nonuniform scale.
+Use `catmull` on box-like control cages, `subdivide` on triangle meshes and `shade` for a shading change alone. Build the detailed source before reducing it. Review the reduced silhouette and UVs, then unwrap, paint, bind and animate. Separate files for the master and the export variant make it easy to revisit the budget. Tesseralto operates in local mesh space, so design at the final proportions before a nonuniform scale.
 
 ## Quick character workflow
 

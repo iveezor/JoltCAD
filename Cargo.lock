@@ -168,22 +168,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
-name = "forge-cad"
-version = "0.2.0"
-dependencies = [
- "base64",
- "boolmesh",
- "earcutr",
- "glam 0.30.10",
- "minifb",
- "png",
- "rayon",
- "serde_json",
- "spade",
- "uvunwrap",
-]
-
-[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -638,6 +622,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tesseralto"
+version = "0.3.0"
+dependencies = [
+ "base64",
+ "boolmesh",
+ "earcutr",
+ "glam 0.30.10",
+ "minifb",
+ "png",
+ "rayon",
+ "serde_json",
+ "spade",
+ "uvunwrap",
 ]
 
 [[package]]

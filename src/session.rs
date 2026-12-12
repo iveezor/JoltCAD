@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 type Res<T> = Result<T, String>;
-const MAX: usize = 1_048_576;
+const MAX: usize = 4 * 1024 * 1024;
 const SEPARATOR: &str = "// forge:batch\n";
 pub struct Session {
     path: PathBuf,
@@ -44,7 +44,7 @@ pub fn read(path: &Path) -> Res<String> {
     match path.symlink_metadata() {
         Ok(m) if m.is_file() && m.len() <= MAX as u64 => fs::read_to_string(path).map_err(err),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        _ => Err("scene must be a regular UTF-8 file <=1 MiB".into()),
+        _ => Err("scene must be a regular UTF-8 file <=4 MiB".into()),
     }
 }
 pub fn compile(path: &Path, source: &str) -> Res<Scene> {
@@ -216,10 +216,10 @@ impl Session {
                                 .count()
                         })
                         .sum::<usize>()
-                        > 32768
+                        > crate::scene::MAX_COMMANDS
                 {
                     return Err(
-                        "scene history exceeds 1 MiB or 32768 commands, compact with replace"
+                        "scene history exceeds 4 MiB or 65536 commands, compact with replace"
                             .into(),
                     );
                 }

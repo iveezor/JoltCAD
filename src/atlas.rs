@@ -443,11 +443,20 @@ fn png(size: u32, data: &[u8], kind: png::ColorType) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-// Distinct, reproducible color labels for up to 4,096 selected draw calls.
+// Keep the first 4,096 UV-kit labels stable. Each subsequent bank uses a
+// different position within the 14-step channel spacing of that palette.
 fn label(i: usize) -> [u8; 3] {
     let k = (i + 1) * 2659;
-    [8, 4, 0].map(|shift| 40 + 14 * ((k >> shift) & 15) as u8)
+    let bank = ((i >> 12) & 7) as u8;
+    [8, 4, 0].map(|shift| 40 - bank + 14 * ((k >> shift) & 15) as u8)
 }
+#[test]
+fn uv_labels_cover_a_full_scene() {
+    let labels: std::collections::HashSet<_> = (0..crate::scene::MAX_OBJECTS).map(label).collect();
+    assert_eq!(labels.len(), crate::scene::MAX_OBJECTS);
+    assert_eq!(label(0), [180, 124, 82]);
+}
+
 #[derive(Default)]
 struct Legend {
     samples: usize,

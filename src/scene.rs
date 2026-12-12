@@ -8,7 +8,9 @@ use std::{
 
 type Res<T> = Result<T, String>;
 const MAX_TRIS: usize = 2_000_000;
-const MAX_OBJECTS: usize = 4096;
+pub(crate) const MAX_OBJECTS: usize = 32_768;
+pub(crate) const MAX_COMMANDS: usize = 65_536;
+const MAX_MATERIALS: usize = 512;
 pub const COMMANDS: &str = "append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
@@ -53,10 +55,10 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip folder [fps [width height [az el]]]",rig::HELP)),
         Some("optimize")=>return Ok(format!("{}\nSmooth first, then reduce. character defaults to 20000 per object. For an unchanged master, use studio instead.",optimize::HELP)),
         Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png [padding=4]. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
-        Some("render"|"preview")=>return Ok("forge render IN.forge NEW.png [width height [azimuth elevation]] defaults 1280 960 32 25. MCP preview:[32,25] is 640x512. 0,0 from -Y, 90,0 from +X, 0,90 top. Orthographic fit.".into()),
-        Some("run")=>return Ok("forge run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
-        Some("mcp")=>return Ok("forge mcp [SCENE.forge] serves the forge tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
-        Some("view")=>return Ok("forge view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, Esc close.".into()),
+        Some("render"|"preview")=>return Ok("tesseralto render IN.forge NEW.png [width height [azimuth elevation]] defaults 1280 960 32 25. MCP preview:[32,25] is 640x512. 0,0 from -Y, 90,0 from +X, 0,90 top. Orthographic fit.".into()),
+        Some("run")=>return Ok("tesseralto run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
+        Some("mcp")=>return Ok("tesseralto mcp [SCENE.forge] serves the tesseralto tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
+        Some("view")=>return Ok("tesseralto view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, Esc close.".into()),
         _=>()
     };
     let all = format!(
@@ -243,8 +245,8 @@ impl Scene {
         if total > 96 << 20 {
             return Err("96 MiB texture limit".into());
         }
-        if self.materials.len() > 256 {
-            return Err("256 material limit".into());
+        if self.materials.len() > MAX_MATERIALS {
+            return Err("512 material limit".into());
         }
         Ok(())
     }
@@ -316,7 +318,7 @@ impl Scene {
             return Err(format!("{name} exists, use reshape or a new id"));
         }
         if self.objects.len() >= MAX_OBJECTS || self.tris + o.tris() > MAX_TRIS {
-            return Err("scene exceeds 4096 objects or 2M triangles".into());
+            return Err("scene exceeds 32768 objects or 2M triangles".into());
         }
         if o.position.abs().max_element() > 1e6 {
             return Err("position out of range".into());
@@ -631,8 +633,8 @@ impl Scene {
             }
             ("mat", args) => {
                 id(name)?;
-                if self.materials.len() >= 256 && !self.materials.contains_key(name) {
-                    return Err("256 material limit".into());
+                if self.materials.len() >= MAX_MATERIALS && !self.materials.contains_key(name) {
+                    return Err("512 material limit".into());
                 }
                 let mat = surface::material(args, dir)?;
                 self.atlas_mats.remove(name);
@@ -686,7 +688,7 @@ impl Scene {
                     .parse::<usize>()
                     .ok()
                     .filter(|n| (2..=MAX_OBJECTS).contains(n))
-                    .ok_or("total must be 2..4096")?;
+                    .ok_or("total must be 2..32768")?;
                 let (step, angle) = match (op, more) {
                     ("array", v) => (vec3(v)?, 0.),
                     ("radial", []) => (Vec3::ZERO, 360.),
@@ -776,7 +778,7 @@ impl Scene {
                 .filter(|c| !c.is_empty())
             {
                 count += 1;
-                if count > 32768 {
+                if count > MAX_COMMANDS {
                     return Err("too many commands".into());
                 }
                 let fields: Vec<_> = cmd.split_whitespace().collect();

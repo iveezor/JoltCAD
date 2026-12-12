@@ -7,12 +7,13 @@ from mcp.client.stdio import stdio_client
 async def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)/"design.forge"
-        params = StdioServerParameters(command=str(Path("target/release/forge").resolve()),args=["mcp", str(path)])
+        params = StdioServerParameters(command=str(Path("target/release/tesseralto").resolve()),args=["mcp", str(path)])
         async with stdio_client(params) as (r,w), ClientSession(r,w) as s:
             server = await s.initialize()
-            assert [t.name for t in (await s.list_tools()).tools] == ["forge"]
+            assert server.serverInfo.name == "tesseralto"
+            assert [t.name for t in (await s.list_tools()).tools] == ["tesseralto"]
             async def request(code, fail=False, **opts):
-                reply = await s.call_tool("forge", dict(code=code,**opts))
+                reply = await s.call_tool("tesseralto", dict(code=code,**opts))
                 assert bool(reply.isError) == fail, reply.content[0]
                 return reply.content
             r = await request("mat ice aaddff .3 .4;box slab 3 2 .3 .12 :ice;require 1000", preview=[32,25])

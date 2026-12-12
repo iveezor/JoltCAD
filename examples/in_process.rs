@@ -1,6 +1,6 @@
 //! A Rust host can own a scene directly. No JSON, command process or display.
-use forge_cad::Scene;
 use std::{hint::black_box, path::Path, time::Instant};
+use tesseralto::Scene;
 
 fn main() -> Result<(), String> {
     let dir = Path::new("examples");

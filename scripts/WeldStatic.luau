@@ -19,14 +19,14 @@ end
 assert(#parts > 1, "Nothing to join")
 table.sort(parts, function(a,b) return a.Size.Magnitude > b.Size.Magnitude end)
 local root = model.PrimaryPart or parts[1]
-local token = assert(History:TryBeginRecording("ForgeStatic", "Join Forge prop"), "Cannot start undo recording")
+local token = assert(History:TryBeginRecording("TesseraltoStatic", "Join Tesseralto prop"), "Cannot start undo recording")
 local ok, message = pcall(function()
     root.Anchored = true
     model.PrimaryPart = root
     for _, part in parts do
         if part ~= root then
             local weld = Instance.new("WeldConstraint")
-            weld.Name = "ForgeJoin"
+            weld.Name = "TesseraltoJoin"
             weld.Part0, weld.Part1 = root, part
             weld.Parent = root
             part.Anchored = false
@@ -35,4 +35,4 @@ local ok, message = pcall(function()
 end)
 History:FinishRecording(token, if ok then Enum.FinishRecordingOperation.Commit else Enum.FinishRecordingOperation.Cancel)
 assert(ok, message)
-print("Forge joined", #parts, "MeshParts in", model.Name)
+print("Tesseralto joined", #parts, "MeshParts in", model.Name)

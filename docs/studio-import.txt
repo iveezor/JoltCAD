@@ -1,4 +1,4 @@
-Forge → Roblox Studio
+Tesseralto → Roblox Studio
 
 Choose File > Import and select the GLB. Set Scale Unit to Meters.
 Leave Merge Meshes OFF. Keep all children and imported pivots enabled.

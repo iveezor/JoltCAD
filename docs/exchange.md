@@ -1,8 +1,8 @@
 # GLB and Blender handoff
 
-Keep the Forge source and texture inputs for editable parameters. A GLB stores a snapshot of the evaluated scene. The [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) defines the exchange conventions.
+Keep the Tesseralto source and texture inputs for editable parameters. A GLB stores a snapshot of the evaluated scene. The [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) defines the exchange conventions.
 
-| Forge input | GLB output | Blender result |
+| Tesseralto input | GLB output | Blender result |
 |---|---|---|
 | Unbound object, origin, local transform | One named root node, matrix in meters | Mesh object with transform. Blender may shorten long names. |
 | Right-handed Z-up | Position and normal become `(x,z,-y)`. Node matrix becomes `C M C⁻¹` for the same rotation C. | Right-handed Z-up. Avoid applying another axis conversion. |
@@ -20,7 +20,7 @@ The exporter shares identical material factors with the same texture reference. 
 
 ## Open in Blender
 
-Import the GLB through Blender’s glTF importer, or run this command from the Forge directory to create a new Blender file. Use the installed Blender executable in place of `blender` if needed.
+Import the GLB through Blender’s glTF importer, or run this command from the Tesseralto directory to create a new Blender file. Use the installed Blender executable in place of `blender` if needed.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 \
@@ -37,16 +37,16 @@ if obj.data.users > 1:
     obj.data = obj.data.copy()
 ```
 
-Edit the resulting project in Blender for additional rig controls, sculpting, custom node graphs or texture painting. Forge exports evaluated triangles and one material per draw. The bridge does not reconstruct modifier stacks, quad topology or procedural graphs, and edits in Blender do not flow back into Forge. Re-exporting from Forge creates a new snapshot.
+Edit the resulting project in Blender for additional rig controls, sculpting, custom node graphs or texture painting. Tesseralto exports evaluated triangles and one material per draw. The bridge does not reconstruct modifier stacks, quad topology or procedural graphs, and edits in Blender do not flow back into Tesseralto. Re-exporting from Tesseralto creates a new snapshot.
 
 ## Independent verification
 
-Run from the Forge directory with Rust and Blender available. Use an empty temporary directory to avoid overwriting another test fixture.
+Run from the Tesseralto directory with Rust and Blender available. Use an empty temporary directory to avoid overwriting another test fixture.
 
 ```sh
 set -e
 work=$(mktemp -d)
-FORGE_TEST_GLB="$work/fixture.glb" cargo test exchange::tests::round_trip_fixture
+TESSERALTO_TEST_GLB="$work/fixture.glb" cargo test exchange::tests::round_trip_fixture
 blender -b --factory-startup --python-exit-code 1 -P tests/blender_check.py -- "$work/fixture.glb"
 blender -b --factory-startup --python-exit-code 1 -P scripts/bridge.py -- "$work/fixture.glb" "$work/fixture.blend"
 blender -b --factory-startup --python-exit-code 1 -P tests/blender_check.py -- "$work/fixture.blend"

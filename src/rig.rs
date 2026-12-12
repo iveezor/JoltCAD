@@ -662,7 +662,7 @@ impl Rig {
                 .iter()
                 .map(|j| Mat4::from_translation(-Vec3::from_array(y_up(j.origin))).to_cols_array()),
         )?;
-        out.root["skins"] = json!([{"name":"ForgeRig","skeleton":start,"joints":(start..start+self.joints.len()).collect::<Vec<_>>(),"inverseBindMatrices":matrices}]);
+        out.root["skins"] = json!([{"name":"TesseraltoRig","skeleton":start,"joints":(start..start+self.joints.len()).collect::<Vec<_>>(),"inverseBindMatrices":matrices}]);
         for (i, ((_, draw), source)) in items.iter().zip(sources).enumerate() {
             let Some(binding) = self.bindings.get(source) else {
                 continue;

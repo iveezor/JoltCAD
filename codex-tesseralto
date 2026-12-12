@@ -4,5 +4,5 @@ set -eu
 cd -- "$(dirname -- "$0")"
 root=$(pwd -P)
 escaped=$(printf '%s' "$root" | sed 's/\\/\\\\/g;s/"/\\"/g')
-exec codex -c "mcp_servers.forge.command=\"$escaped/forge\"" \
-    -c "mcp_servers.forge.args=[\"mcp\",\"$escaped/studio.forge\"]" "$@"
+exec codex -c "mcp_servers.tesseralto.command=\"$escaped/tesseralto\"" \
+    -c "mcp_servers.tesseralto.args=[\"mcp\",\"$escaped/studio.forge\"]" "$@"

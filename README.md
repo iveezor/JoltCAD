@@ -1,129 +1,106 @@
+<a href="https://github.com/iveezor/Tesseralto/releases/tag/v0.3.0"><img src="docs/media/tesseralto.jpg" width="100%" alt="Tesseralto — A 3D modeler for AI game development. The sun sets over the spires of Sunward Reach."></a>
+
 <p align="center">
-  <img src="docs/media/forge.png" alt="ForgeCAD — Model, paint and animate game assets with AI. Pip the courier responds to play wave." width="100%">
+ <a href="https://github.com/iveezor/Tesseralto/releases/tag/v0.3.0"><img src="docs/media/version.svg" height="27" alt="Tesseralto 0.3.0"></a>
+ <a href="Cargo.toml"><img src="docs/media/engine.svg" height="27" alt="Rust 2024"></a>
+ <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="27" alt="MCP over stdio"></a>
+ <a href="docs/exchange.md"><img src="docs/media/output.svg" height="27" alt="glTF 2.0"></a>
+ <a href="docs/studio.md"><img src="docs/media/studio.svg" height="27" alt="Roblox Studio"></a>
 </p>
 
 <p align="center">
-  <a href="PLAN.md"><img src="docs/media/version.svg" height="28" alt="Build 0.2.0"></a>
-  <a href="Cargo.toml"><img src="docs/media/engine.svg" height="28" alt="Rust 2024"></a>
-  <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="28" alt="MCP over stdio"></a>
-  <a href="docs/exchange.md"><img src="docs/media/output.svg" height="28" alt="glTF 2.0"></a>
-  <a href="docs/studio.md"><img src="docs/media/studio.svg" height="28" alt="Roblox Studio"></a>
+ <a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Tesseralto.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
+ <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
+ <a href="API.md">AI handoff</a> &nbsp; · &nbsp;
+ <a href="examples/sunward/">Explore the world</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/Tesseralto/releases/tag/v0.3.0">Downloads</a>
 </p>
+
+**Tesseralto is a headless Rust modeler for game worlds and animated assets.** An AI agent edits named objects through one persistent MCP tool. The engine keeps geometry in memory, validates changes and returns a small report or an optional preview. Follow the model in a viewport, run the CLI without a display, or [embed the engine in Rust](examples/in_process.rs).
+
+## Sunward Reach
+
+<a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Tesseralto.mp4"><img src="docs/media/reach.gif" width="100%" alt="Play the 48-second film with sound. Fly through the gates, watch the palace assemble and see the sun set over the harbor."></a>
 
 <p align="center">
-  <a href="https://github.com/iveezor/ForgeCAD/releases/tag/v0.2.0"><strong>Download 0.2.0</strong></a> &nbsp; · &nbsp;
-  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
-  <a href="API.md">AI handoff</a> &nbsp; · &nbsp;
-  <a href="docs/studio.md">Studio guide</a> &nbsp; · &nbsp;
-  <a href="PLAN.md">Benchmarks</a>
+ <a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Sunward-Reach.mp4">3840 × 1620 master</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Sunward-Cinema.zip">Free flight, film source and score</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/SunwardReach.glb">Full world GLB</a>
 </p>
 
-**ForgeCAD is a headless Rust modeler for game development.** An AI agent sends short commands through one local MCP tool. Forge keeps the geometry in memory, edits named parts, and returns a small report or a preview. You can watch the result in a live viewport, run everything from a terminal, or [embed the engine in Rust](examples/in_process.rs).
+This [editable coastal world](examples/sunward/) contains **13,398 parts and 686,718 triangles**. Its six layers include the Heliarch's Palace, two harbor towns, a viaduct, forests, mountains and a fleet of trading balloons. The scene is plain text. Python generators lay out the parts and Tesseralto builds the geometry.
 
-<a href="https://github.com/iveezor/ForgeCAD/releases/download/v0.2.0/ForgeCAD-Showcase.mp4">
-  <img src="docs/media/film.gif" width="100%" alt="Watch the 40-second ForgeCAD film with sound. Download the 1080p MP4.">
-</a>
+### One command changes 1,037 parts
 
-<p align="center"><a href="https://github.com/iveezor/ForgeCAD/releases/download/v0.2.0/ForgeCAD-Showcase.mp4">Download the film with sound</a> &nbsp; · &nbsp; <a href="https://github.com/iveezor/ForgeCAD/releases/download/v0.2.0/ForgeCAD-Film-Source.zip">Camera, motion graphics and score sources</a></p>
+```text
+mat p.ivory 164658
+```
+
+That instruction swaps ivory trim for deep teal across the palace. We exported the world before and after the edit and compared material factors for every named node.
+
+| Measurement | Result |
+|---|---:|
+| Command text · `o200k_base` | **7 tokens** |
+| Serialized MCP request / reply | 51 / 47 tokens |
+| Instances affected | 1,037 |
+| Triangles on those instances | 57,992 |
+| Warm local edit including file save · 20 trials | 6.83 ms median · 7.62 ms p95 |
+
+[Raw measurements](examples/sunward/benchmark.json) · [Reproduce the test](examples/sunward/measure_world.py) · [Earlier benchmarks](PLAN.md)
+
+The timing covers an edit on one Linux workstation. It excludes model inference, loading, rendering and export. The seven-token count covers just the command. Agent instructions, tool definitions, image previews and conversation history have separate costs.
 
 ## Quick start
 
-The development build targets **Linux x86-64**. The [prebuilt archive](https://github.com/iveezor/ForgeCAD/releases/download/v0.2.0/Forge-0.2.0-linux-x86_64.tar.gz) uses glibc 2.43. For older systems, compile locally. Build with Rust and the X11 development libraries listed in [Building and testing](docs/BUILDING.md). Only the live window requires a display.
+Use [the Linux x86-64 archive](https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Tesseralto-0.3.0-linux-x86_64.tar.gz) on glibc 2.43 or newer, or follow the [build instructions](docs/BUILDING.md) to compile locally. Only the interactive viewport requires a display.
 
 ```sh
-git clone https://github.com/iveezor/ForgeCAD.git
-cd ForgeCAD
+git clone https://github.com/iveezor/Tesseralto.git
+cd Tesseralto
 cargo build --locked --release
-cp examples/character.forge pip.forge
-./forge view pip.forge
+./tesseralto
 ```
 
-While the window is open, run these in another terminal in the same directory. Pip starts in an idle loop. The first edit cues a wave. The second writes the three-clip delivery folder.
+The launcher opens a working copy of the palace. Drag to orbit, right-drag to pan and scroll to zoom. Press **F** to fit the scene. In another terminal in the same directory, try a material edit.
 
 ```sh
-./forge run pip.forge 'play wave'
-./forge studio pip.forge Courier 20000 @courier
+./tesseralto run studio.forge 'mat p.ivory 164658;require'
+./tesseralto render studio.forge palace.png 1920 1080 23 14
+./tesseralto export studio.forge palace.glb
 ```
 
-For a headless first render, try `./forge render examples/parcel.forge parcel.png`. Use fresh output paths. Drag to orbit, right-drag to pan, scroll to zoom, and press **F** to fit. [Viewport controls and rendering](docs/view.md)
+Use unused output paths. For the complete world, open `examples/sunward/SunwardReach.forge`. The [cinema kit](https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Sunward-Cinema.zip) includes a separate free-flight viewer. Run `uv run fly.py` inside the extracted kit on Linux with EGL and OpenGL 4.3. The film's water, sky, lighting, motion graphics and score belong to this presentation pipeline. The native modeling viewport and exported GLB use different rendering paths.
 
-## Give the agent one tool
+![The Heliarch at dusk](docs/media/dusk.jpg)
 
-For Codex CLI, run `./codex-forge`. For other MCP clients, register the following server, replacing the two absolute paths with your checkout and scene. Open the same scene in `./forge view` to follow each edit.
+## Connect an AI agent
+
+Start Codex CLI with `./codex-tesseralto` or register this server in another MCP host. Replace the example paths with absolute paths on your machine.
 
 ```json
 {
   "mcpServers": {
-    "forge": {
-      "command": "/absolute/path/to/ForgeCAD/forge",
-      "args": ["mcp", "/absolute/path/to/ForgeCAD/pip.forge"]
+    "tesseralto": {
+      "command": "/absolute/path/to/Tesseralto/tesseralto",
+      "args": ["mcp", "/absolute/path/to/Tesseralto/studio.forge"]
     }
   }
 }
 ```
 
-Give the agent [the API handoff](API.md). Start with `{"code":"stats;list"}`. For a compact workflow, ask for `help game`, `help atlas`, `help motion` or `help optimize`. Use the returned revision to guard edits. Keep texture files beside their scene.
+Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the returned revision on writes, and request a PNG only at review points. `help game`, `help optimize`, `help atlas` and `help motion` return short references. Existing `.forge` documents and undo history remain compatible. [Migration notes](docs/contract.md#migrating-a-02-project)
 
-### Twenty planks in 29 source tokens
-
-```text
-mat oak A37346;box plank 4 .8 .2 .035 :oak;array plank 20 0 .9 0
-```
-
-This [program](examples/planks.forge) and the [Blender Python example](scripts/bench_blender.py) build the same arrangement with different editable structures. With `o200k_base`, the scripts use **29 and 200 tokens** respectively. That's **85.5% fewer source tokens** for this example. Tool schemas, instructions, replies, retries and images also contribute to a real session.
-
-| Measured task | Result |
-|---|---:|
-| Author Pip's 103 animation keys using 25 tracks | 1,045 vs 1,410 source tokens |
-| Apply two edits in one local MCP call vs two calls | 0.0662 vs 0.1457 ms |
-| Render a posed courier preview at 640 × 512 | 40.62 ms |
-| Export Pip's three Studio clips locally | 11.49 ms |
-
-Times are medians on one warm Linux workstation. They exclude AI inference, uploads and Studio import. See [raw measurements](docs/measurements-0.2.txt), [method and limitations](PLAN.md), or [repeat the benchmark](scripts/measure.py).
-
-## From a sketch to a game asset
-
-![Strand radio and Finch lamp rendered from their ForgeCAD scenes](docs/media/props.png)
-
-| Step | What to use |
-|---|---|
-| [Shape](docs/geometry.md) | Extrude profiles, sweep tubes, revolve forms, loft sections and combine solids. |
-| [Refine](docs/optimize.md) | Subdivide a cage, protect seams and simplify a copy of the detailed master. |
-| [Paint](docs/atlas.md) | Unwrap a selection, export guides, edit its albedo in an image tool and load the painted PNG. |
-| [Animate](docs/rig.md) | Create joints, bind rigid pieces or skin flexible ones, then author named clips and packs. |
-| [Deliver](docs/studio.md) | Export a GLB with embedded images or a Studio folder with sealed, aligned mesh parts. |
-
-### Paint a parcel
-
-![UV layout, painted atlas and finished parcel](docs/media/paint.png)
-
-The [parcel scene](examples/parcel.forge) uses a [UV guide](samples/ParcelUV/guide.png), a [paint prompt](examples/parcel-prompt.txt) and a [texture](examples/parcel.png) produced with the host's OpenAI image tool. The original guide was 1,024 pixels square. The tool returned 1,254 pixels square. The scene flips the vertical UV direction to keep the emblem upright. Forge runs locally and leaves the choice of image editor to the host.
-
-### Send a model to Roblox Studio
-
-```sh
-./forge run examples/highpoly.forge 'studio_check'
-./forge studio examples/highpoly.forge LoopDelivery
-```
-
-The 36,864-triangle torus becomes three sealed pieces. The largest contains **19,584 triangles**, below Roblox's [20,000-triangle limit per general mesh](https://create.roblox.com/docs/art/modeling/specifications). The internal caps raise the total to 43,008. Choose `decimate` first if runtime geometry cost matters more than retaining the detailed surface.
-
-In [Studio's importer](https://create.roblox.com/docs/studio/importer), choose **File → Import**, select `Model.glb`, set **Scale Unit** to **Meters**, keep **Merge Meshes** off and retain pivots. Move the parent Model as one assembly. Use one copy of the character when importing multiple animations. Forge creates local files. Verify materials, scale, collisions and playback in your place before publishing. Live Studio import remains unverified. Marketplace avatars have separate requirements.
-
-## Sample library
-
-| Asset | Editable scene | Model or preview |
+| Workflow | Guide | Try it |
 |---|---|---|
-| Pip · 17 joints, 90 parts | [Character](examples/character.forge) | [Animated GLB](samples/Pip.glb) · [Walk](samples/walk.mp4) · [Wave](samples/wave.mp4) · [Studio pack](samples/Courier/) |
-| Painted parcel | [Parcel](examples/parcel.forge) | [GLB](samples/Parcel/Model.glb) · [UV kit](samples/ParcelUV/) |
-| Split torus | [High detail](examples/highpoly.forge) | [GLB](samples/Sealed/Model.glb) · [Part report](samples/Sealed/manifest.json) |
-| Strand radio | [Radio](examples/radio.forge) | [GLB](samples/radio.glb) · [Blender](samples/radio.blend) |
-| Finch lamp | [Lamp](examples/lamp.forge) | [GLB](samples/lamp.glb) · [Blender](samples/lamp.blend) |
+| Profiles, lofts, sweeps and booleans | [Geometry](docs/geometry.md) | [Palace](examples/heliarch.forge) |
+| Subdivision, decimation and polishing | [Optimization](docs/optimize.md) | [Dense torus](examples/highpoly.forge) |
+| UV unwrapping and AI texture painting | [Atlas](docs/atlas.md) | [Painted parcel](examples/parcel.forge) · [Texture workflow](docs/media/paint.png) |
+| Skinning, keyframes and animation packs | [Motion](docs/rig.md) | [Pip](examples/character.forge) · [Walk](samples/walk.mp4) · [GLB](samples/Pip.glb) |
+| Local Roblox Studio delivery | [Studio](docs/studio.md) | [Sealed mesh parts](samples/Sealed/) · [Animation pack](samples/Courier/) |
+| Blender interchange | [Exchange](docs/exchange.md) | [Radio](samples/radio.blend) · [Lamp](samples/lamp.blend) |
 
-## Inside the engine
+## Release status
 
-[Geometry](src/geometry.rs) · [Scene language](src/scene.rs) · [MCP](src/mcp.rs) · [Transactions](src/session.rs) · [Renderer](src/view.rs) · [Tests](tests/) · [CI](https://github.com/iveezor/ForgeCAD/actions/workflows/ci.yml)
+Tesseralto 0.3 is a development release. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. Live Studio import and device-level gameplay performance still need verification.
 
-ForgeCAD works with triangle meshes, RGB base color and scalar metallic and roughness. Keep the Forge program for parameter edits. For advanced materials, sculpting, constraints or manual retopology, see [Blender interchange](docs/exchange.md). Precision CAD solids and STEP are outside this release.
-
-Use trusted scenes and local working directories. Read [the production plan](PLAN.md) for remaining validation and [third-party notices](THIRD_PARTY.txt) for dependencies.
+[Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](https://github.com/iveezor/Tesseralto/actions/workflows/ci.yml) · [Dependency notices](THIRD_PARTY.txt)

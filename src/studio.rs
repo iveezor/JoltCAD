@@ -380,7 +380,7 @@ impl Prepared {
                 "baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
             })
         }).collect();
-        serde_json::to_vec_pretty(&json!({"generator":"Forge","unit":"meter","mergeMeshes":false,"files":files,"maxTriangles":self.limit,
+        serde_json::to_vec_pretty(&json!({"generator":"Tesseralto","unit":"meter","mergeMeshes":false,"files":files,"maxTriangles":self.limit,
             "sourceTriangles":self.before,"trianglesIncludingCuts":self.after,"parts":parts})).map_err(|e|e.to_string())
     }
 }

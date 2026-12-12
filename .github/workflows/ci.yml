@@ -34,6 +34,10 @@ jobs:
           cargo build --locked --release
           cargo test --locked --release
           python3 tests/launcher.py
+          python3 examples/sunward/assemble.py "$RUNNER_TEMP/world.forge"
+          cmp examples/sunward/SunwardReach.forge "$RUNNER_TEMP/world.forge"
+          ./tesseralto run "$RUNNER_TEMP/world.forge" 'require;studio_check'
+          ./tesseralto export "$RUNNER_TEMP/world.forge" "$RUNNER_TEMP/SunwardReach.glb"
       - name: Exercise MCP over stdio
         run: |
           python3 -m venv "$RUNNER_TEMP/mcp"
@@ -42,9 +46,9 @@ jobs:
       - name: Verify the Linux archive locally
         run: |
           python3 scripts/package.py
-          tar -xzf dist/Forge-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/Forge"
-          cmp studio.forge examples/radio.forge
-          ./forge run examples/character.forge 'studio_check;clips'
-          ./forge studio examples/highpoly.forge delivery
+          tar -xzf dist/Tesseralto-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/Tesseralto"
+          cmp studio.forge examples/heliarch.forge
+          ./tesseralto run examples/character.forge 'studio_check;clips'
+          ./tesseralto studio examples/highpoly.forge delivery
           test -s delivery/Model.glb

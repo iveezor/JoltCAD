@@ -1,6 +1,6 @@
-use forge_cad::{Draw, Mesh, Scene, Texture, atlas};
 use serde_json::Value;
 use std::{io::Cursor, path::Path, sync::Arc, time::Instant};
+use tesseralto::{Draw, Mesh, Scene, Texture, atlas};
 
 fn scene(code: &str) -> Vec<(String, Draw)> {
     Scene::default()
@@ -188,7 +188,7 @@ fn paint_all_generators() {
 
 #[test]
 fn assembly_texture_transfer() {
-    let size: u32 = std::env::var("FORGE_ATLAS_SIZE")
+    let size: u32 = std::env::var("TESSERALTO_ATLAS_SIZE")
         .ok()
         .map(|s| s.parse().unwrap())
         .unwrap_or(1024);
@@ -216,13 +216,13 @@ fn assembly_texture_transfer() {
         };
         let stable = atlas::paint(&items, &base, 4).unwrap();
         assert_eq!(items[0].1.mat.texture.as_ref().unwrap().rgb, stable.rgb);
-        if let Ok(dir) = std::env::var("FORGE_ATLAS_OUT") {
+        if let Ok(dir) = std::env::var("TESSERALTO_ATLAS_OUT") {
             let path = Path::new(&dir).join(name);
             std::fs::create_dir_all(&path).unwrap();
             for (key, data) in kit {
                 std::fs::write(path.join(key), data).unwrap()
             }
-            let preview = forge_cad::view::render(
+            let preview = tesseralto::view::render(
                 &items.into_iter().map(|(_, d)| d).collect::<Vec<_>>(),
                 850,
                 720,
@@ -237,9 +237,9 @@ fn assembly_texture_transfer() {
 
 #[test]
 fn example_session_preserves_texels_and_reflectivity() {
-    use forge_cad::session::{Request, Session};
+    use tesseralto::session::{Request, Session};
     let root = std::env::temp_dir().join(format!(
-        "forge-atlas-{}-{:?}",
+        "tesseralto-atlas-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
     ));

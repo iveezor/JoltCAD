@@ -1,7 +1,7 @@
-use forge_cad::{Mesh, Scene, delivery, studio::Prepared};
 use glam::DVec3;
 use serde_json::Value;
 use std::{fs, path::Path, sync::Arc};
+use tesseralto::{Mesh, Scene, delivery, studio::Prepared};
 
 fn scene(code: &str) -> Scene {
     Scene::default()
@@ -90,7 +90,7 @@ fn default_budget_survives_query_and_unqualified_bundle() {
     let s = scene("sphere edge 1 125 81;copy edge second @3,0,0");
     let (_, _, result) = s.batch("studio_check", Path::new(".")).unwrap();
     assert!(result.contains("2 parts, 40000 -> 40000 tris incl cuts, max 20000/20000"));
-    let folder = std::env::temp_dir().join(format!("forge-default-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("tesseralto-default-{}", std::process::id()));
     delivery::studio_bundle(&s, &folder, &[]).unwrap();
     let manifest: Value =
         serde_json::from_slice(&fs::read(folder.join("manifest.json")).unwrap()).unwrap();
@@ -106,7 +106,8 @@ fn skinned_chunks_share_rig_and_one_clip_per_glb() {
     );
     let p = Prepared::new(&s, 20000).unwrap();
     assert_eq!(p.draws.len(), 2);
-    let folder = std::env::temp_dir().join(format!("forge-animated-pack-{}", std::process::id()));
+    let folder =
+        std::env::temp_dir().join(format!("tesseralto-animated-pack-{}", std::process::id()));
     delivery::studio_bundle(&s, &folder, &["20000", "@pair"]).unwrap();
     assert!(delivery::studio_bundle(&s, &folder, &[]).is_err());
     for file in ["01_nod.glb", "02_turn.glb"] {

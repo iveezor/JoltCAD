@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="132" height="32" viewBox="0 0 132 32" role="img" aria-label="glTF 2.0">
  <title>glTF 2.0</title>
- <defs><clipPath id="pill"><rect width="132" height="32" rx="7"/></clipPath></defs>
- <g clip-path="url(#pill)"><path fill="#242727" d="M0 0h132v32H0z"/><path fill="#ffc071" d="M79 0H132v32H79z"/></g>
- <path transform="translate(7,5) scale(.9)" fill="none" stroke="#ffc071" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M5 13V20H19V13M12 16V3M7 8L12 3L17 8"/>
+ <defs><clipPath id="pill"><rect width="132" height="32" rx="5"/></clipPath></defs>
+ <g clip-path="url(#pill)"><path fill="#0b2630" d="M0 0h132v32H0z"/><path fill="#b4dfd3" d="M79 0H132v32H79z"/></g>
+ <path transform="translate(7,5) scale(.9)" fill="none" stroke="#b4dfd3" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M5 13V20H19V13M12 16V3M7 8L12 3L17 8"/>
  <g font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle"><text x="54.0" y="21" fill="#fff">glTF</text><text x="105.5" y="21" fill="#171919">2.0</text></g>
 </svg>

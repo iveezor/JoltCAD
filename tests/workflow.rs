@@ -1,19 +1,19 @@
-use forge_cad::{
-    Scene,
-    session::{Request, Session},
-};
 use glam::Vec3;
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::Arc,
 };
+use tesseralto::{
+    Scene,
+    session::{Request, Session},
+};
 
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
-            "forge-test-{}-{:?}",
+            "tesseralto-test-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -63,7 +63,7 @@ fn staging_and_replay() {
     );
     assert_eq!(b.revision(), first);
     assert!(b.apply(req("array a 10 0 0 1; require 24")).is_err());
-    assert!(b.apply(req("array b 4097 0 0 1")).is_err());
+    assert!(b.apply(req("array b 32769 0 0 1")).is_err());
     assert!(b.apply(req("scale * 0 1 1")).is_err());
     assert_eq!(b.scene().items().len(), 2);
     b.apply(req("move a 2 3 4; delete b")).unwrap();
@@ -172,7 +172,7 @@ fn boolean_operators_preserve_volume_and_seams() {
 #[test]
 fn sibling_png_and_bad_names() {
     let tmp = Temp::new();
-    let bytes = forge_cad::view::render(&[], 8, 8, 0., 0.).unwrap();
+    let bytes = tesseralto::view::render(&[], 8, 8, 0., 0.).unwrap();
     fs::write(tmp.0.join("tile.png"), bytes).unwrap();
     let mut s = Session::open(&tmp.0.join("s.forge")).unwrap();
     s.apply(req(
@@ -189,7 +189,6 @@ fn sibling_png_and_bad_names() {
         "move x NaN 0 0",
         "scale x 0 0 1",
         "mat red DF0000 1.2",
-        "array x 4096 1 0 0;copy x overflow",
         "sphere q 1 ^0,0,1 ^0,0,0",
     ] {
         assert!(s.apply(req(code)).is_err(), "{code}")
@@ -203,13 +202,16 @@ fn radio_replay_and_glb() {
         s.check(23000)
             .contains("126 objects 22056 tris 12 mats flagged=0 over_budget=0")
     );
-    assert_eq!(&forge_cad::exchange::glb(&s.draws()).unwrap()[..4], b"glTF");
+    assert_eq!(
+        &tesseralto::exchange::glb(&s.draws()).unwrap()[..4],
+        b"glTF"
+    );
 }
 
 #[test]
 fn api_document_tracks_help_and_executable_examples() {
     let doc = include_str!("../API.md");
-    assert!(doc.contains(&forge_cad::help(None).unwrap()));
+    assert!(doc.contains(&tesseralto::help(None).unwrap()));
     let tmp = Temp::new();
     let mut s = Session::open(&tmp.0.join("demo.forge")).unwrap();
     for (index, block) in doc.split("```json\n").skip(1).take(2).enumerate() {
@@ -238,4 +240,73 @@ fn independent_agent_fixture() {
         s.check(34000)
             .contains("68 objects 33284 tris 9 mats flagged=0 over_budget=0")
     );
+}
+
+#[test]
+fn version_02_sessions_keep_undo_history() {
+    let tmp = Temp::new();
+    let path = tmp.0.join("legacy.forge");
+    let first = "box keep 15 7 40\n";
+    fs::write(&path, format!("{first}// forge:batch\nmove keep 2 3 4\n")).unwrap();
+    let mut session = Session::open(&path).unwrap();
+    let last = session.revision().to_string();
+    session
+        .apply(Request {
+            revision: Some(&last),
+            ..req("undo")
+        })
+        .unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), first);
+}
+
+#[test]
+fn large_scene_caps_are_inclusive_and_independent() {
+    // A compact source hits the material and object boundaries with one shared mesh.
+    let mut source = String::from("box block 1 1 1;array block 32768 1 0 0;");
+    for i in 1..512 {
+        source.push_str(&format!("mat m{i} BB7733;"));
+    }
+    let city = scene(&source);
+    assert_eq!(city.stats(), "32768 objects 393216 tris 512 mats");
+    let apply = |s: &str| city.batch(s, Path::new("."));
+    assert!(apply("mat m511 FFFFFF").is_ok());
+    assert!(apply("mat extra FFFFFF").is_err());
+    assert!(apply("copy block overflow").is_err());
+    assert!(
+        Scene::default()
+            .batch("sphere dome 1 512 256;array dome 8 0 2 0", Path::new("."))
+            .is_err()
+    );
+}
+
+#[test]
+fn large_source_replay_respects_the_command_limit() {
+    let tmp = Temp::new();
+    let path = tmp.0.join("history.forge");
+    let mut text = String::from("box base 2 1 1\n");
+    text.push_str(&"move base 0 1 0\n".repeat(65534));
+    fs::write(&path, text).unwrap();
+    let mut history = Session::open(&path).unwrap();
+    history.apply(req("move base 0 1 0")).unwrap();
+    let valid = fs::read_to_string(&path).unwrap();
+    assert!(history.apply(req("move base 0 1 0")).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), valid);
+    assert!(Session::open(&path).is_ok());
+    fs::write(&path, valid + "move base 0 1 0\n").unwrap();
+    assert!(Session::open(&path).is_err());
+}
+
+#[test]
+fn full_size_document_loads_but_cannot_grow() {
+    let tmp = Temp::new();
+    let path = tmp.0.join("full.forge");
+    let mut text = b"box arch 1 2 3\n//".to_vec();
+    text.resize(4 * 1024 * 1024, b'x');
+    fs::write(&path, &text).unwrap();
+    let mut history = Session::open(&path).unwrap();
+    assert!(history.apply(req("move arch 0 0 1")).is_err());
+    assert_eq!(fs::metadata(&path).unwrap().len(), text.len() as u64);
+    text.push(b'\n');
+    fs::write(&path, text).unwrap();
+    assert!(Session::open(&path).is_err());
 }

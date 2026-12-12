@@ -1,4 +1,4 @@
-"""Convert a Forge GLB into an editable Blender scene in a fresh background process."""
+"""Convert a Tesseralto GLB into an editable Blender scene in a fresh background process."""
 
 import argparse
 import os

@@ -1,7 +1,7 @@
-use forge_cad::{Scene, view};
 use glam::Vec3;
 use serde_json::Value;
 use std::path::Path;
+use tesseralto::{Scene, view};
 fn build(src: &str) -> Scene {
     Scene::default()
         .batch(src, Path::new("."))
@@ -161,7 +161,7 @@ fn courier_import_and_clip_selection() {
     let (doc, _) = unpack(&one);
     assert_eq!(doc["animations"].as_array().unwrap().len(), 1);
     assert_eq!(doc["animations"][0]["name"], "wave");
-    if let Some(dir) = std::env::var_os("FORGE_RIG_FIXTURE") {
+    if let Some(dir) = std::env::var_os("TESSERALTO_RIG_FIXTURE") {
         let dir = Path::new(&dir);
         std::fs::write(dir.join("courier.glb"), glb).unwrap();
         std::fs::write(dir.join("wave.glb"), one).unwrap();
