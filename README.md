@@ -31,7 +31,9 @@
 
 [Setup and verification](docs/BUILDING.md) · [Checksums and source](https://github.com/iveezor/JoltCAD/releases/tag/v0.6.1) · [License](LICENSE)
 
-Use of the app requires [permission from the owner](LICENSE). The Windows build is unsigned. Mac builds are ad hoc signed and have no Apple notarization. Your computer may warn or block the first launch. Check the download before running it.
+**Free to use for personal and commercial projects.** [Your creations are yours.](LICENSE) The bundled artwork and code remain proprietary.
+
+The Windows build is unsigned. Mac builds are ad hoc signed and have no Apple notarization. Your computer may warn or block the first launch. Check the download before running it.
 
 **Describe a model to your AI. Watch it take shape in a live 3D view.** The AI sends short instructions to JoltCAD, a Rust modeling engine that keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Your agent edits the same project and saves the result locally.
 
@@ -177,4 +179,4 @@ JoltCAD 0.6.1 is a desktop preview for Windows, macOS and Linux. It works with t
 
 ## License
 
-Copyright © 2026 iveezor. **[All rights reserved](LICENSE).** Contact the copyright holder for permission to reuse JoltCAD code or assets. [Third-party components](THIRD_PARTY.txt) retain their own terms. Promotional films and production assets are separate.
+Copyright © 2026 iveezor. The [proprietary license](LICENSE) lets you use JoltCAD for free and publish or sell your own work, including games. Bundled examples are for local learning and testing. Publishing those assets or adaptations requires separate permission. [Third-party components](THIRD_PARTY.txt) retain their own terms. Promotional films and production assets are separate.

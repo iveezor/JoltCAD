@@ -4,6 +4,7 @@ JoltCAD is a local mesh editor for AI-assisted game assets. Start with the [buil
 
 ## New in 0.6.1
 
+- The [license](LICENSE) allows free personal and commercial use of JoltCAD. You can sell your original work. The source code, bundled examples and artwork remain proprietary.
 - [Get desktop downloads](README.md#download-joltcad-061) for Windows x64, Mac with Apple silicon, Mac with Intel or Linux x86-64. Each includes the viewport, MCP server, Studio plugin, examples and command reference.
 - The Mac app and Windows viewer share a per-user scene with the MCP server. A missing default opens with the demo car. The launcher leaves existing scenes alone. Run `./joltcad workspace` or `.\joltcad-cli.exe workspace` to locate your project.
 - The Linux launcher now selects the same default scene from any working directory. Give `view` and `mcp` an explicit path to follow a different file.
@@ -49,4 +50,4 @@ Keep your original project and its PNGs together. Extract into a new folder. Try
 | Blender | Mesh and animation interchange. Advanced shaders, sculpting tools and rig constraints are outside the current editor. |
 | Benchmarks | Measures specific scripted edits and builds. The [island comparison](benchmarks/island/) uses different starting inputs. It does not measure total AI generation time. |
 
-Release maintainers should run the [verification steps](docs/BUILDING.md#verify), inspect the archive and checksum, review the repository history and release attachments for private data and clear any third-party promotional assets. Keep the [all-rights-reserved notice](LICENSE) with the code, original examples and binaries. The [dependency notices](THIRD_PARTY.txt) cover third-party components.
+Release maintainers should run the [verification steps](docs/BUILDING.md#verify), inspect the archive and checksum, review the repository history and release attachments for private data and clear any third-party promotional assets. Keep the [proprietary license](LICENSE) with the code, original examples and binaries. The [dependency notices](THIRD_PARTY.txt) cover third-party components.

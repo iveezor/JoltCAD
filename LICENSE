@@ -1,16 +1,39 @@
-JoltCAD
+JoltCAD proprietary license
+Copyright (c) 2026 iveezor. All rights reserved except as granted below.
 
-Copyright (c) 2026 iveezor. All rights reserved.
+Using JoltCAD
 
-This notice covers the JoltCAD code, binaries, documentation, examples,
-models, textures and other original project materials owned by iveezor.
+You may download, install, run and make backup copies of JoltCAD free of
+charge for personal, educational and commercial work. This includes
+building the unmodified source for your own use, connecting your AI
+tools, and using the supplied documentation, plugins and import tools.
 
-No additional rights are granted to use, copy, modify, distribute,
-sublicense or sell these materials, or to create derivative works.
-Any such use requires prior written permission from the copyright holder,
-except where permitted by applicable law or separately granted rights,
-including rights under GitHub's Terms of Service.
+Your creations
+
+You retain your rights in your own original work. You may use, modify,
+publish, distribute, license and sell your own creations, including game
+assets and commercial games, without paying royalties to JoltCAD. This
+license imposes no attribution requirement on your original work.
+
+You may include and distribute the playback code JoltCAD automatically
+embeds in your exported creations, such as JoltCADMotion, as part of
+those creations. This permission does not extend to distributing the
+editor, Studio plugin or other project tools.
+
+Project materials
+
+The JoltCAD code, binaries, documentation, branding, example projects,
+models, textures and other included artwork remain proprietary. You may
+open and edit the bundled examples locally for learning and testing.
+Exporting or editing an included asset does not make it your original
+work. Separate written permission is required to publish, redistribute
+or sell the included assets or adaptations of them.
+
+Except for the permissions above, copying, modifying, redistributing,
+sublicensing or selling JoltCAD or its materials requires prior written
+permission from the copyright holder. This license does not limit rights
+provided by applicable law, GitHub's Terms of Service or a separate grant.
 
 Third-party components and assets remain subject to their own terms.
 See THIRD_PARTY.txt for dependency notices. Promotional films and their
-production assets are outside the scope of this notice.
+production assets are outside the scope of this license.
