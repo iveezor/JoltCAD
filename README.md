@@ -1,4 +1,4 @@
-<a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD · Game art with AI · R42 Sunburst in orange and ivory racing colors"></a>
+<a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD · AI 3D modeling · Built to replace Blender for faster game asset creation. The orange R42 Sunburst has ivory racing stripes."></a>
 
 <p align="center">
  <a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0"><img src="docs/media/version.svg" height="27" alt="Build 0.4.0"></a>
