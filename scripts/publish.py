@@ -108,7 +108,9 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-Open a scene from **File**. Choose **Connect your AI** to copy setup for the active file. Press **Tab** for an unobstructed viewport.
+Preview edits with `trial`, adjust named loops and keep linked wall sections aligned. Inspect skin weights or reduce a clip and measure the largest sampled motion change. [Read the command guide]({base}/blob/{tag}/API.md).
+
+On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the AI server before using the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 
 **Upgrading from 0.6.1 or earlier?** Download once and extract into a new folder. Keep your existing project and linked PNGs. The new viewer downloads signed updates in the background. Restart the viewer and your AI server to use them.
 

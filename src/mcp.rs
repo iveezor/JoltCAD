@@ -6,7 +6,7 @@ use std::io::{BufRead, Read, Write};
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":"Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev).",
+        "description":"Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. Prefix a batch with 'trial ' for an unsaved draft. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev).",
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},

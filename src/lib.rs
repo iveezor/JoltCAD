@@ -32,6 +32,7 @@ pub struct Draw {
 
 pub mod exchange;
 pub mod geometry;
+mod region;
 mod scene;
 mod surface;
 pub mod update;

@@ -263,14 +263,23 @@ fn api_document_tracks_help_and_executable_examples() {
             assert!(res.text.contains("tile.2"))
         }
     }
-    let code = doc
-        .split("```text\n")
-        .nth(2)
-        .unwrap()
-        .split("\n```")
-        .next()
-        .unwrap();
-    assert!(scene(code).check(2000).contains("1 objects 548 tris"));
+    for (section, expected) in [
+        ("### Linked components and sockets", "3 objects 36 tris"),
+        ("### Boolean behavior", "1 objects 548 tris"),
+        ("## Inspect and correct a cuff", "1 objects 60 tris"),
+    ] {
+        let code = doc
+            .split_once(section)
+            .unwrap()
+            .1
+            .split_once("```text\n")
+            .unwrap()
+            .1
+            .split_once("\n```")
+            .unwrap()
+            .0;
+        assert!(scene(code).check(2000).contains(expected));
+    }
 }
 
 #[test]
@@ -349,4 +358,158 @@ fn full_size_document_loads_but_cannot_grow() {
     text.push(b'\n');
     fs::write(&path, text).unwrap();
     assert!(Session::open(&path).is_err());
+}
+
+#[test]
+fn named_rim_survives_replay_and_atomic_undo() {
+    let temp = Temp::new();
+    let path = temp.0.join("rim.forge");
+    let mut s = Session::open(&path).unwrap();
+    s.apply(req(
+        "cylinder hood .4 .5 16;box trim .3 .01 .1;region rim hood z max",
+    ))
+    .unwrap();
+    let saved = fs::read(&path).unwrap();
+    let before = s.scene().glb(None).unwrap();
+    let original = s.scene().selected("hood").unwrap()[0].1.mesh.clone();
+    let code = "offset rim 0 0 .002;reshape trim box .4 .01 .1;region_info rim;require";
+    let first = s.revision().to_owned();
+    let preview = s
+        .apply(Request {
+            code: &format!("trial {code}"),
+            revision: Some(&first),
+            preview: Some((128, 128, 25., 20.)),
+            replace: false,
+        })
+        .unwrap();
+    assert!(preview.png.is_some() && preview.text.contains("points=16"));
+    assert!(preview.text.contains("0.252"));
+    assert_eq!(s.revision(), first);
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    for bad in [
+        "trial export leak.glb",
+        "trial undo",
+        "offset rim 0 0 -.5",
+        "offset rim 0 0 -1",
+        "offset rim 0 0 .002;delete hood",
+        "reshape hood box 1 1 1",
+        "shade hood 60",
+        "region new hood z .04",
+    ] {
+        assert!(s.apply(req(bad)).is_err(), "{bad}");
+        assert_eq!(fs::read(&path).unwrap(), saved);
+    }
+    assert!(!temp.0.join("leak.glb").exists());
+    s.apply(req(code)).unwrap();
+    let mut reopened = Session::open(&path).unwrap();
+    let mesh = reopened.scene().selected("hood").unwrap()[0].1.mesh.clone();
+    assert_eq!(original.indices, mesh.indices);
+    assert_eq!(original.uvs, mesh.uvs);
+    assert_eq!(original.normals, mesh.normals);
+    for (&p, &q) in original.positions.iter().zip(&mesh.positions) {
+        let mut expected = p;
+        if p[2] > 0. {
+            expected[2] += 0.002;
+        }
+        assert_eq!(expected, q)
+    }
+    assert_eq!(
+        reopened.scene().glb(None).unwrap(),
+        s.scene().glb(None).unwrap()
+    );
+    let rev = reopened.revision().to_owned();
+    reopened
+        .apply(Request {
+            code: "undo",
+            revision: Some(&rev),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    assert_eq!(
+        Session::open(&path).unwrap().scene().glb(None).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn hollow_rim_needs_a_seed_and_lateral_edits_keep_split_normals() {
+    let base = scene("box wall 3 3 1;box cut 1 1 2;boolean wall difference cut");
+    let dir = Path::new(".");
+    let list = base.batch("loops wall z max", dir).unwrap().2;
+    assert_eq!(list.lines().count(), 2);
+    assert!(
+        base.batch("region edge wall z max", dir)
+            .unwrap_err()
+            .contains("2 matching")
+    );
+    assert!(base.batch("region edge wall z max 0,0,0", dir).is_err());
+    let seed = list.lines().next().unwrap().split("seed=").nth(1).unwrap();
+    let edit = format!("region edge wall z max {seed};offset edge 0 0 .002;require");
+    assert!(base.batch(&edit, dir).is_ok());
+    let box_side = scene("box b 2 2 2;region top b z max;offset top .3 0 0;require");
+    let m = &box_side.items()[0].mesh;
+    for face in m.indices.as_chunks::<3>().0 {
+        let [a, b, c] = face.map(|i| Vec3::from(m.positions[i as usize]));
+        let normal = (b - a).cross(c - a).normalize();
+        for &i in face {
+            assert!(normal.dot(m.normals[i as usize].into()) > 0.99999)
+        }
+    }
+}
+
+#[test]
+fn linked_kits_resolve_sockets_and_keep_materials_and_independent_copies() {
+    let temp = Temp::new();
+    let path = temp.0.join("kit.forge");
+    let mut s = Session::open(&path).unwrap();
+    s.apply(req("mat red FF0000;box bay 2 .2 3;socket bay L wall 0 .5 .5;socket bay R wall 1 .5 .5;link bay bay_l :red;link bay bay_r;snap bay_l R bay L;snap bay_r L bay R;copy bay free @0,4,0;socket free top roof .5 .5 1")).unwrap();
+    let before = s.scene().glb(None).unwrap();
+    assert!(
+        s.apply(req("bounds bay*"))
+            .unwrap()
+            .text
+            .contains("size=[6.0")
+    );
+    for bad in [
+        "delete bay",
+        "reshape bay_l box 1 1 1",
+        "snap bay L bay_l R",
+        "snap bay R free top",
+        "link bay_r deeper",
+        "move bay_r 1 0 0",
+        "origin bay 1 0 0",
+        "unwrap bay 64",
+        "link bay extra;delete bay",
+    ] {
+        assert!(s.apply(req(bad)).is_err(), "{bad}")
+    }
+    let reply=s.apply(req("link bay bay_ll;link bay bay_rr;snap bay_ll R bay_l L;snap bay_rr L bay_r R;reshape bay box 3 .2 3;bounds bay*;bounds free;links bay_l;sockets bay_rr;inspect bay_l;require 72")).unwrap().text;
+    for expected in [
+        "size=[15.0",
+        "size=[2.0",
+        "source=bay instances=4",
+        "L:wall@[4.5",
+        "bay_l :red",
+    ] {
+        assert!(reply.contains(expected), "{reply}")
+    }
+    let mut reopened = Session::open(&path).unwrap();
+    let rev = reopened.revision().to_owned();
+    reopened
+        .apply(Request {
+            code: "undo",
+            revision: Some(&rev),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(reopened.scene().glb(None).unwrap(), before);
+    let reply=reopened.apply(req("unsnap bay_l;unlink bay_l;rotate bay 0 0 90;scale bay 2 1 1;reshape bay cylinder 1 3 16;bounds bay_l;stats;inspect bay_r")).unwrap().text;
+    assert!(
+        reply.contains("size=[2.0")
+            && reply.contains("144 tris")
+            && reply.contains("bay_r :default 60 tris"),
+        "{reply}"
+    );
+    reopened.apply(req("delete bay*;require 12")).unwrap();
 }

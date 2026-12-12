@@ -24,7 +24,7 @@ joltcad frames IN.forge CLIP|fx:SECONDS NEW_FOLDER [fps=24 [width height [az el]
 Camera 0 0 looks from -Y, 90 0 from +X, 0 90 from above. Defaults 32 25 degrees.
 joltcad --version
 joltcad help [command]
-Session only (standalone): source [offset], export, studio, uvkit, frames, clear, undo.
+Session only (standalone): trial BATCH, source [offset], export, studio, uvkit, frames, clear, undo.
 Use joltcad run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
 fn watch(path: &Path) -> Result<(), String> {
     let mut previous = None;

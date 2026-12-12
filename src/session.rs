@@ -143,6 +143,18 @@ impl Session {
             self.source = source;
         }
         let code = req.code.trim();
+        let trial = code.split_whitespace().next() == Some("trial");
+        let code = if trial { code[5..].trim() } else { code };
+        if trial
+            && (req.replace
+                || code.is_empty()
+                || matches!(
+                    code.split_whitespace().next(),
+                    Some("undo" | "clear" | "source" | "studio" | "uvkit" | "frames" | "export")
+                ))
+        {
+            return Err("trial needs a scene batch without replace or session commands".into());
+        }
         if req.replace && matches!(code, "clear" | "undo") {
             return Err("do not combine replace with undo or clear".into());
         }
@@ -267,7 +279,9 @@ impl Session {
             .preview
             .map(|(w, h, az, el)| view::render_scene(scene, seconds, w, h, az, el))
             .transpose()?;
-        if let Some((scene, new)) = update {
+        if trial {
+            text = format!("trial (unsaved) {}\n{text}", scene.stats());
+        } else if let Some((scene, new)) = update {
             if read(&self.path)? != self.source {
                 return Err("document changed externally, retry".into());
             }

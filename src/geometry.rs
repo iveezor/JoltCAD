@@ -11,7 +11,7 @@ torus id major_radius minor_radius [sides=48 [tube_sides=12]]
 extrude id depth x,y x,y x,y ...
 lathe id sides radius,z radius,z ... (ascending z)
 tube id radius sides x,y,z x,y,z ...
-loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, convex rings)";
+loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)";
 
 fn number(arg: &str) -> Result<f32, String> {
     arg.parse::<f32>()
@@ -525,7 +525,11 @@ fn extrude(mut p: Vec<Vec2>, half: f32) -> Result<Mesh, String> {
                 continue;
             }
             if intersects(a, b, p[j], p[(j + 1) % n]) {
-                return Err("extrude polygon must not intersect itself".into());
+                return Err(format!(
+                    "extrude segments {} and {} intersect",
+                    i + 1,
+                    j + 1
+                ));
             }
         }
         lo = lo.min(a);
@@ -539,14 +543,7 @@ fn extrude(mut p: Vec<Vec2>, half: f32) -> Result<Mesh, String> {
     if area == 0. {
         return Err("extrude polygon has zero area".into());
     }
-    let xy = p
-        .iter()
-        .flat_map(|v| v.as_dvec2().to_array())
-        .collect::<Vec<_>>();
-    let triangles = earcutr::earcut(&xy, &[], 2).map_err(|_| "cannot triangulate polygon")?;
-    if triangles.len() != 3 * (n - 2) {
-        return Err("incomplete polygon triangulation".into());
-    }
+    let triangles = triangulate(&p)?;
     let mut m = buffers(6 * n, 4 * n - 4);
     for z in [-1., 1.] {
         let base = m.positions.len() as u32;
@@ -581,12 +578,80 @@ fn extrude(mut p: Vec<Vec2>, half: f32) -> Result<Mesh, String> {
     Ok(m)
 }
 
-// Convex stepped profiles with a stable correspondence between corners.
-// The diagonal on each side is chosen to preserve convex horizontal slices.
+fn triangulate(p: &[Vec2]) -> Result<Vec<usize>, String> {
+    let n = p.len();
+    let xy = p
+        .iter()
+        .flat_map(|v| v.as_dvec2().to_array())
+        .collect::<Vec<_>>();
+    let triangles = earcutr::earcut(&xy, &[], 2).map_err(|_| "cannot triangulate polygon")?;
+    if triangles.len() != 3 * (n - 2) {
+        return Err("incomplete polygon triangulation".into());
+    }
+    Ok(triangles)
+}
+
+// A horizontal slice of a side triangle is parallel to its base. Its two
+// endpoints and every tested edge move linearly with height. Test the exact
+// height of contact, including a path lying in the triangle's plane.
+fn crosses_side(path: [Vec2; 2], base: [Vec2; 2], tip: Vec2) -> bool {
+    let [a, b] = base.map(|v| v.as_dvec2());
+    let [u, v] = path.map(|v| v.as_dvec2());
+    let edge = b - a;
+    let x = u - a;
+    let y = v - tip.as_dvec2();
+    let (l, r) = (edge.perp_dot(x), edge.perp_dot(y));
+    if l * r > 0. {
+        return false;
+    }
+    let (s, e) = (edge.dot(x), edge.dot(y));
+    if l == r {
+        return !(s < 0. && e < 0. || s > edge.length_squared() && e > 0.);
+    }
+    let t = l / (l - r);
+    let d = s * (1. - t) + e * t;
+    d >= 0. && d <= (1. - t) * edge.length_squared()
+}
+
+fn check_sides(lower: &[Vec2], upper: &[Vec2], band: usize) -> Result<(), String> {
+    let n = lower.len();
+    let diagonal = |i: usize| {
+        let j = (i + 1) % n;
+        if (lower[j] - lower[i]).perp_dot(upper[j] - upper[i]) >= 0. {
+            [lower[j], upper[i]]
+        } else {
+            [lower[i], upper[j]]
+        }
+    };
+    for i in 0..n {
+        let k = (i + 1) % n;
+        for j in 0..n {
+            let h = (j + 1) % n;
+            if i == j || k == j || h == i {
+                continue;
+            }
+            let [bot, top] = diagonal(j);
+            for [a, b] in [[lower[i], upper[i]], [lower[k], upper[k]], diagonal(i)] {
+                if crosses_side([a, b], [lower[j], lower[h]], top)
+                    || crosses_side([b, a], [upper[j], upper[h]], bot)
+                {
+                    return Err(format!(
+                        "loft band {band} sides {} and {} intersect",
+                        i + 1,
+                        j + 1
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn loft(rings: &[&str]) -> Result<Mesh, String> {
     let mut sections: Vec<(f32, Vec<Vec2>)> = Vec::with_capacity(rings.len());
     let mut winding = None;
-    for ring in rings {
+    let mut concave = false;
+    for (index, ring) in rings.iter().enumerate() {
         let mut parts = ring.split(':');
         let z = number(parts.next().unwrap())?;
         let mut profile = parts
@@ -602,27 +667,40 @@ fn loft(rings: &[&str]) -> Result<Mesh, String> {
         {
             return Err("loft needs ascending z and equal vertex counts".into());
         }
-        let ccw = orient(profile[0], profile[1], profile[2]) > 0.;
+        let mut area = 0.;
+        for i in 0..n {
+            let (a, b) = (profile[i], profile[(i + 1) % n]);
+            area += orient(Vec2::ZERO, a, b);
+            if orient(a, b, profile[(i + 2) % n]) == 0. {
+                return Err(format!(
+                    "loft ring {} repeated or collinear corner {}",
+                    index + 1,
+                    (i + 1) % n + 1
+                ));
+            }
+            for j in i + 2..n {
+                if i == 0 && j == n - 1 {
+                    continue;
+                }
+                if intersects(a, b, profile[j], profile[(j + 1) % n]) {
+                    return Err(format!(
+                        "loft ring {} segments {} and {} intersect",
+                        index + 1,
+                        i + 1,
+                        j + 1
+                    ));
+                }
+            }
+        }
+        let ccw = area > 0.;
         if *winding.get_or_insert(ccw) != ccw {
             return Err("loft rings must share a winding".into());
         }
         if !ccw {
             profile[1..].reverse();
         }
-        // Every nonincident vertex must lie strictly left of each directed edge.
-        for i in 0..n {
-            let j = (i + 1) % n;
-            if profile
-                .iter()
-                .enumerate()
-                .any(|(k, &p)| k != i && k != j && orient(profile[i], profile[j], p) <= 0.)
-            {
-                return Err(
-                    "loft needs strictly convex rings, remove duplicates and collinear points"
-                        .into(),
-                );
-            }
-        }
+        concave |=
+            (0..n).any(|i| orient(profile[i], profile[(i + 1) % n], profile[(i + 2) % n]) < 0.);
         sections.push((z, profile));
     }
     let n = sections[0].1.len();
@@ -642,27 +720,37 @@ fn loft(rings: &[&str]) -> Result<Mesh, String> {
                 vec2((1. + sign * f.x) * 0.5, 0.75 + 0.25 * f.y),
             );
         }
-        for i in 1..n as u32 - 1 {
-            let b = base + i;
-            m.indices.extend(if sign > 0. {
-                [base, b, b + 1]
-            } else {
-                [base, b + 1, b]
-            });
+        // Preserve the original triangle order for existing convex documents.
+        let cap = if concave {
+            triangulate(&s.1)?
+        } else {
+            (1..n - 1).flat_map(|i| [0, i, i + 1]).collect()
+        };
+        for tri in cap.as_chunks::<3>().0 {
+            let mut ids = tri.map(|i| base + i as u32);
+            if sign < 0. {
+                ids.swap(1, 2)
+            }
+            m.indices.extend(ids);
         }
     }
     let v = |z| 0.75 * (z - first.0) / (last.0 - first.0);
-    for pair in sections.windows(2) {
+    for (band, pair) in sections.windows(2).enumerate() {
         let (z0, lower) = &pair[0];
         let (z1, upper) = &pair[1];
+        if concave {
+            check_sides(lower, upper, band + 1)?;
+        }
         for i in 0..n {
             let j = (i + 1) % n;
             let k = (i + 2) % n;
             let low = lower[j] - lower[i];
             let high = upper[j] - upper[i];
+            let turn = low.perp_dot(lower[k] - lower[j]).signum();
             if low.dot(high) <= 0.
-                || low.perp_dot(upper[k] - upper[j]) <= 0.
-                || high.perp_dot(lower[k] - lower[j]) <= 0.
+                || high.perp_dot(upper[k] - upper[j]) * turn <= 0.
+                || low.perp_dot(upper[k] - upper[j]) * turn <= 0.
+                || high.perp_dot(lower[k] - lower[j]) * turn <= 0.
             {
                 return Err(
                     "loft twists too far, align starting points or add intermediate rings".into(),
@@ -804,6 +892,24 @@ mod tests {
     }
     #[test]
     fn loft_sections_are_sealed() {
+        check_closed(
+            "loft 0:0,0:3,0:3,1:1,1:1,3:0,3 1:0,0:2,0:2,.8:.8,.8:.8,2:0,2",
+            20,
+        );
+        check_closed(
+            "loft 0:0,0:0,3:1,3:1,1:3,1:3,0 2:0,0:0,3:1,3:1,1:3,1:3,0",
+            20,
+        );
+        assert!(
+            parse("loft 0:0,0:1,1:0,1:1,0 1:0,0:1,0:1,1:0,1")
+                .unwrap_err()
+                .contains("ring 1 segments 1 and 3")
+        );
+        assert!(
+            parse("extrude 1 0,0 1,1 0,1 1,0")
+                .unwrap_err()
+                .contains("segments 1 and 3")
+        );
         check_closed("loft 0:-2,-1:2,-1:2,1:-2,1 3:-1,-1:1,-1:1,1:-1,1", 12);
         check_closed("loft -1:0,0:0,2:2,0 0:0,0:0,1:1,0 1:1,0:1,1:3,0", 14);
         check_closed("loft 0:0,0:2,0:2,2:0,2 1:1,0:2,1:1,2:0,1", 12);

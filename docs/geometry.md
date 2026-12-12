@@ -51,16 +51,33 @@ check
 | `extrude` | A single simple XY polygon, 3–512 points, either winding. Extends from −depth/2 to +depth/2. Concave outlines work. Omit the repeated closing point. Holes, touching edges, crossings and consecutive collinear points are invalid. Hard side edges and flat caps. | `4p − 4` |
 | `lathe` | Revolve 2–512 radius and height pairs around Z. Heights strictly increase. A zero radius is allowed only at an endpoint, with at least one positive radius in the profile. Ends close automatically. Smooth around each band, sharp at profile breaks. | `2n(p − 1) − nt + (2 − t)(n − 2)` for t tips |
 | `tube` | Sweep a circular section along 2–512 open polyline points. Flat caps, smooth sides. Each section lies normal to the bisector of adjacent unit tangents. The first and last sections follow their end segments. The first and last points must differ. The frame rotates minimally between successive tangents. | `2np − 4` |
-| `loft` | Connect 2–128 strictly convex XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
+| `loft` | Connect 2–128 simple XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
 
 Here n is `sides` and p counts supplied points. Both `tube` and `lathe` require `n × p ≤ 65,536`. Revolved profiles start at +X and advance toward +Y. Choose multiples of four around full circles and even latitude counts to sample the principal extrema exactly.
 
 ### Troubleshooting
 
-- **Loft twists too far.** Pair matching corners first. Each corresponding edge pair must turn less than 90°. After conversion to counterclockwise winding, an edge in either ring must have a positive 2D cross product with the next edge in the other ring. These checks let the engine choose diagonals that preserve convex slices. Add a matching intermediate section or change the starting vertex.
+- **Loft twists too far.** Pair matching corners first. Each corresponding edge pair must turn less than 90°. After conversion to counterclockwise winding, matching corners must both turn inward or both turn outward. The cross product with the next edge in the opposite ring must retain that turn. Concave sections also check for contact between nonadjacent side strips. Add a matching intermediate section or change the starting vertex.
 - **Folded tube.** Keep successive points distinct, avoid reversals and choose a radius smaller than the bend clearance. A valid local triangle check does not guarantee global clearance between distant parts of a path. Inspect tight bends visually.
 - **Unexpected cap or wall.** Lathe and tube generate solid volumes. For a hollow profile, model a separate cutter and use `boolean target difference cutter`. For an exact circular loop use `torus`.
 - **Visible facets.** Shading changes normals. Increase the relevant side, ring or segment count to improve the silhouette. For a circular section of radius R, the maximum chord deviation at n sides is `R × (1 − cos(π/n))`.
+
+## Named edge loops
+
+Use a named loop to revise a cap, cuff or reveal without rebuilding the rest of the object. This example makes a tapered L-shaped part. Submit each numbered step as one request.
+
+1. `loft wall 0:0,0:3,0:3,1:1,1:1,3:0,3 1:0,0:2,0:2,.8:.8,.8:.8,2:0,2;loops wall z max`
+2. `region rim wall z max;region_info rim`
+3. `trial region_info rim;offset rim 0 0 .002;region_info rim;require`
+4. With the same revision, send `offset rim 0 0 .002;require`. The rim rises from 1 to 1.002 m. Send `undo` with the new revision to restore it.
+
+`loops id axis level` finds closed loops of **existing** edges in a local X, Y or Z plane. Use lowercase `x`, `y` or `z` and `min`, `max` or a coordinate in meters. A triangle with exactly two vertices in the plane contributes its edge. This skips cap diagonals. The plane tolerance is 0.000001 m. Each result lists unique points, stored vertices including seam copies, incident triangle count, bounds and one seed. Extrude and loft report crossing segment numbers starting at one.
+
+`region name id axis level [seedX,seedY,seedZ]` saves exactly one loop on an independent object or link source. If a hollow part has two rims, copy the desired seed triple from `loops` without the `seed=` prefix. It must match a point within 0.000001 m. Ambiguous, missing, open or branching selections fail. Use `region_info` to list names and `region_info name` for current local bounds. Combined region storage is limited to six million vertex references.
+
+`offset name dx dy dz` translates the whole loop in local meters. Scale affects world distance. The operation moves every split copy together, preserves triangle indices and UVs, and updates affected normals within their existing smoothing groups. It rejects coincident destinations, collapsed faces and faces turned by 90° or more. Check distant surfaces visually for intersections. This operation translates an existing loop and cannot create a new cut.
+
+A named region follows further offsets even when the loop leaves its original plane. Translation, rotation, scale, material and UV edits preserve selection. Mesh replacement, deletion, subdivision, decimation, shading rebuilds and unwrapping require releasing affected selections with `unregion name` first. Reselect on the new mesh. Releasing a region keeps previous edits and weight corrections. For a smooth skin, use `unpin name` first to release the correction as well.
 
 ## UV layout and topology
 

@@ -50,6 +50,40 @@ The first key on each track holds back to time zero. To start at rest, explicitl
 
 Use `key` for a small correction and `track` for a motion phrase. Rebinding a selection changes its influence strategy without touching the animation. To move or reparent joints, revise the corresponding joint lines in the source and replay a fresh document. The engine does not provide an IK solver, manual vertex painting, retargeting, animation blending or a universal R15 avatar generator.
 
+## Inspect and correct a cuff
+
+```text
+cylinder sleeve .12 .5 16
+region cuff sleeve z max
+joint root - 0 0 0
+joint arm root 0 0 -.25
+joint hand arm 0 0 .25
+skin sleeve .1
+weights cuff
+pin cuff hand=3 arm=1
+offset cuff 0 0 .002
+weights cuff
+```
+
+- `weights region` reports the rigid joint or, for smooth skin, unique point count, pinned point count, maximum weight sum error and mean influence per joint. A UV seam counts once.
+- `pin region joint=weight ...` replaces the region’s smooth influences. Supply one to four distinct non-root joints with positive weights. The engine normalizes them. Use `pin cuff hand=1` for a rigid cuff on a smooth sleeve. If regions overlap, the most recent edit wins on shared points.
+- `offset` preserves smooth weights by pinning the moved points to their previous values. Subsequent `skin` passes preserve pins, including influences outside the new automatic candidate set. `unpin region` returns those points to automatic weighting. `unbind` clears all corrections on an object. A rigid `bind` replaces the smooth assignment.
+- Unpin before topology changes or relocating the pivot. Existing points retain their overrides through UV seams and Studio partitioning. Newly cut vertices use the automatic weights.
+
+## Reduce a clip and measure the result
+
+Start from a bound scene with an existing clip. This request tries the default 0.08° and 0.20 mm local tolerances and protects contact at 0.5 seconds.
+
+```text
+trial reduce Idle Lean .08 .2 .5;drift Idle Lean 48
+```
+
+Inspect the reported time using `trial reduce Idle Lean .08 .2 .5;pose Lean 0.5` with an MCP preview, substituting the reported time. To accept only when sampled drift stays **below** 1 mm, send `reduce Idle Lean .08 .2 .5;drift Idle Lean 48 1` with the trial revision. The source remains available. Select `Lean` explicitly for export.
+
+`reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]` creates an independent editable clip with the same duration and loop mode. The destination name must be unused. Local angular tolerance is positive through 180°. Translation tolerance is positive in millimeters. Keep first and last keys on each track plus any specified timestamps, preserving both surrounding keys for off-key times. Up to 256 protected times are allowed. Split spans at the largest normalized local rotation or translation error until every source key is within tolerance. The work limit is 16 million comparisons per reduction.
+
+`drift clip candidate [fps=48 [max_mm]]` compares clips of equal duration and loop mode at 1–240 fps, including both endpoints. The last sample uses the terminal pose before looping. It measures world displacement for every bound vertex after the joint hierarchy and skinning. The result gives authored key counts, peak millimeters, object, zero-based mesh vertex, time in seconds and sample counts. The optional positive threshold rejects the entire batch at or above the limit. The work limit is 250 million combined vertex and joint samples. Run again at higher fps for fast motion. Values between samples may be larger. Local tolerances alone cannot guarantee contact in world space.
+
 ## Weighting and export fidelity
 
 A joint influences points near its outgoing rest segments to children. A leaf contributes just its pivot. For each vertex, rank candidate joints by squared distance to those segments in world space. Keep the four nearest, breaking ties by joint creation order. For each retained joint compute `exp(-(d² - nearest²) / (2 × radius²))` and normalize the retained values to sum to one. Increasing radius spreads the blend. Radius is a falloff scale, so distant geometry still gets a binding. Restrict the candidates by body region to avoid opposite limbs affecting each other. Give a long terminal bone an extra tip joint to define its segment.

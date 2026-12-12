@@ -1,5 +1,6 @@
+mod sockets;
 use crate::{
-    Draw, Material, Mesh, Texture, atlas, effects, geometry, optimize, rig, studio, surface,
+    Draw, Material, Mesh, Texture, atlas, effects, geometry, optimize, region, rig, studio, surface,
 };
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use std::{
@@ -22,6 +23,18 @@ uv id u v [du dv] (relative)
 shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
+link src dst [@x,y,z] [^rx,ry,rz] [:mat]
+links id
+unlink instance
+socket id name type fx fy fz (local bounds fractions 0..1)
+sockets id
+snap child socket parent socket
+unsnap child
+loops id x|y|z min|max|level
+region name id x|y|z min|max|level [seedX,seedY,seedZ]
+region_info [name]
+offset region dx dy dz
+unregion name
 mirror src dst x|y|z
 array src total dx dy dz (incl src, copies src.1, src.2, ...)
 radial src total [arc=360] (world Z, incl src)
@@ -44,6 +57,7 @@ pose clip second
 rest
 studio_check [limit=20000]
 Session commands (alone)
+trial batch... (preview edits without saving)
 source [offset]
 export name.glb [clip|@pack]
 studio folder [limit=20000 [clip|@pack]]
@@ -93,6 +107,7 @@ pub fn help(op: Option<&str>) -> Res<String> {
 
 #[derive(Clone, Debug)]
 struct Object {
+    sockets: Arc<BTreeMap<String, sockets::Socket>>,
     mesh: Arc<Mesh>,
     mat: String,
     position: Vec3,
@@ -140,6 +155,9 @@ pub struct Scene {
     playback: Option<(String, Option<f32>)>,
     atlas_mats: std::collections::BTreeSet<String>,
     objects: BTreeMap<String, Object>,
+    linked: BTreeMap<String, String>,
+    attachments: BTreeMap<String, sockets::Attachment>,
+    regions: BTreeMap<String, region::Region>,
     materials: BTreeMap<String, Material>,
     tris: usize,
 }
@@ -149,6 +167,9 @@ impl Default for Scene {
         Self {
             effects: effects::Effects::default(),
             objects: BTreeMap::new(),
+            linked: BTreeMap::new(),
+            attachments: BTreeMap::new(),
+            regions: BTreeMap::new(),
             rig: rig::Rig::default(),
             playback: None,
             atlas_mats: Default::default(),
@@ -343,10 +364,55 @@ impl Scene {
         self.objects.insert(name.into(), o);
         Ok(())
     }
+    fn region(&self, name: &str) -> Res<&region::Region> {
+        self.regions
+            .get(name)
+            .ok_or_else(|| format!("unknown region {name}"))
+    }
+    fn independent(&self, name: &str) -> Res<()> {
+        if let Some(source) = self.linked.get(name) {
+            return Err(format!(
+                "{name} follows {source}, edit {source} or unlink {name} first"
+            ));
+        }
+        Ok(())
+    }
+    fn no_regions(&self, name: &str) -> Res<()> {
+        if let Some((id, _)) = self.regions.iter().find(|(_, r)| r.object == name) {
+            return Err(format!(
+                "would invalidate region {id} on {name}, unregion {id} then reselect"
+            ));
+        }
+        Ok(())
+    }
+    fn instances(&self, name: &str) -> impl Iterator<Item = &str> {
+        self.linked
+            .iter()
+            .filter(move |(_, source)| *source == name)
+            .map(|(id, _)| id.as_str())
+    }
     fn replace(&mut self, name: &str, m: Arc<Mesh>) -> Res<()> {
-        let count = self.tris - self.get(name)?.tris() + m.indices.len() / 3;
+        self.no_regions(name)?;
+        for k in std::iter::once(name).chain(self.instances(name)) {
+            if self.rig.has_pins(k) {
+                return Err(format!(
+                    "would invalidate pinned weights on {k}, unpin or unbind first"
+                ));
+            }
+        }
+        self.update_mesh(name, m)
+    }
+    fn update_mesh(&mut self, name: &str, m: Arc<Mesh>) -> Res<()> {
+        self.independent(name)?;
+        let copies = self.instances(name).count() + 1;
+        let count = self.tris - copies * self.get(name)?.tris() + copies * (m.indices.len() / 3);
         if count > MAX_TRIS {
-            return Err("triangle limit".into());
+            return Err("triangle limit including linked instances".into());
+        }
+        for (child, source) in &self.linked {
+            if source == name {
+                self.objects.get_mut(child).unwrap().mesh = m.clone();
+            }
         }
         self.objects.get_mut(name).unwrap().mesh = m;
         self.tris = count;
@@ -390,10 +456,22 @@ impl Scene {
             Ok(vec![name.to_string()])
         }
     }
-    fn remove(&mut self, name: &str) {
+    fn remove(&mut self, name: &str) -> Res<()> {
+        self.no_regions(name)?;
+        if let Some(child) = self.instances(name).next() {
+            return Err(format!(
+                "{child} follows {name}, unlink or delete {child} first"
+            ));
+        }
+        if let Some((id, _)) = self.attachments.iter().find(|(_, a)| a.parent == name) {
+            return Err(format!("{id} is attached to {name}, unsnap {id} first"));
+        }
+        self.attachments.remove(name);
+        self.linked.remove(name);
         self.rig.forget(name);
         self.effects.forget(name);
-        self.tris -= self.objects.remove(name).unwrap().tris()
+        self.tris -= self.objects.remove(name).unwrap().tris();
+        Ok(())
     }
     pub fn check(&self, budget: usize) -> String {
         self.report(budget).0
@@ -435,6 +513,36 @@ impl Scene {
             ["help"] => help(None)?,
             ["help", s] => help(Some(s))?,
             ["stats"] => self.stats(),
+            ["drift", from, to, opts @ ..] if opts.len() <= 2 => {
+                self.rig.drift(&self.draws(), from, to, opts)?
+            }
+            ["sockets", name] => self.sockets(name)?,
+            ["links", name] => {
+                self.get(name)?;
+                let source = self.linked.get(*name).map_or(*name, String::as_str);
+                let ids = self.instances(source).collect::<Vec<_>>();
+                format!("source={source} instances={} {}", ids.len(), ids.join(" "))
+            }
+            ["loops", name, axis, level] => {
+                let m = &self.get(name)?.mesh;
+                region::loops(m, name, axis, level)?
+                    .iter()
+                    .map(|r| r.summary(m))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+            ["weights", name] => {
+                let r = self.region(name)?;
+                self.rig
+                    .weight_report(r, &self.get(&r.object)?.draw(self))?
+            }
+            ["region_info"] if self.regions.is_empty() => "(empty)".into(),
+            ["region_info"] => self.regions.keys().cloned().collect::<Vec<_>>().join(" "),
+            ["region_info", name] => {
+                let r = self.region(name)?;
+                format!("{name} {}", r.summary(&self.get(&r.object)?.mesh))
+            }
+
             ["effects" | "assets", ..] => self.effects.query(fields)?,
             ["studio_check", args @ ..] if args.len() <= 1 => studio::Prepared::new(
                 self,
@@ -585,6 +693,12 @@ impl Scene {
             }
             ("unwrap", args) if args.len() <= 2 => {
                 let items = self.selected(name)?;
+                for (id, _) in &items {
+                    self.independent(id)?;
+                    if self.instances(id).next().is_some() {
+                        return Err(format!("unlink instances of {id} before unwrapping"));
+                    }
+                }
                 let (size, padding) = atlas_params(args)?;
                 let meshes = atlas::unwrap(&items, size, padding)?;
                 let texture = atlas::bake(&items, &meshes, size, padding)?;
@@ -633,7 +747,7 @@ impl Scene {
                         }
                     }
                 }
-                self.replace(name, mesh)?;
+                self.update_mesh(name, mesh)?;
             }
             ("paintmap", [file, opts @ ..]) if opts.len() <= 1 => {
                 let items = self.selected(name)?;
@@ -649,12 +763,19 @@ impl Scene {
             }
             (op, args) if optimize::is_edit(op) => {
                 let o = self.get(name)?;
-                let available = MAX_TRIS - self.tris + o.tris();
+                let available =
+                    (MAX_TRIS - self.tris) / (self.instances(name).count() + 1) + o.tris();
                 if let Cow::Owned(m) = optimize::edit_in_budget(&o.mesh, op, args, available)? {
                     self.replace(name, Arc::new(m))?;
                 }
             }
             ("origin", args) => {
+                if self.rig.has_pins(name) {
+                    return Err("unpin or unbind before changing a pivot".into());
+                }
+                if self.instances(name).next().is_some() {
+                    return Err("unlink instances before changing a pivot".into());
+                }
                 let location = vec3(args)?;
                 let o = self.get(name)?;
                 let offset = o.rotation.inverse() * (o.position - location) / o.scale;
@@ -679,7 +800,7 @@ impl Scene {
                         );
                     }
                 }
-                self.replace(name, mesh)?;
+                self.update_mesh(name, mesh)?;
                 self.objects.get_mut(name).unwrap().position = location;
             }
             ("mat", args) => {
@@ -692,14 +813,74 @@ impl Scene {
                 self.materials.insert(name.into(), mat);
                 self.texture_budget()?;
             }
-            ("copy", [dest, opts @ ..]) => {
+            ("region", [object, axis, level, seed @ ..]) if seed.len() <= 1 => {
+                id(name)?;
+                self.independent(object)?;
+                if self.regions.contains_key(name) {
+                    return Err(format!("region {name} already exists"));
+                }
+                let m = &self.get(object)?.mesh;
+                let r = region::Region::select(m, object, axis, level, seed)?;
+                if self
+                    .regions
+                    .values()
+                    .map(|r| r.corners.len())
+                    .sum::<usize>()
+                    + r.corners.len()
+                    > 6_000_000
+                {
+                    return Err("region vertex limit".into());
+                }
+                self.regions.insert(name.into(), r);
+            }
+            ("pin", [_, ..]) | ("unpin", []) => {
+                let r = self.region(name)?.clone();
+                self.rig.pin(&r, &self.get(&r.object)?.draw(self), a)?;
+            }
+            ("unregion", []) => {
+                self.regions.remove(name).ok_or("unknown region")?;
+            }
+            ("offset", args) => {
+                let r = self.region(name)?.clone();
+                let m = r.offset(&self.get(&r.object)?.mesh, vec3(args)?)?;
+                let family = std::iter::once(r.object.as_str())
+                    .chain(self.instances(&r.object))
+                    .filter(|id| self.rig.is_bound(id))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                for id in family {
+                    self.rig
+                        .offset_weights(&id, &self.get(&id)?.draw(self), &m, &r.corners);
+                }
+                self.update_mesh(&r.object, Arc::new(m))?;
+            }
+            ("copy" | "link", [dest, opts @ ..]) => {
                 let mut o = self.get(name)?.clone();
                 self.suffix(&mut o, opts)?;
                 self.insert(dest, o)?;
+                if op == "link" {
+                    self.independent(name)?;
+                    self.linked.insert(dest.to_string(), name.into());
+                }
+            }
+            ("socket", [label, kind, f @ ..]) => self.socket(name, label, kind, vec3(f)?)?,
+            ("snap", [socket, parent, target]) => self.snap(name, socket, parent, target)?,
+            ("unsnap", []) => {
+                self.attachments
+                    .remove(name)
+                    .ok_or("expected a snapped child")?;
+            }
+            ("unlink", []) => {
+                self.linked
+                    .remove(name)
+                    .ok_or("expected a linked instance")?;
             }
             ("at" | "move" | "rotate" | "scale", v) => {
                 let v = vec3(v)?;
                 for k in self.select(name)? {
+                    if matches!(op, "at" | "move") && self.attachments.contains_key(&k) {
+                        return Err(format!("unsnap {k} before translating it"));
+                    }
                     self.objects.get_mut(&k).unwrap().transform(op, v)?;
                 }
             }
@@ -710,8 +891,13 @@ impl Scene {
                 }
             }
             ("delete", []) => {
-                for k in self.select(name)? {
-                    self.remove(&k)
+                let mut keys = self.select(name)?;
+                for k in &keys {
+                    self.attachments.remove(k);
+                }
+                keys.sort_by_key(|k| !self.linked.contains_key(k));
+                for k in keys {
+                    self.remove(&k)?;
                 }
             }
             ("mirror", [dest, axis]) => {
@@ -764,7 +950,7 @@ impl Scene {
                     &self.get(tool)?.draw(self),
                     kind,
                 )?;
-                self.remove(tool);
+                self.remove(tool)?;
                 self.replace(name, Arc::new(m))?;
             }
             ("uv", v) if v.len() == 2 || v.len() == 4 => {
@@ -778,7 +964,7 @@ impl Scene {
                         }
                     }
                 }
-                self.replace(name, m)?;
+                self.update_mesh(name, m)?;
             }
             ("shade", [deg]) => {
                 let angle = scalar(deg)?;
@@ -795,6 +981,7 @@ impl Scene {
             ) => {
                 let (args, opts) = split_suffix(args);
                 let mut o = Object {
+                    sockets: Arc::default(),
                     mesh: shape(op, args)?,
                     mat: "default".into(),
                     position: Vec3::ZERO,
@@ -809,6 +996,22 @@ impl Scene {
                     "unknown command or arguments for {op:.40}, use help"
                 ));
             }
+        }
+        if !self.attachments.is_empty()
+            && (matches!(
+                op,
+                "snap"
+                    | "offset"
+                    | "reshape"
+                    | "boolean"
+                    | "origin"
+                    | "at"
+                    | "move"
+                    | "rotate"
+                    | "scale"
+            ) || optimize::is_edit(op))
+        {
+            self.solve_sockets()?;
         }
         Ok(())
     }

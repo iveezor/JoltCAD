@@ -1,4 +1,4 @@
-# JoltCAD 0.7.0 · AI modeling API
+# JoltCAD 0.8.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -17,7 +17,8 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 ```
 
 - Statements run left to right. Separate by semicolon or newline. `//` comments out the rest of a line. Whitespace separates arguments. Omit punctuation around argument lists. Names are case-sensitive.
-- Create with `shape id dimensions... @x,y,z ^rx,ry,rz :material`. Suffixes are optional. Use XYZ degrees and full lengths, except for radii. `copy src dst` shares mesh data. `move` adds world distance. `at`, `rotate` and `scale` set absolute values. `array` and `radial` include the source as instance zero and append `.1`, `.2`, etc.
+- Create with `shape id dimensions... @x,y,z ^rx,ry,rz :material`. Suffixes are optional. Use XYZ degrees and full lengths, except for radii. `copy src dst` creates an independent snapshot. `link src dst` follows geometry changes. `move` adds world distance. `at`, `rotate` and `scale` set absolute values. `array` and `radial` include the source as instance zero and append `.1`, `.2`, etc.
+- Try a change with `trial` before the batch. Review the draft, then repeat without the prefix using the returned revision. Use `loops` and `region` for local edits, `links` for shared parts and `drift` before accepting a reduced clip.
 - Use `help` for signatures, `help lathe` for one, `list` for names, `bounds` for size, `materials` for the palette. Use `source 0` alone for the first 24 commands. Never send raw vertices through the model when a profile will do.
 - For game assets use `help game`, `help optimize`, `help atlas` or `help motion` to fetch a small workflow. S means an exact object ID, trailing-star prefix or `*`. Finalize geometry before unwrapping and skinning. Keep a high-detail source. The `character` command simplifies explicitly. The `studio` command preserves detail by partitioning meshes over 20,000 triangles.
 - End with `check` to report defects or `require 50000` to reject defects and excess triangles. Review the silhouette with `"preview":[0,0]` and a three-quarter view. Use `export asset.glb` by itself. For Roblox call `studio_check` for the **per-mesh** plan and `studio Delivery` alone to write it. Use a fresh output name.
@@ -38,7 +39,7 @@ torus id major_radius minor_radius [sides=48 [tube_sides=12]]
 extrude id depth x,y x,y x,y ...
 lathe id sides radius,z radius,z ... (ascending z)
 tube id radius sides x,y,z x,y,z ...
-loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, convex rings)
+loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)
 subdivide id [levels=1 [crease=180]]
 catmull id [levels=1 [crease=180]]
 decimate id target [polish=1]
@@ -47,10 +48,15 @@ joint id parent|- x y z (first root at 0 0 0)
 bind id|prefix* joint
 skin id|prefix* radius [joint...]
 unbind id|prefix*
+weights region
+pin region joint=weight [joint=weight...]
+unpin region
 clip name seconds [loop|once]
 key clip joint second rx ry rz [dx dy dz]
 track clip joint t,rx,ry,rz[,dx,dy,dz] ...
 unkey clip joint second
+reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]
+drift clip candidate [fps=48 [max_mm]]
 pack name clip...
 rig [joint]
 clips
@@ -74,6 +80,18 @@ uv id u v [du dv] (relative)
 shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
+link src dst [@x,y,z] [^rx,ry,rz] [:mat]
+links id
+unlink instance
+socket id name type fx fy fz (local bounds fractions 0..1)
+sockets id
+snap child socket parent socket
+unsnap child
+loops id x|y|z min|max|level
+region name id x|y|z min|max|level [seedX,seedY,seedZ]
+region_info [name]
+offset region dx dy dz
+unregion name
 mirror src dst x|y|z
 array src total dx dy dz (incl src, copies src.1, src.2, ...)
 radial src total [arc=360] (world Z, incl src)
@@ -96,6 +114,7 @@ pose clip second
 rest
 studio_check [limit=20000]
 Session commands (alone)
+trial batch... (preview edits without saving)
 source [offset]
 export name.glb [clip|@pack]
 studio folder [limit=20000 [clip|@pack]]
@@ -158,13 +177,23 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 
 ### Language and state
 
-Commands use lowercase verbs. Names use 1–64 ASCII letters, digits, underscore, dot or hyphen. Separate namespaces for materials and objects. New objects require unused IDs. There is no hidden selection or cursor. Mesh transforms are independent. Joints have explicit parents. Identifiers and numeric tuples have no spaces. Numbers parse as finite f32 with magnitude ≤1,000,000 unless a narrower range is given. Decimal and exponent notation work. Integer counts use unsigned base 10. Optional arguments always trail required ones. Brackets indicate syntax only.
+Commands use lowercase verbs. Names use 1–64 ASCII letters, digits, underscore, dot or hyphen. Separate namespaces for materials and objects. New objects require unused IDs. There is no hidden selection or cursor. Transforms remain independent until you attach sockets. Joints have explicit parents. Identifiers and numeric tuples have no spaces. Numbers parse as finite f32 with magnitude ≤1,000,000 unless a narrower range is given. Decimal and exponent notation work. Integer counts use unsigned base 10. Optional arguments always trail required ones. Brackets indicate syntax only.
 
 A geometry command creates a sealed local mesh with position, normal, UV and triangle indices. The scene stores an independent translation, rotation, scale and material name per object. The default matrix is identity. A point maps to world space as `T · Rz · Ry · Rx · S · p` using column vectors. Positive rotations follow the right-hand rule. All rotations use degrees. Scale precedes rotation. Scale and rotation act about the local origin. Positions are limited to ±1,000,000 per axis. Rounding becomes visible far from the origin. Use realistic dimensions near zero.
 
-Scene limit is 32,768 objects, 2,000,000 displayed triangles including copies, 512 materials including default and 96 MiB of unique decoded RGB across named materials. Input documents hold at most 4 MiB and 65,536 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. A changed mesh detaches from its siblings. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. The marker occupies its own line. For sources without a trailing newline, a second reserved line `// forge:no-eol` lets undo restore the exact text and revision. Read-only scenes reject edits. On Unix, new scene files default to owner-only access and edits preserve existing mode bits subject to the process umask. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
+Scene limit is 32,768 objects, 2,000,000 displayed triangles including copies, 512 materials including default and 96 MiB of unique decoded RGB across named materials. Input documents hold at most 4 MiB and 65,536 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. An ordinary copy detaches when edited. Explicit links follow their source mesh. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. The marker occupies its own line. For sources without a trailing newline, a second reserved line `// forge:no-eol` lets undo restore the exact text and revision. Read-only scenes reject edits. On Unix, new scene files default to owner-only access and edits preserve existing mode bits subject to the process umask. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
 
 The document is the authority. Cooperative writers use a sibling `.forge.lock` advisory lock, compare source again before commit and sync the staged file before renaming it. A busy writer returns a retryable error. Ordinary text editors can race this protocol. Use one writer when possible. The revision is a noncryptographic FNV-1a fingerprint of the source bytes. It is neither an authorization token nor a version counter. Reverting text can restore an older revision. Keep external images immutable and version filenames because the revision excludes their contents. Changing an image in place requires reloading the session and refreshing the viewer. Use a trusted working directory, especially for imported programs and textures.
+
+## Previewing a change
+
+Prefix any ordinary batch with `trial` to evaluate it against the open document. Include before and after queries in the same call. The answer gives the **unchanged** revision, trial stats and query results. An optional `preview` shows the draft. This leaves scene state, saved text, undo history and playback untouched. Trial is a session prefix. It cannot wrap `replace`, file outputs or other session commands.
+
+```json
+{"code":"trial bounds bay;reshape bay box 2.4 .2 3;bounds bay;links bay;require","preview":[32,25]}
+```
+
+Send the same batch without `trial` and with the returned `rev` to commit. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
 
 ## Edits
 
@@ -184,6 +213,38 @@ In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`
 | `radial src total [arc=360]` | Same naming and count. Rotate position and orientation about world Z by i × arc / total degrees. Upper endpoint excluded. Negative arcs reverse direction. Offset the source from the axis first. |
 | `boolean target mode tool` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Consume tool on success. Target retains transform, name and material. See details below. |
 | `delete S` | Remove matched objects and panels attached to them. Materials and world-space effects remain defined. |
+
+### Linked components and sockets
+
+A `copy` is a snapshot. A `link` follows a single source. Here three wall sections expand from 6 to 9 meters. The center stays at the origin and one end stays red.
+
+```text
+mat red B64832
+box bay 2 .2 3
+socket bay left wall 0 .5 .5
+socket bay right wall 1 .5 .5
+link bay west :red
+link bay east
+snap west right bay left
+snap east left bay right
+links bay
+reshape bay box 3 .2 3
+sockets west
+bounds
+require
+```
+
+| Command | Behavior |
+|---|---|
+| `link src dst [@x,y,z] [^rx,ry,rz] [:mat]` | Use an independent source. Copy its starting transform and material and follow its mesh, including UVs, shading and local edits. Each instance has its own transform, material assignment and rig binding. All triangles count against the scene budget. |
+| `links id` | Show the source and sorted instance IDs for either a source or an instance. Check this before a shared edit. |
+| `unlink instance` | Keep its current geometry and sockets as a snapshot. Existing socket attachments stay active. |
+| `socket id name type fx fy fz` | Add a typed anchor to a source and its links. Each fraction runs from 0 at the local mesh minimum to 1 at the maximum on that axis. A midpoint uses .5. Use distinct names, up to 64 per object. Types follow object ID rules. |
+| `sockets id` | List socket names, types, world positions and any parent connection. |
+| `snap child socket parent socket` | Align two sockets of the same type by translation. Replace the child’s previous attachment. The child keeps its own rotation and scale. Solves parent first after geometry or transform changes. A cycle, invalid coordinate or gap over 1 mm cancels the batch. |
+| `unsnap child` | Disconnect and keep the current transform. Use before `at` or `move` on a child. |
+
+Edit geometry through the source. Detach before changing a shared pivot or unwrapping an atlas. Delete all dependents with the source or detach them first. Socket placement uses the rest mesh. Rig animation does not solve socket constraints. Export bakes the resulting mesh and transform. Keep the `.forge` document to revise the connections.
 
 ### Boolean behavior
 
@@ -248,7 +309,7 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 | Blender habit | JoltCAD equivalent or boundary |
 |---|---|
 | Set Dimensions, apply scale, bevel | Give box the finished dimensions and radius at creation. Keep scale at one for a circular bevel. |
-| Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect convex sections with loft. There is no arbitrary edit-mode selection. |
+| Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect matched sections with loft. There is no arbitrary edit-mode selection. |
 | Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
 | Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
 | Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. The local shader supports base color, scalar metallic and scalar roughness. |
@@ -312,16 +373,33 @@ check
 | `extrude` | A single simple XY polygon, 3–512 points, either winding. Extends from −depth/2 to +depth/2. Concave outlines work. Omit the repeated closing point. Holes, touching edges, crossings and consecutive collinear points are invalid. Hard side edges and flat caps. | `4p − 4` |
 | `lathe` | Revolve 2–512 radius and height pairs around Z. Heights strictly increase. A zero radius is allowed only at an endpoint, with at least one positive radius in the profile. Ends close automatically. Smooth around each band, sharp at profile breaks. | `2n(p − 1) − nt + (2 − t)(n − 2)` for t tips |
 | `tube` | Sweep a circular section along 2–512 open polyline points. Flat caps, smooth sides. Each section lies normal to the bisector of adjacent unit tangents. The first and last sections follow their end segments. The first and last points must differ. The frame rotates minimally between successive tangents. | `2np − 4` |
-| `loft` | Connect 2–128 strictly convex XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
+| `loft` | Connect 2–128 simple XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
 
 Here n is `sides` and p counts supplied points. Both `tube` and `lathe` require `n × p ≤ 65,536`. Revolved profiles start at +X and advance toward +Y. Choose multiples of four around full circles and even latitude counts to sample the principal extrema exactly.
 
 #### Troubleshooting
 
-- **Loft twists too far.** Pair matching corners first. Each corresponding edge pair must turn less than 90°. After conversion to counterclockwise winding, an edge in either ring must have a positive 2D cross product with the next edge in the other ring. These checks let the engine choose diagonals that preserve convex slices. Add a matching intermediate section or change the starting vertex.
+- **Loft twists too far.** Pair matching corners first. Each corresponding edge pair must turn less than 90°. After conversion to counterclockwise winding, matching corners must both turn inward or both turn outward. The cross product with the next edge in the opposite ring must retain that turn. Concave sections also check for contact between nonadjacent side strips. Add a matching intermediate section or change the starting vertex.
 - **Folded tube.** Keep successive points distinct, avoid reversals and choose a radius smaller than the bend clearance. A valid local triangle check does not guarantee global clearance between distant parts of a path. Inspect tight bends visually.
 - **Unexpected cap or wall.** Lathe and tube generate solid volumes. For a hollow profile, model a separate cutter and use `boolean target difference cutter`. For an exact circular loop use `torus`.
 - **Visible facets.** Shading changes normals. Increase the relevant side, ring or segment count to improve the silhouette. For a circular section of radius R, the maximum chord deviation at n sides is `R × (1 − cos(π/n))`.
+
+### Named edge loops
+
+Use a named loop to revise a cap, cuff or reveal without rebuilding the rest of the object. This example makes a tapered L-shaped part. Submit each numbered step as one request.
+
+1. `loft wall 0:0,0:3,0:3,1:1,1:1,3:0,3 1:0,0:2,0:2,.8:.8,.8:.8,2:0,2;loops wall z max`
+2. `region rim wall z max;region_info rim`
+3. `trial region_info rim;offset rim 0 0 .002;region_info rim;require`
+4. With the same revision, send `offset rim 0 0 .002;require`. The rim rises from 1 to 1.002 m. Send `undo` with the new revision to restore it.
+
+`loops id axis level` finds closed loops of **existing** edges in a local X, Y or Z plane. Use lowercase `x`, `y` or `z` and `min`, `max` or a coordinate in meters. A triangle with exactly two vertices in the plane contributes its edge. This skips cap diagonals. The plane tolerance is 0.000001 m. Each result lists unique points, stored vertices including seam copies, incident triangle count, bounds and one seed. Extrude and loft report crossing segment numbers starting at one.
+
+`region name id axis level [seedX,seedY,seedZ]` saves exactly one loop on an independent object or link source. If a hollow part has two rims, copy the desired seed triple from `loops` without the `seed=` prefix. It must match a point within 0.000001 m. Ambiguous, missing, open or branching selections fail. Use `region_info` to list names and `region_info name` for current local bounds. Combined region storage is limited to six million vertex references.
+
+`offset name dx dy dz` translates the whole loop in local meters. Scale affects world distance. The operation moves every split copy together, preserves triangle indices and UVs, and updates affected normals within their existing smoothing groups. It rejects coincident destinations, collapsed faces and faces turned by 90° or more. Check distant surfaces visually for intersections. This operation translates an existing loop and cannot create a new cut.
+
+A named region follows further offsets even when the loop leaves its original plane. Translation, rotation, scale, material and UV edits preserve selection. Mesh replacement, deletion, subdivision, decimation, shading rebuilds and unwrapping require releasing affected selections with `unregion name` first. Reselect on the new mesh. Releasing a region keeps previous edits and weight corrections. For a smooth skin, use `unpin name` first to release the correction as well.
 
 ### UV layout and topology
 
@@ -486,6 +564,40 @@ The first key on each track holds back to time zero. To start at rest, explicitl
 | `keys clip [joint]` | Authored keys in joint order then time, with XYZ Euler decomposition and translation offset. Equivalent angles can differ from the input. |
 
 Use `key` for a small correction and `track` for a motion phrase. Rebinding a selection changes its influence strategy without touching the animation. To move or reparent joints, revise the corresponding joint lines in the source and replay a fresh document. The engine does not provide an IK solver, manual vertex painting, retargeting, animation blending or a universal R15 avatar generator.
+
+### Inspect and correct a cuff
+
+```text
+cylinder sleeve .12 .5 16
+region cuff sleeve z max
+joint root - 0 0 0
+joint arm root 0 0 -.25
+joint hand arm 0 0 .25
+skin sleeve .1
+weights cuff
+pin cuff hand=3 arm=1
+offset cuff 0 0 .002
+weights cuff
+```
+
+- `weights region` reports the rigid joint or, for smooth skin, unique point count, pinned point count, maximum weight sum error and mean influence per joint. A UV seam counts once.
+- `pin region joint=weight ...` replaces the region’s smooth influences. Supply one to four distinct non-root joints with positive weights. The engine normalizes them. Use `pin cuff hand=1` for a rigid cuff on a smooth sleeve. If regions overlap, the most recent edit wins on shared points.
+- `offset` preserves smooth weights by pinning the moved points to their previous values. Subsequent `skin` passes preserve pins, including influences outside the new automatic candidate set. `unpin region` returns those points to automatic weighting. `unbind` clears all corrections on an object. A rigid `bind` replaces the smooth assignment.
+- Unpin before topology changes or relocating the pivot. Existing points retain their overrides through UV seams and Studio partitioning. Newly cut vertices use the automatic weights.
+
+### Reduce a clip and measure the result
+
+Start from a bound scene with an existing clip. This request tries the default 0.08° and 0.20 mm local tolerances and protects contact at 0.5 seconds.
+
+```text
+trial reduce Idle Lean .08 .2 .5;drift Idle Lean 48
+```
+
+Inspect the reported time using `trial reduce Idle Lean .08 .2 .5;pose Lean 0.5` with an MCP preview, substituting the reported time. To accept only when sampled drift stays **below** 1 mm, send `reduce Idle Lean .08 .2 .5;drift Idle Lean 48 1` with the trial revision. The source remains available. Select `Lean` explicitly for export.
+
+`reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]` creates an independent editable clip with the same duration and loop mode. The destination name must be unused. Local angular tolerance is positive through 180°. Translation tolerance is positive in millimeters. Keep first and last keys on each track plus any specified timestamps, preserving both surrounding keys for off-key times. Up to 256 protected times are allowed. Split spans at the largest normalized local rotation or translation error until every source key is within tolerance. The work limit is 16 million comparisons per reduction.
+
+`drift clip candidate [fps=48 [max_mm]]` compares clips of equal duration and loop mode at 1–240 fps, including both endpoints. The last sample uses the terminal pose before looping. It measures world displacement for every bound vertex after the joint hierarchy and skinning. The result gives authored key counts, peak millimeters, object, zero-based mesh vertex, time in seconds and sample counts. The optional positive threshold rejects the entire batch at or above the limit. The work limit is 250 million combined vertex and joint samples. Run again at higher fps for fast motion. Values between samples may be larger. Local tolerances alone cannot guarantee contact in world space.
 
 ### Weighting and export fidelity
 

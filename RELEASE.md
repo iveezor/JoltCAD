@@ -1,18 +1,27 @@
-# JoltCAD 0.7.0 · Live viewport and verified updates
+# JoltCAD 0.8.0 · Local edits, linked parts and motion checks
 
 JoltCAD is a local mesh editor for AI-assisted game assets. Start with the [build guide](docs/BUILDING.md), then try the [client walkthrough](docs/ai-clients.md). Use `./joltcad --version` to check which binary is running.
+
+## New in 0.8.0
+
+- [Preview a change](docs/contract.md#previewing-a-change) with `trial`. Commit the same batch using the returned revision. A failed check leaves your file untouched.
+- [Name a rim](docs/geometry.md#named-edge-loops) and move it while preserving UVs and skin weights. Loft matching concave profiles. Crossing outlines identify both segments.
+- [Link wall sections](docs/contract.md#linked-components-and-sockets) and snap matching sockets together. Geometry updates across instances while local colors stay independent. Ordinary copies keep their original shape.
+- [Inspect and correct skin weights](docs/rig.md#inspect-and-correct-a-cuff). [Reduce keys](docs/rig.md#reduce-a-clip-and-measure-the-result) into a separate clip and check the worst sampled movement on the animated mesh.
+
+Existing scenes open without migration. A document saved with new commands needs 0.8.0 or later. Update both the viewer and the MCP server before using them. Topology changes require releasing named regions. Sockets align positions and leave angles under your control. Motion checks sample discrete times.
 
 ## New in 0.7.0
 
 - The live viewport starts in a perspective view based on Blender’s factory orientation and 50 mm lens. Middle-drag to orbit, Shift + middle-drag to pan, and scroll to zoom. Use **P** to switch to orthographic inspection. PNG, proof and Studio delivery cameras retain their existing behavior.
 - Use **File** to open a .forge scene, start a separate R42 demo, or check for updates. The window title follows the selected filename. Linux packages register the JoltCAD icon and launcher. Press **Tab** to hide or show the controls.
 - **Connect your AI** copies setup for the active scene. No client files are edited. Restart or reconnect the server after changing the configuration.
-- Desktop downloads check for signed updates in the background. Anyone on 0.6.1 or earlier needs [one new download](README.md#download-joltcad-070). Read the [update and recovery instructions](docs/BUILDING.md#automatic-updates).
+- Desktop downloads check for signed updates in the background. Anyone on 0.6.1 or earlier needs [one new download](README.md#download-joltcad-080). Read the [update and recovery instructions](docs/BUILDING.md#automatic-updates).
 
 ## New in 0.6.1
 
 - The [license](LICENSE) allows free personal and commercial use of JoltCAD. You can sell your original work. The source code, bundled examples and artwork remain proprietary.
-- [Get desktop downloads](README.md#download-joltcad-070) for Windows x64, Mac with Apple silicon, Mac with Intel or Linux x86-64. Each includes the viewport, MCP server, Studio plugin, examples and command reference.
+- [Get desktop downloads](README.md#download-joltcad-080) for Windows x64, Mac with Apple silicon, Mac with Intel or Linux x86-64. Each includes the viewport, MCP server, Studio plugin, examples and command reference.
 - The Mac app and Windows viewer share a per-user scene with the MCP server. A missing default opens with the demo car. The launcher leaves existing scenes alone. Run `./joltcad workspace` or `.\joltcad-cli.exe workspace` to locate your project.
 - The Linux launcher now selects the same default scene from any working directory. Give `view` and `mcp` an explicit path to follow a different file.
 - CI exercises the extracted downloads with the MCP SDK, a PNG preview and a Studio export. The Windows app has no publisher signature. Mac apps have local ad hoc signatures only. No Apple notarization is included.
@@ -50,7 +59,7 @@ Keep your original project and its PNGs together. Extract into a new folder. Try
 
 | Area | Scope |
 |---|---|
-| Linux | x86-64 GNU/Linux. Use the Ubuntu 24.04 CI build or compile locally. The 0.6.1 archive requires glibc 2.34 or newer. X11 or XWayland is needed for the viewport. |
+| Linux | x86-64 GNU/Linux. Use the Ubuntu 24.04 CI build or compile locally. The current CI build targets Ubuntu 24.04 with glibc 2.39. X11 or XWayland is needed for the viewport. |
 | Windows | Portable x64 ZIP. Use `JoltCAD.exe` for the viewer and `joltcad-cli.exe` for commands or MCP. |
 | macOS | macOS 13 or newer. Choose the ZIP matching your Mac. The live viewport requires Metal. |
 | Roblox | GLB, plugin and effects transfer. Test saved import, scale, seams, textures, animation and performance in Studio before shipping. See the [Studio checklist](docs/studio.md). |

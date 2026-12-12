@@ -1,6 +1,12 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.7.0
+## Current build · 0.8.0
+
+The first local editing pass supports named planar loops, guarded offsets, matched concave lofts and unsaved trials. Linked meshes and typed positional sockets handle repeated parts. Skin corrections and clip reduction have explicit inspection commands. See [API.md](API.md) for the implemented scope.
+
+Next tests should cover nonplanar selections, rigged contact targets and export budgets. Check world-space drift on faster actions before choosing tolerances. A smaller key count alone does not measure runtime performance.
+
+## Historical build · 0.7.0
 
 The [desktop preview](RELEASE.md) adds a calibrated perspective camera, Studio material previews and [native frame comparison](docs/agent-import.md#compare-with-the-roblox-engine). Recorded performance results below are from earlier versions.
 

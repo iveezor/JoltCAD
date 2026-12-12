@@ -22,6 +22,11 @@ async def main():
             assert base64.b64decode(r[1].data).startswith(b"\x89PNG")
             first = r[0].text.split()[0][4:]
             raw = path.read_bytes()
+            trial = await request("trial box bay 2 .2 3;region rim bay z max;offset rim 0 0 .002;"
+                                  "region_info rim;link bay side @3,0,0;links bay;require", rev=first, preview=[32,25])
+            assert "trial (unsaved)" in trial[0].text and "instances=1 side" in trial[0].text
+            assert trial[0].text.startswith("rev=" + first) and trial[1].data != r[1].data
+            assert raw == path.read_bytes()
             await request("sphere orb 2;bogus fn",True)
             await request("move slab 0 1 0",True, preview=[0,200])
             assert raw == path.read_bytes()

@@ -1,5 +1,7 @@
 //! Bind-space hierarchical animation. Geometry never depends on a sampled frame.
 use crate::{Draw, Mesh};
+mod pins;
+mod reduce;
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -10,10 +12,15 @@ pub const HELP: &str = "joint id parent|- x y z (first root at 0 0 0)
 bind id|prefix* joint
 skin id|prefix* radius [joint...]
 unbind id|prefix*
+weights region
+pin region joint=weight [joint=weight...]
+unpin region
 clip name seconds [loop|once]
 key clip joint second rx ry rz [dx dy dz]
 track clip joint t,rx,ry,rz[,dx,dy,dz] ...
 unkey clip joint second
+reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]
+drift clip candidate [fps=48 [max_mm]]
 pack name clip...
 rig [joint]
 clips
@@ -22,7 +29,16 @@ keys clip [joint]";
 pub fn is_edit(op: &str) -> bool {
     matches!(
         op,
-        "joint" | "bind" | "skin" | "unbind" | "clip" | "key" | "track" | "unkey" | "pack"
+        "joint"
+            | "bind"
+            | "skin"
+            | "unbind"
+            | "clip"
+            | "key"
+            | "track"
+            | "unkey"
+            | "pack"
+            | "reduce"
     )
 }
 
@@ -39,6 +55,7 @@ enum Binding {
         radius: f32,
         joints: Arc<[usize]>,
         cache: Arc<Mutex<Option<Cache>>>,
+        pins: Arc<BTreeMap<[u32; 3], Weights>>,
     },
 }
 #[derive(Debug)]
@@ -285,6 +302,10 @@ impl Rig {
                         id.clone(),
                         Binding::Smooth {
                             radius,
+                            pins: match self.bindings.get(id) {
+                                Some(Binding::Smooth { pins, .. }) => pins.clone(),
+                                _ => Arc::default(),
+                            },
                             joints: joints.clone(),
                             cache: Arc::default(),
                         },
@@ -330,6 +351,7 @@ impl Rig {
                 clip.seconds = seconds;
                 clip.looping = looping;
             }
+            ["reduce", name, new, opts @ ..] => self.reduce(name, new, opts)?,
             ["unkey", name, bone, time] => {
                 let j = self.joint(bone)?;
                 let t = number(time)?;
@@ -419,7 +441,11 @@ impl Rig {
                     .iter()
                     .filter_map(|(name, b)| match b {
                         Binding::Rigid(k) if *k == i => Some(name.clone()),
-                        Binding::Smooth { joints, .. } if joints.contains(&i) => {
+                        Binding::Smooth { joints, pins, .. }
+                            if joints.contains(&i)
+                                || (i != 0
+                                    && pins.values().any(|w| w.ids.contains(&(i as u8)))) =>
+                        {
                             Some(format!("~{name}"))
                         }
                         _ => None,
@@ -492,6 +518,9 @@ impl Rig {
         } else {
             t.min(clip.seconds)
         };
+        Ok(self.transforms_at(clip, t))
+    }
+    fn transforms_at(&self, clip: &Clip, t: f32) -> Vec<Mat4> {
         let mut transforms = Vec::with_capacity(self.joints.len());
         for (i, joint) in self.joints.iter().enumerate() {
             let (rot, offset) = clip.sample(i, t);
@@ -501,7 +530,7 @@ impl Rig {
         for (joint, world) in self.joints.iter().zip(&mut transforms) {
             *world *= Mat4::from_translation(-joint.origin)
         }
-        Ok(transforms)
+        transforms
     }
 
     // Distance to outgoing bone segments. A leaf has just a point influence.
@@ -510,6 +539,7 @@ impl Rig {
         let Binding::Smooth {
             radius,
             joints,
+            pins,
             cache,
         } = binding
         else {
@@ -538,6 +568,11 @@ impl Rig {
             .positions
             .iter()
             .map(|p| {
+                if !pins.is_empty()
+                    && let Some(w) = pins.get(&crate::surface::key(*p))
+                {
+                    return *w;
+                }
                 let p = draw.matrix.transform_point3((*p).into());
                 let mut nearest = [(f32::INFINITY, 0u8); 4];
                 for &id in joints.iter() {
@@ -587,13 +622,7 @@ impl Rig {
                             .zip(&mut mesh.normals)
                             .zip(weights.iter())
                         {
-                            let mut sum = Mat4::ZERO;
-                            for (&idx, &factor) in w.ids.iter().zip(&w.values) {
-                                if factor == 0. {
-                                    break;
-                                }
-                                sum += transforms[idx as usize] * factor;
-                            }
+                            let sum = w.blend(&transforms);
                             *p = sum.transform_point3((*p).into()).into();
                             *n = sum
                                 .transform_vector3((*n).into())

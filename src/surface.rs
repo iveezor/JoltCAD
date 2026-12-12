@@ -216,7 +216,7 @@ pub fn csg(a: &Draw, b: &Draw, op: &str) -> Res<Mesh> {
     .unwrap_or_else(|_| Err("boolean failed, try a non-tangent cut".into()))
 }
 
-fn key(p: [f32; 3]) -> [u32; 3] {
+pub(crate) fn key(p: [f32; 3]) -> [u32; 3] {
     p.map(|x| if x == 0. { 0 } else { x.to_bits() })
 }
 

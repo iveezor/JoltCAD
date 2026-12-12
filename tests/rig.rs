@@ -261,3 +261,128 @@ fn documented_lift_reaches_hinge_axis() {
             .abs_diff_eq(Vec3::new(1., 0., 0.6), 1e-5)
     );
 }
+
+#[test]
+fn reduction_keeps_contacts_source_and_loop_endpoint_and_measures_in_world_space() {
+    let dir = Path::new(".");
+    let base = build(
+        "joint Root - 0 0 0;joint bone Root 0 0 0;box tip 1 1 1 @5,0,0;bind tip bone;clip idle 1 loop;track idle Root 0,0,0,0 .25,0,0,0 .5,0,0,.05 .75,0,0,0 1,0,0,0",
+    );
+    let original = base.glb(Some("idle")).unwrap();
+    let reply = base
+        .batch("reduce idle thin;drift idle thin 48", dir)
+        .unwrap()
+        .2;
+    assert!(
+        reply.contains("keys=5->2") && reply.contains("t=0.5 ") && reply.contains("samples=49"),
+        "{reply}"
+    );
+    assert!(
+        base.batch("reduce idle thin;drift idle thin 48 1", dir)
+            .unwrap_err()
+            .contains("object=tip")
+    );
+    for bad in [
+        "reduce idle idle",
+        "reduce idle new 0",
+        "reduce idle new 1 -1",
+        "reduce idle new .1 1 1.1",
+        "drift idle idle 0",
+    ] {
+        assert!(base.batch(bad, dir).is_err());
+    }
+    // Protecting the midpoint still permits visible error at the quarter points.
+    assert!(
+        base.batch("reduce idle keep .08 .2 .5;drift idle keep 24 1", dir)
+            .is_err()
+    );
+    let (next, _, text) = base
+        .batch(
+            "reduce idle keep .08 .2 .5;drift idle keep 24;\
+         reduce idle bracket .08 .2 .3;drift idle bracket 24",
+            dir,
+        )
+        .unwrap();
+    assert!(
+        text.contains("keys=5->3") && text.contains("keys=5->4"),
+        "{text}"
+    );
+    let next = next.unwrap();
+    assert_eq!(next.glb(Some("idle")).unwrap(), original);
+    let endpoint = next
+        .batch(
+            "clip end 1 loop;key end Root 0 0 0 0;key end Root 1 0 0 0 .1 0 0;drift idle end 24",
+            dir,
+        )
+        .unwrap()
+        .2;
+    assert!(endpoint.contains("t=1 "), "{endpoint}");
+}
+
+#[test]
+fn pinned_weights_follow_split_vertices_and_survive_reskin_and_export() {
+    let dir = Path::new(".");
+    let base = build(
+        "joint root - 0 0 0;joint upper root 0 0 .5;joint lower root 0 0 -.5;cylinder cuff 1 1 8;skin cuff .5;region rim cuff z max",
+    );
+    for bad in [
+        "pin rim root=1",
+        "pin rim upper=0",
+        "pin rim upper=1 upper=2",
+        "pin rim upper=1 lower=-1",
+        "pin rim upper=NaN",
+    ] {
+        assert!(base.batch(bad, dir).is_err())
+    }
+    let (next, _, text) = base
+        .batch(
+            "pin rim upper=3 lower=1;offset rim 0 0 .002;skin cuff .6;weights rim;\
+         clip test 1;track test upper 0,0,0,0 .5,0,0,0,.001,0,0 1,0,0,0;\
+         reduce test copy .08 2;drift test copy 48 1",
+            dir,
+        )
+        .unwrap();
+    let drift: f32 = text
+        .split_whitespace()
+        .find_map(|t| t.strip_prefix("max_mm="))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        text.contains("pinned=8")
+            && text.contains("upper=0.750000 lower=0.250000")
+            && (drift - 0.75).abs() < 0.001,
+        "{text}"
+    );
+    let next = next.unwrap();
+    let glb = next.glb(Some("test")).unwrap();
+    let (doc, buf) = unpack(&glb);
+    let attr = &doc["meshes"][0]["primitives"][0]["attributes"];
+    let weights = data(&doc, buf, &attr["WEIGHTS_0"]);
+    let ids = data(&doc, buf, &attr["JOINTS_0"]);
+    let d = next.items();
+    for (i, p) in d[0].mesh.positions.iter().enumerate() {
+        let w = [0, 1, 2, 3].map(|j| {
+            let k = 16 * i + 4 * j;
+            f32::from_le_bytes(weights[k..k + 4].try_into().unwrap())
+        });
+        assert!((w.iter().sum::<f32>() - 1.).abs() < 1e-6);
+        if p[2] > 0. {
+            assert_eq!(w, [0.75, 0.25, 0., 0.]);
+            assert_eq!(&ids[i * 4..i * 4 + 2], &[1, 2]);
+        }
+    }
+    assert!(
+        next.batch("unregion rim;reshape cuff box 1 1 1", dir)
+            .is_err()
+    );
+    assert!(
+        next.batch(
+            "unpin rim;weights rim;unregion rim;reshape cuff box 1 1 1",
+            dir
+        )
+        .unwrap()
+        .2
+        .contains("pinned=0")
+    );
+}
