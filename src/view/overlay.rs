@@ -457,7 +457,11 @@ impl Overlay {
                 WHITE,
             );
             p.text(
-                "Ask for an edit there. Watch it appear here.",
+                if working {
+                    "Your AI sends ‘done’ to finish the task."
+                } else {
+                    "Ask for an edit there. Watch it appear here."
+                },
                 x,
                 c.1 + 103.,
                 17.,

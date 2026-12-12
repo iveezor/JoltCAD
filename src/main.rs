@@ -14,7 +14,7 @@ joltcad update [--check]        download a verified update or check only
 joltcad workspace               show the default scene path
 joltcad view [SCENE.forge]      follow a file in a viewport (Tab hides controls and activity glow)
 joltcad proof SCENE.forge NATIVE.png [--check]     inspect a Studio reference
-joltcad mcp [SCENE.forge]       persistent MCP server on stdio
+joltcad mcp [SCENE.forge]       persistent MCP server on stdio (send done or cancel alone to end a task)
 joltcad run SCENE.forge CODE    atomic edit/query, use - for stdin
 joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]
 joltcad export IN.forge NEW.glb [clip|@pack]

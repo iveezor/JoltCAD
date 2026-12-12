@@ -6,21 +6,20 @@ use std::{
     env,
     fs::{self, File, OpenOptions, TryLockError},
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Status {
     pub connected: bool,
     pub busy: bool,
-    pub last_edit: Option<SystemTime>,
-    pub last_call: Option<SystemTime>,
 }
 
 pub struct Channel(Option<PathBuf>);
 
 pub struct Client {
-    connection: File,
+    // Held for the entire stdio connection, independently of the task.
+    _connection: File,
+    task: Option<File>,
     activity: PathBuf,
 }
 
@@ -88,13 +87,8 @@ fn share(path: &Path) -> Option<File> {
     None
 }
 
-fn probe(path: &Path) -> (bool, Option<SystemTime>) {
-    let Some(file) = marker(path, false) else {
-        return (false, None);
-    };
-    let modified = file.metadata().and_then(|m| m.modified()).ok();
-    let locked = matches!(file.try_lock(), Err(TryLockError::WouldBlock));
-    (locked, modified)
+fn held(path: &Path) -> bool {
+    marker(path, false).is_some_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 impl Channel {
@@ -112,7 +106,8 @@ impl Channel {
         }
         builder.recursive(true).create(path.parent()?).ok()?;
         Some(Client {
-            connection: share(path)?,
+            _connection: share(path)?,
+            task: None,
             activity: path.with_extension("busy"),
         })
     }
@@ -121,30 +116,25 @@ impl Channel {
         let Some(path) = self.0.as_ref() else {
             return Status::default();
         };
-        let (connected, last_edit) = probe(path);
-        if !connected {
-            return Status::default();
-        }
-        let (busy, last_call) = probe(&path.with_extension("busy"));
+        let connected = held(path);
         Status {
             connected,
-            busy,
-            last_edit,
-            last_call,
+            busy: connected && held(&path.with_extension("busy")),
         }
     }
 }
 
 impl Client {
-    /// Lock for the whole call. Touch the separate activity marker so even
-    /// a quick preview between viewport polls is visible, including on first use.
-    pub fn working(&self) -> Option<File> {
-        let guard = share(&self.activity)?;
-        let _ = guard.set_modified(SystemTime::now());
-        Some(guard)
+    /// One shared lock per active client, held across calls and planning gaps.
+    /// Dropping the client also releases it, even if the process is killed.
+    pub fn begin(&mut self) {
+        if self.task.is_none() {
+            self.task = share(&self.activity);
+        }
     }
-    pub fn edited(&self) {
-        let _ = self.connection.set_modified(SystemTime::now());
+
+    pub fn finish(&mut self) {
+        self.task = None;
     }
 }
 
@@ -159,22 +149,28 @@ mod tests {
         let channel = Channel(Some(dir.join("a")));
         let other = Channel(Some(dir.join("b")));
         assert!(!channel.status().connected);
-        let first = channel.connect().unwrap();
-        let second = channel.connect().unwrap();
+        let mut first = channel.connect().unwrap();
+        let mut second = channel.connect().unwrap();
         assert!(channel.status().connected);
         assert!(!other.status().connected);
         assert!(!channel.status().busy);
-        assert!(channel.status().last_call.is_none());
-        let busy = first.working().unwrap();
-        let other_busy = second.working().unwrap();
+        first.begin();
+        first.begin();
         assert!(channel.status().busy);
-        drop(busy);
+        assert!(!other.status().busy);
+        second.finish();
         assert!(channel.status().busy);
-        drop(other_busy);
+        second.begin();
+        first.finish();
+        first.finish();
+        assert!(channel.status().busy);
+        second.finish();
         assert!(!channel.status().busy);
-        assert!(channel.status().last_call.is_some());
+        first.begin();
+        assert!(channel.status().busy);
         drop(first);
         assert!(channel.status().connected);
+        assert!(!channel.status().busy);
         drop(second);
         assert!(!channel.status().connected);
         fs::remove_dir_all(dir).unwrap();

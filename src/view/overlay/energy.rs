@@ -13,15 +13,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-// Fast calls are common. Keep the indicator legible between consecutive batches.
-const HOLD: Duration = Duration::from_millis(1500);
 const BREATH_SECONDS: f32 = 3.;
 pub(super) struct Connection {
     channel: Channel,
     status: Status,
     poll: Instant,
     frame: Instant,
-    pulse_until: Instant,
     reveal: f32,
     energy: f32,
     phase: f32,
@@ -36,7 +33,6 @@ impl Connection {
             status: Status::default(),
             poll: now,
             frame: now,
-            pulse_until: now,
             reveal: 0.,
             energy: 0.,
             phase: 0.,
@@ -62,30 +58,9 @@ impl Connection {
     pub fn tick(&mut self, now: Instant) -> bool {
         if now >= self.poll {
             self.poll = now + Duration::from_millis(125);
-            self.observe(now, self.channel.status());
+            self.status = self.channel.status();
         }
         self.advance(now)
-    }
-
-    fn observe(&mut self, now: Instant, next: Status) {
-        if !next.connected {
-            self.pulse_until = now;
-        } else if next.busy || (self.status.connected && next.last_edit != self.status.last_edit) {
-            self.pulse_until = now + HOLD;
-        } else if next.last_call != self.status.last_call {
-            // Ignore old cache files. A client can initialize and finish its
-            // first command before the viewer even observes the handshake.
-            if let Some(age) = next.last_call.and_then(|t| t.elapsed().ok())
-                && age < HOLD
-            {
-                self.pulse_until = now + (HOLD - age);
-            }
-        }
-        // Reconnecting immediately must not replay an already seen pulse.
-        self.status = Status {
-            last_call: next.last_call.or(self.status.last_call),
-            ..next
-        };
     }
 
     fn advance(&mut self, now: Instant) -> bool {
@@ -100,7 +75,7 @@ impl Connection {
                 -dt / 0.28
             })
         .clamp(0., 1.);
-        let active = self.connected() && (self.status.busy || now < self.pulse_until);
+        let active = self.connected() && self.status.busy;
         self.energy = (self.energy + if active { dt / 0.23 } else { -dt / 0.5 })
             .clamp(0., 1.)
             .min(self.reveal);
@@ -422,47 +397,25 @@ mod tests {
     }
 
     #[test]
-    fn a_short_call_is_visible_and_a_long_call_survives_the_hold() {
+    fn planning_time_does_not_end_a_task() {
         let mut c = Connection::new(Path::new("example.forge"));
         let start = c.frame;
         let at = |ms| start + Duration::from_millis(ms);
-        let idle = Status {
-            connected: true,
-            last_call: Some(std::time::UNIX_EPOCH),
-            ..Status::default()
-        };
-        c.observe(start, idle);
+        c.status.connected = true;
         c.advance(at(100));
         assert!(!c.glowing());
-        let recent = Status {
-            last_call: Some(std::time::SystemTime::now()),
-            ..idle
-        };
-        c.observe(at(110), recent);
-        for ms in (200..=1200).step_by(100) {
-            c.advance(at(ms));
-            assert!(c.jolting() || ms == 200);
-        }
-        for ms in (1300..=2300).step_by(100) {
+        c.status.busy = true;
+        for ms in (200..=600).step_by(100) {
             c.advance(at(ms));
         }
-        assert!(c.connected() && !c.glowing());
-        let busy = Status {
-            busy: true,
-            ..recent
-        };
-        c.observe(at(2400), busy);
-        for ms in (2400..=5400).step_by(100) {
+        for ms in [2_500, 30_000, 600_000, 3_600_000] {
+            c.advance(at(ms));
+            assert!(c.jolting());
+        }
+        c.status.busy = false;
+        for ms in (3_600_100..=3_600_700).step_by(100) {
             c.advance(at(ms));
         }
-        assert!(c.jolting());
-        c.observe(at(5400), Status::default());
-        for ms in (5500..=5900).step_by(100) {
-            c.advance(at(ms));
-        }
-        assert!(!c.animating() && !c.glowing());
-        c.observe(at(6000), recent);
-        c.advance(at(6100));
         assert!(c.connected() && !c.glowing());
     }
 }

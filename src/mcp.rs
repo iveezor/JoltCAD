@@ -6,10 +6,12 @@ use joltcad::{
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 
+const TASK_RULE: &str = "Each task starts automatically. After ALL calls and final checks, before reporting completion, call joltcad once with code='done' alone. Never send it between steps. Use code='cancel' alone if abandoning the task.";
+
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":"Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. Prefix a batch with 'trial ' for an unsaved draft. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev).",
+        "description":format!("{TASK_RULE} Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. Prefix a batch with 'trial ' for an unsaved draft. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev)."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
@@ -18,7 +20,7 @@ fn tool() -> Value {
         }}
     })
 }
-fn call(session: &mut Session, args: &Value) -> Result<Value, String> {
+fn call(session: &mut Session, peer: &mut Peer, args: &Value) -> Result<Value, String> {
     let a = args.as_object().ok_or("expected arguments object")?;
     if a.keys()
         .any(|k| !matches!(k.as_str(), "code" | "rev" | "replace" | "preview"))
@@ -26,6 +28,17 @@ fn call(session: &mut Session, args: &Value) -> Result<Value, String> {
         return Err("unknown argument".into());
     }
     let code = args["code"].as_str().ok_or("code string required")?;
+    if matches!(code.trim(), "done" | "cancel") {
+        if a.len() != 1 {
+            return Err("Send done or cancel alone, with no other arguments".into());
+        }
+        // Transport controls never read or write the scene or its undo journal.
+        if let Some(client) = peer.client.as_mut() {
+            client.finish();
+        }
+        let text = format!("rev={} task={}", session.revision(), code.trim());
+        return Ok(json!({"content":[{"type":"text","text":text}]}));
+    }
     let revision = a
         .get("rev")
         .map(|v| v.as_str().ok_or("expected rev string"))
@@ -53,6 +66,12 @@ fn call(session: &mut Session, args: &Value) -> Result<Value, String> {
     } else {
         None
     };
+    // Some lightweight hosts go straight to tools/call. Keep this client's
+    // task open across previews, retries, and gaps between model decisions.
+    peer.connect();
+    if let Some(client) = peer.client.as_mut() {
+        client.begin();
+    }
     let response = session.apply_at(
         Request {
             code,
@@ -103,7 +122,7 @@ fn handle(s: &mut Session, peer: &mut Peer, r: &Value) -> Option<Value> {
                 .as_str()
                 .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
                 .unwrap_or("2025-11-25");
-            json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"joltcad","version":env!("CARGO_PKG_VERSION")}})
+            json!({"protocolVersion":v,"instructions":TASK_RULE,"capabilities":{"tools":{}},"serverInfo":{"name":"joltcad","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
         "tools/list" => {
@@ -112,27 +131,10 @@ fn handle(s: &mut Session, peer: &mut Peer, r: &Value) -> Option<Value> {
             }
             json!({"tools":[tool()]})
         }
-        "tools/call" if p["name"] == "joltcad" => {
-            let before = s.revision().to_owned();
-            let _busy = peer.client.as_ref().and_then(Client::working);
-            match call(s, &p["arguments"]) {
-                Ok(v) => {
-                    // Some small stdio clients start directly with a tool call.
-                    if peer.client.is_none() {
-                        peer.connect();
-                        // Record even a read-only first call from such a client.
-                        drop(peer.client.as_ref().and_then(Client::working));
-                    }
-                    if s.revision() != before
-                        && let Some(client) = &peer.client
-                    {
-                        client.edited();
-                    }
-                    v
-                }
-                Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
-            }
-        }
+        "tools/call" if p["name"] == "joltcad" => match call(s, peer, &p["arguments"]) {
+            Ok(v) => v,
+            Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
+        },
         "tools/call" => return Some(error(id, -32602, "Unknown tool")),
         _ => return Some(error(id, -32601, "Method not found")),
     };

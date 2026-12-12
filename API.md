@@ -1,10 +1,12 @@
-# JoltCAD 0.8.2 · AI modeling API
+# JoltCAD 0.8.3 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
 ## Start here
 
 JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. The server owns one .forge document and remembers its contents. Ask for `stats` first on an unfamiliar scene. Keep the returned `rev` for the next write.
+
+After all edits, previews and final checks for the entire request, call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
 
 ```json
 {"code":"mat clay C45A33 .1 .34;box tile 1 .65 .08 .02 :clay;array tile 4 1.06 0 0;require 800","preview":[32,25]}
@@ -147,6 +149,8 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"joltcad","arguments":{"code":"stats;list"}}}
 ```
 
+**Task lifetime.** The first ordinary tool call opens a task for this connection and file. Pauses, failed edits and retries keep it open. End it with `{"code":"done"}` or `{"code":"cancel"}` alone. These MCP controls are idempotent and cannot be batched or combined with other arguments. They return `rev=HEX task=done` or `rev=HEX task=cancel` using the last session revision, without reading the file, editing it or changing undo history. Neither interrupts a running computation. Disconnecting ends only that client's task. Discovery and ping never open or close tasks.
+
 | Argument | Type and effect |
 |---|---|
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
@@ -154,7 +158,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
 | `preview` | Optional [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Defaults to time zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
-Success returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
+A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
 ### CLI
 
@@ -671,7 +675,7 @@ All folder writers (`studio`, `uvkit`, `frames`) stage files together, allow up 
 
 The viewport follows the default scene shown by `joltcad workspace` (Windows uses `joltcad-cli.exe workspace`). `joltcad view chair.forge` follows a specific scene. Use **File → Open file** or **Ctrl+O** (**Cmd+O** on Mac) to switch projects. **Open demo** saves a new copy in your home folder under `JoltCAD/Demos`. **Connect your AI** copies setup for the visible document. Existing client sessions keep their current paths. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
-When a local MCP client connects to this file, **Connect your AI** changes to **Connected**. While the client runs a JoltCAD tool, a lightning bolt and **Jolting...** replace the link icon and label. The pill turns green and a faint green glow rises and falls along the four edges every three seconds. The rainbow **Connected** state returns after a short pause. Click the pill in any state to open setup. The last client disconnecting restores the original label. Switching files checks the new file immediately. **Tab** hides the indicator with the other controls. Previews and exports stay free of desktop overlays.
+When a local MCP client connects to this file, **Connect your AI** changes to **Connected**. When the client starts a task, a lightning bolt and **Jolting...** replace the link icon and label. The pill turns green and a faint green glow rises and falls along the four edges every three seconds. The glow stays green through pauses. The rainbow **Connected** state returns once every active client on the file has sent `done`, sent `cancel` or disconnected, provided a client is still connected. Click the pill in any state to open setup. The last client disconnecting restores the original label. Switching files checks the new file immediately. **Tab** hides the indicator with the other controls. Previews and exports stay free of desktop overlays.
 
 | Control | Effect |
 |---|---|

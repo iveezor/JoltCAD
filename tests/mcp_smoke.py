@@ -13,7 +13,10 @@ async def main():
         async with stdio_client(params) as (r,w), ClientSession(r,w) as s:
             server = await s.initialize()
             assert server.serverInfo.name == "joltcad"
-            assert [t.name for t in (await s.list_tools()).tools] == ["joltcad"]
+            tools = (await s.list_tools()).tools
+            assert [t.name for t in tools] == ["joltcad"]
+            for guidance in (server.instructions, tools[0].description):
+                assert "code='done'" in guidance and "code='cancel'" in guidance
             async def request(code, fail=False, **opts):
                 reply = await s.call_tool("joltcad", dict(code=code,**opts))
                 assert bool(reply.isError) == fail, reply.content[0]
@@ -22,6 +25,11 @@ async def main():
             assert base64.b64decode(r[1].data).startswith(b"\x89PNG")
             first = r[0].text.split()[0][4:]
             raw = path.read_bytes()
+            await request("done", True, replace=True)
+            await request("done;stats", True)
+            for action in ("done", "done", "cancel"):
+                assert (await request(action))[0].text == f"rev={first} task={action}"
+            assert path.read_bytes() == raw
             trial = await request("trial box bay 2 .2 3;region rim bay z max;offset rim 0 0 .002;"
                                   "region_info rim;link bay side @3,0,0;links bay;require", rev=first, preview=[32,25])
             assert "trial (unsaved)" in trial[0].text and "instances=1 side" in trial[0].text
@@ -81,6 +89,7 @@ async def main():
             assert (delivery/"Effect001.png").read_bytes()==(Path(tmp)/"skin.png").read_bytes()
             assert "buildJoltPreview" in (delivery/"JoltCAD.lua").read_text()
             assert (delivery/"ApplyEffects.luau").is_file()
+            await request("done")
             print("MCP",server.protocolVersion, "SDK smoke passed")
 if __name__=="__main__":
     asyncio.run(main())

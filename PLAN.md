@@ -1,6 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.8.2
+## Current build · 0.8.3
+
+Each MCP client keeps its task active across planning gaps until it sends `done` or `cancel`, or disconnects. Other clients on the same file finish independently.
+
+## Historical build · 0.8.2
 
 A green **Jolting...** pill and soft edge glow show local tool activity. The viewport reuses the stationary scene and redraws the controls and narrow edge strips.
 

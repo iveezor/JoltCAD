@@ -108,7 +108,7 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-A lightning bolt, the green **Jolting...** pill and a gentle glow at the edges of the viewport show when your AI uses JoltCAD on the open file. The rainbow **Connected** pill returns when work pauses. Press **Tab** to hide the controls and glow. [Check connection status]({base}/blob/{tag}/docs/ai-clients.md#check-connection-status).
+**Jolting...** and the green glow now stay on through pauses between edits. JoltCAD asks each AI client to send `done` after the final checks for the whole task. If several clients work on the same file, the glow stays on until the last one finishes, cancels or disconnects.
 
 On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to enable activity feedback. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 

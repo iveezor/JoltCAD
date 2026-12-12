@@ -3,6 +3,7 @@
 Start with the first section of [API.md](API.md). It covers the shipped engine. [PLAN.md](PLAN.md) is a roadmap and benchmark report. Use the API as the authority on shipped commands.
 
 - For modeling, use the local `joltcad` MCP tool or `./joltcad run design.forge '…'`. Inspect `stats;list` first. The installed viewer follows `studio.forge`. Use a new file for unrelated work. Never replace a user's existing scene to try a demo.
+- After all edits, previews and final checks for the entire request, call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
 - Batch edits with semicolons. Z up, front −Y, meters, full dimensions, XYZ degrees. `help` returns the grammar. Use `help shapeName` for one signature. Use stable names and an expected revision. Edit changed parts only.
 - Verify dimensions and triangle counts. End with `require` when a faulty batch must roll back. Inspect a three-quarter and profile view before handoff. Preserve the source file plus referenced PNGs. Export a new GLB for Blender.
 - Use `help game`, `help optimize`, `help atlas` and `help motion` for compact workflows. Save a master before decimating. Finish geometry, unwrap, paint, bind, animate, then export. Request image previews at review points only.

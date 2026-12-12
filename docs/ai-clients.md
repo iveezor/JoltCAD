@@ -12,9 +12,11 @@ Opening a file in the viewer changes the document on screen only. To edit that d
 
 **Connected** means at least one local JoltCAD MCP server has a live client session for the visible file. It can stay connected between prompts. Its rainbow border keeps moving while idle. Click the pill to reopen setup. Opening the app or copying settings alone leaves the button at **Connect your AI**.
 
-**Jolting...** shows activity on this file. Queries, previews and edits turn the pill green and bring up the lightning bolt and a soft green glow at the window edges. The glow lasts through long calls and lingers for about 1.5 seconds between quick ones. Heartbeats and tool discovery leave the pill idle. JoltCAD can only see requests sent to its local server. An AI may still be planning its next step while the pill says **Connected**.
+**Jolting...** means your AI has started work on this file. The lightning bolt and green glow stay visible through edits, previews, retries and pauses. Each connected AI starts a task with its first query or edit. Heartbeats and tool discovery leave the pill alone.
 
-If the indicator stays off, restart the viewer and the MCP server with JoltCAD 0.8.2 or later. Check that both use the same project path and user cache. One-off CLI edits can refresh the model without creating an MCP session. A sandbox with an isolated or unwritable cache can prevent detection.
+JoltCAD asks the AI to call the `joltcad` tool with `{"code":"done"}` after its final checks. A chat reply alone is invisible to JoltCAD. If your AI finishes and the glow stays on, ask it to send that tool call in the same session. If abandoning a task, use `{"code":"cancel"}`. This clears the indicator for that client without interrupting a calculation or undoing edits. Disconnecting also clears that client's task. The glow stays on until every active client on the file has finished.
+
+If the indicator stays off, restart the viewer and the MCP server with JoltCAD 0.8.3 or later. Check that both use the same project path and user cache. One-off CLI edits can refresh the model without creating an MCP session. A sandbox with an isolated or unwritable cache can prevent detection.
 
 JoltCAD uses local locks on empty files named by a hash of the document path. It stores no client names, prompts or scene contents in these files. Stale files cannot keep the indicator on after a process exits.
 

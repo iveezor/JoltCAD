@@ -97,9 +97,26 @@ def check_connection(scene, env, capture, click, press, window):
             span = slice(-401*1120*4+160, -400*1120*4-160)
             assert working[span] == idle[span]
             assert pill(working) != pill(connected)
-            wait_for(lambda: edges(capture()) == edges(idle), "activity glow stuck on")
+            time.sleep(2.25)
+            assert lit(capture()), "planning gap cleared the active task"
+            second("ping", 5)
+            second("tools/list", 6)
+            invalid = second("tools/call", 7, name="joltcad", arguments={"code":"done", "replace":False})
+            assert invalid["isError"]
+            time.sleep(.8)
+            assert lit(capture()), "invalid finish cleared the active task"
+            with mcp(scene, env) as (_, third):
+                third("notifications/initialized")
+                third("tools/call", 2, name="joltcad", arguments={"code":"stats"})
+                done = second("tools/call", 8, name="joltcad", arguments={"code":"done"})
+                assert done["content"][0]["text"].endswith(" task=done")
+                time.sleep(.85)
+                assert lit(capture()), "one client finished another client's task"
+                third("tools/call", 3, name="joltcad", arguments={"code":"done"})
+                wait_for(lambda: edges(capture()) == edges(idle), "done left activity glow on")
+            assert scene.read_bytes() == old
             assert pill(capture()) != pill(idle), "lost connection when work finished"
-            second("tools/call", 4, name="joltcad", arguments={"code":"stats"})
+            second("tools/call", 9, name="joltcad", arguments={"code":"stats"})
             wait_for(lambda: lit(capture()), "fast query was missed")
             click(556, 749)
             assert capture()[:-100*1120*4] != idle[:-100*1120*4], "connected setup is inaccessible"
@@ -123,7 +140,7 @@ def check_connection(scene, env, capture, click, press, window):
         server.kill()
         server.wait(timeout=5)
         wait_for(lambda: capture() == idle, "killed MCP server left the scene connected")
-    print("Connection handshake, active frame, idle recovery, setup, multiple clients, Tab and crash recovery passed")
+    print("Connection handshake, active frame, planning gaps, explicit completion, setup, multiple clients, Tab and crash recovery passed")
 
 
 def check(scene):
