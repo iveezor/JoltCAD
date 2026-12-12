@@ -113,6 +113,49 @@ fn relative_position_absolute_orientation_and_pivot() {
 }
 
 #[test]
+fn pivot_that_would_flatten_a_panel_rolls_back() {
+    let s = scene("box panel 1 1 .00001; require");
+    let err = s
+        .batch("move panel 2 0 0; origin panel 0 0 1000", Path::new("."))
+        .unwrap_err();
+    assert!(err.contains("pivot"), "{err}");
+    assert_eq!(s.items()[0].matrix, glam::Mat4::IDENTITY);
+    s.batch("origin panel 0 0 .001; require", Path::new("."))
+        .unwrap();
+}
+
+#[test]
+fn under_budget_copies_stay_shared_and_validated() {
+    let s = scene("box peg 1 1 1;copy peg a;copy peg b;character a;decimate b 12");
+    let d = s.items();
+    assert!(d.iter().all(|o| Arc::ptr_eq(&o.mesh, &d[0].mesh)));
+    assert!(s.batch("uv a 0 1;character a", Path::new(".")).is_err());
+}
+
+#[test]
+fn subdivision_accounts_for_other_objects_before_refining() {
+    // 2,083 copies of 960 triangles leave room for 320 more triangles.
+    let s = scene("sphere bead 1 32 16;array bead 2083 3 0 0");
+    for op in ["subdivide bead", "catmull bead"] {
+        let err = s.batch(op, Path::new(".")).unwrap_err();
+        assert!(err.contains("reduce levels"), "{err}");
+    }
+    // With 3,920 triangles available, Loop (3,840) fits. Catmull-Clark
+    // (3,968) exceeds the budget once the triangular pole faces are counted.
+    let s = s
+        .batch(
+            "delete bead.1;delete bead.2;delete bead.3;box peg 1 1 1;array peg 20 0 1 0",
+            Path::new("."),
+        )
+        .unwrap()
+        .0
+        .unwrap();
+    let err = s.batch("catmull bead", Path::new(".")).unwrap_err();
+    assert!(err.contains("Catmull-Clark"), "{err}");
+    s.batch("subdivide bead", Path::new(".")).unwrap();
+}
+
+#[test]
 fn copy_on_write_and_query_pagination() {
     let a = scene(
         "mat a 808080;box tile 1 1 1 :a;array tile 36 1 0 0;mat a FF0000 .6 .7;copy tile x;uv x 2 3 .2 .4",

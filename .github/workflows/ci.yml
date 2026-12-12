@@ -21,7 +21,7 @@ jobs:
       - name: Prepare build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev python3-venv
+          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev python3-venv xvfb xauth x11-apps xdotool
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
       - name: Check API and formatting
@@ -34,6 +34,8 @@ jobs:
           cargo build --locked --release
           cargo test --locked --release
           python3 tests/launcher.py
+          python3 tests/packaging.py
+          python3 tests/viewport.py
           for name in racer arcade; do
             (cd "$RUNNER_TEMP" && python3 "$GITHUB_WORKSPACE/examples/builders/$name.py")
             cmp "examples/$name.forge" "$RUNNER_TEMP/$name.forge"
@@ -51,11 +53,33 @@ jobs:
           "$RUNNER_TEMP/mcp/bin/pip" install 'mcp>=1.20,<2'
           "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py
       - name: Verify the Linux archive locally
+        id: package
         run: |
-          python3 scripts/package.py
-          tar -xzf dist/JoltCAD-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          archive=$(python3 scripts/package.py)
+          python3 tests/packaging.py "$archive"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "source=${archive%-linux-x86_64.tar.gz}-source.tar.gz" >> "$GITHUB_OUTPUT"
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/JoltCAD"
           cmp studio.forge examples/racer.forge
+          ./joltcad --version
+          python3 tests/viewport.py
           ./joltcad run examples/character.forge 'studio_check;clips'
           ./joltcad studio examples/highpoly.forge delivery
           test -s delivery/Model.glb
+          python3 scripts/assemble_api.py --check
+          python3 tests/launcher.py
+          "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py
+      - name: Save the verified Linux bundle
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: JoltCAD-linux-x86_64
+          path: |
+            ${{ steps.package.outputs.archive }}
+            ${{ steps.package.outputs.archive }}.sha256
+            ${{ steps.package.outputs.source }}
+            ${{ steps.package.outputs.source }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

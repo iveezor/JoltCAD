@@ -4,7 +4,7 @@ use joltcad::{
     session::{self, Request, Session},
     view,
 };
-use std::{env, path::Path};
+use std::{env, io::Read, path::Path};
 
 const USAGE: &str = "joltcad                         open live studio.forge
 joltcad view [SCENE.forge]      follow a file in a viewport
@@ -16,6 +16,7 @@ joltcad studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
 joltcad uvkit IN.forge SELECTOR NEW_FOLDER [size=1024 [padding=4]]
 joltcad frames IN.forge CLIP NEW_FOLDER [fps=24 [width height [az el]]]
 Camera 0 0 looks from -Y, 90 0 from +X, 0 90 from above. Defaults 32 25 degrees.
+joltcad --version
 joltcad help [command]
 Session only (standalone): source [offset], export, studio, uvkit, frames, clear, undo.
 Use joltcad run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
@@ -61,6 +62,10 @@ fn run() -> Result<(), String> {
     let a: Vec<_> = args.iter().map(String::as_str).collect();
     let path = Path::new(a.get(1).copied().unwrap_or("studio.forge"));
     match a.as_slice() {
+        ["-V" | "--version"] => {
+            println!("joltcad {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         [] | ["view"] | ["view", _] => watch(path),
         ["mcp"] | ["mcp", _] => mcp::serve(Session::open(path)?),
         ["run", _, options @ .., code] => {
@@ -72,7 +77,8 @@ fn run() -> Result<(), String> {
             };
             let input;
             let code = if *code == "-" {
-                input = std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string())?;
+                input = std::io::read_to_string(std::io::stdin().take(65537))
+                    .map_err(|e| e.to_string())?;
                 &input
             } else {
                 *code

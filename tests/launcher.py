@@ -1,5 +1,7 @@
 """Exercise first launch, scene isolation and MCP's clean stdout without X11."""
+import os
 from pathlib import Path
+import tomllib
 import shutil
 import subprocess
 import tempfile
@@ -41,6 +43,44 @@ class Launcher(unittest.TestCase):
         self.invoke("mcp", "my scene.forge")
         self.invoke("help")
         self.assertFalse(self.studio.exists())
+
+    def test_dot_relative_view_seeds_the_shared_demo(self):
+        subprocess.check_output([self.exe, "view", "./studio.forge"], cwd=self.base)
+        self.assertEqual(self.studio.read_bytes(), (ROOT / "examples/racer.forge").read_bytes())
+
+    def test_source_updates_rebuild_in_checkout_only(self):
+        cargo = self.base / "cargo"
+        cargo.write_text('#!/bin/sh\npwd\n')
+        cargo.chmod(0o755)
+        env = {"PATH": str(self.base) + os.pathsep + os.defpath}
+        (self.base / "src").mkdir()
+        (self.base / "src/main.rs").touch()
+        os.utime(self.stub, (1, 1))
+        def run():
+            return subprocess.run([self.exe, "help"], cwd=self.base.parent, env=env,
+                                  capture_output=True, text=True, check=True)
+        self.assertEqual(run().stderr, "")
+        (self.base / ".git").mkdir()
+        result = run()
+        self.assertEqual(result.stderr.strip(), str(self.base))
+        self.assertEqual(result.stdout, "help\n")
+
+    def test_codex_launcher_handles_spaces_quotes_and_cdpath(self):
+        root = self.base.parent / 'demo "42"'
+        root.mkdir()
+        shutil.copy(ROOT / "codex-joltcad", root)
+        stub = root / "codex"
+        stub.write_text(self.stub.read_text())
+        stub.chmod(0o755)
+        other = self.base / root.name
+        other.mkdir()
+        env = {"CDPATH": str(self.base), "PATH": str(root) + os.pathsep + os.defpath}
+        args = subprocess.check_output([root.name + "/codex-joltcad", "hello world"],
+                                       cwd=root.parent, env=env, text=True).splitlines()
+        self.assertEqual(args[::2], ["-c", "-c", "hello world"])
+        cfg = tomllib.loads("\n".join(args[1::2]))["mcp_servers"]["joltcad"]
+        self.assertEqual(cfg["command"], str(root / "joltcad"))
+        self.assertEqual(cfg["args"], ["mcp", str(root / "studio.forge")])
 
     def test_default_mcp_starts_without_printing_to_stdout(self):
         shutil.copy(ROOT / "target/release/joltcad", self.stub)

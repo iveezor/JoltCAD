@@ -1,6 +1,7 @@
 #!/bin/sh
 # Per-process configuration. Quote paths for Codex's TOML value parser.
 set -eu
+CDPATH=
 cd -- "$(dirname -- "$0")"
 root=$(pwd -P)
 escaped=$(printf '%s' "$root" | sed 's/\\/\\\\/g;s/"/\\"/g')

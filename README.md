@@ -1,7 +1,7 @@
-<a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.4.0 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Target platforms include Linux, macOS and Windows."></a>
+<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.4.1 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Target platforms include Linux, macOS and Windows."></a>
 
 <p align="center">
- <a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0"><img src="docs/media/version.svg" height="27" alt="Build 0.4.0"></a>
+ <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.4.1"></a>
  <a href="Cargo.toml"><img src="docs/media/engine.svg" height="27" alt="Rust 2024"></a>
  <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="27" alt="MCP over stdio"></a>
  <a href="docs/exchange.md"><img src="docs/media/output.svg" height="27" alt="glTF 2.0"></a>
@@ -9,15 +9,22 @@
 </p>
 
 <p align="center">
+<!-- film:start -->
  <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
+<!-- film:end -->
  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
  <a href="API.md">AI handoff</a> &nbsp; · &nbsp;
+<!-- film:start -->
  <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip">Get the three Studio exports</a> &nbsp; · &nbsp;
- <a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0">Releases</a>
+<!-- film:end -->
+ <a href="RELEASE.md">Release notes</a>
 </p>
+
+**[0.4.1 preview](RELEASE.md) · Linux x86-64.** macOS and Windows are planned. Roblox exports need a final check in Studio.
 
 **Describe a model to your AI. Watch it take shape in a live 3D view.** The AI sends short instructions to JoltCAD, a Rust modeling engine that keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Your agent edits the same project and saves the result locally.
 
+<!-- film:start -->
 <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD.mp4"><img src="docs/media/play.gif" width="100%" alt="Watch Type it. Build it. Codex sends the requests. The race car turns blue, an arcade lights up and a castle rises on an island."></a>
 
 <p align="center">
@@ -26,20 +33,24 @@
  <a href="benchmarks/island/">Island timer results</a>
 </p>
 
-**Start in [Codex, Antigravity or Claude Code](docs/ai-clients.md).** Your AI sends modeling instructions to JoltCAD. Its viewport only displays the scene. The [72-second film](https://github.com/iveezor/JoltCAD/releases/tag/composer-cut) follows six requests in the Codex composer. Watch the race car change color, add 24 lights in one edit, build an island and export all three projects. The conversation is staged. The local server produced [twelve car previews](benchmarks/car/car.json) and the downloadable models. A separate renderer supplies the cinematic shots.
+The [72-second film](https://github.com/iveezor/JoltCAD/releases/tag/composer-cut) follows six requests in the Codex composer. Watch the race car change color, add 24 lights in one edit, build an island and export all three projects. The conversation is staged. The local server produced [twelve car previews](benchmarks/car/car.json) and the downloadable models. A separate renderer supplies the cinematic shots.
+
+<!-- film:end -->
+
+**Start in [Codex, Antigravity or Claude Code](docs/ai-clients.md).** Your AI sends modeling instructions to JoltCAD. Its viewport only displays the scene.
 
 ### How long does the island take to build?
 
-The clocks at **00:48** compare two scripted ways to populate an empty scene with the same 13,398 parts. JoltCAD reads instructions in memory and builds meshes in Rust. The Blender Python script starts with decoded geometry and creates editable meshes, materials and objects, then updates the scene.
+This test populates two empty scenes with the same 13,398 parts. JoltCAD reads instructions in memory and builds meshes in Rust. The Blender Python script starts with decoded geometry and creates editable meshes, materials and objects, then updates the scene.
 
 | Scripted build | Median of 15 local runs |
 |---|---:|
 | JoltCAD 0.4.0 · Rust | **0.022 s** |
 | Blender 5.3.1 · Python | **1.374 s** |
 
-The Blender script took **62.7× as long in this test**. The ratio uses unrounded medians. These scripts start from different inputs and perform different work. The comparison excludes AI generation, startup, file access, scene export and rendering. The two clocks show the measured finish times in slow motion. The intermediate assembly is animated for illustration.
+The Blender script took **62.7× as long in this test**. The ratio uses unrounded medians. These scripts start from different inputs and perform different work. The comparison excludes AI generation, startup, file access, scene export and rendering.
 
-[Method and matching checks](benchmarks/island/) · [Raw timings](benchmarks/island/results.json) · [Previous film](https://github.com/iveezor/JoltCAD/releases/tag/signal-cut)
+[Method and matching checks](benchmarks/island/) · [Raw timings](benchmarks/island/results.json)
 
 ## Start with a project
 
@@ -51,11 +62,14 @@ The Blender script took **62.7× as long in this test**. The ratio uses unrounde
 | [Pixel Purr](examples/arcade.forge) | 2,247 | 119,332 | “Change the marquee lights from yellow to mint.” |
 | [Sunward Reach](examples/sunward/) | 13,398 | 686,718 | “Change the palace trim to dark teal.” |
 
-[Rebuild the car and arcade](examples/builders/) · [Rebuild the island](examples/sunward/) · [Fly through Sunward Reach](https://github.com/iveezor/JoltCAD/releases/download/v0.3.0/Sunward-Cinema.zip)
+[Rebuild the car and arcade](examples/builders/) · [Rebuild the island](examples/sunward/)
 
+<!-- film:start -->
 To import the edits shown in the film, open the [Studio exports](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip) and pick a model folder. Import its `Model.glb` with meters as the unit and **Merge Meshes** off. The [Studio guide](docs/studio.md) explains grouping, large mesh splitting and checks before publishing.
 
 For the original scenes, including the orange R42 and editable source, open the [0.4.0 model pack](https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Models.zip). Its Studio files are under `Studio/Model.glb` in each model folder.
+
+<!-- film:end -->
 
 ## One request for 24 lights
 
@@ -77,16 +91,14 @@ The single request completed **16× faster** with **about 1/26 as much message t
 
 ## Quick start
 
-Download the [Linux x86-64 bundle](https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-0.4.0-linux-x86_64.tar.gz) for glibc 2.43 or newer. Extract it and run `./joltcad` from the JoltCAD directory. For other Linux setups, [build from source](docs/BUILDING.md).
+From the JoltCAD source directory, [install Rust and the Linux dependencies](docs/BUILDING.md#build-from-source), then run the following commands. If you already extracted a [prebuilt bundle](docs/BUILDING.md#use-the-linux-bundle), skip the Cargo step.
 
 ```sh
-git clone https://github.com/iveezor/JoltCAD.git
-cd JoltCAD
 cargo build --locked --release
 ./joltcad
 ```
 
-First launch opens a working copy of the R42. Drag to orbit, right-drag to pan and scroll to zoom. Press **F** to fit the scene. In another terminal in that directory, try the car edit from the film.
+First launch opens a working copy of the R42. Drag to orbit, right-drag to pan and scroll to zoom. Press **F** to fit the scene. In another terminal in that directory, turn the car blue and export it for Studio.
 
 ```sh
 ./joltcad run studio.forge 'mat paint 1E6AFF .24 .23;require'
@@ -111,7 +123,7 @@ Use unused output names. The command line, [embedded Rust library](examples/in_p
 }
 ```
 
-Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the returned revision on writes, and request a PNG only at review points. `help game`, `help optimize`, `help atlas` and `help motion` return short references. Existing `.forge` documents and undo history remain compatible. [Migration notes](docs/contract.md#migrating-a-03-project)
+Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the returned revision on writes, and request a PNG only at review points. `help game`, `help optimize`, `help atlas` and `help motion` return short references. See the [upgrade notes](RELEASE.md#upgrade-safely) for stricter geometry checks. [Migration notes](docs/contract.md#migrating-a-03-project)
 
 | Workflow | Guide | Try it |
 |---|---|---|
@@ -124,6 +136,6 @@ Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the r
 
 ## Release status
 
-JoltCAD 0.4 is a development release. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. Live Studio import and device-level gameplay performance still need verification.
+JoltCAD 0.4.1 is a Linux preview. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. Live Studio import and device-level gameplay performance still need verification.
 
-[Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](https://github.com/iveezor/JoltCAD/actions/workflows/ci.yml) · [Dependency notices](THIRD_PARTY.txt)
+[Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Dependency notices](THIRD_PARTY.txt)

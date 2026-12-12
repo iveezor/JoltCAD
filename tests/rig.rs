@@ -61,6 +61,20 @@ fn pivot_interpolation_and_track_edits() {
     assert!(edited.pose("nope", 0.).is_err());
 }
 #[test]
+fn bound_export_detects_loss_of_rest_geometry_at_large_offsets() {
+    let s = build(
+        "box pin .01 .01 .01 @1000000,0,0; joint Root - 0 0 0; joint Tip Root 1000000 0 0; bind pin Tip",
+    );
+    let error = s.glb(None).unwrap_err();
+    assert!(
+        error.contains("pin") && error.contains("collapsed"),
+        "{error}"
+    );
+    let near =
+        build("box pin .01 .01 .01 @1,0,0; joint Root - 0 0 0; joint Tip Root 1 0 0; bind pin Tip");
+    near.glb(None).unwrap();
+}
+#[test]
 fn invalid_rig_requests_roll_back() {
     let scene = build(CLIP);
     for edit in [

@@ -65,7 +65,7 @@ fn handle(s: &mut Session, r: &Value) -> Option<Value> {
     let id = &r["id"];
     if r["jsonrpc"] != "2.0"
         || !r["method"].is_string()
-        || !(id.is_null() || id.is_number() || id.is_string())
+        || (r.get("id").is_some() && !(id.is_i64() || id.is_u64() || id.is_string()))
     {
         return Some(error(&Value::Null, -32600, "Invalid Request"));
     }
@@ -103,12 +103,14 @@ pub fn serve(mut session: Session) -> Result<(), String> {
         if n == 0 {
             break;
         }
-        if n == 1 << 20 && !bytes.ends_with(b"\n") {
-            return Err("oversize RPC frame".into());
-        }
-        let reply = match serde_json::from_slice(&bytes) {
-            Ok(r) => handle(&mut session, &r),
-            Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
+        let reply = if n == 1 << 20 && !bytes.ends_with(b"\n") {
+            input.skip_until(b'\n').map_err(|e| e.to_string())?;
+            Some(error(&Value::Null, -32600, "RPC frame exceeds 1 MiB"))
+        } else {
+            match serde_json::from_slice(&bytes) {
+                Ok(r) => handle(&mut session, &r),
+                Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
+            }
         };
         if let Some(r) = reply {
             writeln!(out, "{r}")

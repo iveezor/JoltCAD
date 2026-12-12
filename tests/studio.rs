@@ -86,6 +86,27 @@ fn one_budget_per_mesh_and_exact_boundary() {
     assert!(Prepared::new(&scene("box a 600 2 1"), 20000).is_err());
 }
 #[test]
+fn rotated_geometry_still_obeys_local_size_limits() {
+    let s = scene("box beam 325 1 1 ^0,0,45;scale beam -2 1 1");
+    let error = Prepared::new(&s, 20000).err().unwrap();
+    assert!(error.contains("2048 studs"), "{error}");
+    let edge = scene("box beam 286.72 1 1 ^0,0,45;scale beam -2 1 1");
+    Prepared::new(&edge, 20000).unwrap();
+}
+#[test]
+fn preflight_checks_bound_triangles_after_splitting() {
+    let s = scene(
+        "sphere coin 1 160 96 @100000,0,0; joint Root - 0 0 0; joint Pivot Root 100000 0 0; bind coin Pivot",
+    );
+    // The original survives the world-space bake. Thin new triangles near the cut do not.
+    s.glb(None).unwrap();
+    let error = Prepared::new(&s, 20000).err().unwrap();
+    assert!(
+        error.contains("coin") && error.contains("collapsed"),
+        "{error}"
+    );
+}
+#[test]
 fn default_budget_survives_query_and_unqualified_bundle() {
     let s = scene("sphere edge 1 125 81;copy edge second @3,0,0");
     let (_, _, result) = s.batch("studio_check", Path::new(".")).unwrap();

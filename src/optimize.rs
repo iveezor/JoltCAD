@@ -1,8 +1,8 @@
 //! Loop and Catmull-Clark subdivision and UV-aware endpoint quadric simplification.
 //! Topological vertices are welded by position. Corner attributes stay split.
-use crate::Mesh;
+use crate::{Mesh, scene::MAX_TRIS as LIMIT};
 use glam::{DVec3, Vec2, Vec3};
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 pub const HELP: &str = "subdivide id [levels=1 [crease=180]]
 catmull id [levels=1 [crease=180]]
@@ -10,7 +10,6 @@ decimate id target [polish=1]
 character id [target=20000 [polish=1]]";
 
 type Res<T> = Result<T, String>;
-const LIMIT: usize = 2_000_000;
 const NONE: u32 = u32::MAX;
 
 pub fn is_edit(op: &str) -> bool {
@@ -18,6 +17,16 @@ pub fn is_edit(op: &str) -> bool {
 }
 
 pub fn edit(mesh: &Mesh, op: &str, args: &[&str]) -> Res<Mesh> {
+    edit_in_budget(mesh, op, args, LIMIT).map(Cow::into_owned)
+}
+
+/// A scene can keep its shared mesh when reduction has nothing to do.
+pub(crate) fn edit_in_budget<'a>(
+    mesh: &'a Mesh,
+    op: &str,
+    args: &[&str],
+    available: usize,
+) -> Res<Cow<'a, Mesh>> {
     match op {
         "subdivide" | "catmull" if args.len() <= 2 => {
             let levels = args
@@ -34,21 +43,24 @@ pub fn edit(mesh: &Mesh, op: &str, args: &[&str]) -> Res<Mesh> {
                 .ok()
                 .filter(|v| (0.0..=180.).contains(v))
                 .ok_or("crease angle must be 0..180 degrees")?;
-            if mesh.indices.len() > 3 * LIMIT / (1 << (2 * levels)) {
-                return Err("subdivision exceeds 2M triangles, reduce levels".into());
+            if mesh.indices.len() > 3 * available / (1 << (2 * levels)) {
+                return Err(
+                    "subdivision exceeds 2M scene triangles, reduce levels or remove objects"
+                        .into(),
+                );
             }
             let cat = op == "catmull";
             let mut output = subdivide(
                 mesh,
                 crease,
                 cat.then_some(false),
-                LIMIT / (1 << (2 * (levels - 1))),
+                available / (1 << (2 * (levels - 1))),
             )?;
             for _ in 1..levels {
-                output = subdivide(&output, crease, cat.then_some(true), LIMIT)?
+                output = subdivide(&output, crease, cat.then_some(true), available)?
             }
             Topology::read(&output)?;
-            Ok(output)
+            Ok(Cow::Owned(output))
         }
         "decimate" | "character" if args.len() <= 2 && (op == "character" || !args.is_empty()) => {
             let target = args
@@ -397,7 +409,9 @@ fn cage(
         texture[f] = (st(a) + st(a + 1) + st(a + 2)) / 3.;
     }
     if diagonal.iter().filter(|&&v| !v).count() * 2 > limit {
-        return Err("Catmull-Clark exceeds 2M triangles, reduce levels".into());
+        return Err(
+            "Catmull-Clark exceeds 2M scene triangles, reduce levels or remove objects".into(),
+        );
     }
     Ok(Cage {
         diagonal,
@@ -896,12 +910,12 @@ fn polish_normals(m: &mut Mesh, t: &Topology) {
     }
 }
 
-fn simplify(m: &Mesh, target: usize, polish: bool) -> Res<Mesh> {
+fn simplify(m: &Mesh, target: usize, polish: bool) -> Res<Cow<'_, Mesh>> {
     let t = Topology::read(m)?;
     if m.indices.len() / 3 <= target {
-        return Ok(m.clone());
+        return Ok(Cow::Borrowed(m));
     }
     let mut reducer = Reducer::new(m, t);
     reducer.reduce(target)?;
-    reducer.finish(polish)
+    reducer.finish(polish).map(Cow::Owned)
 }

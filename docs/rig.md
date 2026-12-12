@@ -60,6 +60,8 @@ The GLB writer bakes bound mesh transforms into rest vertices, corrects mirrored
 
 Regular GLB export includes all clips in name order unless a clip or `@pack` is selected. Pack order is preserved. Clips have independent samplers and reuse matching timestamp arrays. An otherwise absent animated channel receives a reset track when switching actions could leak the previous pose. Loop intent appears as animation metadata. Configure looping in the target engine as needed. Exporting a skeleton requires at least one bound mesh. Bound meshes use world rest vertices, so their original object-space editing pivots are preserved only in the JoltCAD document.
 
+Keep detailed rigs close to the scene origin. GLB stores vertex positions with single precision. At large world coordinates that rounding can collapse a small triangle, including a face created during a Studio split. Export and `studio_check` reject collapsed rest triangles and name the affected mesh. Move the mesh and its rig closer to the origin or enlarge fine details before retrying.
+
 For Studio, follow the [Roblox general rigging requirements](https://create.roblox.com/docs/art/modeling/specifications), including a zero-position root, no root vertex influences and a maximum of four bones per vertex. Use a separate animation file per Studio clip. The included courier is a custom articulated game asset. Publishing an avatar body requires additional [character specifications](https://create.roblox.com/docs/avatar/character-bodies/specifications).
 
 ## Reproducible character example

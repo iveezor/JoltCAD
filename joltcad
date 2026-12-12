@@ -2,9 +2,23 @@
 set -eu
 base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 bin="$base/target/release/joltcad"
+# Refresh stale local builds after a source update. Downloaded bundles
+# are independent of Rust and may be extracted with new timestamps.
+build=no
 if [ ! -x "$bin" ]; then
-    PATH="$HOME/.cargo/bin:$PATH"
-    cargo build --release --locked --manifest-path "$base/Cargo.toml" --target-dir "$base/target" >&2
+    build=yes
+elif [ -e "$base/.git" ]; then
+    for input in "$base"/Cargo.toml "$base"/Cargo.lock "$base"/src/*.rs; do
+        if [ "$input" -nt "$bin" ]; then build=yes; break; fi
+    done
+fi
+if [ "$build" = yes ]; then
+    if [ -n "${HOME:-}" ]; then PATH="$HOME/.cargo/bin:$PATH"; fi
+    if ! command -v cargo >/dev/null 2>&1; then
+        echo 'JoltCAD needs Cargo for a source build. See docs/BUILDING.md or use the Linux bundle.' >&2
+        exit 1
+    fi
+    (cd "$base" && cargo build --release --locked --target-dir "$base/target") >&2
 fi
 
 # Seed only the shared demo used by the desktop and the default MCP server.
@@ -15,7 +29,7 @@ fi
 case "$1" in
     view|mcp)
         scene=${2-studio.forge}
-        if [ "$scene" = studio.forge ] && [ "$(pwd -P)" = "$base" ]; then
+        if { [ "$scene" = studio.forge ] || [ "$scene" = ./studio.forge ]; } && [ "$(pwd -P)" = "$base" ]; then
             scene=$studio
         fi
         if [ "$scene" = "$studio" ] && [ ! -e "$studio" ] && [ ! -L "$studio" ]; then

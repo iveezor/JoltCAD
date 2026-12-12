@@ -9,6 +9,7 @@ use std::{
 type Res<T> = Result<T, String>;
 const MAX: usize = 4 * 1024 * 1024;
 const SEPARATOR: &str = "// forge:batch\n";
+const NO_EOL: &str = "// forge:no-eol\n";
 pub struct Session {
     path: PathBuf,
     source: String,
@@ -60,11 +61,27 @@ pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
             .unwrap_or_default()
             .as_nanos()
     ));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .map_err(err)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    if replace {
+        let previous = match path.symlink_metadata() {
+            Ok(m) if !m.is_file() || m.permissions().readonly() => {
+                return Err("scene must be a writable regular file".into());
+            }
+            Ok(m) => Some(m),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(err(e)),
+        };
+        // Set the mode before writing any data, respecting the current umask.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            options.mode(previous.map_or(0o600, |m| m.permissions().mode() & 0o777));
+        }
+        #[cfg(not(unix))]
+        let _ = previous;
+    }
+    let mut file = options.open(&temp).map_err(err)?;
     let result = (|| {
         file.write_all(bytes)?;
         file.sync_all()?;
@@ -132,10 +149,15 @@ impl Session {
         let mut text = String::new();
         let mut update = None;
         if code == "undo" {
-            let (previous, _) = self
+            let (pos, _) = self
                 .source
-                .rsplit_once(SEPARATOR)
+                .rmatch_indices(SEPARATOR)
+                .find(|&(i, _)| i == 0 || self.source.as_bytes()[i - 1] == b'\n')
                 .ok_or("no appended batch to undo")?;
+            let mut previous = &self.source[..pos];
+            if self.source[pos + SEPARATOR.len()..].starts_with(NO_EOL) {
+                previous = previous.strip_suffix('\n').unwrap_or(previous);
+            }
             update = Some((compile(&self.path, previous)?, previous.to_string()));
         } else if code == "clear" {
             update = Some((Scene::default(), String::new()));
@@ -198,10 +220,14 @@ impl Session {
                 } else {
                     self.source.clone()
                 };
-                if !new.is_empty() && !new.ends_with('\n') {
-                    new.push('\n')
+                let needs_newline = !new.is_empty() && !new.ends_with('\n');
+                if needs_newline {
+                    new.push('\n');
                 }
                 new += SEPARATOR;
+                if needs_newline {
+                    new += NO_EOL;
+                }
                 new += &log;
                 new.push('\n');
                 if new.len() > MAX

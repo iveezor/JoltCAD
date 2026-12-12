@@ -4,7 +4,7 @@ Type in the AI tool you already use. It translates your request into modeling co
 
 ## Connect one client
 
-Build JoltCAD or unpack the [Linux release](https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0). Run the commands in the JoltCAD directory. Start `./joltcad` to open the local working copy of R42. In another shell in the same directory, use the instructions for your preferred client.
+[Build JoltCAD or unpack the Linux bundle](BUILDING.md). Run the commands in the JoltCAD directory. Start `./joltcad` to open the local working copy of R42. In another shell in the same directory, use the instructions for your preferred client.
 
 ### Codex
 
@@ -34,6 +34,7 @@ Check the server list in your client. Ask the agent to read [API.md](../API.md),
 
 That edit can be expressed as `mat paint 1E6AFF .24 .23;require`. If you use a different file, give the viewport and server the same absolute scene path. Opening the provided launcher leaves existing work intact.
 
+<!-- film:start -->
 ## How the film was made
 
 [Type it. Build it.](https://github.com/iveezor/JoltCAD/releases/tag/composer-cut) follows six requests in the Codex composer. The host graphic uses OpenAI’s [desktop image](https://images.ctfassets.net/kftzwdyauwt9/40AI6Un4G1ur1Cp8JELmLX/0f57e9ebe377af7d1da1af160c779da5/CodexMini.png) with animated project names, typing, pointer and replies. The first three marks identify possible clients. They come from [OpenAI](https://openai.com/codex/), [Google](https://antigravity.google/press/) and [Anthropic](https://claude.com/product/claude-code). JoltCAD is an independent project.
@@ -51,8 +52,9 @@ The conversation is staged. The car previews and model files come from real comm
 
 The [film source](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Film.zip) includes the project files, raw previews, timing data, music and the renderer used for the moving cameras, water, headlights and arcade glow. In the extracted folder, use `result/replay_studio.py` to regenerate the [Studio pack](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip) with the JoltCAD executable. The pack includes instructions and local geometry checks. Studio import remains untested.
 
-## Rebuild the race car
+<!-- film:end -->
 
+## Rebuild the race car
 
 The [replay](../benchmarks/car/replay.py) uses one temporary document per test. It checks both the preview pass and the three-request speed test against a separately exported reference GLB. For the speed test it times a prewritten car recipe over local MCP, including the saves and replies, with no image requests. The [recorded run](../benchmarks/car/car.json) took 10.05 ms at the median across 21 measured replays. It excludes AI design, startup, preview rendering and export.
 

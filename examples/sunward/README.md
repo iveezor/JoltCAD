@@ -15,7 +15,11 @@ cp -n examples/sunward/SunwardReach.forge reach.forge
 ./joltcad export reach.forge changed.glb
 ```
 
-Use `./joltcad view reach.forge` to orbit the native scene. The camera fits the entire 1.83 km × 1.82 km landscape. Zoom toward the central island for the architecture or start with `./joltcad view examples/heliarch.forge` for the isolated palace. For the film's moving water, day/night lighting and free camera, download the [cinema kit](https://github.com/iveezor/JoltCAD/releases/download/v0.3.0/Sunward-Cinema.zip) and run `uv run fly.py` in its extracted directory. The kit uses a snapshot. Its preview controls leave the editable scene alone.
+Use `./joltcad view reach.forge` to orbit the native scene. The camera fits the entire 1.83 km × 1.82 km landscape. Zoom toward the central island for the architecture or start with `./joltcad view examples/heliarch.forge` for the isolated palace.
+
+<!-- film:start -->
+For the film's moving water, day/night lighting and free camera, download the [cinema kit](https://github.com/iveezor/JoltCAD/releases/download/v0.3.0/Sunward-Cinema.zip) and run `uv run fly.py` in its extracted directory. The kit uses a snapshot. Its preview controls leave the editable scene alone.
+<!-- film:end -->
 
 ## Six layers
 

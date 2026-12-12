@@ -10,6 +10,7 @@ use std::{
 };
 type Res<T> = Result<T, String>;
 pub const LIMIT: usize = 20000;
+const MAX_EXTENT_METERS: f32 = 2048. * 0.28;
 
 #[derive(Clone, Copy)]
 struct Vertex {
@@ -303,15 +304,41 @@ impl Prepared {
                     e.insert(parts)
                 }
             };
+            let bound = scene.rig.is_bound(&name);
+            let scale = Vec3::new(
+                d.matrix.x_axis.length(),
+                d.matrix.y_axis.length(),
+                d.matrix.z_axis.length(),
+            );
             for (i, m) in parts.iter().enumerate() {
                 let mut lo = Vec3::splat(f32::INFINITY);
                 let mut hi = -lo;
+                let (mut local_lo, mut local_hi) = (lo, hi);
+                let mut rest = bound.then(|| Vec::with_capacity(m.positions.len()));
                 for &p in &m.positions {
                     let q = d.matrix.transform_point3(p.into());
                     lo = lo.min(q);
-                    hi = hi.max(q)
+                    hi = hi.max(q);
+                    if let Some(positions) = &mut rest {
+                        positions.push(q.to_array());
+                    } else {
+                        local_lo = local_lo.min(p.into());
+                        local_hi = local_hi.max(p.into());
+                    }
                 }
-                if (hi - lo).max_element() > 2048. * 0.28 {
+                // Only unbound nodes retain their local axes. Rotation can hide
+                // an oversized local dimension in the world-aligned bounds.
+                let local_size = if let Some(positions) = rest {
+                    crate::rig::check_rest_faces(&m.indices, &positions)
+                        .map_err(|e| format!("{name}: {e}"))?;
+                    Vec3::ZERO
+                } else {
+                    (local_hi - local_lo) * scale
+                };
+                // Recovering scale from rotated axes can round up at the exact limit.
+                if (hi - lo).max_element() > MAX_EXTENT_METERS
+                    || local_size.max_element() > MAX_EXTENT_METERS * (1. + 4. * f32::EPSILON)
+                {
                     return Err(format!(
                         "{name}: exceeds 2048 studs at meter scale, resize or divide the object"
                     ));

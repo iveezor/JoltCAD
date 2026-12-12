@@ -178,6 +178,9 @@ impl Rig {
     pub fn is_empty(&self) -> bool {
         self.joints.is_empty()
     }
+    pub(crate) fn is_bound(&self, id: &str) -> bool {
+        self.bindings.contains_key(id)
+    }
     pub fn forget(&mut self, id: &str) {
         self.bindings.remove(id);
     }
@@ -622,14 +625,17 @@ impl Rig {
         if sources.len() != items.len() {
             return Err("rig source count mismatch".into());
         }
-        if !sources.iter().any(|s| self.bindings.contains_key(s)) {
+        if !sources.iter().any(|s| self.is_bound(s)) {
             return Err("cannot export rig without any bound object".into());
         }
         let mut baked = Vec::with_capacity(items.len());
         for ((id, draw), source) in items.iter().zip(sources) {
             let mut d = draw.clone();
-            if self.bindings.contains_key(source) {
-                d.mesh = Arc::new(world_mesh(draw)?);
+            if self.is_bound(source) {
+                let mesh = world_mesh(draw)?;
+                check_rest_faces(&mesh.indices, &mesh.positions)
+                    .map_err(|e| format!("{id}: {e}"))?;
+                d.mesh = Arc::new(mesh);
                 d.matrix = Mat4::IDENTITY;
             }
             baked.push((id.clone(), d))
@@ -774,6 +780,22 @@ impl Rig {
 
 fn y_up(v: Vec3) -> [f32; 3] {
     [v.x, v.z, -v.y]
+}
+
+// Skinning stores rest positions in world-space f32s. Translation can round
+// nearby vertices together even when every local-space triangle was valid.
+pub(crate) fn check_rest_faces(indices: &[u32], positions: &[[f32; 3]]) -> Res<()> {
+    for face in indices.as_chunks::<3>().0 {
+        let vertex = |i: u32| positions.get(i as usize).copied().map(Vec3::from);
+        let [Some(a), Some(b), Some(c)] = face.map(vertex) else {
+            return Err("invalid bound mesh index".into());
+        };
+        let normal = (b - a).cross(c - a);
+        if !normal.is_finite() || normal == Vec3::ZERO {
+            return Err("triangle collapsed in the rest pose. Move the model and rig closer to the origin or enlarge small details".into());
+        }
+    }
+    Ok(())
 }
 
 fn world_mesh(draw: &Draw) -> Res<Mesh> {

@@ -1,13 +1,14 @@
 use crate::{Draw, Material, Mesh, Texture, atlas, geometry, optimize, rig, studio, surface};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap},
     path::Path,
     sync::Arc,
 };
 
 type Res<T> = Result<T, String>;
-const MAX_TRIS: usize = 2_000_000;
+pub(crate) const MAX_TRIS: usize = 2_000_000;
 pub(crate) const MAX_OBJECTS: usize = 32_768;
 pub(crate) const MAX_COMMANDS: usize = 65_536;
 const MAX_MATERIALS: usize = 512;
@@ -613,8 +614,11 @@ impl Scene {
                 self.apply_atlas(&items, texture)?;
             }
             (op, args) if optimize::is_edit(op) => {
-                let m = optimize::edit(&self.get(name)?.mesh, op, args)?;
-                self.replace(name, Arc::new(m))?;
+                let o = self.get(name)?;
+                let available = MAX_TRIS - self.tris + o.tris();
+                if let Cow::Owned(m) = optimize::edit_in_budget(&o.mesh, op, args, available)? {
+                    self.replace(name, Arc::new(m))?;
+                }
             }
             ("origin", args) => {
                 let location = vec3(args)?;
@@ -627,6 +631,19 @@ impl Scene {
                         return Err("local vertex outside ±1e6".into());
                     }
                     *p = q.into();
+                }
+                // A valid offset can still round nearby vertices together in f32.
+                // Compare the actual faces, independent of any shading edits.
+                for tri in mesh.indices.as_chunks::<3>().0 {
+                    let area = |m: &Mesh| {
+                        let [a, b, c] = tri.map(|i| Vec3::from(m.positions[i as usize]).as_dvec3());
+                        (b - a).cross(c - a)
+                    };
+                    if area(&o.mesh).dot(area(&mesh)) <= 0. {
+                        return Err(
+                            "pivot would collapse or flip a triangle, move it closer".into()
+                        );
+                    }
                 }
                 self.replace(name, mesh)?;
                 self.objects.get_mut(name).unwrap().position = location;

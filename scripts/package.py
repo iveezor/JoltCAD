@@ -1,73 +1,143 @@
-"""Build a local Linux bundle from a Git checkout. No upload or publication."""
+"""Build a local Linux bundle from the Git index. No publication."""
+import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = "x86_64-unknown-linux-gnu"
-INCLUDE = ("Cargo.toml", "Cargo.lock", "AGENTS.md", "API.md", "README.md", "PLAN.md",
-           "THIRD_PARTY.txt", "joltcad", "codex-joltcad", "docs", "examples", "src",
-           "samples", "scripts", "tests", ".github/workflows", "LICENSE*", "NOTICE*")
+INCLUDE = (".gitignore", "Cargo.toml", "Cargo.lock", "AGENTS.md", "API.md", "README.md", "PLAN.md",
+           "SECURITY.md", "RELEASE.md", "THIRD_PARTY.txt", "joltcad", "codex-joltcad",
+           "docs", "examples", "src", "benchmarks", "samples", "scripts", "tests",
+           ".github/workflows", "LICENSE*", "NOTICE*")
+REQUIRED = (".gitignore", "README.md", "API.md", "SECURITY.md", "RELEASE.md",
+            "docs/BUILDING.md", "examples/racer.forge",
+            "src/main.rs", "Cargo.toml", "Cargo.lock", "joltcad", "codex-joltcad",
+            "THIRD_PARTY.txt", "benchmarks/island/README.md", "benchmarks/car/replay.py")
 
 
-def command(*args):
-    return subprocess.check_output(args, cwd=ROOT, text=True)
+def command(*args, cwd=ROOT):
+    return subprocess.check_output(args, cwd=cwd, text=True)
+
+
+def snapshot(source, root=ROOT):
+    """Build and ship exactly the same staged inputs, even in a used checkout."""
+    files = []
+    entries = command("git", "ls-files", "--stage", "-z", "--", *INCLUDE, cwd=root)
+    for entry in entries.split("\0")[:-1]:
+        header, name = entry.split("\t", 1)
+        mode, _, stage = header.split()
+        if name == "docs/media/play.gif":
+            continue
+        path = Path(name)
+        if (mode not in ("100644", "100755") or stage != "0"
+                or any(part.startswith(".") and part not in (".github", ".gitignore") for part in path.parts)
+                or name.endswith((".forge.lock", ".pyc", ".blend1", "~", ".tmp", ".bak"))):
+            raise SystemExit(f"Unexpected package input: {name}")
+        files.append(name)
+    for name in REQUIRED:
+        if name not in files:
+            raise SystemExit(f"Missing from Git index: {name}")
+    subprocess.run(["git", "checkout-index", "--prefix", str(source) + "/", "-z", "--stdin"],
+                   cwd=root, input="\0".join(files) + "\0", text=True, check=True)
+    local_paths = [os.fsencode(p) + b"/" for p in (Path.home(), root) if p != Path("/")]
+    for name in files:
+        path = source / name
+        if not path.is_file() or path.resolve() != path:
+            raise SystemExit(f"Expected a regular file: {name}")
+        contents = path.read_bytes()
+        if any(prefix in contents for prefix in local_paths):
+            raise SystemExit(f"Local path in package input: {name}")
+        if name.endswith(".md"):
+            # The hosted film is a separate distribution, with its own permissions.
+            doc = contents.decode()
+            cleaned = re.sub(r"^<!-- film:start -->\n.*?^<!-- film:end -->\n?",
+                             "", doc, flags=re.M | re.S)
+            if any(x in cleaned for x in ("<!-- film:", "docs/media/play.gif",
+                                           "github.com/iveezor/JoltCAD/releases/")):
+                raise SystemExit(f"Unresolved film link or marker: {name}")
+            if cleaned != doc:
+                path.write_text(cleaned)
+    return files
 
 
 def package_info(info):
-    # Archive headers should never contain the builder's login or group.
-    info.uid = info.gid = 0
+    # Do not leak login names, local permissions or host timestamps.
+    info.uid = info.gid = info.mtime = 0
     info.uname = info.gname = ""
+    info.mode = 0o755 if info.mode & 0o111 else 0o644
     return info
 
 
-def main():
-    if f"host: {PLATFORM}" not in command("rustc", "-vV"):
-        raise SystemExit(f"Build the release archive on {PLATFORM}")
-    files = command("git", "ls-files", "-z", "--", *INCLUDE).split("\0")[:-1]
-    for required in ("README.md", "docs/BUILDING.md", "examples/racer.forge",
-                     "src/main.rs", "Cargo.lock", "joltcad"):
-        if required not in files:
-            raise SystemExit(f"Missing from Git index: {required}")
-    for name in files:
-        path = ROOT / name
-        if (not path.is_file() or path.resolve() != path
-                or name.endswith((".forge.lock", ".pyc", ".blend1", "~"))):
-            raise SystemExit(f"Unexpected package input: {name}")
+def glibc_requirement(binary):
+    versions = re.findall(r"\bGLIBC_(\d+(?:\.\d+)+)", command("readelf", "-W", "-V", binary))
+    if not versions:
+        raise SystemExit("Unable to determine glibc requirement")
+    return max(versions, key=lambda v: tuple(map(int, v.split("."))))
 
+
+def build(source):
+    subprocess.run([sys.executable, "scripts/assemble_api.py", "--check"], cwd=source, check=True)
     metadata = json.loads(command("cargo", "metadata", "--locked", "--filter-platform",
-                                  PLATFORM, "--format-version=1"))
+                                  PLATFORM, "--format-version=1", cwd=source))
     version = next(p["version"] for p in metadata["packages"] if p["name"] == "joltcad")
-    notices = (ROOT / "THIRD_PARTY.txt").read_text()
+    if not (source / "API.md").read_text().startswith(f"# JoltCAD {version} "):
+        raise SystemExit("Update the API heading to match Cargo.toml")
+    notices = (source / "THIRD_PARTY.txt").read_text()
     for package in metadata["packages"]:
         name = package["name"]
         if name != "joltcad" and f"{name} {package['version']}     {package['license']}" not in notices:
             raise SystemExit(f"Update THIRD_PARTY.txt for {name}")
 
-    # Rust embeds source paths in panic diagnostics. Use build paths in the release.
+    # Remap the local checkout in panic diagnostics and prevent a user's
+    # CARGO_BUILD_TARGET from silently producing an incompatible bundle.
     target = ROOT / "target/bundle"
-    flags = [f"--remap-path-prefix={Path.home()}=/build"]
-    if not ROOT.is_relative_to(Path.home()):
-        flags.append(f"--remap-path-prefix={ROOT}=/build/JoltCAD")
-    subprocess.run(["cargo", "build", "--locked", "--release", "--target-dir", target],
-                   cwd=ROOT, env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)},
-                   check=True)
-    binary = target / "release/joltcad"
-    out = ROOT / "dist" / f"JoltCAD-{version}-linux-x86_64.tar.gz"
-    out.parent.mkdir(exist_ok=True)
-    with TemporaryDirectory(dir=out.parent) as tmp:
-        stage = Path(tmp) / out.name
-        with tarfile.open(stage, "w:gz") as bundle:
-            for name in files:
-                bundle.add(ROOT / name, arcname=f"JoltCAD/{name}", filter=package_info)
+    flags = [f"--remap-path-prefix={Path.home()}=/build", f"--remap-path-prefix={ROOT}=/build/JoltCAD"]
+    subprocess.run(["cargo", "build", "--locked", "--release", "--target", PLATFORM,
+                    "--target-dir", target], cwd=source,
+                   env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}, check=True)
+    binary = target / PLATFORM / "release/joltcad"
+    print(f"Required glibc symbol version: {glibc_requirement(binary)}", file=sys.stderr)
+    return version, binary
+
+
+def archive(source, files, out, binary=None):
+    stage = source.parent / out.name
+    with stage.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as compressed, \
+            tarfile.open(fileobj=compressed, mode="w|") as bundle:
+        for name in files:
+            bundle.add(source / name, arcname=f"JoltCAD/{name}", filter=package_info)
+        if binary:
             bundle.add(binary, arcname="JoltCAD/target/release/joltcad", filter=package_info)
-            bundle.add(ROOT / "examples/racer.forge", arcname="JoltCAD/studio.forge",
+            bundle.add(source / "examples/racer.forge", arcname="JoltCAD/studio.forge",
                        filter=package_info)
-        stage.replace(out)
+    checksum = stage.with_name(stage.name + ".sha256")
+    with stage.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    checksum.write_text(f"{digest}  {out.name}\n")
+    stage.replace(out)
+    checksum.replace(out.with_name(checksum.name))
+
+
+def main():
+    if f"host: {PLATFORM}" not in command("rustc", "-vV"):
+        raise SystemExit(f"Build the release archive on {PLATFORM}")
+    dest = ROOT / "dist"
+    dest.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=dest) as tmp:
+        source = Path(tmp) / "source"
+        files = snapshot(source)
+        version, binary = build(source)
+        out = dest / f"JoltCAD-{version}-linux-x86_64.tar.gz"
+        archive(source, files, dest / f"JoltCAD-{version}-source.tar.gz")
+        archive(source, files, out, binary)
     print(out)
 
 
