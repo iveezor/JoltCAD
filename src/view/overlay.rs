@@ -1,4 +1,5 @@
 //! Small non-authoring controls composited only on the live desktop window.
+mod energy;
 mod paint;
 mod system;
 
@@ -141,8 +142,9 @@ impl Layout {
 
 pub(super) struct Overlay {
     pub path: PathBuf,
+    connection: energy::Connection,
     layout: Layout,
-    pub dirty: bool,
+    dirty: bool,
     pub capture: bool,
     pub close: bool,
     down: bool,
@@ -160,6 +162,7 @@ impl Overlay {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.into());
         let layout = Layout::new(1120, 800, &path);
         Self {
+            connection: energy::Connection::new(&path),
             path,
             layout,
             dirty: true,
@@ -177,6 +180,7 @@ impl Overlay {
         }
     }
     pub fn opened(&mut self, path: PathBuf) {
+        self.connection = energy::Connection::new(&path);
         self.path = path;
         self.layout = Layout::new(self.size.0, self.size.1, &self.path);
         self.panel = Panel::None;
@@ -202,7 +206,12 @@ impl Overlay {
             let _ = tx.send(crate::update::check(false));
         });
     }
+    pub fn animating(&self) -> bool {
+        !self.hidden && self.connection.animating()
+    }
     fn tick(&mut self) {
+        self.dirty |= self.connection.tick(Instant::now());
+
         if self
             .notification
             .as_ref()
@@ -306,15 +315,52 @@ impl Overlay {
             None
         })
     }
-    pub fn paint(&mut self, pixels: &mut [u32], w: usize, h: usize) {
-        self.dirty = false;
-        let l = &self.layout;
-        let mut p = Paint {
+    fn painter<'a>(&self, pixels: &'a mut [u32], w: usize, h: usize) -> Paint<'a> {
+        Paint {
             pixels,
             w,
             h,
-            scale: l.scale * w as f32 / self.size.0.max(1) as f32,
-        };
+            opacity: 1.,
+            scale: self.layout.scale * w as f32 / self.size.0.max(1) as f32,
+        }
+    }
+    fn pill(&self, p: &mut Paint<'_>) {
+        self.connection.paint(
+            p,
+            self.layout.pill,
+            self.hover == Hit::Connect || self.panel == Panel::Connect,
+        );
+    }
+    pub fn compose(
+        &mut self,
+        pixels: &mut Vec<u32>,
+        base: &[u32],
+        w: usize,
+        h: usize,
+        content_changed: bool,
+    ) {
+        if !content_changed && !self.dirty {
+            if !self.animating() {
+                return;
+            }
+            if self.panel == Panel::None && self.notification.is_none() {
+                // For a stationary model only the pill and its halo change.
+                let mut p = self.painter(pixels, w, h);
+                let (xs, ys) = p.bounds(self.layout.pill, 22.);
+                for y in ys {
+                    let start = y as usize * w;
+                    let range = start + xs.start as usize..start + xs.end as usize;
+                    p.pixels[range.clone()].copy_from_slice(&base[range]);
+                }
+                self.pill(&mut p);
+                return;
+            }
+        }
+        pixels.clear();
+        pixels.extend_from_slice(base);
+        self.dirty = false;
+        let l = &self.layout;
+        let mut p = self.painter(pixels, w, h);
         let top = if self.panel == Panel::Connect {
             l.card.1
         } else {
@@ -340,14 +386,7 @@ impl Overlay {
         p.icon("down", bar.0 + 97., bar.1 + 24., DIM);
         p.rect(Rect(bar.0 + 124., bar.1 + 14., 1., 20.), 0., 0x40414c);
         p.text(&l.title, bar.0 + 138., bar.1 + 24., 17., DIM);
-        let pill = l.pill;
-        p.panel(pill, 15.);
-        if self.hover == Hit::Connect || self.panel == Panel::Connect {
-            p.rect(pill.inset(1.), 14., HOVER)
-        }
-        p.icon("link", pill.0 + 26., pill.1 + 24., LIME);
-        p.text("Connect your AI", pill.0 + 46., pill.1 + 24., 18., WHITE);
-        p.icon("arrow", pill.0 + 182., pill.1 + 24., DIM);
+        self.pill(&mut p);
         if self.panel == Panel::File {
             p.panel(l.menu, 12.);
             for (n, (hit, icon, label)) in ROWS.iter().enumerate() {
@@ -384,11 +423,26 @@ impl Overlay {
             let c = l.card;
             p.panel(c, 15.);
             let x = c.0 + 20.;
-            p.text("Connect your AI", x, c.1 + 26., 21., WHITE);
+            let connected = self.connection.connected();
+            p.text(
+                if connected {
+                    "Connected"
+                } else {
+                    "Connect your AI"
+                },
+                x,
+                c.1 + 26.,
+                21.,
+                WHITE,
+            );
             p.icon("close", c.0 + 354., c.1 + 26., DIM);
             p.text(&shorten(&l.title, 330.), x, c.1 + 51., 17., LIME);
             p.text(
-                "Add this file to your client’s MCP settings.",
+                if connected {
+                    "Your AI is connected to this file."
+                } else {
+                    "Add this file to your client’s MCP settings."
+                },
                 x,
                 c.1 + 81.,
                 17.,

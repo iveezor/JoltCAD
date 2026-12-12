@@ -119,7 +119,7 @@ fn run() -> Result<(), String> {
         [] | ["view"] | ["view", _] => watch(path),
         ["proof", _, image] => proof::run(path, Path::new(image), false),
         ["proof", _, image, "--check"] => proof::run(path, Path::new(image), true),
-        ["mcp"] | ["mcp", _] => mcp::serve(Session::open(path)?),
+        ["mcp"] | ["mcp", _] => mcp::serve(Session::open(path)?, path),
         ["run", _, options @ .., code] => {
             let (revision, replace) = match options {
                 [] => (None, false),

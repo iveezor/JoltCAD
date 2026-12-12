@@ -8,6 +8,14 @@ Open the project from **File**, then select **Connect your AI**. For Codex, use 
 
 Opening a file in the viewer changes the document on screen only. To edit that document, reconnect the agent with its new path. The clipboard buttons never write client settings or send a prompt.
 
+## Check connection status
+
+**Connected** means at least one local JoltCAD MCP server has a live client session for the visible file. It can stay connected between prompts. The border moves while connected and brightens during tool calls and after edits. Click the pill to reopen setup. Opening the app or copying settings alone leaves the button at **Connect your AI**.
+
+If the indicator stays off, restart the viewer and the MCP server with JoltCAD 0.8.1 or later. Check that both use the same project path and user cache. One-off CLI edits can refresh the model without creating an MCP session. A sandbox with an isolated or unwritable cache can prevent detection.
+
+JoltCAD uses local locks on empty files named by a hash of the document path. It stores no client names, prompts or scene contents in these files. Stale files cannot keep the indicator on after a process exits.
+
 ## Connect one client
 
 [Extract a desktop download](BUILDING.md) and open the viewer once. In your AI client, add a local MCP server named `joltcad` using stdio. Point the command at your extracted `joltcad` launcher on Linux or Mac and `joltcad-cli.exe` on Windows. Pass `mcp` as one argument. Do not use the graphical Windows executable as a server.

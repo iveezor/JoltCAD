@@ -74,9 +74,9 @@ class Launcher(unittest.TestCase):
         # A change confined to a nested module must also invalidate the binary.
         os.utime(self.stub, (2_000_000_000, 2_000_000_000))
         self.assertEqual(run().stderr, "")
-        for module in ("scene/sockets.rs", "rig/reduce.rs"):
+        for module in ("scene/sockets.rs", "rig/reduce.rs", "view/overlay/energy.rs"):
             source = self.base / "src" / module
-            source.parent.mkdir()
+            source.parent.mkdir(parents=True)
             source.touch()
             os.utime(source, (2_000_000_010, 2_000_000_010))
             self.assertEqual(run().stderr.strip(), str(self.base))

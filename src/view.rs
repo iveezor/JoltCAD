@@ -1250,12 +1250,21 @@ fn open_window(
             || window.get_mouse_down(MouseButton::Left)
             || window.get_mouse_down(MouseButton::Right)
             || window.get_mouse_down(MouseButton::Middle);
-        window.set_target_fps(if interacting { 60 } else { 16 });
+        window.set_target_fps(if interacting {
+            60
+        } else if ui.as_ref().is_some_and(overlay::Overlay::animating) {
+            30
+        } else {
+            16
+        });
         let image = if let Some(u) = ui.as_mut() {
-            if content_changed || u.dirty {
-                composed.clone_from(&presented.0);
-                u.paint(&mut composed, presented.1, presented.2)
-            }
+            u.compose(
+                &mut composed,
+                &presented.0,
+                presented.1,
+                presented.2,
+                content_changed,
+            );
             &composed
         } else {
             &presented.0

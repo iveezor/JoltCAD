@@ -1,5 +1,8 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
-use joltcad::session::{Request, Session};
+use joltcad::{
+    presence::{Channel, Client},
+    session::{Request, Session},
+};
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 
@@ -68,7 +71,19 @@ fn call(session: &mut Session, args: &Value) -> Result<Value, String> {
 fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
-fn handle(s: &mut Session, r: &Value) -> Option<Value> {
+struct Peer {
+    channel: Channel,
+    initialized: bool,
+    client: Option<Client>,
+}
+impl Peer {
+    fn connect(&mut self) {
+        if self.client.is_none() {
+            self.client = self.channel.connect();
+        }
+    }
+}
+fn handle(s: &mut Session, peer: &mut Peer, r: &Value) -> Option<Value> {
     let id = &r["id"];
     if r["jsonrpc"] != "2.0"
         || !r["method"].is_string()
@@ -76,10 +91,14 @@ fn handle(s: &mut Session, r: &Value) -> Option<Value> {
     {
         return Some(error(&Value::Null, -32600, "Invalid Request"));
     }
+    if peer.initialized && r.get("id").is_none() && r["method"] == "notifications/initialized" {
+        peer.connect();
+    }
     r.get("id")?;
     let p = &r["params"];
     let result = match r["method"].as_str()? {
         "initialize" => {
+            peer.initialized = true;
             let v = p["protocolVersion"]
                 .as_str()
                 .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
@@ -87,17 +106,40 @@ fn handle(s: &mut Session, r: &Value) -> Option<Value> {
             json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"joltcad","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
-        "tools/list" => json!({"tools":[tool()]}),
-        "tools/call" if p["name"] == "joltcad" => match call(s, &p["arguments"]) {
-            Ok(v) => v,
-            Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
-        },
+        "tools/list" => {
+            if peer.initialized {
+                peer.connect();
+            }
+            json!({"tools":[tool()]})
+        }
+        "tools/call" if p["name"] == "joltcad" => {
+            let before = s.revision().to_owned();
+            let _busy = peer.client.as_ref().and_then(Client::working);
+            match call(s, &p["arguments"]) {
+                Ok(v) => {
+                    // Some small stdio clients start directly with a tool call.
+                    peer.connect();
+                    if s.revision() != before
+                        && let Some(client) = &peer.client
+                    {
+                        client.edited();
+                    }
+                    v
+                }
+                Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
+            }
+        }
         "tools/call" => return Some(error(id, -32602, "Unknown tool")),
         _ => return Some(error(id, -32601, "Method not found")),
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
-pub fn serve(mut session: Session) -> Result<(), String> {
+pub fn serve(mut session: Session, path: &std::path::Path) -> Result<(), String> {
+    let mut peer = Peer {
+        channel: Channel::new(path),
+        initialized: false,
+        client: None,
+    };
     let mut input = std::io::stdin().lock();
     let mut out = std::io::stdout().lock();
     loop {
@@ -115,7 +157,7 @@ pub fn serve(mut session: Session) -> Result<(), String> {
             Some(error(&Value::Null, -32600, "RPC frame exceeds 1 MiB"))
         } else {
             match serde_json::from_slice(&bytes) {
-                Ok(r) => handle(&mut session, &r),
+                Ok(r) => handle(&mut session, &mut peer, &r),
                 Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
             }
         };

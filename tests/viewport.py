@@ -1,5 +1,6 @@
 """Launch an isolated X server for the interactive viewport smoke test."""
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import tempfile
@@ -27,10 +28,84 @@ def wait_for(condition, message):
     raise AssertionError(message)
 
 
+@contextmanager
+def mcp(scene, env):
+    with subprocess.Popen([BIN, "mcp", scene], env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as server:
+        def send(method, request_id=None, **params):
+            msg = dict(jsonrpc="2.0", method=method, params=params)
+            if request_id is not None:
+                msg["id"] = request_id
+            server.stdin.write((json.dumps(msg) + "\n").encode())
+            server.stdin.flush()
+            if request_id is not None:
+                reply = json.loads(server.stdout.readline())
+                assert reply["id"] == request_id and "error" not in reply
+                return reply["result"]
+        try:
+            send("initialize", 1, protocolVersion="2025-11-25")
+            yield server, send
+        finally:
+            if server.poll() is None:
+                server.stdin.close()
+                assert server.wait(timeout=5) == 0
+
+
+def check_connection(scene, env, capture, click, press, window):
+    # The camera and scene are stationary. Only this region should animate.
+    idle = capture()
+    def pill(image):
+        px = image[-(1120 * 800 * 4):]
+        return b"".join(px[(y*1120+453)*4:(y*1120+667)*4] for y in range(721,776))
+
+    with mcp(scene.with_name("Other.forge"), env) as (_, other), mcp(scene, env) as (server, send):
+        other("notifications/initialized")
+        send("ping", 2)
+        time.sleep(.35)
+        assert capture() == idle, "unrelated or uninitialized client lit the pill"
+        send("notifications/initialized")
+        wait_for(lambda: pill(capture()) != pill(idle), "no connection feedback")
+        time.sleep(.55)
+        connected = capture()
+        assert connected[:-100*1120*4] == idle[:-100*1120*4]
+        wait_for(lambda: pill(capture()) != pill(connected), "idle glow froze")
+        with mcp(scene, env) as (_, second):
+            second("notifications/initialized")
+            server.kill()
+            server.wait(timeout=5)
+            time.sleep(.65)
+            assert pill(capture()) != pill(idle), "closing one client disconnected the other"
+            old = scene.read_bytes()
+            reply = second("tools/call", 3, name="joltcad", arguments={"code":"trial move car 1 0 0;require"})
+            assert not reply.get("isError") and scene.read_bytes() == old
+            click(556, 749)
+            assert capture()[:-100*1120*4] != idle[:-100*1120*4], "connected setup is inaccessible"
+            press("Escape")
+            command("xdotool", "mousemove", "--window", window, "610", "470")
+            press("Tab")
+            time.sleep(.35)
+            hidden = capture()
+            time.sleep(.30)
+            assert capture() == hidden, "hidden controls still animate"
+            press("Tab")
+            wait_for(lambda: pill(capture()) != pill(hidden), "Tab did not restore pill")
+        wait_for(lambda: capture() == idle, "last disconnect left stale glow")
+    with mcp(scene, env) as (server, send):
+        send("notifications/initialized")
+        wait_for(lambda: capture() != idle, "reconnection was missed")
+        time.sleep(.45)
+        server.kill()
+        server.wait(timeout=5)
+        wait_for(lambda: capture() == idle, "killed MCP server left the scene connected")
+    print("Connection handshake, animated outline, setup, multiple clients, Tab and crash recovery passed")
+
+
 def check(scene):
     command(BIN, "run", scene, "mat body E74717;box car 3 1 1 .08 :body;require")
+    env = {**os.environ, "HOME": str(scene.parent), "XDG_CACHE_HOME": str(scene.parent / "cache"),
+           "JOLTCAD_NO_UPDATE": "1"}
     with tempfile.TemporaryFile() as log, subprocess.Popen(
-        [BIN, "view", scene], stderr=log, env={**os.environ, "HOME": str(scene.parent)}
+        [BIN, "view", scene], stderr=log, env=env
     ) as viewer:
         try:
             window = command("xdotool", "search", "--sync", "--onlyvisible",
@@ -120,6 +195,7 @@ def check(scene):
             command("xdotool", "mousemove", "--window", window, "610", "470")
             press("Escape")
             wait_for(lambda: capture() == before, "AI setup did not dismiss")
+            check_connection(scene, env, capture, click, press, window)
             click(91, 48)
             wait_for(lambda: changed(before), "File menu did not open")
             previous = scene.read_bytes()

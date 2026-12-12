@@ -1,6 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.8.0
+## Current build · 0.8.1
+
+The desktop tracks MCP connections per document. A small animated outline shows connection and tool activity without rerendering a stationary model.
+
+## Historical build · 0.8.0
 
 The first local editing pass supports named planar loops, guarded offsets, matched concave lofts and unsaved trials. Linked meshes and typed positional sockets handle repeated parts. Skin corrections and clip reduction have explicit inspection commands. See [API.md](API.md) for the implemented scope.
 

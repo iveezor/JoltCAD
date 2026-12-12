@@ -20,9 +20,11 @@ pub struct Paint<'a> {
     pub w: usize,
     pub h: usize,
     pub scale: f32,
+    pub opacity: f32,
 }
 impl Paint<'_> {
-    fn blend(&mut self, x: i32, y: i32, col: u32, a: f32) {
+    pub(super) fn blend(&mut self, x: i32, y: i32, col: u32, a: f32) {
+        let a = a * self.opacity;
         if x < 0 || y < 0 || x as usize >= self.w || y as usize >= self.h || a <= 0. {
             return;
         }
@@ -35,12 +37,19 @@ impl Paint<'_> {
         let mix = |mask| (((*v & mask) * (256 - alpha) + (col & mask) * alpha) >> 8) & mask;
         *v = mix(0xff00ff) | mix(0xff00);
     }
-    fn shape(&mut self, r: Rect, pad: f32, color: u32, opacity: impl Fn(Vec2) -> f32) {
+    pub(super) fn bounds(&self, r: Rect, pad: f32) -> (std::ops::Range<i32>, std::ops::Range<i32>) {
+        let range = |v: f32, size: f32, limit: usize| {
+            let start = ((v - pad) * self.scale).floor() as i32;
+            let end = ((v + size + pad) * self.scale).ceil() as i32;
+            start.clamp(0, limit as i32)..end.clamp(0, limit as i32)
+        };
+        (range(r.0, r.2, self.w), range(r.1, r.3, self.h))
+    }
+    pub(super) fn shape(&mut self, r: Rect, pad: f32, color: u32, opacity: impl Fn(Vec2) -> f32) {
         let s = self.scale;
-        let x0 = ((r.0 - pad) * s).floor() as i32;
-        let y0 = ((r.1 - pad) * s).floor() as i32;
-        for y in y0.max(0)..(((r.1 + r.3 + pad) * s).ceil() as i32).min(self.h as i32) {
-            for x in x0.max(0)..(((r.0 + r.2 + pad) * s).ceil() as i32).min(self.w as i32) {
+        let (xs, ys) = self.bounds(r, pad);
+        for y in ys {
+            for x in xs.clone() {
                 self.blend(x, y, color, opacity((vec2(x as f32, y as f32) + 0.5) / s));
             }
         }
@@ -200,6 +209,31 @@ impl Paint<'_> {
                 line(&[(4., 6.), (1., 10.), (4., 14.), (8., 16.), (12., 16.)]);
                 line(&[(8., 4.), (12., 4.), (16., 6.), (19., 10.), (16., 14.)]);
                 line(&[(7., 8.), (7., 11.), (9., 13.), (12., 13.)])
+            }
+            "connected" => {
+                line(&[
+                    (8., 6.5),
+                    (11.3, 3.2),
+                    (13., 2.1),
+                    (15., 2.),
+                    (16.8, 2.9),
+                    (17.9, 4.7),
+                    (17.9, 6.5),
+                    (17., 8.2),
+                    (13.5, 11.7),
+                ]);
+                line(&[
+                    (12., 13.5),
+                    (8.7, 16.8),
+                    (7., 17.9),
+                    (5., 18.),
+                    (3.2, 17.1),
+                    (2.1, 15.3),
+                    (2.1, 13.5),
+                    (3., 11.8),
+                    (6.5, 8.3),
+                ]);
+                line(&[(6.6, 13.4), (13.4, 6.6)])
             }
             "link" => {
                 line(&[
