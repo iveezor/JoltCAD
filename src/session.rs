@@ -117,6 +117,13 @@ impl Session {
         &self.revision
     }
     pub fn apply(&mut self, req: Request<'_>) -> Res<Response> {
+        self.apply_at(req, 0.)
+    }
+    /// Sample the optional PNG at a nonnegative time without changing playback.
+    pub fn apply_at(&mut self, req: Request<'_>, seconds: f32) -> Res<Response> {
+        if !seconds.is_finite() || seconds < 0. {
+            return Err("preview time must be finite and nonnegative".into());
+        }
         if req.code.len() > 65536 {
             return Err("code exceeds 64 KiB".into());
         }
@@ -257,7 +264,7 @@ impl Session {
         let scene = update.as_ref().map(|a| &a.0).unwrap_or(&self.scene);
         let png = req
             .preview
-            .map(|(w, h, az, el)| view::render(&scene.display(0.)?, w, h, az, el))
+            .map(|(w, h, az, el)| view::render_scene(scene, seconds, w, h, az, el))
             .transpose()?;
         if let Some((scene, new)) = update {
             if read(&self.path)? != self.source {

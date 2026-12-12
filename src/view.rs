@@ -1,8 +1,16 @@
 //! Orthographic software studio. PNG and window share the same camera and shader.
 //! No display or GPU is touched by render().
-use crate::{Draw, Texture};
+mod fx;
+mod lighting;
+
+use crate::{
+    Draw, Scene, Texture,
+    effects::{Effects, Mode},
+};
+use fx::Backdrop;
 use glam::{Mat3, Vec2, Vec3, vec2, vec3};
-use minifb::{Key, MouseButton, MouseMode, Window, WindowOptions};
+use lighting::Lights;
+use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
 use rayon::prelude::*;
 use std::time::{Duration, Instant};
 
@@ -37,7 +45,7 @@ struct Frame {
     floor: f32,
 }
 impl Frame {
-    fn fit(items: &[Draw], w: usize, h: usize, camera: Camera) -> Self {
+    fn fit(items: &[Draw], w: usize, h: usize, camera: Camera, effects: Option<&Effects>) -> Self {
         // Avoid tiny shears in orthographic front, side and top views.
         fn sin_cos(deg: f32) -> (f32, f32) {
             let d = deg.rem_euclid(360.);
@@ -67,23 +75,44 @@ impl Frame {
                 hi = hi.max(q);
             }
         }
-        if !floor.is_finite() {
-            lo = Vec3::NEG_ONE;
-            hi = Vec3::ONE;
+        // Fit preview-only effects without reducing the resolution of the
+        // shadow map, which is always sized for the opaque geometry.
+        let empty = !floor.is_finite();
+        let (geom_lo, geom_hi) = (lo, hi);
+        if let Some(effects) = effects {
+            fx::bounds(effects, right, up, eye, &mut lo, &mut hi);
+        }
+        if empty {
             floor = -1.;
+            if !lo.is_finite() {
+                lo = Vec3::NEG_ONE;
+                hi = Vec3::ONE;
+            }
         }
         let size = (hi - lo).max(Vec3::splat(1e-7));
-        let c = (lo + hi) * 0.5;
+        let midpoint = (lo + hi) * 0.5;
+        let c = if empty {
+            midpoint
+        } else {
+            (geom_lo + geom_hi) * 0.5
+        };
+        let extent = if empty {
+            size.length()
+        } else {
+            (geom_hi - geom_lo).max(Vec3::splat(1e-7)).length()
+        };
         let viewport = vec2(w as f32, h as f32);
+        let scale = camera.zoom * 0.81 * (viewport / size.truncate()).min_element();
+        let offset = vec2(c.x - midpoint.x, midpoint.y - c.y) * scale;
         Self {
             center: right * c.x + up * c.y + eye * c.z,
             eye,
             right,
             up,
             floor,
-            origin: viewport * (camera.pan + 0.5) - 0.5,
-            scale: camera.zoom * 0.81 * (viewport / size.truncate()).min_element(),
-            extent: size.length(),
+            origin: viewport * (camera.pan + 0.5) - 0.5 + offset,
+            scale,
+            extent,
         }
     }
 }
@@ -452,12 +481,14 @@ impl Lighting {
 
 fn frame(
     items: &[Draw],
-    width: usize,
-    height: usize,
+    (width, height): (usize, usize),
     camera: Camera,
     fast: bool,
     reference: &[Draw],
-) -> Vec<u32> {
+    scene: Option<&Scene>,
+    mode: Mode,
+) -> Backdrop {
+    let visible = scene.filter(|_| mode != Mode::Solid);
     let ss = if !fast && width * height <= MAX_AREA / 4 {
         2
     } else {
@@ -473,10 +504,17 @@ fn frame(
         w,
         h,
         camera,
+        visible.map(|s| &s.effects),
     );
+    let lights = Lights::new(&f, mode, scene.map(|s| &s.effects));
     let ground = Shade::new(items, &f);
     let lighting = Lighting::new(&f);
-    let shadows = KeyShadow::new(items, &f, lighting.key, fast);
+    let key = if mode == Mode::Studio {
+        lights.key
+    } else {
+        lighting.key
+    };
+    let shadows = KeyShadow::new(items, &f, key, fast);
     let mut hits = vec![EMPTY; w * h];
     raster(
         items,
@@ -521,9 +559,15 @@ fn frame(
         if !hit.z.is_finite() {
             let uv = vec2(x as f32 / w as f32, y as f32 / h as f32);
             let glow = (1. - (uv - vec2(0.36, 0.52)).length_squared() * 1.42).max(0.);
-            let back = vec3(0.015, 0.019, 0.029)
-                + vec3(0.086, 0.094, 0.12) * glow
-                + Vec3::splat(0.018 * uv.y);
+            let back = match mode {
+                Mode::Studio => lights.background(uv, f.eye.z),
+                Mode::Solid => Vec3::splat(0.052 + glow * 0.058),
+                Mode::Classic => {
+                    vec3(0.015, 0.019, 0.029)
+                        + vec3(0.086, 0.094, 0.12) * glow
+                        + Vec3::splat(0.018 * uv.y)
+                }
+            };
             if f.eye.z < 0.001 {
                 return back;
             }
@@ -550,7 +594,9 @@ fn frame(
             n = -n;
         }
         let mut base = Vec3::from(mat.color);
-        if let Some(tex) = &mat.texture {
+        if mode != Mode::Solid
+            && let Some(tex) = &mat.texture
+        {
             let uv = |j: usize| Vec2::from(mesh.uvs[j]);
             base *= texture(tex, uv(a) * wa + uv(b) * wb + uv(c) * wc);
         }
@@ -560,7 +606,19 @@ fn frame(
         let delta = vec2(x as f32, y as f32) - f.origin;
         let relative = (f.right * delta.x - f.up * delta.y + f.eye * hit.z) / f.scale;
         let visibility = shadows.visibility(relative, n, phase);
-        let color = lighting.shade(f.eye, n, base, mat.metallic, mat.roughness, visibility) * ao;
+        let shaded = match mode {
+            Mode::Studio => lights.studio(f.eye, n, base, mat.metallic, mat.roughness, visibility),
+            Mode::Classic => {
+                lighting.shade(f.eye, n, base, mat.metallic, mat.roughness, visibility)
+            }
+            Mode::Solid => Vec3::splat(
+                0.51 * (0.34
+                    + 0.13 * n.z
+                    + 0.72 * n.dot(key).max(0.) * visibility
+                    + 0.10 * (1. - n.dot(f.eye)).powi(3)),
+            ),
+        };
+        let color = (shaded + base * lights.local(relative, n)) * ao;
         // Shoulder on bright reflections only. Keep diffuse midtones stable.
         color.min(Vec3::splat(0.65))
             + (color - 0.65).max(Vec3::ZERO) / (1. + (color - 0.65).max(Vec3::ZERO) / 0.35)
@@ -589,7 +647,34 @@ fn frame(
                 *pixel = (encode(rgb.x) << 16) | (encode(rgb.y) << 8) | encode(rgb.z);
             }
         });
-    pixels
+    Backdrop::new(visible, items, f, pixels, hits, (width, height), ss)
+}
+
+/// Snapshot of the live viewport, including timed layers. Time is in seconds.
+pub fn render_scene(
+    scene: &Scene,
+    time: f32,
+    width: u32,
+    height: u32,
+    az: f32,
+    el: f32,
+) -> Result<Vec<u8>, String> {
+    if !time.is_finite() || time < 0. {
+        return Err("preview time must be finite and nonnegative".into());
+    }
+    let items = scene.display(time)?;
+    render_pose(scene, &items, time, (width, height), (az, el), &[])
+}
+
+pub(crate) fn render_pose(
+    scene: &Scene,
+    items: &[Draw],
+    time: f32,
+    size: (u32, u32),
+    angles: (f32, f32),
+    reference: &[Draw],
+) -> Result<Vec<u8>, String> {
+    preview(items, size, angles, reference, Some(scene), time)
 }
 
 pub fn render(
@@ -642,6 +727,24 @@ pub(crate) fn render_with_bounds(
     elevation: f32,
     reference: &[Draw],
 ) -> Result<Vec<u8>, String> {
+    preview(
+        items,
+        (width, height),
+        (azimuth, elevation),
+        reference,
+        None,
+        0.,
+    )
+}
+
+fn preview(
+    items: &[Draw],
+    (width, height): (u32, u32),
+    (azimuth, elevation): (f32, f32),
+    reference: &[Draw],
+    scene: Option<&Scene>,
+    time: f32,
+) -> Result<Vec<u8>, String> {
     if !(1..=4096).contains(&width)
         || !(1..=4096).contains(&height)
         || width * height > MAX_AREA as u32
@@ -651,10 +754,9 @@ pub(crate) fn render_with_bounds(
     if !azimuth.is_finite() || !elevation.is_finite() || !(-90.0..=90.0).contains(&elevation) {
         return Err("finite azimuth and elevation -90..90 required".into());
     }
-    let pixels = frame(
+    let backdrop = frame(
         items,
-        width as usize,
-        height as usize,
+        (width as usize, height as usize),
         Camera {
             azimuth,
             elevation,
@@ -662,7 +764,10 @@ pub(crate) fn render_with_bounds(
         },
         false,
         reference,
+        scene,
+        scene.map(|s| s.effects.mode).unwrap_or_default(),
     );
+    let pixels = backdrop.flatten(time);
     let mut bytes = Vec::with_capacity(pixels.len() * 3);
     for p in pixels {
         bytes.extend_from_slice(&p.to_be_bytes()[1..]);
@@ -724,16 +829,37 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
     let mut redraw = true;
     let mut draft = false;
     let mut presented = (vec![0u32], 1usize, 1usize);
+    let mut cache: Option<Backdrop> = None;
+    let mut override_mode: Option<Mode> = None;
     while window.is_open() && !window.is_key_down(Key::Escape) {
         if poll.elapsed() >= Duration::from_millis(150) {
             poll = Instant::now();
             if let Some(scene) = load() {
+                if active.as_ref().map(|s| s.effects.mode)
+                    != scene.1.as_ref().map(|s| s.effects.mode)
+                {
+                    override_mode = None;
+                }
                 (items, active, reference) = scene;
                 start = Instant::now();
                 playing = active.as_ref().is_some_and(|s| s.playing(0.));
                 redraw = true;
             }
         }
+        for (key, mode) in [
+            (Key::Key1, Some(Mode::Solid)),
+            (Key::Key2, Some(Mode::Studio)),
+            (Key::Key3, Some(Mode::Classic)),
+            (Key::Key0, None),
+        ] {
+            if window.is_key_pressed(key, KeyRepeat::No) {
+                override_mode = mode;
+                redraw = true;
+            }
+        }
+        let mode = override_mode
+            .unwrap_or_else(|| active.as_ref().map(|s| s.effects.mode).unwrap_or_default());
+        let animated = mode != Mode::Solid && active.as_ref().is_some_and(|s| s.effects.animated());
         let (w, h) = window.get_size();
         let (w, h) = (w.max(1), h.max(1));
         let mut moving = (w, h) != last_size && last_size != (0, 0);
@@ -776,7 +902,7 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
             let t = start.elapsed().as_secs_f32();
             items = scene.display(t)?;
             playing = scene.playing(t);
-            moving = playing;
+            moving |= playing;
             redraw = true;
         }
         if moving {
@@ -793,11 +919,33 @@ fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), Stri
             let scale = (budget / (w as f32 * h as f32)).sqrt().min(1.);
             let x = ((w as f32 * scale) as usize).max(1);
             let y = ((h as f32 * scale) as usize).max(1);
-            presented = (frame(&items, x, y, camera, draft, &reference), x, y);
+            cache = None;
+            let base = frame(
+                &items,
+                (x, y),
+                camera,
+                draft,
+                &reference,
+                active.as_ref(),
+                mode,
+            );
+            if animated {
+                cache = Some(base);
+                presented.1 = x;
+                presented.2 = y;
+            } else {
+                presented = (base.flatten(0.), x, y);
+            }
             redraw = false;
         }
+        // With a stationary camera, animated layers reuse the shaded image
+        // and depth. Rebuild only on camera, mesh, lighting or scene changes.
+        if let Some(backdrop) = &cache {
+            backdrop.compose(start.elapsed().as_secs_f32(), &mut presented.0);
+        }
         // Keep the cached frame available for expose events without rasterizing it again.
-        let interacting = draft
+        let interacting = animated
+            || draft
             || window.get_mouse_down(MouseButton::Left)
             || window.get_mouse_down(MouseButton::Right)
             || window.get_mouse_down(MouseButton::Middle);
@@ -817,6 +965,39 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn cached_effect_playback_matches_direct_seek_without_ghosting() {
+        let scene = Scene::default()
+            .batch(
+                "lighting studio;box base 2 2 .3;particles flame fire 0 0 .2 80 1 1 .4",
+                std::path::Path::new("."),
+            )
+            .unwrap()
+            .0
+            .unwrap();
+        let items = scene.items();
+        let setup = || {
+            frame(
+                &items,
+                (160, 128),
+                Camera::default(),
+                false,
+                &[],
+                Some(&scene),
+                Mode::Studio,
+            )
+        };
+        let cached = setup();
+        let mut pixels = Vec::new();
+        cached.compose(3., &mut pixels);
+        let a = pixels.clone();
+        cached.compose(0.4, &mut pixels);
+        assert!(a != pixels);
+        assert!(pixels == setup().flatten(0.4));
+        cached.compose(3., &mut pixels);
+        assert!(a == pixels);
+    }
+
+    #[test]
     fn camera_axes() {
         let view = |azimuth, elevation| {
             Frame::fit(
@@ -828,6 +1009,7 @@ mod tests {
                     elevation,
                     ..Camera::default()
                 },
+                None,
             )
         };
         let front = view(0., 0.);

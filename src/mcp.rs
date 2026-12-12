@@ -6,12 +6,12 @@ use std::io::{BufRead, Read, Write};
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":"Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize. Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev).",
+        "description":"Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev).",
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"type":"array","description":"Optional PNG [azimuth,elevation] degrees, e.g. [32,25]","items":{"type":"number"},"minItems":2,"maxItems":2}
+            "preview":{"type":"array","description":"PNG [azimuth,elevation] in degrees, optional third number for seconds","items":{"type":"number"},"minItems":2,"maxItems":3}
         }}
     })
 }
@@ -32,11 +32,15 @@ fn call(session: &mut Session, args: &Value) -> Result<Value, String> {
         .map(|v| v.as_bool().ok_or("expected replace boolean"))
         .transpose()?
         .unwrap_or(false);
+    let mut seconds = 0.;
     let preview = if let Some(p) = a.get("preview") {
         let p = p
             .as_array()
-            .filter(|p| p.len() == 2)
-            .ok_or("preview is [azimuth,elevation]")?;
+            .filter(|p| matches!(p.len(), 2 | 3))
+            .ok_or("preview is [azimuth,elevation] or [azimuth,elevation,seconds]")?;
+        if let Some(t) = p.get(2) {
+            seconds = t.as_f64().ok_or("expected seconds")? as f32;
+        }
         Some((
             640,
             512,
@@ -46,12 +50,15 @@ fn call(session: &mut Session, args: &Value) -> Result<Value, String> {
     } else {
         None
     };
-    let response = session.apply(Request {
-        code,
-        revision,
-        replace,
-        preview,
-    })?;
+    let response = session.apply_at(
+        Request {
+            code,
+            revision,
+            replace,
+            preview,
+        },
+        seconds,
+    )?;
     let mut blocks = vec![json!({"type":"text","text":response.text})];
     if let Some(png) = response.png {
         blocks.push(json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(png)}))

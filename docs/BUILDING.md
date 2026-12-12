@@ -10,7 +10,7 @@ Place the archive and its matching `.sha256` file together. From that folder, se
 
 ```sh
 set -e
-archive=JoltCAD-0.4.1-linux-x86_64.tar.gz
+archive=JoltCAD-0.5.0-linux-x86_64.tar.gz
 sha256sum --check "$archive.sha256"
 mkdir JoltCAD-install
 tar -xzf "$archive" -C JoltCAD-install
@@ -31,7 +31,11 @@ cargo build --locked --release
 ./joltcad run examples/character.forge 'studio_check;clips'
 ```
 
-The executable is `target/release/joltcad`. The `./joltcad` launcher builds it on demand when absent. In a Git checkout the launcher also rebuilds if a top-level Rust source file, Cargo manifest or lockfile is newer than the executable. Run the build command explicitly after changing compiler settings or editing an extracted bundle. If using a custom Cargo target directory, pass `--target-dir target` when building to use the launcher and test scripts.
+The executable is `target/release/joltcad`. The `./joltcad` launcher builds it on demand when absent. In a Git checkout the launcher also rebuilds if a Rust source file, Studio plugin script, Cargo manifest or lockfile is newer than the executable. Run the build command explicitly after changing compiler settings or editing an extracted bundle. If using a custom Cargo target directory, pass `--target-dir target` when building to use the launcher and test scripts.
+
+### Upgrade from 0.4
+
+Keep the [Studio plugin](plugin.md) and Rust binary on the same version. The binary archive includes JoltCAD.lua. The source build writes it into each Studio delivery. Keep PNGs alongside the .forge source and preserve the full export folder. The optional [direct agent helper](agent-import.md) uses Python and the official MCP client. The core Rust server, CLI and viewport have no Python dependency.
 
 ### Upgrade from 0.3
 
@@ -61,8 +65,9 @@ python3 scripts/assemble_api.py --check
 python3 tests/launcher.py
 python3 tests/packaging.py
 python3 -m venv .venv
-.venv/bin/pip install 'mcp>=1.20,<2'
+.venv/bin/pip install 'mcp>=1.20,<2' Pillow
 .venv/bin/python tests/mcp_smoke.py
+.venv/bin/python tests/studio_agent.py
 ```
 
 To exercise live reload on an isolated X11 display, install `xvfb`, `xauth`, `x11-apps` and `xdotool`. Run `python3 tests/viewport.py`.

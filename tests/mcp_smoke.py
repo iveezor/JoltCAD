@@ -1,5 +1,5 @@
 """Exercise the real stdio transport through the Python MCP SDK."""
-import asyncio, base64, tempfile
+import asyncio, base64, json, tempfile
 from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -51,6 +51,29 @@ async def main():
             await request("studio ../outside", True)
             await request("frames nod Frames 3 96 96")
             assert len(list((Path(tmp)/"Frames").glob("*.png"))) == 3
+            # Effects are local scene data. No image bytes travel in an edit.
+            rev=(await request("stats"))[0].text.split()[0][4:]
+            first=await request(
+                "box screen 4 .2 2;lighting studio 16 2;panel logo screen front skin.png 1 2 2 4;"
+                "hologram gem skin.png 1 -1 1 .8 .8;particles firebox fire -1 -1 0;"
+                "light glow -1 -1 .5 FF8030 3 2;require",
+                rev=rev, replace=True, preview=[15,18,0])
+            start=first[1].data
+            saved=path.read_bytes()
+            await request("delete screen",True,preview=[15,18,-1])
+            assert path.read_bytes()==saved
+            assert (await request("effects",preview=[15,18,.36]))[1].data != start
+            assert (await request("effects",preview=[15,18]))[1].data == start
+            await request("frames fx:1 Timed 4 160 100")
+            captures=sorted((Path(tmp)/"Timed").glob("*.png"))
+            assert len(captures)==4 and len({f.read_bytes() for f in captures})>1
+            await request("studio Showcase")
+            delivery=Path(tmp)/"Showcase"
+            doc=json.loads((delivery/"Effects.json").read_text())
+            assert len(doc["items"])==4 and len(doc["assets"])==1
+            assert (delivery/"Effect001.png").read_bytes()==(Path(tmp)/"skin.png").read_bytes()
+            assert "buildJoltPreview" in (delivery/"JoltCAD.lua").read_text()
+            assert (delivery/"ApplyEffects.luau").is_file()
             print("MCP",server.protocolVersion, "SDK smoke passed")
 if __name__=="__main__":
     asyncio.run(main())

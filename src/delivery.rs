@@ -67,6 +67,15 @@ fn bundle(dir: &Path, build: impl FnOnce(&mut Output) -> Res<String>) -> Res<Str
     }
     result
 }
+/// Single-file, offline Roblox Studio plugin. No source is read from a model.
+pub const STUDIO_PLUGIN: &str = concat!(
+    include_str!("../scripts/StudioEffects.luau"),
+    "\n",
+    include_str!("../scripts/StudioPreview.luau"),
+    "\n",
+    include_str!("../scripts/StudioPlugin.luau"),
+);
+
 pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
     let (limit, selector) = match opts {
         [] => (studio::LIMIT, None),
@@ -108,6 +117,24 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
             out.put(&format!("Texture{:03}.png", i + 1), &data)?;
         }
         out.put("manifest.json", &plan.manifest(&files)?)?;
+        let extras = crate::studio_bridge::files(scene, &plan)?;
+        let mut note = String::new();
+        if !extras.is_empty() {
+            let missing = scene
+                .effects
+                .images()
+                .into_iter()
+                .filter(|(name, _)| !scene.effects.assets.contains_key(*name))
+                .count();
+            note = format!(
+                ", Effects.json ({} FX, {missing} unmapped PNGs)",
+                scene.effects.items.len()
+            );
+        }
+        for (name, bytes) in extras {
+            out.put(&name, &bytes)?;
+        }
+        out.put("JoltCAD.lua", STUDIO_PLUGIN.as_bytes())?;
         out.put("Import.txt", include_bytes!("../docs/studio-import.txt"))?;
         if scene.rig.is_empty() {
             out.put(
@@ -115,7 +142,7 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
                 include_bytes!("../scripts/WeldStatic.luau"),
             )?
         }
-        Ok(format!("{} GLB, {}", files.len(), plan.summary()))
+        Ok(format!("{} GLB, {}{note}", files.len(), plan.summary()))
     })
 }
 pub fn uvkit(scene: &Scene, selector: &str, dir: &Path, opts: &[&str]) -> Res<String> {
@@ -148,7 +175,16 @@ pub fn frames(scene: &Scene, clip: &str, dir: &Path, opts: &[&str]) -> Res<Strin
     if !matches!(opts.len(), 0 | 1 | 3 | 5) {
         return Err("frames clip folder [fps [width height [az el]]]".into());
     }
-    let duration = scene.rig.duration(clip)?;
+    let fx = clip.strip_prefix("fx:");
+    let duration = if let Some(seconds) = fx {
+        seconds
+            .parse::<f32>()
+            .ok()
+            .filter(|n| n.is_finite() && *n > 0. && *n <= 600.)
+            .ok_or("expected fx:SECONDS in (0,600]")?
+    } else {
+        scene.rig.duration(clip)?
+    };
     let integer = |i: usize, default: u32| {
         opts.get(i)
             .map(|v| v.parse())
@@ -174,11 +210,23 @@ pub fn frames(scene: &Scene, clip: &str, dir: &Path, opts: &[&str]) -> Res<Strin
     if !(1..=60).contains(&fps) || count > 600 || w as u64 * h as u64 > 2_097_152 {
         return Err("frames needs 1..60 fps, <=600 frames, <=2,097,152 pixels per frame".into());
     }
-    let reference = view::motion_bounds(scene, clip)?;
+    let reference = if fx.is_some() {
+        match scene.playing_clip() {
+            Some(name) => view::motion_bounds(scene, name)?,
+            None => scene.display(0.)?,
+        }
+    } else {
+        view::motion_bounds(scene, clip)?
+    };
     bundle(dir, |out| {
         for i in 0..count {
-            let draws = scene.pose(clip, i as f32 / fps as f32)?;
-            let png = view::render_with_bounds(&draws, w, h, az, el, &reference)?;
+            let t = i as f32 / fps as f32;
+            let draws = if fx.is_some() {
+                scene.display(t)?
+            } else {
+                scene.pose(clip, t)?
+            };
+            let png = view::render_pose(scene, &draws, t, (w, h), (az, el), &reference)?;
             out.put(&format!("{i:04}.png"), &png)?;
         }
         Ok(format!("{count} frames at {fps} fps"))

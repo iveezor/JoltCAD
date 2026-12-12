@@ -1,4 +1,6 @@
-use crate::{Draw, Material, Mesh, Texture, atlas, geometry, optimize, rig, studio, surface};
+use crate::{
+    Draw, Material, Mesh, Texture, atlas, effects, geometry, optimize, rig, studio, surface,
+};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use std::{
     borrow::Cow,
@@ -33,7 +35,7 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/mcp/game/motion/atlas/optimize)
+help [command] (also preview/run/view/mcp/game/motion/atlas/optimize/effects)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4]
 uvflip id u|v|both [island index...]
@@ -46,27 +48,30 @@ source [offset]
 export name.glb [clip|@pack]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
-frames clip folder [fps=24 [width height [az el]]]
+frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
 undo (rev required)
 clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.";
 pub fn help(op: Option<&str>) -> Res<String> {
     match op {
-        Some("game")=>return Ok("Refine: help optimize. Finish UVs: help atlas. Rig: help motion. Use studio_check for 20000 triangles per mesh. Standalone studio folder [limit [clip|@pack]] writes sealed parts in aligned GLBs. Studio: import with Meters, Merge Meshes off.".into()),
-        Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip folder [fps [width height [az el]]]",rig::HELP)),
+        Some("lighting")=>return Ok(effects::HELP.lines().take(2).collect::<Vec<_>>().join("\n")),
+        Some("effects")=>return Ok(effects::HELP.into()),
+        Some("game")=>return Ok("Refine: help optimize. Finish UVs: help atlas. Rig: help motion. Lighting and VFX: help effects. Use studio_check for 20000 triangles per mesh. Standalone studio folder [limit [clip|@pack]] writes sealed parts in aligned GLBs. Studio: import with Meters, Merge Meshes off.".into()),
+        Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip|fx:SECONDS folder [fps [width height [az el]]]",rig::HELP)),
         Some("optimize")=>return Ok(format!("{}\nSmooth first, then reduce. character defaults to 20000 per object. For an unchanged master, use studio instead.",optimize::HELP)),
         Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png [padding=4]. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
-        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation]] defaults 1280 960 32 25. MCP preview:[32,25] is 640x512. 0,0 from -Y, 90,0 from +X, 0,90 top. Orthographic fit.".into()),
+        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]] defaults 1280 960 32 25. MCP preview:[az,el] or [az,el,seconds] is 640x512. 0,0 from -Y, 90,0 from +X, 0,90 top. Orthographic fit.".into()),
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
         Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
-        Some("view")=>return Ok("joltcad view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, Esc close.".into()),
+        Some("view")=>return Ok("joltcad view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc close.".into()),
         _=>()
     };
     let all = format!(
-        "{}\n{}\n{}\n{COMMANDS}",
+        "{}\n{}\n{}\n{}\n{COMMANDS}",
         geometry::HELP,
         optimize::HELP,
-        rig::HELP
+        rig::HELP,
+        effects::HELP
     );
     match op {
         None => Ok(all),
@@ -128,6 +133,7 @@ impl Object {
 
 #[derive(Clone, Debug)]
 pub struct Scene {
+    pub effects: effects::Effects,
     pub(crate) rig: rig::Rig,
     playback: Option<(String, Option<f32>)>,
     atlas_mats: std::collections::BTreeSet<String>,
@@ -139,6 +145,7 @@ pub struct Scene {
 impl Default for Scene {
     fn default() -> Self {
         Self {
+            effects: effects::Effects::default(),
             objects: BTreeMap::new(),
             rig: rig::Rig::default(),
             playback: None,
@@ -156,7 +163,7 @@ impl Default for Scene {
         }
     }
 }
-fn id(s: &str) -> Res<()> {
+pub(crate) fn id(s: &str) -> Res<()> {
     if s.is_empty()
         || s.len() > 64
         || !s
@@ -174,7 +181,7 @@ fn scalar(v: &str) -> Res<f32> {
         .filter(|n| n.abs() <= 1e6)
         .ok_or_else(|| format!("expected number within ±1e6, got {v:.32}"))
 }
-fn vec3(a: &[&str]) -> Res<Vec3> {
+pub(crate) fn vec3(a: &[&str]) -> Res<Vec3> {
     let [x, y, z] = a else {
         return Err("expected 3 coordinates".into());
     };
@@ -285,6 +292,12 @@ impl Scene {
         });
         self.texture_budget()
     }
+    pub(crate) fn object_indices(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.objects
+            .keys()
+            .enumerate()
+            .map(|(i, s)| (s.as_str(), i))
+    }
     pub fn draws(&self) -> Vec<(String, Draw)> {
         self.objects
             .iter()
@@ -377,6 +390,7 @@ impl Scene {
     }
     fn remove(&mut self, name: &str) {
         self.rig.forget(name);
+        self.effects.forget(name);
         self.tris -= self.objects.remove(name).unwrap().tris()
     }
     pub fn check(&self, budget: usize) -> String {
@@ -419,6 +433,7 @@ impl Scene {
             ["help"] => help(None)?,
             ["help", s] => help(Some(s))?,
             ["stats"] => self.stats(),
+            ["effects" | "assets", ..] => self.effects.query(fields)?,
             ["studio_check", args @ ..] if args.len() <= 1 => studio::Prepared::new(
                 self,
                 args.first()
@@ -528,13 +543,30 @@ impl Scene {
             self.playback = None;
             return Ok(());
         }
+        if effects::is_edit(fields[0]) {
+            return self.effects.edit(fields, dir, |name| {
+                self.objects.contains_key(name) && !self.rig.is_bound(name)
+            });
+        }
         if rig::is_edit(fields[0]) {
             let ids = if matches!(fields[0], "skin" | "bind" | "unbind") {
                 self.objects.keys().cloned().collect()
             } else {
                 vec![]
             };
-            return self.rig.edit(fields, &ids);
+            self.rig.edit(fields, &ids)?;
+            if matches!(fields[0], "skin" | "bind") {
+                for effect in self.effects.items.values() {
+                    if let effects::Effect::Panel { target, .. } = effect
+                        && self.rig.is_bound(target)
+                    {
+                        return Err(format!(
+                            "panel target {target} must stay unbound, remove its panels first"
+                        ));
+                    }
+                }
+            }
+            return Ok(());
         }
         let [op, name, a @ ..] = fields else {
             return Err("expected operation and id, use help".into());

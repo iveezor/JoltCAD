@@ -1,5 +1,11 @@
 JoltCAD → Roblox Studio
 
+For a temporary preview on desktop, install JoltCAD.lua from a trusted build in
+your local Studio Plugins folder, then restart Studio. Select JoltCAD > Preview.
+Pick Model.glb, Effects.json (if present) and all exported PNGs together in one
+dialog. This preview uses temporary mesh and image data. It does not save,
+upload, or change place lighting. Use the following route to keep the model.
+
 Choose File > Import and select the GLB. Set Scale Unit to Meters.
 Leave Merge Meshes OFF. Keep all children and imported pivots enabled.
 Use the general model workflow, not automatic avatar conversion.
@@ -13,3 +19,10 @@ Do not stack duplicate characters. Verify textures and rig playback before publi
 The companion manifest reports geometry including the internal faces sealing the cuts.
 Images are embedded in the GLB. TextureNNN.png files are backup copies for
 manual material repair. See manifest.json for the mesh mapping and linear tint.
+
+For effects, finish any welding first. Map each source PNG to its Roblox image
+ID with asset file.png IMAGE_ID in JoltCAD and export to a new folder. Select
+the imported Model. Use JoltCAD > Apply FX and choose Effects.json. Enable
+Include lighting first only when you want to change place lighting too.
+Alternatively review and run the generated ApplyEffects.luau in Edit mode.
+Use Play to check the moving images. See docs/bridge.md in the distribution.

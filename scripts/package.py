@@ -115,6 +115,10 @@ def archive(source, files, out, binary=None):
         for name in files:
             bundle.add(source / name, arcname=f"JoltCAD/{name}", filter=package_info)
         if binary:
+            plugin = source.parent / "JoltCAD.lua"
+            plugin.write_bytes(b"\n".join((source / "scripts" / name).read_bytes() for name in
+                                          ["StudioEffects.luau", "StudioPreview.luau", "StudioPlugin.luau"]))
+            bundle.add(plugin, arcname="JoltCAD/JoltCAD.lua", filter=package_info)
             bundle.add(binary, arcname="JoltCAD/target/release/joltcad", filter=package_info)
             bundle.add(source / "examples/racer.forge", arcname="JoltCAD/studio.forge",
                        filter=package_info)

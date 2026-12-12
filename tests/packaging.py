@@ -103,6 +103,9 @@ def verify_archive(path):
             return
         def read(name):
             return archive.extractfile(name).read()
+        assert read("JoltCAD/JoltCAD.lua") == b"\n".join(
+            read("JoltCAD/scripts/" + name)
+            for name in ("StudioEffects.luau", "StudioPreview.luau", "StudioPlugin.luau"))
         assert read("JoltCAD/studio.forge") == read("JoltCAD/examples/racer.forge")
         binary = read(executable)
         assert binary.startswith(b"\x7fELF")
@@ -120,7 +123,7 @@ if __name__ == "__main__":
             source = path.with_name(path.name.replace("-linux-x86_64.", "-source."))
             verify_archive(source)
             with tarfile.open(path) as binary, tarfile.open(source) as tree:
-                extra = {"JoltCAD/target/release/joltcad", "JoltCAD/studio.forge"}
+                extra = {"JoltCAD/target/release/joltcad", "JoltCAD/studio.forge", "JoltCAD/JoltCAD.lua"}
                 assert set(binary.getnames()) == set(tree.getnames()) | extra
                 for name in tree.getnames():
                     assert binary.extractfile(name).read() == tree.extractfile(name).read(), name

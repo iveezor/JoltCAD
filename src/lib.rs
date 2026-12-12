@@ -43,3 +43,6 @@ pub mod delivery;
 pub mod optimize;
 pub mod rig;
 pub mod studio;
+
+pub mod effects;
+pub mod studio_bridge;

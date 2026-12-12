@@ -10,11 +10,11 @@ const USAGE: &str = "joltcad                         open live studio.forge
 joltcad view [SCENE.forge]      follow a file in a viewport
 joltcad mcp [SCENE.forge]       persistent MCP server on stdio
 joltcad run SCENE.forge CODE    atomic edit/query, use - for stdin
-joltcad render IN.forge NEW.png [width height [azimuth elevation]]
+joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]
 joltcad export IN.forge NEW.glb [clip|@pack]
 joltcad studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
 joltcad uvkit IN.forge SELECTOR NEW_FOLDER [size=1024 [padding=4]]
-joltcad frames IN.forge CLIP NEW_FOLDER [fps=24 [width height [az el]]]
+joltcad frames IN.forge CLIP|fx:SECONDS NEW_FOLDER [fps=24 [width height [az el]]]
 Camera 0 0 looks from -Y, 90 0 from +X, 0 90 from above. Defaults 32 25 degrees.
 joltcad --version
 joltcad help [command]
@@ -122,15 +122,16 @@ fn run() -> Result<(), String> {
             )
         }
         ["render", _, out, opts @ ..]
-            if out.ends_with(".png") && matches!(opts.len(), 0 | 2 | 4) =>
+            if out.ends_with(".png") && matches!(opts.len(), 0 | 2 | 4 | 5) =>
         {
             if !path.is_file() {
                 return Err("input scene missing".into());
             }
             let session = Session::open(path)?;
             let get = |i: usize, default: &str| opts.get(i).copied().unwrap_or(default).to_owned();
-            let bytes = view::render(
-                &session.scene().display(0.)?,
+            let bytes = view::render_scene(
+                session.scene(),
+                get(4, "0").parse().map_err(|_| "seconds")?,
                 get(0, "1280").parse().map_err(|_| "width")?,
                 get(1, "960").parse().map_err(|_| "height")?,
                 get(2, "32").parse().map_err(|_| "azimuth")?,

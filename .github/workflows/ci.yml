@@ -50,8 +50,9 @@ jobs:
       - name: Exercise MCP over stdio
         run: |
           python3 -m venv "$RUNNER_TEMP/mcp"
-          "$RUNNER_TEMP/mcp/bin/pip" install 'mcp>=1.20,<2'
+          "$RUNNER_TEMP/mcp/bin/pip" install 'mcp>=1.20,<2' Pillow
           "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py
+          "$RUNNER_TEMP/mcp/bin/python" tests/studio_agent.py
       - name: Verify the Linux archive locally
         id: package
         run: |
@@ -67,6 +68,10 @@ jobs:
           ./joltcad run examples/character.forge 'studio_check;clips'
           ./joltcad studio examples/highpoly.forge delivery
           test -s delivery/Model.glb
+          ./joltcad studio examples/prism/Station.forge Prism
+          cmp JoltCAD.lua Prism/JoltCAD.lua
+          cmp examples/prism/Alpenglow.png Prism/Effect001.png
+          test -s Prism/Effects.json
           python3 scripts/assemble_api.py --check
           python3 tests/launcher.py
           "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py

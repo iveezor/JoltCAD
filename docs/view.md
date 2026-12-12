@@ -1,17 +1,29 @@
 # Viewport and image inspection
 
-`joltcad` follows `studio.forge` in the working directory. `joltcad view chair.forge` follows a specific scene. The resizable window contains only the model on a studio backdrop. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
+`joltcad` follows `studio.forge` in the working directory. `joltcad view chair.forge` follows a specific scene. The resizable window shows only the scene. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
 | Control | Effect |
 |---|---|
 | Left drag | Orbit the scene |
 | Right or middle drag | Pan |
 | Wheel | Zoom, 0.05× to 40× |
+| 1 | Solid · neutral clay to inspect shapes without paint or effects |
+| 2 | Studio · world-space sun, sky, ambient fill, soft shadows and local lights |
+| 3 | Classic · the original photographic backdrop, key and rim lights |
+| 0 | Resume the mode saved in the scene |
 | F | Center the scene and fit it at the current angles |
 | Home | Reset to the default three-quarter view and fit |
 | Esc | Close the window |
 
 On Linux the window requires X11 or XWayland. If the desktop input service is unavailable, try `XMODIFIERS=@im=none joltcad view chair.forge`. Rendering PNGs and running the MCP server work without a display.
+
+## Live lighting and effects
+
+Keys change only this window. An explicit mode change in the document clears the local override. Use `lighting solid`, `lighting studio` or `lighting classic` to persist a mode for all clients. Classic is the default for existing files. For an evening preview, try `lighting studio 19 2 343755`. The numbers set clock time in hours, brightness and ambient RGB. Try `lighting studio 14` to compare midday.
+
+Studio and Classic show wall images, flipbooks, floating holograms, point lights and particle systems. The viewer advances effects even when there is no playing skeleton. Reloading the scene restarts the clock. With a still camera and static geometry the viewer reuses the lit image and depth buffer, so it only needs to composite the moving layers again. Use `help effects` for commands and `effects` to inspect the scene.
+
+Studio mode approximates [Roblox global lighting](https://create.roblox.com/docs/environment/lighting). It uses a simplified sun and moon path, a gradient sky and unshadowed local lights. Place settings, geographic latitude, environment maps, post-processing, camera perspective and device graphics settings can change the result in Studio. Holograms and particles are clipped by opaque geometry. Previews use a repeatable particle seed, warm-started emitters and approximate built-in sprites. Exact particle positions and animation phases can differ in Studio. Close-ups with many overlapping sprites may sample fewer particles to limit overdraw.
 
 ## Playback
 
@@ -21,15 +33,15 @@ On Linux the window requires X11 or XWayland. If the desktop input service is un
 | `pose clip second` | Hold one pose at a nonnegative time. Loop clips wrap, once clips clamp. |
 | `rest` | Stop playback and show the bind pose. |
 
-These edits persist in the document. Static previews and `joltcad render` sample a playing clip at time zero. Use `pose` for exact frames. Queries such as `bounds` and geometry exports refer to rest geometry. The window uses draft resolution during motion.
+These edits persist in the document. Static previews and `joltcad render` default to time zero. Set the preview time to sample a playing clip and its effects together. A held `pose` fixes the skeleton while the effects continue. Queries such as `bounds` and geometry exports refer to rest geometry. The window uses draft resolution during motion.
 
 Use standalone `frames clip folder [fps [width height [az el]]]` or `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` to write a new sequence from the named clip regardless of display state. Use complete argument pairs for dimensions and angles. Defaults are 24 fps, 640 × 640, 32°, 18°. Limits are 1–60 fps, up to 600 frames, 1–4,096 pixels per axis and 2,097,152 pixels total per frame. Files begin at `0000.png`. Frame i samples i/fps seconds. The count is ceil(duration × fps), excluding the endpoint. Camera fitting uses a common envelope sampled at 17 times. Very fast excursions can still leave that frame. For example, run `./joltcad frames examples/character.forge wave WaveFrames 24 720 800 19 10`.
 
 ## Headless previews
 
-`joltcad render IN.forge NEW.png [width height [azimuth elevation]]` writes a new opaque RGB PNG. The defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only.
+`joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` writes a new opaque RGB PNG. The defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only. Seconds must be finite and nonnegative. For example, `./joltcad render room.forge still.png 960 720 12 20 1.5` captures the viewport at 1.5 seconds.
 
-MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the text response. Omit it for text alone. Use `"code":"stats"` with a preview to inspect the current model without edits.
+MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the text response. Supply `"preview":[32,25,1.5]` to inspect motion at 1.5 seconds. Omit it for text alone. Use `"code":"stats"` with a preview to inspect the current model without edits.
 
 | View | Azimuth, elevation |
 |---|---|
@@ -41,10 +53,10 @@ MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the 
 | Bottom | 0, -90 |
 | Default | 32, 25 |
 
-Orthographic projection preserves parallel lines. Azimuth in degrees starts on −Y and turns toward +X. Elevation ranges from −90° to +90° above the XY plane. Each preview fits the projected scene into 81% of the limiting dimension. Compare dimensions with `inspect` because this automatic fitting changes pixel scale across views. An empty scene displays the background alone.
+Orthographic projection preserves parallel lines. Azimuth in degrees starts on −Y and turns toward +X. Elevation ranges from −90° to +90° above the XY plane. Each preview fits the projected scene into 81% of the limiting dimension. Holograms and particle emitters expand the fit by a stable envelope. Fast sparks may leave that area. Compare dimensions with `inspect` because this automatic fitting changes pixel scale across views. An empty scene displays the background alone.
 
 ## Appearance and limits
 
-The CPU renderer uses interpolated normals, two-sided shading, an upper-left key light, a cool rim, soft shadows and screen-space ambient occlusion. It samples repeating base-color textures bilinearly in linear RGB with UV (0, 0) at the upper left. A highlight rolloff and sRGB encoding finish the image. Metallic and roughness control approximate reflections. The backdrop, lights and ground shadow are preview-only. Lighting, shadows and tone mapping can differ in Blender. For final material judgments inspect the exported GLB under the intended lighting.
+The CPU viewport uses interpolated normals, two-sided shading, soft shadows and screen-space ambient occlusion. Classic lighting adds an upper-left key light and cool rim. It samples repeating base-color textures bilinearly in linear RGB with UV (0, 0) at the upper left. A highlight rolloff and sRGB encoding finish the image. Metallic and roughness control approximate reflections. The backdrop and ground shadow are preview-only. A standalone GLB omits the effect layers. Use a Studio delivery to transfer the effect definitions. Lighting, shadows and tone mapping can differ in Blender. For final material judgments inspect the exported GLB under the intended lighting.
 
-Navigation uses a lower-resolution draft. After a short pause the full frame replaces it. Final views use 2 × 2 supersampling through 2,097,152 output pixels and one sample per pixel above that threshold. Very fine textures can alias and screen-space occlusion can miss hidden geometry. Preview cost grows with overlapping geometry, texture sampling and image area. No preview step changes mesh resolution or exported textures.
+Navigation uses a lower-resolution draft. After a short pause the full frame replaces it. Settled views of opaque geometry use 2 × 2 supersampling through 2,097,152 output pixels and one sample per pixel above that threshold. Very fine textures can alias and screen-space occlusion can miss hidden geometry. Preview cost grows with overlapping geometry, texture sampling and image area. No preview step changes mesh resolution or exported textures.

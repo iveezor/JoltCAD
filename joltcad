@@ -8,7 +8,7 @@ build=no
 if [ ! -x "$bin" ]; then
     build=yes
 elif [ -e "$base/.git" ]; then
-    for input in "$base"/Cargo.toml "$base"/Cargo.lock "$base"/src/*.rs; do
+    for input in "$base"/Cargo.toml "$base"/Cargo.lock "$base"/src/*.rs "$base"/src/view/*.rs "$base"/scripts/*.luau "$base"/docs/studio-import.txt; do
         if [ "$input" -nt "$bin" ]; then build=yes; break; fi
     done
 fi

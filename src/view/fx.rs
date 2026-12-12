@@ -1,0 +1,547 @@
+//! Depth-tested animation over cached opaque pixels. No simulation history is
+//! required: playing, seeking or exporting at the same time gives the same frame.
+use super::{Draw, Frame, Hit, Scene, lighting::linear, srgb_to_linear};
+use crate::effects::{Effect, Effects, Face, Image, Kind, Sheet};
+use glam::{Mat2, Vec2, Vec3, Vec4, vec2, vec3};
+use std::{collections::HashMap, f32::consts::TAU, sync::LazyLock};
+
+pub(super) fn bounds(
+    effects: &Effects,
+    right: Vec3,
+    up: Vec3,
+    eye: Vec3,
+    lo: &mut Vec3,
+    hi: &mut Vec3,
+) {
+    let mut include = |p: Vec3, extent: Vec2| {
+        let v = vec3(p.dot(right), p.dot(up), p.dot(eye));
+        *lo = lo.min(v - extent.extend(0.));
+        *hi = hi.max(v + extent.extend(0.));
+    };
+    for item in effects.items.values() {
+        match *item {
+            Effect::Hologram {
+                position,
+                width,
+                height,
+                ..
+            } => include(position, vec2(width * 0.5, height * 0.555)),
+            Effect::Particles {
+                position,
+                size,
+                lifetime,
+                speed,
+                kind,
+                ..
+            } => {
+                // Use a stable representative envelope, so a new spark can't
+                // change the camera zoom. Extreme trajectories may exit the view.
+                let t = if kind == Kind::Sparks {
+                    lifetime.min(speed / 3.)
+                } else {
+                    lifetime
+                };
+                let peak = t * (speed - if kind == Kind::Sparks { 1.5 * t } else { 0. });
+                include(position, Vec2::splat(size * 0.5));
+                include(
+                    position + Vec3::Z * peak,
+                    Vec2::splat(size * 0.6 + t * speed * 0.14),
+                );
+            }
+            _ => (),
+        }
+    }
+}
+
+impl Frame {
+    fn project(&self, p: Vec3) -> Vec3 {
+        self.origin.extend(0.) + self.project_vector(p - self.center)
+    }
+    fn project_vector(&self, p: Vec3) -> Vec3 {
+        vec3(p.dot(self.right), -p.dot(self.up), p.dot(self.eye)) * self.scale
+    }
+}
+
+// A projected quad with UV origin at the upper left.
+#[derive(Clone, Copy)]
+struct Quad {
+    center: Vec3,
+    right: Vec3,
+    down: Vec3,
+}
+impl Quad {
+    fn billboard(center: Vec3, size: Vec2, angle: f32) -> Self {
+        let axis = Vec2::from_angle(angle);
+        Self {
+            center,
+            right: (axis * size.x).extend(0.),
+            down: (axis.perp() * size.y).extend(0.),
+        }
+    }
+
+    fn panel(f: &Frame, target: &Draw, face: Face) -> Option<Self> {
+        let (u, v) = match face {
+            Face::Front => (Vec3::X, Vec3::Z),
+            Face::Back => (Vec3::NEG_X, Vec3::Z),
+            Face::Right => (Vec3::Y, Vec3::Z),
+            Face::Left => (Vec3::NEG_Y, Vec3::Z),
+            Face::Top => (Vec3::X, Vec3::Y),
+            Face::Bottom => (Vec3::X, Vec3::NEG_Y),
+        };
+        let n = u.cross(v);
+        let m = target.matrix;
+        if m.transform_vector3(n).dot(f.eye) <= 0. {
+            return None;
+        }
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = Vec3::splat(f32::NEG_INFINITY);
+        for &p in &target.mesh.positions {
+            lo = lo.min(p.into());
+            hi = hi.max(p.into());
+        }
+        let span = hi - lo;
+        let center = m.transform_point3((lo + hi + n * span) * 0.5);
+        // Reflections reverse the winding. Restore a readable outward panel.
+        let x = m.transform_vector3(u * span) * m.determinant().signum();
+        Some(Self {
+            center: f.project(center),
+            right: f.project_vector(x),
+            down: f.project_vector(m.transform_vector3(-v * span)),
+        })
+    }
+}
+
+struct Panel {
+    id: u32,
+    quad: Quad,
+    sheet: Sheet,
+    opacity: f32,
+}
+
+pub(super) struct Backdrop {
+    frame: Frame,
+    size: (usize, usize),
+    pixels: Vec<u32>,
+    depth: Vec<(f32, u32)>,
+    panels: Vec<Panel>,
+    emitters: Vec<(u32, Effect)>,
+}
+
+impl Backdrop {
+    pub(super) fn new(
+        scene: Option<&Scene>,
+        items: &[Draw],
+        mut frame: Frame,
+        pixels: Vec<u32>,
+        hits: Vec<Hit>,
+        size: (usize, usize),
+        ss: usize,
+    ) -> Self {
+        let mut panels = Vec::new();
+        let mut emitters = Vec::new();
+        frame.origin = (frame.origin + 0.5) / (ss as f32) - 0.5;
+        frame.scale /= ss as f32;
+        if let Some(scene) = scene {
+            let mut indices: Option<HashMap<&str, usize>> = None;
+            for (name, fx) in &scene.effects.items {
+                match fx {
+                    Effect::Panel {
+                        target,
+                        face,
+                        sheet,
+                        opacity,
+                    } => {
+                        let indices =
+                            indices.get_or_insert_with(|| scene.object_indices().collect());
+                        if let Some(&id) = indices.get(target.as_str())
+                            && let Some(item) = items.get(id)
+                            && let Some(quad) = Quad::panel(&frame, item, *face)
+                        {
+                            panels.push(Panel {
+                                id: id as u32,
+                                quad,
+                                sheet: sheet.clone(),
+                                opacity: *opacity,
+                            });
+                        }
+                    }
+                    Effect::Light { .. } => (),
+                    _ => {
+                        let seed = name.bytes().fold(0x811c9dc5u32, |v, b| {
+                            (v ^ u32::from(b)).wrapping_mul(0x01000193)
+                        });
+                        emitters.push((seed, fx.clone()));
+                    }
+                }
+            }
+        }
+        let depth = if emitters.is_empty() && panels.is_empty() {
+            vec![]
+        } else {
+            let stride = size.0 * ss;
+            (0..pixels.len())
+                .map(|i| {
+                    let h = hits[((i / size.0) * stride + i % size.0) * ss];
+                    (h.z / (ss as f32), h.id)
+                })
+                .collect()
+        };
+        let mut base = Self {
+            frame,
+            size,
+            pixels: Vec::new(),
+            depth,
+            panels: Vec::new(),
+            emitters,
+        };
+        let mut pixels = pixels;
+        for panel in panels {
+            // Only composite moving sheets (and layers drawn on top of
+            // those sheets) again when animation time advances.
+            if panel.sheet.fps > 0. || base.panels.iter().any(|p| p.id == panel.id) {
+                base.panels.push(panel);
+            } else {
+                base.panel(&panel, 0., &mut pixels);
+            }
+        }
+        base.pixels = pixels;
+        base
+    }
+
+    pub(super) fn flatten(mut self, time: f32) -> Vec<u32> {
+        let mut buf = std::mem::take(&mut self.pixels);
+        self.paint(time, &mut buf);
+        buf
+    }
+    pub(super) fn compose(&self, time: f32, buf: &mut Vec<u32>) {
+        buf.clone_from(&self.pixels);
+        self.paint(time, buf);
+    }
+
+    fn panel(&self, panel: &Panel, time: f32, pixels: &mut [u32]) {
+        if let Some(tile) = Tile::sheet(&panel.sheet, time) {
+            self.draw(pixels, panel.quad, Some(panel.id), 0., |uv| {
+                tile.sample(uv) * panel.opacity
+            });
+        }
+    }
+    fn paint(&self, time: f32, pixels: &mut [u32]) {
+        for panel in &self.panels {
+            self.panel(panel, time, pixels);
+        }
+        let mut sprites = Vec::new();
+        for (seed, fx) in &self.emitters {
+            match fx {
+                Effect::Particles { .. } => self.particles(fx, *seed, time, &mut sprites),
+                Effect::Hologram {
+                    position,
+                    width,
+                    height,
+                    color,
+                    sheet,
+                } => {
+                    let Some(tile) = Tile::sheet(sheet, time) else {
+                        continue;
+                    };
+                    let bob = 0.055 * height * ((time as f64 * 0.55).fract() as f32 * TAU).sin();
+                    let center = self.frame.project(*position + Vec3::Z * bob);
+                    let size = vec2(*width, *height) * self.frame.scale;
+                    let quad = Quad::billboard(center, size, 0.);
+                    sprites.push(Sprite {
+                        quad,
+                        tile: Some(tile),
+                        tint: linear(*color),
+                        kind: None,
+                        age: time,
+                    });
+                }
+                _ => (),
+            }
+        }
+        sprites.sort_by(|a, b| a.quad.center.z.total_cmp(&b.quad.center.z));
+        for sprite in sprites {
+            let additive = match sprite.kind {
+                Some(Kind::Smoke) => 0.,
+                Some(Kind::Sparks) => 0.45,
+                Some(Kind::Fire) => 0.4,
+                None => 0.,
+            };
+            self.draw(pixels, sprite.quad, None, additive, |uv| sprite.sample(uv));
+        }
+    }
+
+    fn draw(
+        &self,
+        pixels: &mut [u32],
+        q: Quad,
+        wall: Option<u32>,
+        emission: f32,
+        sample: impl Fn(Vec2) -> Vec4,
+    ) {
+        let (w, h) = self.size;
+        let half = (q.right.abs() + q.down.abs()).truncate() * 0.5;
+        let min = (q.center.truncate() - half).ceil();
+        let max = (q.center.truncate() + half).floor() + 1.;
+        let matrix = Mat2::from_cols(q.right.truncate(), q.down.truncate());
+        if matrix.determinant().abs() < 1e-6 {
+            return;
+        }
+        let inverse = matrix.inverse();
+        for y in min.y as usize..(max.y as usize).min(h) {
+            for x in min.x as usize..(max.x as usize).min(w) {
+                let uv = inverse * (vec2(x as f32, y as f32) - q.center.truncate()) + 0.5;
+                if uv.min_element() < 0. || uv.max_element() > 1. {
+                    continue;
+                }
+                let i = y * w + x;
+                let (z, id) = self.depth[i];
+                if let Some(wall) = wall {
+                    if !z.is_finite() || id != wall {
+                        continue;
+                    }
+                } else if z > q.center.z {
+                    continue;
+                }
+                let color = sample(uv);
+                if color.w < 1. / 1024. {
+                    continue;
+                }
+                let [_, r, g, b] = pixels[i].to_be_bytes();
+                let out = color.truncate() + linear([r, g, b]) * (1. - color.w * (1. - emission));
+                pixels[i] = encode(out);
+            }
+        }
+    }
+
+    fn particles<'a>(&self, fx: &'a Effect, seed: u32, time: f32, out: &mut Vec<Sprite<'a>>) {
+        let &Effect::Particles {
+            position,
+            kind,
+            rate,
+            lifetime,
+            speed,
+            size,
+            color,
+            ref sprite,
+        } = fx
+        else {
+            return;
+        };
+        let center = self.frame.project(position);
+        let tile = sprite.as_deref().and_then(Tile::whole);
+        let count = (rate * lifetime).ceil().min(2048.) as u32;
+        let cone = match kind {
+            Kind::Fire => 10_f32,
+            Kind::Smoke => 15.,
+            Kind::Sparks => 25.,
+        }
+        .to_radians();
+        let span = size * self.frame.scale;
+        // Limit pathological overdraw when the camera is inside an emitter.
+        let coverage = (span * span / (self.size.0 * self.size.1) as f32).min(1.);
+        let stride = ((coverage * count as f32 / 24.).ceil() as usize).max(1);
+        let ticks = (time as f64) * (rate as f64) + f64::from(noise(seed));
+        let head = ticks.floor() as u64;
+        // Select by birth index so a retained particle stays in view for
+        // its whole lifetime even when a dense emitter is undersampled.
+        let first = (head % stride as u64) as u32;
+        for i in (first..count).step_by(stride) {
+            let seconds = (ticks.fract() as f32 + i as f32) / rate;
+            let age = seconds / lifetime;
+            if !(0.0..1.).contains(&age) {
+                continue;
+            }
+            let index = head.wrapping_sub(i as u64);
+            let id = seed.wrapping_add((index as u32).wrapping_mul(4));
+            let theta = noise(id) * TAU;
+            let angle = noise(id.wrapping_add(1)).sqrt() * cone;
+            let drift = Vec2::from_angle(theta) * angle.sin();
+            let velocity =
+                drift.extend(angle.cos()) * speed * (0.8 + 0.4 * noise(id.wrapping_add(2)));
+            let gravity = if kind == Kind::Sparks { 3. } else { 0. };
+            let offset = velocity * seconds - Vec3::Z * (0.5 * gravity * seconds * seconds);
+            let loc = center + self.frame.project_vector(offset);
+            let diameter = span
+                * match kind {
+                    Kind::Fire if age < 0.22 => 0.65 + 0.35 * age / 0.22,
+                    Kind::Fire => (1. - age) / 0.78,
+                    Kind::Smoke => 0.55 + 0.85 * age,
+                    Kind::Sparks => 1. - age,
+                };
+            let twist = noise(id.wrapping_add(3)) - 0.5;
+            let rotation = match kind {
+                Kind::Fire => twist * 52f32.to_radians() * seconds,
+                Kind::Smoke => {
+                    twist * TAU + (noise(id.wrapping_add(71)) - 0.5) * 38f32.to_radians() * seconds
+                }
+                Kind::Sparks => 0.,
+            };
+            let quad = Quad::billboard(loc, Vec2::splat(diameter), rotation);
+            out.push(Sprite {
+                quad,
+                kind: Some(kind),
+                age,
+                tint: linear(color),
+                tile,
+            });
+        }
+    }
+}
+
+fn noise(mut x: u32) -> f32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846ca68b);
+    ((x ^ (x >> 16)) >> 8) as f32 / 16_777_216.
+}
+
+// Cache sRGB encoding for the translucent layers. Most affected pixels
+// receive several samples per frame near a fire or smoke emitter.
+fn encode(v: Vec3) -> u32 {
+    static TABLE: LazyLock<[u8; 4096]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let a = i as f32 / 4095.;
+            let b = if a <= 0.0031308 {
+                a * 12.92
+            } else {
+                1.055 * a.powf(1. / 2.4) - 0.055
+            };
+            (b * 255. + 0.5) as u8
+        })
+    });
+    let [r, g, b] = v
+        .to_array()
+        .map(|c| TABLE[(c.clamp(0., 1.) * 4095. + 0.5) as usize]);
+    u32::from_be_bytes([0, r, g, b])
+}
+
+struct Sprite<'a> {
+    quad: Quad,
+    tile: Option<Tile<'a>>,
+    tint: Vec3,
+    kind: Option<Kind>,
+    age: f32,
+}
+
+impl Sprite<'_> {
+    // All fragment values are premultiplied linear RGBA.
+    fn sample(&self, uv: Vec2) -> Vec4 {
+        let t = self.age;
+        let Some(kind) = self.kind else {
+            let y = uv.y - 0.982 * (t * 0.60).fract();
+            let gain = 1. + 0.08 * (uv.y * (self.quad.down.length() * 0.25).min(96.) * TAU).cos();
+            let image = self.tile.unwrap().sample(uv) * (self.tint * gain).extend(1.) * 0.7;
+            // A moving scan line overlays the full BillboardGui, including
+            // transparent texels, at the same nominal rate as the Studio script.
+            return if (0.0..0.018).contains(&y) {
+                self.tint.extend(1.) * 0.56 + image * 0.44
+            } else {
+                image
+            };
+        };
+        let d = uv * 2. - 1.;
+        let radial = (1. - d.length_squared()).max(0.);
+        let sample = if let Some(tile) = self.tile {
+            tile.sample(uv)
+        } else {
+            let a = match kind {
+                Kind::Smoke => radial * radial,
+                Kind::Sparks => radial.sqrt(),
+                Kind::Fire => {
+                    // Warmer and wider at the root. Each twisting sprite
+                    // narrows into a curved tongue as it rises.
+                    let taper = 0.48 + 0.33 * d.y;
+                    let curl = d.x + 0.24 * (d.y * d.y - 0.25);
+                    let shape = (1. - (curl / taper).powi(2) - d.y * d.y).clamp(0., 1.);
+                    (shape * 3.5).min(1.) + 0.17 * radial * radial
+                }
+            }
+            .min(1.);
+            Vec4::splat(a)
+        };
+        let ramp = |a: f32, peak: f32| {
+            if t < 0.22 {
+                a + (peak - a) * (t / 0.22)
+            } else {
+                peak * (1. - t) / 0.78
+            }
+        };
+        let (color, alpha) = match kind {
+            Kind::Fire => {
+                let light = self.tint.lerp(vec3(1., 1., 0.60), 0.65);
+                let soot = self.tint.lerp(vec3(0.007, 0.0015, 0.), 0.78);
+                let tint = if t < 0.4 {
+                    light.lerp(self.tint, t / 0.4)
+                } else {
+                    self.tint.lerp(soot, (t - 0.4) / 0.6)
+                };
+                (tint, ramp(0.8, 0.85))
+            }
+            Kind::Smoke => (self.tint, ramp(0., 0.42)),
+            Kind::Sparks => (self.tint, ramp(1., 0.95)),
+        };
+        sample * color.extend(1.) * (alpha * (t * 24.).min(1.))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Tile<'a> {
+    image: &'a Image,
+    origin: (u32, u32),
+    size: (u32, u32),
+}
+impl<'a> Tile<'a> {
+    fn whole(image: &'a Image) -> Option<Self> {
+        let (w, h) = (image.width, image.height);
+        if w == 0 || h == 0 || w > 4096 || h > 4096 || image.rgba.len() != (w * h * 4) as usize {
+            return None;
+        }
+        Some(Self {
+            image,
+            origin: (0, 0),
+            size: (w, h),
+        })
+    }
+    fn sheet(sheet: &'a Sheet, time: f32) -> Option<Self> {
+        let mut tile = Self::whole(&sheet.image)?;
+        if sheet.cols == 0
+            || sheet.rows == 0
+            || sheet.cols > tile.size.0
+            || sheet.rows > tile.size.1
+        {
+            return None;
+        }
+        let frame =
+            ((time as f64 * sheet.fps as f64).floor() % (sheet.rows * sheet.cols) as f64) as u32;
+        tile.size = (tile.size.0 / sheet.cols, tile.size.1 / sheet.rows);
+        tile.origin = (
+            frame % sheet.cols * tile.size.0,
+            frame / sheet.cols * tile.size.1,
+        );
+        Some(tile)
+    }
+    // Clamp taps within one cell. Transparent texels never bleed into a
+    // neighboring frame, even when the neighboring RGB is fully saturated.
+    fn sample(&self, uv: Vec2) -> Vec4 {
+        let (w, h) = self.size;
+        let p = (uv * vec2(w as f32, h as f32) - 0.5).max(Vec2::ZERO);
+        let [x, y] = [p.x as u32, p.y as u32];
+        let (nx, ny) = ((x + 1).min(w - 1), (y + 1).min(h - 1));
+        let at = |x: u32, y: u32| {
+            let i = (((y + self.origin.1) * self.image.width + x + self.origin.0) * 4) as usize;
+            let a = &self.image.rgba[i..];
+            vec3(
+                srgb_to_linear(a[0]),
+                srgb_to_linear(a[1]),
+                srgb_to_linear(a[2]),
+            )
+            .extend(1.)
+                * (a[3] as f32 / 255.)
+        };
+        let d = p.fract();
+        at(x, y)
+            .lerp(at(nx, y), d.x)
+            .lerp(at(x, ny).lerp(at(nx, ny), d.x), d.y)
+    }
+}

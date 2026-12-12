@@ -1,4 +1,4 @@
-# JoltCAD 0.4.1 · AI modeling API
+# JoltCAD 0.5.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -22,6 +22,7 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 - For game assets use `help game`, `help optimize`, `help atlas` or `help motion` to fetch a small workflow. S means an exact object ID, trailing-star prefix or `*`. Finalize geometry before unwrapping and skinning. Keep a high-detail source. The `character` command simplifies explicitly. The `studio` command preserves detail by partitioning meshes over 20,000 triangles.
 - End with `check` to report defects or `require 50000` to reject defects and excess triangles. Review the silhouette with `"preview":[0,0]` and a three-quarter view. Use `export asset.glb` by itself. For Roblox call `studio_check` for the **per-mesh** plan and `studio Delivery` alone to write it. Use a fresh output name.
 - A tool error leaves the document unchanged. Fix the numbered command, then retry the complete failed batch. A stale revision means someone else edited the file. Reinspect before retrying. Never clear a user's scene merely to run an example.
+- For image panels, holograms, emitters, local lights and Studio preview use `help effects`. A timed PNG accepts `"preview":[25,20,0.5]`.
 - The desktop is a live viewer. `./joltcad run work.forge 'box base 1 1 .1;check'` uses the identical language. `./joltcad view work.forge` shows the result. Headless operation requires no display or running Blender.
 
 ### All verbs at a glance
@@ -55,6 +56,16 @@ rig [joint]
 clips
 packs
 keys clip [joint]
+lighting solid|classic
+lighting studio [clock=14 [brightness=2 [ambient=646978]]]
+panel id target front|back|left|right|top|bottom file.png [opacity=1 [cols rows fps]]
+hologram id file.png x y z width height [RRGGBB=FFFFFF [cols rows fps]]
+particles id fire|smoke|sparks x y z [rate [life [speed [size [RRGGBB [sprite.png]]]]]]
+light id x y z RRGGBB range [brightness=1]
+asset file.png image_id|-
+unfx id|*
+effects [id]
+assets [offset]
 append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
@@ -76,7 +87,7 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/mcp/game/motion/atlas/optimize)
+help [command] (also preview/run/view/mcp/game/motion/atlas/optimize/effects)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4]
 uvflip id u|v|both [island index...]
@@ -89,7 +100,7 @@ source [offset]
 export name.glb [clip|@pack]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
-frames clip folder [fps=24 [width height [az el]]]
+frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
 undo (rev required)
 clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.
@@ -122,7 +133,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional two-number array [azimuth, elevation] in degrees. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles cancel the batch. |
+| `preview` | Optional [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Defaults to time zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 Success returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -136,11 +147,11 @@ Run from the application directory. The release executable is `target/release/jo
 | `./joltcad view [SCENE.forge]` | Watch a document, default studio.forge in the working directory. |
 | `./joltcad mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
 | `./joltcad run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
-| `./joltcad render IN.forge NEW.png [width height [azimuth elevation]]` | Output a new file. Defaults 1280 × 960, 32°, 25°. |
+| `./joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` | Output a new file. Defaults 1280 × 960, 32°, 25°, time zero. |
 | `./joltcad export IN.forge NEW.glb [clip\|@pack]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
-| `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. |
+| `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. Studio mode or attached effects add Effects.json and the native effects importer. |
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
-| `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. |
+| `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
 | `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Language and state
@@ -170,7 +181,7 @@ In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`
 | `array src total dx dy dz` | Create total−1 copies in world space at source + i × step for i=1…total−1. Names are src.1, src.2, etc. Total 2–32,768. Duplicate names or exceeded limits roll back the batch. |
 | `radial src total [arc=360]` | Same naming and count. Rotate position and orientation about world Z by i × arc / total degrees. Upper endpoint excluded. Negative arcs reverse direction. Offset the source from the axis first. |
 | `boolean target mode tool` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Consume tool on success. Target retains transform, name and material. See details below. |
-| `delete S` | Remove matched objects. Materials remain defined. No cascading deletes. |
+| `delete S` | Remove matched objects and panels attached to them. Materials and world-space effects remain defined. |
 
 ### Boolean behavior
 
@@ -210,7 +221,7 @@ Queries see all preceding edits in a batch. They are silent on replay of a saved
 | `materials [name]` | All material names or one linear color, metallic, roughness and texture dimensions. Use source for the image name. |
 | `check [budget=2000000]` | Stats plus flagged object count, number of triangles over budget and the first eight offending objects. Reports only. |
 | `require [budget=2000000]` | Same checks, but a flag or excess triangles rejects the entire batch. Put it last. |
-| `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, game, optimize, motion and atlas. |
+| `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, game, optimize, motion, effects and atlas. |
 
 `edges` counts local undirected edges without exactly one directed edge each way after welding exact matching positions, including signed zero. `degenerate` counts zero-area local triangles. `uv0` counts zero-area UV triangles. Validation caches shared meshes within one query. These checks do not certify physical fit, self-intersections, UV overlap, texel density, flipped whole shells, outward orientation, surface finish or manufacturing readiness. The camera fits every scene. Use bounds to verify scale.
 
@@ -223,7 +234,7 @@ Pass exactly one of these as the entire code string. For file and folder outputs
 | `source [offset=0]` | Return up to 24 noncomment source statements, at most 32 KiB. Ellipsis means more. Offset is a zero-based statement index. |
 | `studio folder [limit [clip\|@pack]]` | Write a Studio bundle. Default 20,000 triangles per mesh. |
 | `uvkit S folder [size [padding]]` | Write a UV kit using the current UVs. Defaults 1,024 pixels, 4 pixels of padding. |
-| `frames clip folder [fps [width height [az el]]]` | Write a PNG sequence. Defaults 24 fps, 640 × 640, 32°, 18°. |
+| `frames clip folder [fps [width height [az el]]]` | Write a PNG sequence. Use fx:SECONDS as the clip to sample timed effects. Defaults 24 fps, 640 × 640, 32°, 18°. |
 | `export new.glb [clip\|@pack]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
 | `undo` | Requires current rev. Remove the last server-appended batch and replay the prefix. No redo. A hand-written source with no marker has nothing to undo. |
 | `clear` | Requires current rev. Permanently empty the document, including its undo history. Default material returns. |
@@ -544,18 +555,30 @@ All folder writers (`studio`, `uvkit`, `frames`) stage files together, allow up 
 
 ## Viewport and image inspection
 
-`joltcad` follows `studio.forge` in the working directory. `joltcad view chair.forge` follows a specific scene. The resizable window contains only the model on a studio backdrop. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
+`joltcad` follows `studio.forge` in the working directory. `joltcad view chair.forge` follows a specific scene. The resizable window shows only the scene. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
 | Control | Effect |
 |---|---|
 | Left drag | Orbit the scene |
 | Right or middle drag | Pan |
 | Wheel | Zoom, 0.05× to 40× |
+| 1 | Solid · neutral clay to inspect shapes without paint or effects |
+| 2 | Studio · world-space sun, sky, ambient fill, soft shadows and local lights |
+| 3 | Classic · the original photographic backdrop, key and rim lights |
+| 0 | Resume the mode saved in the scene |
 | F | Center the scene and fit it at the current angles |
 | Home | Reset to the default three-quarter view and fit |
 | Esc | Close the window |
 
 On Linux the window requires X11 or XWayland. If the desktop input service is unavailable, try `XMODIFIERS=@im=none joltcad view chair.forge`. Rendering PNGs and running the MCP server work without a display.
+
+### Live lighting and effects
+
+Keys change only this window. An explicit mode change in the document clears the local override. Use `lighting solid`, `lighting studio` or `lighting classic` to persist a mode for all clients. Classic is the default for existing files. For an evening preview, try `lighting studio 19 2 343755`. The numbers set clock time in hours, brightness and ambient RGB. Try `lighting studio 14` to compare midday.
+
+Studio and Classic show wall images, flipbooks, floating holograms, point lights and particle systems. The viewer advances effects even when there is no playing skeleton. Reloading the scene restarts the clock. With a still camera and static geometry the viewer reuses the lit image and depth buffer, so it only needs to composite the moving layers again. Use `help effects` for commands and `effects` to inspect the scene.
+
+Studio mode approximates [Roblox global lighting](https://create.roblox.com/docs/environment/lighting). It uses a simplified sun and moon path, a gradient sky and unshadowed local lights. Place settings, geographic latitude, environment maps, post-processing, camera perspective and device graphics settings can change the result in Studio. Holograms and particles are clipped by opaque geometry. Previews use a repeatable particle seed, warm-started emitters and approximate built-in sprites. Exact particle positions and animation phases can differ in Studio. Close-ups with many overlapping sprites may sample fewer particles to limit overdraw.
 
 ### Playback
 
@@ -565,15 +588,15 @@ On Linux the window requires X11 or XWayland. If the desktop input service is un
 | `pose clip second` | Hold one pose at a nonnegative time. Loop clips wrap, once clips clamp. |
 | `rest` | Stop playback and show the bind pose. |
 
-These edits persist in the document. Static previews and `joltcad render` sample a playing clip at time zero. Use `pose` for exact frames. Queries such as `bounds` and geometry exports refer to rest geometry. The window uses draft resolution during motion.
+These edits persist in the document. Static previews and `joltcad render` default to time zero. Set the preview time to sample a playing clip and its effects together. A held `pose` fixes the skeleton while the effects continue. Queries such as `bounds` and geometry exports refer to rest geometry. The window uses draft resolution during motion.
 
 Use standalone `frames clip folder [fps [width height [az el]]]` or `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` to write a new sequence from the named clip regardless of display state. Use complete argument pairs for dimensions and angles. Defaults are 24 fps, 640 × 640, 32°, 18°. Limits are 1–60 fps, up to 600 frames, 1–4,096 pixels per axis and 2,097,152 pixels total per frame. Files begin at `0000.png`. Frame i samples i/fps seconds. The count is ceil(duration × fps), excluding the endpoint. Camera fitting uses a common envelope sampled at 17 times. Very fast excursions can still leave that frame. For example, run `./joltcad frames examples/character.forge wave WaveFrames 24 720 800 19 10`.
 
 ### Headless previews
 
-`joltcad render IN.forge NEW.png [width height [azimuth elevation]]` writes a new opaque RGB PNG. The defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only.
+`joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` writes a new opaque RGB PNG. The defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only. Seconds must be finite and nonnegative. For example, `./joltcad render room.forge still.png 960 720 12 20 1.5` captures the viewport at 1.5 seconds.
 
-MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the text response. Omit it for text alone. Use `"code":"stats"` with a preview to inspect the current model without edits.
+MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the text response. Supply `"preview":[32,25,1.5]` to inspect motion at 1.5 seconds. Omit it for text alone. Use `"code":"stats"` with a preview to inspect the current model without edits.
 
 | View | Azimuth, elevation |
 |---|---|
@@ -585,13 +608,216 @@ MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the 
 | Bottom | 0, -90 |
 | Default | 32, 25 |
 
-Orthographic projection preserves parallel lines. Azimuth in degrees starts on −Y and turns toward +X. Elevation ranges from −90° to +90° above the XY plane. Each preview fits the projected scene into 81% of the limiting dimension. Compare dimensions with `inspect` because this automatic fitting changes pixel scale across views. An empty scene displays the background alone.
+Orthographic projection preserves parallel lines. Azimuth in degrees starts on −Y and turns toward +X. Elevation ranges from −90° to +90° above the XY plane. Each preview fits the projected scene into 81% of the limiting dimension. Holograms and particle emitters expand the fit by a stable envelope. Fast sparks may leave that area. Compare dimensions with `inspect` because this automatic fitting changes pixel scale across views. An empty scene displays the background alone.
 
 ### Appearance and limits
 
-The CPU renderer uses interpolated normals, two-sided shading, an upper-left key light, a cool rim, soft shadows and screen-space ambient occlusion. It samples repeating base-color textures bilinearly in linear RGB with UV (0, 0) at the upper left. A highlight rolloff and sRGB encoding finish the image. Metallic and roughness control approximate reflections. The backdrop, lights and ground shadow are preview-only. Lighting, shadows and tone mapping can differ in Blender. For final material judgments inspect the exported GLB under the intended lighting.
+The CPU viewport uses interpolated normals, two-sided shading, soft shadows and screen-space ambient occlusion. Classic lighting adds an upper-left key light and cool rim. It samples repeating base-color textures bilinearly in linear RGB with UV (0, 0) at the upper left. A highlight rolloff and sRGB encoding finish the image. Metallic and roughness control approximate reflections. The backdrop and ground shadow are preview-only. A standalone GLB omits the effect layers. Use a Studio delivery to transfer the effect definitions. Lighting, shadows and tone mapping can differ in Blender. For final material judgments inspect the exported GLB under the intended lighting.
 
-Navigation uses a lower-resolution draft. After a short pause the full frame replaces it. Final views use 2 × 2 supersampling through 2,097,152 output pixels and one sample per pixel above that threshold. Very fine textures can alias and screen-space occlusion can miss hidden geometry. Preview cost grows with overlapping geometry, texture sampling and image area. No preview step changes mesh resolution or exported textures.
+Navigation uses a lower-resolution draft. After a short pause the full frame replaces it. Settled views of opaque geometry use 2 × 2 supersampling through 2,097,152 output pixels and one sample per pixel above that threshold. Very fine textures can alias and screen-space occlusion can miss hidden geometry. Preview cost grows with overlapping geometry, texture sampling and image area. No preview step changes mesh resolution or exported textures.
+
+## Lighting, signs and effects
+
+Open `./joltcad view examples/prism/Station.forge`. The painted cable cars move across a wall, a crystal floats above the pedestal and flames rise from the hearth alongside smoke and sparks. Press **1** for plain geometry, **2** for Studio lighting, **3** for Classic or **0** to resume the saved mode.
+
+To inspect the same project through MCP, open a copy of `Station.forge` with `Alpenglow.png` and `Crystal.png` beside it. Send `{"code":"effects;assets","preview":[25,20,0.1]}` and then `{"code":"effects departures","preview":[25,20,1.4]}`. The second reply includes the exact command to edit the display.
+
+### Add an image from an AI tool
+
+1. Ask the image tool for a PNG with the same aspect ratio as the wall face. Use transparency around a cutout. For motion, request a grid of equally sized frames with the same subject, camera and scale. Keep text inside each cell with no outer border or gutters.
+2. Save the result beside the `.forge` document. A new filename such as `route_v2.png` keeps older revisions replayable. Send only the basename through MCP.
+3. Place the artwork with one batch. For example, a 4 × 4 sheet named `route.png` with a 2:1 aspect ratio can fill a 4 × 2 meter sign.
+
+```json
+{"code":"box wall 4 .15 2 @0,0,1;lighting studio 16;panel route wall front route.png 1 4 4 8;require","preview":[0,0,0.5]}
+```
+
+This loops 16 frames over two seconds. For a still use `panel route wall front route.png`. Repeat an effect's ID to replace all its settings. Changes participate in the same atomic batch, revision and undo history as geometry.
+
+### Commands
+
+Positions use world meters with Z up. All colors are sRGB `RRGGBB`, optionally prefixed with `#`. Supply trailing options in order. Effect IDs use the regular object spelling rules in their own namespace. An effect may share its name with a mesh.
+
+| Syntax | Meaning |
+|---|---|
+| `lighting studio [clock [brightness [ambient]]]` | Save the Studio approximation. Supply the hour from 0 to 24, brightness from 0 to 10 and ambient color. Each call resets omitted values to 14, 2 and `646978`. |
+| `lighting solid` or `lighting classic` | Save a mode without changing the previous Studio settings. Solid hides effects for geometry inspection. Classic keeps the original backdrop. |
+| `panel id target face file.png [opacity [cols rows fps]]` | Cover one local bounding face of an existing unbound object. The image stretches to fit. Opacity defaults to 1 and ranges from 0 to 1. |
+| `hologram id file.png x y z width height [color [cols rows fps]]` | Float a camera-facing image around the given center with a moving scan line. Both dimensions must be 0.001–573.44 m. White `FFFFFF` keeps the source tint. |
+| `particles id kind x y z [rate [life [speed [size [color [sprite.png]]]]]]` | Emit upward from one point. Choose `fire`, `smoke` or `sparks`. Override defaults in order. A custom sprite uses the entire PNG. |
+| `light id x y z color range [brightness]` | Add a point light. Range is 0.01–16.8 m. Brightness is 0–10, default 1. A particle emitter alone does not illuminate nearby meshes. |
+| `asset file.png image_id` | Associate the basename with a decimal Roblox image ID from 1 to 9,007,199,254,740,991. This records a mapping locally. Use `asset file.png -` to remove an existing mapping. |
+| `unfx id` or `unfx *` | Remove one named effect or all effects. Retain meshes, image mappings and lighting settings. |
+| `effects` | Report saved mode, clock, brightness, ambient color, counts and sorted effect IDs. |
+| `effects id` | Return a replayable command with explicit values for that effect. |
+| `assets [offset]` | List up to 32 effect image filenames and IDs in sorted order, including mappings reserved for future use. A dash means no ID is assigned. If the list ends with `...`, continue with `assets 32`, then `assets 64` and so on. |
+| `help effects` | Return compact command signatures. |
+
+**Panel orientation.** A face name refers to local axes before object rotation. Front is −Y, back +Y, left −X, right +X, top +Z and bottom −Z. Panels follow changes to the target's transform and bounds. Use a thin, flat box for a precise sign. A panel is a rectangular projection and does not follow curved UVs.
+
+Copies, mirrors and arrays create meshes only. To transfer a panel, replace its target before deleting the old mesh, for example `copy wall newWall;panel route newWall front route.png;delete wall`. Removing a target, including a consumed boolean tool, removes its panels. Remove panels before using `bind` or `skin` on a target. Free-standing effects use world coordinates and stay in place when a mesh moves.
+
+**Frame order.** A grid must contain 2–256 cells and divide both pixel dimensions exactly. Set the playback rate from 0.01 to 60 frames per second. At time `t` the frame index is `floor(t × fps) mod (cols × rows)`. Start at the upper left and advance across rows. Omit all three grid fields for a static image.
+
+### Particle presets
+
+| Kind | Rate per second | Lifetime in seconds | Speed in m/s | Size in m | Tint |
+|---|---:|---:|---:|---:|---|
+| `fire` | 28 | 0.85 | 1.35 | 0.45 | `FF7818` |
+| `smoke` | 8 | 2.4 | 0.75 | 0.55 | `55566B` |
+| `sparks` | 14 | 0.8 | 2.7 | 0.045 | `FFD55C` |
+
+The allowed ranges are 1–400 particles per second, 0.01–20 seconds of life, 0–100 m/s and 0.001–2.8 m. Keep rates low, especially for mobile. Roblox documents [particle rate and lifetime limits](https://create.roblox.com/docs/effects/particle-emitters). A sample fireplace edit is `particles flame fire 0 0 .4;particles trail smoke 0 0 .9 4;particles embers sparks 0 0 .5;light warm 0 -.4 .8 FF7722 3 1.5`.
+
+### Files, budgets and delivery
+
+- Each scene supports 128 named effects, including up to 16 lights. The sum of `ceil(rate × life)` across emitters may not exceed 2,048. Store up to 128 asset mappings independently.
+- Use regular nonsymlink files with lowercase `.png` extensions. Basenames allow letters, digits, dot, underscore and hyphen, up to 128 ASCII bytes, with no leading dot. Use static 8-bit PNGs up to 4,096 × 4,096 pixels and 32 MiB each. RGB, RGBA, grayscale, grayscale with alpha and indexed color are supported. Animated PNGs, GIFs and videos need conversion to a sprite sheet first.
+- The effect image budget is 96 MiB for original PNG bytes plus decoded RGBA, separate from mesh texture storage. Uses of the same basename share one image. The Studio package copies the original PNG bytes, including any embedded metadata. Keep images beside the scene for replay and undo.
+- Geometry queries and plain `export` cover meshes and skeletal animation. Send `studio Delivery` alone to include the effect data and original images. For a persistent Studio import, set image IDs accessible to the destination experience. The local preview can run without them. Check the Studio result before publishing.
+
+## Editable effects in Roblox Studio
+
+A single `studio Delivery` request packages the meshes and their visual effects. JoltCAD keeps the GLB portable. Roblox-specific lights, signs, particles and playback travel alongside the GLB. Standalone `export` writes geometry and animation only.
+
+### Choose an import path
+
+- **Local look check.** Install the bundled `JoltCAD.lua` plugin. Click **Preview** and select `Model.glb`, `Effects.json` and the exported PNGs together. The static preview gives picked PNGs precedence over saved IDs and leaves place lighting unchanged. Use Studio's normal importer for rigs and for a model you intend to save.
+- **Persistent model.** Use [Studio's importer](https://create.roblox.com/docs/studio/importer) with **Meters**, **Merge Meshes** off, hierarchy and original names preserved. In Edit mode, select that one Model and click **Apply FX** in the plugin. Open its matching `Effects.json`. To apply global lighting too, click **Include lighting** before **Apply FX**. Set permanent image IDs before exporting.
+- **AI or Command Bar.** Select the same imported Model in Edit mode. Review the exported `ApplyEffects.luau` from your own trusted export, then run its contents once via the Command Bar or a Studio agent. The file includes the data and importer. No plugin is needed. Leave `lighting = false` to preserve the place's settings. The plugin reads data files directly, so it is preferable for untrusted files and large scenes.
+
+For a static prop that needs `WeldStatic.luau`, weld the fresh meshes **before** applying effects. The utility rejects existing constraints.
+
+### Image handoff
+
+Keep one local PNG for each distinct image or sprite sheet beside the scene file. Any image generator can create it. Transparent pixels survive in the exported image. Only images currently used by effects are included.
+
+1. Create the effects. For example, place `sign.png` beside a fresh scene, then send the following edit.
+
+   `{"code":"box wall 4 .2 2 @0,0,1;lighting studio 15 2 646978;panel sign wall front sign.png;light rim 0 -1 2 FFAC66 4;require"}`
+
+2. For persistent use, import the image through Roblox's asset tools with permission from the owner. Use the **image** asset ID that the experience can access. Send `asset sign.png IMAGE_ID` after replacing `IMAGE_ID` with the decimal digits. Use `assets` to inspect saved mappings or `asset sign.png -` to remove one.
+3. Send `studio Delivery` alone, using a new folder. The exporter never uploads images or publishes a place. Missing image IDs are acceptable for local previews. The persistent importer reports them before changing the Model.
+
+When an ID is already available, the Command Bar alternative accepts an override in the generated script's `options` table. For example, replace the sample digits below. Keep large IDs in strings. The key may be the original name or the exported name.
+
+```luau
+local options = {
+    assets = { ["Effect001.png"] = "1234567890" },
+    lighting = false,
+}
+```
+
+### Files and placement
+
+Every Studio bundle carries `JoltCAD.lua`. An effects scene or `lighting studio` also adds `Effects.json` and `ApplyEffects.luau`. The `joltcad.effects.v1` JSON records mapped IDs as strings, source and exported names, image sizes, placement, timing and lighting. `Effect001.png` and subsequent files are exact copies of the source PNGs in filename order. Repeated references share one file. `Texture001.png` and similar files remain the base-color maps for the meshes.
+
+| JoltCAD | Studio result |
+|---|---|
+| `panel` | A [SurfaceGui](https://create.roblox.com/docs/reference/engine/classes/SurfaceGui) on a thin, invisible, non-colliding carrier welded to the host mesh. One rectangular image covers the original local bounding face, even for a split mesh. The image sits 0.004 studs above that face. It does not wrap onto curved geometry. |
+| `hologram` | A depth-tested [BillboardGui](https://create.roblox.com/docs/reference/engine/classes/BillboardGui) with a tinted image at 70% opacity, a scan line and a vertical float of 5.5% of its height. |
+| Sprite sheet | An [ImageLabel](https://create.roblox.com/docs/reference/engine/classes/ImageLabel) clipped to one grid cell. Playback advances left to right and then down, wrapping at the requested frame rate. Normalized cropping keeps cells aligned even if Roblox resizes an image. Resizing can reduce fine detail. |
+| `particles` | An attachment and [ParticleEmitter](https://create.roblox.com/docs/reference/engine/classes/ParticleEmitter). Fire, smoke and sparks use Studio's built-in textures unless an image is specified. The importer carries rate, lifetime, size, tint and speed with ±20% speed variation. |
+| `light` | An attachment and [PointLight](https://create.roblox.com/docs/reference/engine/classes/PointLight) with the specified color, brightness and range. |
+| `lighting studio` | With permission to apply lighting, set [Lighting](https://create.roblox.com/docs/reference/engine/classes/Lighting) clock, brightness, global shadows and ambient colors. Existing atmosphere, sky and post-processing stay in place. Solid and classic modes leave global settings alone. |
+
+Placement uses `(x, z, -y) / 0.28` in studs. The reference is a named MeshPart's geometric center and orientation. Moving or rotating the entire Model before attaching effects preserves the relative layout. Place world effects relative to that reference and each panel relative to its own target. A split panel uses its first piece as the anchor. Keep the pieces aligned. An absent or duplicate reference name, or a size difference beyond 1.5% or 0.025 studs, whichever is larger, stops the import. Apply effects before rescaling individual meshes.
+
+### Verify and revise
+
+The importer stages native instances before attaching a `JoltCADEffects` folder to the Model. Reapplying replaces only that generated folder. Move manually added children outside it first. A conflicting folder, missing image mapping or unavailable script-writing permission leaves the previous effects intact. The Command Bar and **Apply FX** paths use a single [undo recording](https://create.roblox.com/docs/reference/engine/classes/ChangeHistoryService) for each application, including any requested lighting changes.
+
+Use a **Play** session to inspect hologram movement, sprite animation, emission and lighting from the player camera. The generated `JoltCADMotion` [client script](https://create.roblox.com/docs/scripting/locations) manages the animated images and tracks streamed descendants. A static panel, light or particle emitter alone needs no motion script. If permitting script writes is unsuitable, set `animate = false` in the Command Bar options for first-frame images and native particle motion only.
+
+Compare the images, placement, seams and effect scale in the intended place. An ID's presence cannot guarantee asset approval or experience access. Particle simulation, shadows, tone mapping, existing lights and device quality can produce different pixels and timing. Check performance on target devices before shipping.
+
+#### Offline importer regression
+
+With Lune installed, exercise the generated code on Roblox instance types with simulated Studio services and a controlled clock. Run from the repository root.
+
+```sh
+fixture=$(mktemp -d)
+JOLTCAD_BRIDGE_FIXTURE="$fixture" cargo test --release --locked --test bridge
+lune run tests/bridge.luau "$fixture"
+```
+
+## JoltCAD for Roblox Studio
+
+For a quick look, open `./joltcad view examples/prism/Station.forge` and press **2**. The moving cable cars, projected crystal, fire, sparks and smoke all use the same document. To try them in Studio, export to a new folder.
+
+```sh
+./joltcad studio examples/prism/Station.forge Prism
+```
+
+An AI working on that scene can instead send the single MCP request `{"code":"studio Prism"}`. The reply lists mesh budgets, effect count and how many PNGs still need permanent Roblox IDs. The large data stays on disk.
+
+### Install the local plugin
+
+1. Open the **Plugins** folder from Studio's Plugins tools. Copy `JoltCAD.lua` from a trusted JoltCAD export or the Linux distribution to that local folder. Use one copy and restart Studio. The plugin runs on the machine running Studio, even when JoltCAD runs on another computer.
+2. Start in a spare place in Edit mode. Review the three plugin buttons below. For animated effects Studio may request permission to create a script. The plugin uses the included motion player. Files selected in the dialog are read as data only.
+3. For this example choose **Preview** and select `Model.glb`, `Effects.json` and both `Effect*.png` files **together**. Focus the selected model with F. Select all `Texture*.png` files as well if your project uses them.
+
+| Button | Result |
+|---|---|
+| **Preview** | Read the static JoltCAD GLB, build editable meshes in memory, add effects and select one temporary model at the authored coordinates. No upload, automatic placement offset or global lighting change. Omit the JSON to see geometry alone. |
+| **Apply FX** | Choose one permanent Model already imported with Studio, then pick its `Effects.json`. Resolves permanent image IDs and replaces the generated effects folder. The mesh geometry stays in place. |
+| **Include lighting** | Opt in to applying the saved Studio lighting settings to the whole place with the next **Apply FX**. The toggle resets after the request. |
+
+### Preview versus saved game assets
+
+The temporary model is marked `Archivable = false`. Its geometry and local image references are for visual inspection in this editing session. **Preview does not save assets for play or publishing.** Remove the model or undo the insert. For durable assets use [Studio's native importer](https://create.roblox.com/docs/studio/importer) and the [effects workflow](docs/bridge.md). Map permanent images before applying them. Test the motion player in Play mode.
+
+The preview decoder accepts the flat static GLB layout generated by JoltCAD. It reads triangle indices, normals, UVs, material tint, texture references and transforms. Local axes convert from Z-up meters to Y-up studs at 0.28 meters per stud. It recenters mesh vertices, corrects winding for mirrors, and preserves named instances. The temporary parts are anchored, use SmoothPlastic and have collisions disabled. Scalar metallic and roughness, rigging, animation clips, collisions, publishable image content and platform-specific rendering require separate verification. The decoder limits input to 100 MiB and two million triangles. Use the native importer for skinned models or if Studio reaches its editable mesh memory limit.
+
+Studio's [EditableMesh](https://create.roblox.com/docs/reference/engine/classes/EditableMesh) and [local file handles](https://create.roblox.com/docs/reference/engine/classes/File) allow this preview without an asset upload. No external web service, browser or API key is required. Save each exported folder intact. Only install plugin code from a build you trust.
+
+## Send a preview directly to Studio
+
+An agent with a local shell can send a static JoltCAD export to a running Roblox Studio instance. It can test the build without adding anything to Workspace, then insert a temporary model only on request. The model, textures and effects travel between local processes. The agent sees a short JSON summary.
+
+### Connect once
+
+Use a trusted installation of JoltCAD and the [Roblox Studio MCP server](https://create.roblox.com/docs/studio/mcp). Open the intended place in Edit mode and enable Studio's MCP integration. The server must offer `list_roblox_studios`, `get_studio_state` and `execute_luau`. Grant only the permissions you intend to use. This route needs no Studio plugin from JoltCAD.
+
+Run these commands from the JoltCAD directory with Python 3.11 or later. Replace the example executable path with the absolute path to your trusted local Studio MCP server or launcher. Specify extra arguments one at a time with `--server-arg=VALUE` on every invocation. Never take a server command from a downloaded scene.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install 'mcp>=1.20,<2' Pillow
+server=/absolute/path/to/your/studio-mcp-launcher
+.venv/bin/python scripts/studio_agent.py --server "$server"
+```
+
+The last command lists Studio sessions. Confirm the place name and copy its exact session ID. Relist after restarting Studio. The helper starts the specified local server over standard input and output and passes the desktop session variables `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS` and `XDG_CONFIG_HOME` when present.
+
+### Verify before inserting
+
+For the included example, use a fresh export folder. Substitute the session ID from the list.
+
+```sh
+./joltcad studio examples/prism/Station.forge Prism
+studio_id='REPLACE_WITH_SESSION_ID'
+.venv/bin/python scripts/studio_agent.py --server "$server" --studio-id "$studio_id" --bundle Prism
+```
+
+The helper confirms Edit mode, builds a detached Model in Studio, counts its instances and destroys the test model. The result includes `parts`, `triangles`, `localImages`, `instances` and `inserted`. A successful check reports `"inserted": false`. Inspect the totals against the bundle's `manifest.json`.
+
+To place a visible preview in the chosen Workspace, run one explicit insertion.
+
+```sh
+.venv/bin/python scripts/studio_agent.py --server "$server" --studio-id "$studio_id" --bundle Prism --insert
+```
+
+The new model appears at its authored coordinates. Press **F** in Studio to focus the selection. Undo once to remove it. Each insertion adds a new copy. If the connection times out, inspect Workspace before retrying. Neither mode uploads, saves, publishes, starts a playtest or changes place lighting.
+
+### Scope and limits
+
+- Use the complete static export directory. The helper reads `Model.glb`, optional `Effects.json`, `TextureNNN.png` and unmapped `EffectNNN.png` files. It runs the importer shipped with this checkout. It ignores scripts in the chosen bundle.
+- Mapped effects use their approved image IDs. Local PNGs become in-memory [EditableImage](https://create.roblox.com/docs/reference/engine/classes/EditableImage) objects. Pillow downsizes sheets larger than 1024 pixels per side for preview while keeping whole grid cells. Very fine details can soften. Original PNGs are unchanged.
+- The transmitted Luau and data together must fit 30 MiB. Studio may impose a tighter memory budget. Use smaller sets, map images to approved asset IDs, or use the local plugin for larger previews.
+- The preview has `Archivable` disabled. Use Studio's [native importer](https://create.roblox.com/docs/studio/importer) and then **Apply FX** for persistent assets, rigs or animation. Verify client motion from a player camera in Play mode.
+
+To check the helper without opening Studio, run `.venv/bin/python tests/studio_agent.py`. The tests use an isolated local MCP fixture and synthetic data.
 
 ## GLB and Blender handoff
 
