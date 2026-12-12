@@ -1,0 +1,56 @@
+{
+  "server": {
+    "name": "joltcad",
+    "version": "0.4.0"
+  },
+  "scene_sha256": "8d4d1b6d416007e170eec6c6b714f37fb99f7fbc6d455ef4fa417d05cb2c9a2e",
+  "glb_sha256": "e55ab3cb0a84a92864c291afa09bbeb9d105831e952282e3f3984483466d1cc9",
+  "preview_pass": [
+    "rev=7482394065c030fe 14 objects 1234 tris 18 mats",
+    "rev=3a4b757a935df256 44 objects 6898 tris 18 mats",
+    "rev=7e2cd06561f12202 89 objects 14038 tris 18 mats",
+    "rev=ba02b8f03fee39dc 112 objects 16692 tris 18 mats",
+    "rev=1429319fb4a3e681 139 objects 18416 tris 18 mats",
+    "rev=5f2f6a436f6c91ba 243 objects 32688 tris 18 mats",
+    "rev=b7ac9be5c3b5710d 347 objects 46960 tris 18 mats",
+    "rev=81f61695092c7e2a 451 objects 61232 tris 18 mats",
+    "rev=a502febbc24f6f6f 555 objects 75504 tris 18 mats",
+    "rev=d00714aa5327a19b 627 objects 79950 tris 18 mats",
+    "rev=072e7cc0c8e2b99e 697 objects 83984 tris 18 mats",
+    "rev=07558722e93c53f9 722 objects 86888 tris 18 mats"
+  ],
+  "end": "rev=6f4ca65377e6ab05 722 objects 86888 tris 18 mats",
+  "requests": 3,
+  "batch_bytes": [
+    60877,
+    47456,
+    19511
+  ],
+  "warmups": 3,
+  "trials": 21,
+  "median_ms": 10.04963,
+  "times_ms": [
+    9.659578,
+    9.690878,
+    9.425894,
+    10.3336,
+    10.240533,
+    9.66567,
+    9.537937,
+    9.769808,
+    10.678907,
+    9.893884,
+    10.54926,
+    10.751585,
+    10.04963,
+    9.93374,
+    10.602612,
+    10.329152,
+    9.869688,
+    10.122578,
+    10.371042,
+    10.368788,
+    9.673745
+  ],
+  "method": "Local Rust MCP replay from an already-authored script on an empty scene, including request serialization, three edits and saves, replies and parsing. Excludes process initialization, AI, preview and export. Animation uses a separate 12-preview replay of the same model."
+}

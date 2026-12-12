@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
- <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/signal-cut/JoltCAD.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
  <a href="API.md">AI handoff</a> &nbsp; · &nbsp;
  <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Models.zip">Download all three models</a> &nbsp; · &nbsp;
@@ -18,15 +18,28 @@
 
 **Describe a model to your AI. Watch it take shape in a live 3D view.** The AI sends short instructions to JoltCAD, a Rust modeling engine that keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Your agent edits the same project and saves the result locally.
 
-<a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD.mp4"><img src="docs/media/play.gif" width="100%" alt="Watch Game art with AI. A race car changes color, an arcade lights up and a camera glides past a coastal castle."></a>
+<a href="https://github.com/iveezor/JoltCAD/releases/download/signal-cut/JoltCAD.mp4"><img src="docs/media/play.gif" width="100%" alt="Watch Game art with AI. A race car changes color, an arcade lights up and a camera glides past a coastal castle."></a>
 
 <p align="center">
- <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-4K.mp4">4K · 60 fps</a> &nbsp; · &nbsp;
- <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Film.zip">Motion graphics, film source and original score</a> &nbsp; · &nbsp;
- <a href="docs/marquee.md">How we timed the lights</a>
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/signal-cut/JoltCAD-4K.mp4">4K · 60 fps</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/signal-cut/JoltCAD-Film.zip">Motion graphics, film source and original score</a> &nbsp; · &nbsp;
+ <a href="benchmarks/island/">Island timer results</a>
 </p>
 
-The 45-second film uses geometry from the three projects below. The prompt bubbles illustrate a conversation in your connected AI client. A separate renderer animates the cameras, wheels, construction, water, lighting and graphics. JoltCAD itself shows a clean viewport. The AI client supplies language understanding, tool calls and inference.
+**Start in [Codex, Antigravity or Claude Code](docs/ai-clients.md).** Your AI sends modeling instructions to JoltCAD. Its viewport only displays the scene. The 61-second film illustrates one request from Codex and shows [twelve actual model previews](benchmarks/car/car.json) returned by the local server. The later camera moves, lighting, vehicle motion and build reveals use a separate presentation renderer.
+
+### How long does the island take to build?
+
+The clocks at **00:30** compare two scripted ways to populate an empty scene with the same 13,398 parts. JoltCAD reads instructions in memory and builds meshes in Rust. The Blender Python script starts with decoded geometry and creates editable meshes, materials and objects, then updates the scene.
+
+| Scripted build | Median of 15 local runs |
+|---|---:|
+| JoltCAD 0.4.0 · Rust | **0.022 s** |
+| Blender 5.3.1 · Python | **1.374 s** |
+
+The Blender script took **62.7× as long in this test**. The ratio uses unrounded medians. These scripts start from different inputs and perform different work. The comparison excludes AI generation, startup, file access, scene export and rendering. The two clocks show the measured finish times in slow motion. The intermediate assembly is animated for illustration.
+
+[Method and matching checks](benchmarks/island/) · [Raw timings](benchmarks/island/results.json) · [Previous film](https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0)
 
 ## Start with a project
 
@@ -83,7 +96,7 @@ Use unused output names. The command line, [embedded Rust library](examples/in_p
 
 ## Connect an AI agent
 
-Start Codex CLI with `./codex-joltcad` or register this server in another MCP host. Replace the example paths with absolute paths on your machine.
+[Set up your preferred AI client](docs/ai-clients.md). Start Codex CLI with `./codex-joltcad` or register this server in another MCP host. Replace the example paths with absolute paths on your machine.
 
 ```json
 {
