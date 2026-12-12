@@ -34,10 +34,17 @@ jobs:
           cargo build --locked --release
           cargo test --locked --release
           python3 tests/launcher.py
+          for name in racer arcade; do
+            (cd "$RUNNER_TEMP" && python3 "$GITHUB_WORKSPACE/examples/builders/$name.py")
+            cmp "examples/$name.forge" "$RUNNER_TEMP/$name.forge"
+            ./joltcad run "$RUNNER_TEMP/$name.forge" 'require;studio_check'
+            ./joltcad studio "$RUNNER_TEMP/$name.forge" "$RUNNER_TEMP/$name-studio"
+            test -s "$RUNNER_TEMP/$name-studio/Model.glb"
+          done
           python3 examples/sunward/assemble.py "$RUNNER_TEMP/world.forge"
           cmp examples/sunward/SunwardReach.forge "$RUNNER_TEMP/world.forge"
-          ./tesseralto run "$RUNNER_TEMP/world.forge" 'require;studio_check'
-          ./tesseralto export "$RUNNER_TEMP/world.forge" "$RUNNER_TEMP/SunwardReach.glb"
+          ./joltcad run "$RUNNER_TEMP/world.forge" 'require;studio_check'
+          ./joltcad export "$RUNNER_TEMP/world.forge" "$RUNNER_TEMP/SunwardReach.glb"
       - name: Exercise MCP over stdio
         run: |
           python3 -m venv "$RUNNER_TEMP/mcp"
@@ -46,9 +53,9 @@ jobs:
       - name: Verify the Linux archive locally
         run: |
           python3 scripts/package.py
-          tar -xzf dist/Tesseralto-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/Tesseralto"
-          cmp studio.forge examples/heliarch.forge
-          ./tesseralto run examples/character.forge 'studio_check;clips'
-          ./tesseralto studio examples/highpoly.forge delivery
+          tar -xzf dist/JoltCAD-*-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/JoltCAD"
+          cmp studio.forge examples/racer.forge
+          ./joltcad run examples/character.forge 'studio_check;clips'
+          ./joltcad studio examples/highpoly.forge delivery
           test -s delivery/Model.glb

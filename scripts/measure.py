@@ -15,7 +15,7 @@ def stats(name,f,n=200):
     print(f"{name:<28} n={n:3} median={statistics.median(times):.4f} ms p95={sorted(times)[int(.95*n)-1]:.4f} ms")
 
 with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
-        ["target/release/tesseralto","mcp",str(Path(tmp)/"test.forge")],
+        ["target/release/joltcad","mcp",str(Path(tmp)/"test.forge")],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as p:
     def send(method,params=None,id=1):
         data=dict(jsonrpc="2.0",method=method,params=params or {})
@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
     send("notifications/initialized",id=None)
     print("tool listing tokens",len(encode(compact(send("tools/list")))))
     def call(code,**kw):
-        r=send("tools/call",dict(name="tesseralto",arguments=dict(code=code,**kw)))
+        r=send("tools/call",dict(name="joltcad",arguments=dict(code=code,**kw)))
         assert not r.get("isError"), r
         return r["content"][0]["text"]
     print("help response tokens",len(encode(call("help"))))
@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp, subprocess.Popen(
         print("help",topic,"response tokens",len(encode(call("help "+topic))))
     planks=Path("examples/planks.forge").read_text().strip()
     py=Path("scripts/bench_blender.py").read_text().strip()
-    print("source tokens: bpy",len(encode(py)), "tesseralto",len(encode(planks)))
+    print("source tokens: bpy",len(encode(py)), "joltcad",len(encode(planks)))
     answer=call(planks)
     print(answer, "response tokens",len(encode(answer)))
     print(call("bounds;check"))

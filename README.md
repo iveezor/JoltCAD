@@ -1,7 +1,7 @@
-<a href="https://github.com/iveezor/Tesseralto/releases/tag/v0.3.0"><img src="docs/media/tesseralto.jpg" width="100%" alt="Tesseralto — A 3D modeler for AI game development. The sun sets over the spires of Sunward Reach."></a>
+<a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD · Game art with AI · R42 Sunburst in orange and ivory racing colors"></a>
 
 <p align="center">
- <a href="https://github.com/iveezor/Tesseralto/releases/tag/v0.3.0"><img src="docs/media/version.svg" height="27" alt="Tesseralto 0.3.0"></a>
+ <a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0"><img src="docs/media/version.svg" height="27" alt="Build 0.4.0"></a>
  <a href="Cargo.toml"><img src="docs/media/engine.svg" height="27" alt="Rust 2024"></a>
  <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="27" alt="MCP over stdio"></a>
  <a href="docs/exchange.md"><img src="docs/media/output.svg" height="27" alt="glTF 2.0"></a>
@@ -9,86 +9,94 @@
 </p>
 
 <p align="center">
- <a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Tesseralto.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
  <a href="API.md">AI handoff</a> &nbsp; · &nbsp;
- <a href="examples/sunward/">Explore the world</a> &nbsp; · &nbsp;
- <a href="https://github.com/iveezor/Tesseralto/releases/tag/v0.3.0">Downloads</a>
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Models.zip">Download all three models</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/tag/v0.4.0">Releases</a>
 </p>
 
-**Tesseralto is a headless Rust modeler for game worlds and animated assets.** An AI agent edits named objects through one persistent MCP tool. The engine keeps geometry in memory, validates changes and returns a small report or an optional preview. Follow the model in a viewport, run the CLI without a display, or [embed the engine in Rust](examples/in_process.rs).
+**Describe a model to your AI. Watch it take shape in a live 3D view.** The AI sends short instructions to JoltCAD, a Rust modeling engine that keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Your agent edits the same project and saves the result locally.
 
-## Sunward Reach
-
-<a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Tesseralto.mp4"><img src="docs/media/reach.gif" width="100%" alt="Play the 48-second film with sound. Fly through the gates, watch the palace assemble and see the sun set over the harbor."></a>
+<a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD.mp4"><img src="docs/media/play.gif" width="100%" alt="Watch Game art with AI. A race car changes color, an arcade lights up and a camera glides past a coastal castle."></a>
 
 <p align="center">
- <a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Sunward-Reach.mp4">3840 × 1620 master</a> &nbsp; · &nbsp;
- <a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Sunward-Cinema.zip">Free flight, film source and score</a> &nbsp; · &nbsp;
- <a href="https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/SunwardReach.glb">Full world GLB</a>
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-4K.mp4">4K · 60 fps</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Film.zip">Motion graphics, film source and original score</a> &nbsp; · &nbsp;
+ <a href="docs/marquee.md">How we timed the lights</a>
 </p>
 
-This [editable coastal world](examples/sunward/) contains **13,398 parts and 686,718 triangles**. Its six layers include the Heliarch's Palace, two harbor towns, a viaduct, forests, mountains and a fleet of trading balloons. The scene is plain text. Python generators lay out the parts and Tesseralto builds the geometry.
+The 45-second film uses geometry from the three projects below. The prompt bubbles illustrate a conversation in your connected AI client. A separate renderer animates the cameras, wheels, construction, water, lighting and graphics. JoltCAD itself shows a clean viewport. The AI client supplies language understanding, tool calls and inference.
 
-### One command changes 1,037 parts
+## Start with a project
+
+![R42 Sunburst, Pixel Purr and Sunward Reach](docs/media/projects.jpg)
+
+| Editable scene | Parts | Triangles | Try asking your AI |
+|---|---:|---:|---|
+| [R42 Sunburst](examples/racer.forge) | 722 | 86,888 | “Make the body blue. Keep the racing number and the stripes.” |
+| [Pixel Purr](examples/arcade.forge) | 2,247 | 119,332 | “Change the marquee lights from yellow to mint.” |
+| [Sunward Reach](examples/sunward/) | 13,398 | 686,718 | “Change the palace trim to dark teal.” |
+
+[Rebuild the car and arcade](examples/builders/) · [Rebuild the island](examples/sunward/) · [Fly through Sunward Reach](https://github.com/iveezor/JoltCAD/releases/download/v0.3.0/Sunward-Cinema.zip)
+
+For Roblox Studio, open the [model pack](https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-Models.zip). Import the chosen `Studio/Model.glb` with meters as the unit and **Merge Meshes** off. The [Studio guide](docs/studio.md) explains grouping, large mesh splitting and checks before publishing. The three models are static, with editable source included.
+
+## One request for 24 lights
+
+Pixel Purr already has a bulb on its sign. An AI could copy and move that bulb 24 times, saving after each request. This single instruction puts the same 24 lights in place, a quarter meter apart.
 
 ```text
-mat p.ivory 164658
+array bulb 25 .25 0 0
 ```
 
-That instruction swaps ivory trim for deep teal across the palace. We exported the world before and after the edit and compared material factors for every named node.
+| Local edit test | One at a time | All together |
+|---|---:|---:|
+| Requests | 24 | 1 |
+| Median time including saves | 19.78 ms | 1.21 ms |
+| Text exchanged in requests and replies | 2,369 tokens | 91 tokens |
 
-| Measurement | Result |
-|---|---:|
-| Command text · `o200k_base` | **7 tokens** |
-| Serialized MCP request / reply | 51 / 47 tokens |
-| Instances affected | 1,037 |
-| Triangles on those instances | 57,992 |
-| Warm local edit including file save · 20 trials | 6.83 ms median · 7.62 ms p95 |
+The single request completed **16× faster** with **about 1/26 as much message text**. Both routes produced byte-identical GLB files. We timed this edit on one machine over 41 trials per method. AI inference, initial loading, rendering and export are excluded. Actual costs depend on your AI service and conversation.
 
-[Raw measurements](examples/sunward/benchmark.json) · [Reproduce the test](examples/sunward/measure_world.py) · [Earlier benchmarks](PLAN.md)
-
-The timing covers an edit on one Linux workstation. It excludes model inference, loading, rendering and export. The seven-token count covers just the command. Agent instructions, tool definitions, image previews and conversation history have separate costs.
+[Method and results](docs/marquee.md) · [Raw measurements](docs/marquee.json) · [Run the test](scripts/measure_lights.py)
 
 ## Quick start
 
-Use [the Linux x86-64 archive](https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Tesseralto-0.3.0-linux-x86_64.tar.gz) on glibc 2.43 or newer, or follow the [build instructions](docs/BUILDING.md) to compile locally. Only the interactive viewport requires a display.
+Download the [Linux x86-64 bundle](https://github.com/iveezor/JoltCAD/releases/download/v0.4.0/JoltCAD-0.4.0-linux-x86_64.tar.gz) for glibc 2.43 or newer. Extract it and run `./joltcad` from the JoltCAD directory. For other Linux setups, [build from source](docs/BUILDING.md).
 
 ```sh
-git clone https://github.com/iveezor/Tesseralto.git
-cd Tesseralto
+git clone https://github.com/iveezor/JoltCAD.git
+cd JoltCAD
 cargo build --locked --release
-./tesseralto
+./joltcad
 ```
 
-The launcher opens a working copy of the palace. Drag to orbit, right-drag to pan and scroll to zoom. Press **F** to fit the scene. In another terminal in the same directory, try a material edit.
+First launch opens a working copy of the R42. Drag to orbit, right-drag to pan and scroll to zoom. Press **F** to fit the scene. In another terminal in that directory, try the car edit from the film.
 
 ```sh
-./tesseralto run studio.forge 'mat p.ivory 164658;require'
-./tesseralto render studio.forge palace.png 1920 1080 23 14
-./tesseralto export studio.forge palace.glb
+./joltcad run studio.forge 'mat paint 1E6AFF .24 .23;require'
+./joltcad render studio.forge blue.png 1920 1080 48 16
+./joltcad studio studio.forge BlueCar
 ```
 
-Use unused output paths. For the complete world, open `examples/sunward/SunwardReach.forge`. The [cinema kit](https://github.com/iveezor/Tesseralto/releases/download/v0.3.0/Sunward-Cinema.zip) includes a separate free-flight viewer. Run `uv run fly.py` inside the extracted kit on Linux with EGL and OpenGL 4.3. The film's water, sky, lighting, motion graphics and score belong to this presentation pipeline. The native modeling viewport and exported GLB use different rendering paths.
-
-![The Heliarch at dusk](docs/media/dusk.jpg)
+Use unused output names. The command line, [embedded Rust library](examples/in_process.rs) and MCP server can run without a display.
 
 ## Connect an AI agent
 
-Start Codex CLI with `./codex-tesseralto` or register this server in another MCP host. Replace the example paths with absolute paths on your machine.
+Start Codex CLI with `./codex-joltcad` or register this server in another MCP host. Replace the example paths with absolute paths on your machine.
 
 ```json
 {
   "mcpServers": {
-    "tesseralto": {
-      "command": "/absolute/path/to/Tesseralto/tesseralto",
-      "args": ["mcp", "/absolute/path/to/Tesseralto/studio.forge"]
+    "joltcad": {
+      "command": "/absolute/path/to/JoltCAD/joltcad",
+      "args": ["mcp", "/absolute/path/to/JoltCAD/studio.forge"]
     }
   }
 }
 ```
 
-Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the returned revision on writes, and request a PNG only at review points. `help game`, `help optimize`, `help atlas` and `help motion` return short references. Existing `.forge` documents and undo history remain compatible. [Migration notes](docs/contract.md#migrating-a-02-project)
+Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the returned revision on writes, and request a PNG only at review points. `help game`, `help optimize`, `help atlas` and `help motion` return short references. Existing `.forge` documents and undo history remain compatible. [Migration notes](docs/contract.md#migrating-a-03-project)
 
 | Workflow | Guide | Try it |
 |---|---|---|
@@ -101,6 +109,6 @@ Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the r
 
 ## Release status
 
-Tesseralto 0.3 is a development release. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. Live Studio import and device-level gameplay performance still need verification.
+JoltCAD 0.4 is a development release. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. Live Studio import and device-level gameplay performance still need verification.
 
-[Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](https://github.com/iveezor/Tesseralto/actions/workflows/ci.yml) · [Dependency notices](THIRD_PARTY.txt)
+[Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](https://github.com/iveezor/JoltCAD/actions/workflows/ci.yml) · [Dependency notices](THIRD_PARTY.txt)

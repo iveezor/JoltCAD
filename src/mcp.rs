@@ -1,11 +1,11 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
+use joltcad::session::{Request, Session};
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
-use tesseralto::session::{Request, Session};
 
 fn tool() -> Value {
     json!({
-        "name":"tesseralto",
+        "name":"joltcad",
         "description":"Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. code='help' for grammar. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize. Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev).",
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
@@ -77,11 +77,11 @@ fn handle(s: &mut Session, r: &Value) -> Option<Value> {
                 .as_str()
                 .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
                 .unwrap_or("2025-11-25");
-            json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"tesseralto","version":env!("CARGO_PKG_VERSION")}})
+            json!({"protocolVersion":v,"capabilities":{"tools":{}},"serverInfo":{"name":"joltcad","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
         "tools/list" => json!({"tools":[tool()]}),
-        "tools/call" if p["name"] == "tesseralto" => match call(s, &p["arguments"]) {
+        "tools/call" if p["name"] == "joltcad" => match call(s, &p["arguments"]) {
             Ok(v) => v,
             Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
         },

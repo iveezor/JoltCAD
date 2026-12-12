@@ -1,9 +1,9 @@
 use glam::{Vec2, Vec3};
+use joltcad::{Mesh, geometry::build, optimize::edit};
 use std::{
     collections::{HashMap, HashSet},
     time::Instant,
 };
-use tesseralto::{Mesh, geometry::build, optimize::edit};
 
 fn key(v: [f32; 3]) -> [u32; 3] {
     v.map(|x| if x == 0. { 0 } else { x.to_bits() })
@@ -193,12 +193,12 @@ fn documented_character_workflow_through_studio() {
         .split("\n```")
         .next()
         .unwrap();
-    let (s, _, report) = tesseralto::Scene::default()
+    let (s, _, report) = joltcad::Scene::default()
         .batch(source, std::path::Path::new("."))
         .unwrap();
     let s = s.unwrap();
     assert!(report.contains("20000 tris") && report.contains("flagged=0"));
-    let prepared = tesseralto::studio::Prepared::new(&s, 20_000).unwrap();
+    let prepared = joltcad::studio::Prepared::new(&s, 20_000).unwrap();
     assert_eq!(prepared.before, 20000);
     assert_eq!(prepared.after, 20000);
     assert_eq!(prepared.draws.len(), 1);

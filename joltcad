@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-bin="$base/target/release/tesseralto"
+bin="$base/target/release/joltcad"
 if [ ! -x "$bin" ]; then
     PATH="$HOME/.cargo/bin:$PATH"
     cargo build --release --locked --manifest-path "$base/Cargo.toml" --target-dir "$base/target" >&2
@@ -22,7 +22,7 @@ case "$1" in
             # Publish a complete copy, even if two clients start together.
             seed=$(mktemp "$base/.forge-XXXXXXXX.tmp")
             trap 'rm -f -- "$seed"' EXIT
-            cat "$base/examples/heliarch.forge" > "$seed"
+            cat "$base/examples/racer.forge" > "$seed"
             ln -T -- "$seed" "$studio" || [ -f "$studio" ]
             rm -f -- "$seed"
             trap - EXIT

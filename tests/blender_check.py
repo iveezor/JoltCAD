@@ -49,7 +49,7 @@ def check():
         image = next(n.image for n in nodes if n.type == "TEX_IMAGE")
         assert image.packed_file and tuple(image.size) == (2, 2)
         assert image.pixels[:] == (0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 0, 1)
-    print("Tesseralto fixture passed Blender import checks")
+    print("JoltCAD fixture passed Blender import checks")
 
 
 if __name__ == "__main__":

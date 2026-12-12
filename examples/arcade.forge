@@ -1,0 +1,2725 @@
+// PIXEL PURR   /   After school, one last round
+mat ink 20183F .04 .35
+mat night 10102A .04 .35
+mat plum 4D337C .04 .35
+mat violet 7152DA .04 .35
+mat grape 9D70F1 .04 .35
+mat lilac C8ADFF .04 .35
+mat berry BE317B .04 .35
+mat rose FF548D .04 .35
+mat melon FFA1AE .04 .35
+mat orange FF8833 .04 .35
+mat gold FFBD2A .04 .35
+mat vanilla FFF4BE .04 .35
+mat ice EFFDF2 .04 .35
+mat rubber 42396B .04 .35
+mat slate 65618E .04 .35
+mat mist 9995BF .04 .35
+mat concrete B8B5D3 .04 .35
+mat road 454567 .04 .35
+mat asphalt 5B597C .04 .35
+mat storm 301D56 .04 .35
+mat glass 2C4176 .04 .35
+mat glass2 355BAC .04 .35
+mat sky 4F90DE .04 .35
+mat sea 16758F .04 .35
+mat teal 15CDBB .04 .35
+mat lime ACEC47 .04 .35
+mat fern 1EB581 .04 .35
+mat jade 168979 .04 .35
+mat neonPink FF49AF .04 .35
+mat neonLemon FFE84B .04 .35
+mat neonMilk FFFAEE .04 .35
+mat neonMint 68FFE1 .04 .35
+mat neonPeach FF8260 .04 .35
+mat neonLilac D196FF .04 .35
+mat neonRed FF3656 .04 .35
+mat neonBlue 55CBFF .04 .35
+
+// block
+box block.floatingBase.1 10.6 9.6 0.23 0.105 3 @0,0,0.115 :ink
+box block.lowerReveal.1 10.5 9.5 0.075 0.03 2 @0,0,0.23 :grape
+box block.tarmac.1 10.56 9.56 0.15 0.06 2 @0,0,0.328 :road
+box block.footpath.1 8.97 8.03 0.14 0.065 2 @-0.73,0.73,0.446 :slate
+box block.paving.1 0.626 0.603 0.055 0.013 1 @-4.86,-2.95,0.51 :concrete
+box block.paving.2 0.626 0.603 0.055 0.013 1 @-4.86,-2.338,0.51 :mist
+box block.paving.3 0.626 0.603 0.055 0.013 1 @-4.86,-1.726,0.51 :concrete
+box block.paving.4 0.626 0.603 0.055 0.013 1 @-4.86,-1.114,0.51 :concrete
+box block.paving.5 0.626 0.603 0.055 0.013 1 @-4.86,-0.502,0.51 :concrete
+box block.paving.6 0.626 0.603 0.055 0.013 1 @-4.86,0.11,0.51 :concrete
+box block.paving.7 0.626 0.603 0.055 0.013 1 @-4.86,0.722,0.51 :concrete
+box block.paving.8 0.626 0.603 0.055 0.013 1 @-4.86,1.334,0.51 :mist
+box block.paving.9 0.626 0.603 0.055 0.013 1 @-4.86,1.946,0.51 :concrete
+box block.paving.10 0.626 0.603 0.055 0.013 1 @-4.86,2.558,0.51 :mist
+box block.paving.11 0.626 0.603 0.055 0.013 1 @-4.86,3.17,0.51 :concrete
+box block.paving.12 0.626 0.603 0.055 0.013 1 @-4.86,3.782,0.51 :concrete
+box block.paving.13 0.626 0.603 0.055 0.013 1 @-4.86,4.394,0.51 :concrete
+box block.paving.14 0.626 0.603 0.055 0.013 1 @-4.225,-2.95,0.51 :mist
+box block.paving.15 0.626 0.603 0.055 0.013 1 @-4.225,-2.338,0.51 :concrete
+box block.paving.16 0.626 0.603 0.055 0.013 1 @-4.225,-1.726,0.51 :concrete
+box block.paving.17 0.626 0.603 0.055 0.013 1 @-4.225,-1.114,0.51 :concrete
+box block.paving.18 0.626 0.603 0.055 0.013 1 @-4.225,-0.502,0.51 :mist
+box block.paving.19 0.626 0.603 0.055 0.013 1 @-4.225,0.11,0.51 :concrete
+box block.paving.20 0.626 0.603 0.055 0.013 1 @-4.225,0.722,0.51 :mist
+box block.paving.21 0.626 0.603 0.055 0.013 1 @-4.225,1.334,0.51 :concrete
+box block.paving.22 0.626 0.603 0.055 0.013 1 @-4.225,1.946,0.51 :concrete
+box block.paving.23 0.626 0.603 0.055 0.013 1 @-4.225,2.558,0.51 :concrete
+box block.paving.24 0.626 0.603 0.055 0.013 1 @-4.225,3.17,0.51 :concrete
+box block.paving.25 0.626 0.603 0.055 0.013 1 @-4.225,3.782,0.51 :concrete
+box block.paving.26 0.626 0.603 0.055 0.013 1 @-4.225,4.394,0.51 :concrete
+box block.paving.27 0.626 0.603 0.055 0.013 1 @-3.59,-2.95,0.51 :mist
+box block.paving.28 0.626 0.603 0.055 0.013 1 @-3.59,-2.338,0.51 :concrete
+box block.paving.29 0.626 0.603 0.055 0.013 1 @-3.59,-1.726,0.51 :concrete
+box block.paving.30 0.626 0.603 0.055 0.013 1 @-3.59,-1.114,0.51 :concrete
+box block.paving.31 0.626 0.603 0.055 0.013 1 @-3.59,-0.502,0.51 :concrete
+box block.paving.32 0.626 0.603 0.055 0.013 1 @-3.59,0.11,0.51 :concrete
+box block.paving.33 0.626 0.603 0.055 0.013 1 @-3.59,0.722,0.51 :concrete
+box block.paving.34 0.626 0.603 0.055 0.013 1 @-3.59,1.334,0.51 :concrete
+box block.paving.35 0.626 0.603 0.055 0.013 1 @-3.59,1.946,0.51 :concrete
+box block.paving.36 0.626 0.603 0.055 0.013 1 @-3.59,2.558,0.51 :concrete
+box block.paving.37 0.626 0.603 0.055 0.013 1 @-3.59,3.17,0.51 :concrete
+box block.paving.38 0.626 0.603 0.055 0.013 1 @-3.59,3.782,0.51 :mist
+box block.paving.39 0.626 0.603 0.055 0.013 1 @-3.59,4.394,0.51 :concrete
+box block.paving.40 0.626 0.603 0.055 0.013 1 @-2.955,-2.95,0.51 :concrete
+box block.paving.41 0.626 0.603 0.055 0.013 1 @-2.955,-2.338,0.51 :concrete
+box block.paving.42 0.626 0.603 0.055 0.013 1 @-2.955,-1.726,0.51 :concrete
+box block.paving.43 0.626 0.603 0.055 0.013 1 @-2.955,3.17,0.51 :mist
+box block.paving.44 0.626 0.603 0.055 0.013 1 @-2.955,3.782,0.51 :concrete
+box block.paving.45 0.626 0.603 0.055 0.013 1 @-2.955,4.394,0.51 :concrete
+box block.paving.46 0.626 0.603 0.055 0.013 1 @-2.32,-2.95,0.51 :concrete
+box block.paving.47 0.626 0.603 0.055 0.013 1 @-2.32,-2.338,0.51 :concrete
+box block.paving.48 0.626 0.603 0.055 0.013 1 @-2.32,-1.726,0.51 :concrete
+box block.paving.49 0.626 0.603 0.055 0.013 1 @-2.32,3.17,0.51 :mist
+box block.paving.50 0.626 0.603 0.055 0.013 1 @-2.32,3.782,0.51 :concrete
+box block.paving.51 0.626 0.603 0.055 0.013 1 @-2.32,4.394,0.51 :concrete
+box block.paving.52 0.626 0.603 0.055 0.013 1 @-1.685,-2.95,0.51 :concrete
+box block.paving.53 0.626 0.603 0.055 0.013 1 @-1.685,-2.338,0.51 :concrete
+box block.paving.54 0.626 0.603 0.055 0.013 1 @-1.685,-1.726,0.51 :mist
+box block.paving.55 0.626 0.603 0.055 0.013 1 @-1.685,3.17,0.51 :mist
+box block.paving.56 0.626 0.603 0.055 0.013 1 @-1.685,3.782,0.51 :mist
+box block.paving.57 0.626 0.603 0.055 0.013 1 @-1.685,4.394,0.51 :concrete
+box block.paving.58 0.626 0.603 0.055 0.013 1 @-1.05,-2.95,0.51 :concrete
+box block.paving.59 0.626 0.603 0.055 0.013 1 @-1.05,-2.338,0.51 :concrete
+box block.paving.60 0.626 0.603 0.055 0.013 1 @-1.05,-1.726,0.51 :concrete
+box block.paving.61 0.626 0.603 0.055 0.013 1 @-1.05,3.17,0.51 :concrete
+box block.paving.62 0.626 0.603 0.055 0.013 1 @-1.05,3.782,0.51 :mist
+box block.paving.63 0.626 0.603 0.055 0.013 1 @-1.05,4.394,0.51 :concrete
+box block.paving.64 0.626 0.603 0.055 0.013 1 @-0.415,-2.95,0.51 :concrete
+box block.paving.65 0.626 0.603 0.055 0.013 1 @-0.415,-2.338,0.51 :concrete
+box block.paving.66 0.626 0.603 0.055 0.013 1 @-0.415,-1.726,0.51 :concrete
+box block.paving.67 0.626 0.603 0.055 0.013 1 @-0.415,3.17,0.51 :concrete
+box block.paving.68 0.626 0.603 0.055 0.013 1 @-0.415,3.782,0.51 :concrete
+box block.paving.69 0.626 0.603 0.055 0.013 1 @-0.415,4.394,0.51 :concrete
+box block.paving.70 0.626 0.603 0.055 0.013 1 @0.22,-2.95,0.51 :concrete
+box block.paving.71 0.626 0.603 0.055 0.013 1 @0.22,-2.338,0.51 :concrete
+box block.paving.72 0.626 0.603 0.055 0.013 1 @0.22,-1.726,0.51 :mist
+box block.paving.73 0.626 0.603 0.055 0.013 1 @0.22,3.17,0.51 :concrete
+box block.paving.74 0.626 0.603 0.055 0.013 1 @0.22,3.782,0.51 :concrete
+box block.paving.75 0.626 0.603 0.055 0.013 1 @0.22,4.394,0.51 :concrete
+box block.paving.76 0.626 0.603 0.055 0.013 1 @0.855,-2.95,0.51 :concrete
+box block.paving.77 0.626 0.603 0.055 0.013 1 @0.855,-2.338,0.51 :concrete
+box block.paving.78 0.626 0.603 0.055 0.013 1 @0.855,-1.726,0.51 :concrete
+box block.paving.79 0.626 0.603 0.055 0.013 1 @0.855,3.17,0.51 :concrete
+box block.paving.80 0.626 0.603 0.055 0.013 1 @0.855,3.782,0.51 :concrete
+box block.paving.81 0.626 0.603 0.055 0.013 1 @0.855,4.394,0.51 :concrete
+box block.paving.82 0.626 0.603 0.055 0.013 1 @1.49,-2.95,0.51 :mist
+box block.paving.83 0.626 0.603 0.055 0.013 1 @1.49,-2.338,0.51 :concrete
+box block.paving.84 0.626 0.603 0.055 0.013 1 @1.49,-1.726,0.51 :concrete
+box block.paving.85 0.626 0.603 0.055 0.013 1 @1.49,3.17,0.51 :concrete
+box block.paving.86 0.626 0.603 0.055 0.013 1 @1.49,3.782,0.51 :mist
+box block.paving.87 0.626 0.603 0.055 0.013 1 @1.49,4.394,0.51 :concrete
+box block.paving.88 0.626 0.603 0.055 0.013 1 @2.125,-2.95,0.51 :concrete
+box block.paving.89 0.626 0.603 0.055 0.013 1 @2.125,-2.338,0.51 :concrete
+box block.paving.90 0.626 0.603 0.055 0.013 1 @2.125,-1.726,0.51 :mist
+box block.paving.91 0.626 0.603 0.055 0.013 1 @2.125,3.17,0.51 :concrete
+box block.paving.92 0.626 0.603 0.055 0.013 1 @2.125,3.782,0.51 :concrete
+box block.paving.93 0.626 0.603 0.055 0.013 1 @2.125,4.394,0.51 :mist
+box block.paving.94 0.626 0.603 0.055 0.013 1 @2.76,-2.95,0.51 :concrete
+box block.paving.95 0.626 0.603 0.055 0.013 1 @2.76,-2.338,0.51 :mist
+box block.paving.96 0.626 0.603 0.055 0.013 1 @2.76,-1.726,0.51 :concrete
+box block.paving.97 0.626 0.603 0.055 0.013 1 @2.76,-1.114,0.51 :concrete
+box block.paving.98 0.626 0.603 0.055 0.013 1 @2.76,-0.502,0.51 :mist
+box block.paving.99 0.626 0.603 0.055 0.013 1 @2.76,0.11,0.51 :concrete
+box block.paving.100 0.626 0.603 0.055 0.013 1 @2.76,0.722,0.51 :concrete
+box block.paving.101 0.626 0.603 0.055 0.013 1 @2.76,1.334,0.51 :concrete
+box block.paving.102 0.626 0.603 0.055 0.013 1 @2.76,1.946,0.51 :concrete
+box block.paving.103 0.626 0.603 0.055 0.013 1 @2.76,2.558,0.51 :concrete
+box block.paving.104 0.626 0.603 0.055 0.013 1 @2.76,3.17,0.51 :mist
+box block.paving.105 0.626 0.603 0.055 0.013 1 @2.76,3.782,0.51 :concrete
+box block.paving.106 0.626 0.603 0.055 0.013 1 @2.76,4.394,0.51 :concrete
+box block.paving.107 0.626 0.603 0.055 0.013 1 @3.395,-2.95,0.51 :concrete
+box block.paving.108 0.626 0.603 0.055 0.013 1 @3.395,-2.338,0.51 :concrete
+box block.paving.109 0.626 0.603 0.055 0.013 1 @3.395,-1.726,0.51 :concrete
+box block.paving.110 0.626 0.603 0.055 0.013 1 @3.395,-1.114,0.51 :concrete
+box block.paving.111 0.626 0.603 0.055 0.013 1 @3.395,-0.502,0.51 :concrete
+box block.paving.112 0.626 0.603 0.055 0.013 1 @3.395,0.11,0.51 :concrete
+box block.paving.113 0.626 0.603 0.055 0.013 1 @3.395,0.722,0.51 :mist
+box block.paving.114 0.626 0.603 0.055 0.013 1 @3.395,1.334,0.51 :concrete
+box block.paving.115 0.626 0.603 0.055 0.013 1 @3.395,1.946,0.51 :concrete
+box block.paving.116 0.626 0.603 0.055 0.013 1 @3.395,2.558,0.51 :concrete
+box block.paving.117 0.626 0.603 0.055 0.013 1 @3.395,3.17,0.51 :concrete
+box block.paving.118 0.626 0.603 0.055 0.013 1 @3.395,3.782,0.51 :mist
+box block.paving.119 0.626 0.603 0.055 0.013 1 @3.395,4.394,0.51 :concrete
+box block.curb.1 0.397 0.13 0.184 0.015 1 @-4.99,-3.252,0.498 :lilac
+box block.curb.2 0.397 0.13 0.184 0.015 1 @-4.583,-3.252,0.498 :lilac
+box block.curb.3 0.397 0.13 0.184 0.015 1 @-4.176,-3.252,0.498 :lilac
+box block.curb.4 0.397 0.13 0.184 0.015 1 @-3.769,-3.252,0.498 :lilac
+box block.curb.5 0.397 0.13 0.184 0.015 1 @-3.362,-3.252,0.498 :lilac
+box block.curb.6 0.397 0.13 0.184 0.015 1 @-2.955,-3.252,0.498 :lilac
+box block.curb.7 0.397 0.13 0.184 0.015 1 @-2.548,-3.252,0.498 :lilac
+box block.curb.8 0.397 0.13 0.184 0.015 1 @-2.141,-3.252,0.498 :lilac
+box block.curb.9 0.397 0.13 0.184 0.015 1 @-1.734,-3.252,0.498 :lilac
+box block.curb.10 0.397 0.13 0.184 0.015 1 @-1.327,-3.252,0.498 :lilac
+box block.curb.11 0.397 0.13 0.184 0.015 1 @-0.92,-3.252,0.498 :lilac
+box block.curb.12 0.397 0.13 0.184 0.015 1 @-0.513,-3.252,0.498 :lilac
+box block.curb.13 0.397 0.13 0.184 0.015 1 @-0.106,-3.252,0.498 :lilac
+box block.curb.14 0.397 0.13 0.184 0.015 1 @0.301,-3.252,0.498 :lilac
+box block.curb.15 0.397 0.13 0.184 0.015 1 @0.708,-3.252,0.498 :lilac
+box block.curb.16 0.397 0.13 0.184 0.015 1 @1.115,-3.252,0.498 :lilac
+box block.curb.17 0.397 0.13 0.184 0.015 1 @1.522,-3.252,0.498 :lilac
+box block.curb.18 0.397 0.13 0.184 0.015 1 @1.929,-3.252,0.498 :lilac
+box block.curb.19 0.397 0.13 0.184 0.015 1 @2.336,-3.252,0.498 :lilac
+box block.curb.20 0.397 0.13 0.184 0.015 1 @2.743,-3.252,0.498 :lilac
+box block.curb.21 0.397 0.13 0.184 0.015 1 @3.15,-3.252,0.498 :lilac
+box block.curb.22 0.397 0.13 0.184 0.015 1 @3.557,-3.252,0.498 :lilac
+box block.curb.23 0.13 0.396 0.184 0.015 1 @3.695,-2.986,0.498 :lilac
+box block.curb.24 0.13 0.396 0.184 0.015 1 @3.695,-2.581,0.498 :lilac
+box block.curb.25 0.13 0.396 0.184 0.015 1 @3.695,-2.176,0.498 :lilac
+box block.curb.26 0.13 0.396 0.184 0.015 1 @3.695,-1.771,0.498 :lilac
+box block.curb.27 0.13 0.396 0.184 0.015 1 @3.695,-1.366,0.498 :lilac
+box block.curb.28 0.13 0.396 0.184 0.015 1 @3.695,-0.961,0.498 :lilac
+box block.curb.29 0.13 0.396 0.184 0.015 1 @3.695,-0.556,0.498 :lilac
+box block.curb.30 0.13 0.396 0.184 0.015 1 @3.695,-0.151,0.498 :lilac
+box block.curb.31 0.13 0.396 0.184 0.015 1 @3.695,0.254,0.498 :lilac
+box block.curb.32 0.13 0.396 0.184 0.015 1 @3.695,0.659,0.498 :lilac
+box block.curb.33 0.13 0.396 0.184 0.015 1 @3.695,1.064,0.498 :lilac
+box block.curb.34 0.13 0.396 0.184 0.015 1 @3.695,1.469,0.498 :lilac
+box block.curb.35 0.13 0.396 0.184 0.015 1 @3.695,1.874,0.498 :lilac
+box block.curb.36 0.13 0.396 0.184 0.015 1 @3.695,2.279,0.498 :lilac
+box block.curb.37 0.13 0.396 0.184 0.015 1 @3.695,2.684,0.498 :lilac
+box block.curb.38 0.13 0.396 0.184 0.015 1 @3.695,3.089,0.498 :lilac
+box block.curb.39 0.13 0.396 0.184 0.015 1 @3.695,3.494,0.498 :lilac
+box block.curb.40 0.13 0.396 0.184 0.015 1 @3.695,3.899,0.498 :lilac
+box block.curb.41 0.13 0.396 0.184 0.015 1 @3.695,4.304,0.498 :lilac
+box block.crossing.1 0.273 1.255 0.01 @-1.545,-4.024,0.408 :ice
+box block.crossing.2 0.273 1.255 0.01 @-1.115,-4.024,0.408 :ice
+box block.crossing.3 0.273 1.255 0.01 @-0.685,-4.024,0.408 :ice
+box block.crossing.4 0.273 1.255 0.01 @-0.255,-4.024,0.408 :ice
+box block.crossing.5 0.273 1.255 0.01 @0.175,-4.024,0.408 :ice
+box block.crossing.6 0.273 1.255 0.01 @0.605,-4.024,0.408 :ice
+box block.line.1 0.75 0.08 0.01 @-4.3,-4.13,0.408 :gold
+box block.line.2 0.75 0.08 0.01 @-2.95,-4.13,0.408 :gold
+box block.line.3 0.75 0.08 0.01 @1.72,-4.13,0.408 :gold
+box block.line.4 0.75 0.08 0.01 @2.95,-4.13,0.408 :gold
+box block.line.5 0.08 0.82 0.01 @4.48,-2.3,0.408 :gold
+box block.line.6 0.08 0.82 0.01 @4.48,-0.93,0.408 :gold
+box block.line.7 0.08 0.82 0.01 @4.48,0.44,0.408 :gold
+box block.line.8 0.08 0.82 0.01 @4.48,1.81,0.408 :gold
+box block.line.9 0.08 0.82 0.01 @4.48,3.18,0.408 :gold
+box block.line.10 0.08 0.82 0.01 @4.48,4.35,0.408 :gold
+box block.edge.1 8.36 0.06 0.01 @-1,-3.464,0.408 :vanilla
+box block.edge.2 0.06 7.55 0.01 @3.94,0.84,0.408 :vanilla
+cylinder block.access.1 0.27 0.021 24 @-3.7,-3.81,0.414 :ink
+cylinder block.access.2 0.23 0.014 24 @-3.7,-3.81,0.428 :slate
+box block.grate.1 0.258 0.031 0.015 @-3.7,-3.936,0.441 :ink
+box block.grate.2 0.294 0.031 0.015 @-3.7,-3.873,0.441 :ink
+box block.grate.3 0.33 0.031 0.015 @-3.7,-3.81,0.441 :ink
+box block.grate.4 0.294 0.031 0.015 @-3.7,-3.747,0.441 :ink
+box block.grate.5 0.258 0.031 0.015 @-3.7,-3.684,0.441 :ink
+cylinder block.access.3 0.27 0.021 24 @4.47,-3.4,0.414 :ink
+cylinder block.access.4 0.23 0.014 24 @4.47,-3.4,0.428 :slate
+box block.grate.6 0.258 0.031 0.015 @4.47,-3.526,0.441 :ink
+box block.grate.7 0.294 0.031 0.015 @4.47,-3.463,0.441 :ink
+box block.grate.8 0.33 0.031 0.015 @4.47,-3.4,0.441 :ink
+box block.grate.9 0.294 0.031 0.015 @4.47,-3.337,0.441 :ink
+box block.grate.10 0.258 0.031 0.015 @4.47,-3.274,0.441 :ink
+cylinder block.access.5 0.27 0.021 24 @4.846,1.825,0.414 :ink
+cylinder block.access.6 0.23 0.014 24 @4.846,1.825,0.428 :slate
+box block.grate.11 0.258 0.031 0.015 @4.846,1.699,0.441 :ink
+box block.grate.12 0.294 0.031 0.015 @4.846,1.762,0.441 :ink
+box block.grate.13 0.33 0.031 0.015 @4.846,1.825,0.441 :ink
+box block.grate.14 0.294 0.031 0.015 @4.846,1.888,0.441 :ink
+box block.grate.15 0.258 0.031 0.015 @4.846,1.951,0.441 :ink
+cylinder block.post.1 0.053 0.709 16 @-4.69,-3.07,0.868 :gold
+cylinder block.cap.1 0.062 0.06 16 @-4.69,-3.07,1.2 :ice
+cylinder block.reflector.1 0.056 0.074 16 @-4.69,-3.07,0.9 :ink
+cylinder block.reflector.2 0.056 0.074 16 @-4.69,-3.07,1.08 :ink
+cylinder block.post.2 0.053 0.709 16 @-2.47,-3.07,0.868 :gold
+cylinder block.cap.2 0.062 0.06 16 @-2.47,-3.07,1.2 :ice
+cylinder block.reflector.3 0.056 0.074 16 @-2.47,-3.07,0.9 :ink
+cylinder block.reflector.4 0.056 0.074 16 @-2.47,-3.07,1.08 :ink
+cylinder block.post.3 0.053 0.709 16 @1.56,-3.07,0.868 :gold
+cylinder block.cap.3 0.062 0.06 16 @1.56,-3.07,1.2 :ice
+cylinder block.reflector.5 0.056 0.074 16 @1.56,-3.07,0.9 :ink
+cylinder block.reflector.6 0.056 0.074 16 @1.56,-3.07,1.08 :ink
+cylinder block.post.4 0.053 0.709 16 @2.94,-3.07,0.868 :gold
+cylinder block.cap.4 0.062 0.06 16 @2.94,-3.07,1.2 :ice
+cylinder block.reflector.7 0.056 0.074 16 @2.94,-3.07,0.9 :ink
+cylinder block.reflector.8 0.056 0.074 16 @2.94,-3.07,1.08 :ink
+
+// shop
+box shop.foot.1 6.07 4.82 0.199 0.06 2 @-0.45,0.675,0.639 :berry
+box shop.foundation.1 6 4.75 2.67 0.086 2 @-0.45,0.675,2.006 :violet
+box shop.shade.1 5.76 0.069 2.322 0.03 2 @-0.45,-1.712,1.936 :ink
+box shop.shopfront.1 5.55 0.038 2.187 @-0.45,-1.76,1.957 :glass
+box shop.pier.1 0.189 0.251 2.671 0.032 2 @-3.337,-1.758,1.967 :rose
+box shop.light.1 0.051 0.055 2.315 0.023 2 @-3.337,-1.896,1.971 :neonPeach
+box shop.shoe.1 0.237 0.29 0.46 0.03 2 @-3.337,-1.763,0.77 :ink
+box shop.trim.1 0.243 0.296 0.053 0.02 2 @-3.337,-1.768,0.978 :gold
+box shop.pier.2 0.189 0.251 2.671 0.032 2 @-1.157,-1.758,1.967 :rose
+box shop.light.2 0.051 0.055 2.315 0.023 2 @-1.157,-1.896,1.971 :neonPeach
+box shop.shoe.2 0.237 0.29 0.46 0.03 2 @-1.157,-1.763,0.77 :ink
+box shop.trim.2 0.243 0.296 0.053 0.02 2 @-1.157,-1.768,0.978 :gold
+box shop.pier.3 0.189 0.251 2.671 0.032 2 @0.257,-1.758,1.967 :rose
+box shop.light.3 0.051 0.055 2.315 0.023 2 @0.257,-1.896,1.971 :neonPeach
+box shop.shoe.3 0.237 0.29 0.46 0.03 2 @0.257,-1.763,0.77 :ink
+box shop.trim.3 0.243 0.296 0.053 0.02 2 @0.257,-1.768,0.978 :gold
+box shop.pier.4 0.189 0.251 2.671 0.032 2 @2.429,-1.758,1.967 :rose
+box shop.light.4 0.051 0.055 2.315 0.023 2 @2.429,-1.896,1.971 :neonPeach
+box shop.shoe.4 0.237 0.29 0.46 0.03 2 @2.429,-1.763,0.77 :ink
+box shop.trim.4 0.243 0.296 0.053 0.02 2 @2.429,-1.768,0.978 :gold
+box shop.slider.1 0.598 0.075 2.198 0.03 2 @-0.763,-1.808,1.73 :teal
+box shop.door.1 0.526 0.038 1.936 0.012 2 @-0.763,-1.861,1.79 :glass2
+box shop.glint.1 0.099 0.014 0.6 @-0.843,-1.885,2.423 ^0,31,0 :sky
+box shop.glint.2 0.033 0.014 0.612 @-0.736,-1.885,2.431 ^0,31,0 :sky
+box shop.stripe.1 0.525 0.026 0.127 @-0.763,-1.899,1.618 :neonPink
+box shop.kick.1 0.524 0.025 0.144 @-0.763,-1.896,0.93 :teal
+box shop.pull.1 0.035 0.066 0.39 0.016 2 @-0.55,-1.928,1.626 :vanilla
+box shop.slider.2 0.598 0.075 2.198 0.03 2 @-0.137,-1.808,1.73 :teal
+box shop.door.2 0.526 0.038 1.936 0.012 2 @-0.137,-1.861,1.79 :glass2
+box shop.glint.3 0.099 0.014 0.6 @-0.217,-1.885,2.423 ^0,31,0 :sky
+box shop.glint.4 0.033 0.014 0.612 @-0.11,-1.885,2.431 ^0,31,0 :sky
+box shop.stripe.2 0.525 0.026 0.127 @-0.137,-1.899,1.618 :neonPink
+box shop.kick.2 0.524 0.025 0.144 @-0.137,-1.896,0.93 :teal
+box shop.pull.2 0.035 0.066 0.39 0.016 2 @-0.35,-1.928,1.626 :vanilla
+box shop.pane.1 0.347 0.05 0.382 0.019 2 @-2.992,-1.799,2.806 :neonLilac
+box shop.pane.2 0.347 0.05 0.382 0.019 2 @-2.616,-1.799,2.806 :neonMint
+box shop.pane.3 0.347 0.05 0.382 0.019 2 @-2.24,-1.799,2.806 :neonLilac
+box shop.pane.4 0.347 0.05 0.382 0.019 2 @-1.864,-1.799,2.806 :neonMint
+box shop.pane.5 0.347 0.05 0.382 0.019 2 @-1.488,-1.799,2.806 :neonLilac
+box shop.pane.6 0.347 0.05 0.382 0.019 2 @0.588,-1.799,2.806 :neonLilac
+box shop.pane.7 0.347 0.05 0.382 0.019 2 @0.964,-1.799,2.806 :neonMint
+box shop.pane.8 0.347 0.05 0.382 0.019 2 @1.34,-1.799,2.806 :neonLilac
+box shop.pane.9 0.347 0.05 0.382 0.019 2 @1.716,-1.799,2.806 :neonMint
+box shop.pane.10 0.347 0.05 0.382 0.019 2 @2.092,-1.799,2.806 :neonLilac
+box shop.threshold.1 1.49 0.52 0.15 0.04 2 @-0.45,-2,0.612 :lilac
+box shop.rug.1 1.33 0.491 0.046 0.018 2 @-0.45,-2.3,0.56 :berry
+box shop.step.1 0.925 0.025 0.014 @-0.45,-2.479,0.586 :melon
+box shop.step.2 0.925 0.025 0.014 @-0.45,-2.415,0.586 :melon
+box shop.step.3 0.925 0.025 0.014 @-0.45,-2.351,0.586 :melon
+box shop.lintel.1 1.39 0.168 0.304 0.042 2 @-0.45,-1.914,2.906 :teal
+box shop.beacon.1 0.285 0.061 0.158 0.017 2 @-0.815,-2.006,2.903 :neonLemon
+box shop.beacon.2 0.285 0.061 0.158 0.017 2 @-0.45,-2.006,2.903 :neonLemon
+box shop.beacon.3 0.285 0.061 0.158 0.017 2 @-0.085,-2.006,2.903 :neonLemon
+
+// arcade
+box arcade.stand.1 0.832 0.75 0.155 0.036 2 @-2.747,-2.132,0.622 :ink
+box arcade.mid.1 0.737 0.675 0.817 0.046 2 @-2.747,-2.132,1.073 :gold
+box arcade.panel.1 0.575 0.053 0.561 0.018 2 @-2.747,-2.479,1.098 :ink
+box arcade.coin.1 0.287 0.084 0.286 0.038 2 @-2.747,-2.524,1.151 :slate
+box arcade.slot.1 0.061 0.028 0.119 0.008 2 @-2.815,-2.575,1.195 :neonPeach
+box arcade.slot.2 0.021 0.019 0.085 @-2.815,-2.594,1.198 :night
+box arcade.button.1 0.059 0.033 0.042 0.008 2 @-2.815,-2.578,1.086 :gold
+box arcade.rail.1 0.063 0.655 1.804 0.027 2 @-3.125,-2.132,1.638 :gold
+box arcade.decal.1 0.046 0.029 1.403 @-3.125,-2.466,1.796 :neonPink
+box arcade.slot.3 0.061 0.028 0.119 0.008 2 @-2.679,-2.575,1.195 :neonPeach
+box arcade.slot.4 0.021 0.019 0.085 @-2.679,-2.594,1.198 :night
+box arcade.button.2 0.059 0.033 0.042 0.008 2 @-2.679,-2.578,1.086 :gold
+box arcade.rail.2 0.063 0.655 1.804 0.027 2 @-2.369,-2.132,1.638 :gold
+box arcade.decal.2 0.046 0.029 1.403 @-2.369,-2.466,1.796 :neonPink
+box arcade.top.1 0.814 0.708 0.285 0.045 2 @-2.747,-2.132,2.497 :gold
+box arcade.panel.2 0.714 0.054 0.199 0.02 2 @-2.747,-2.489,2.507 :ink
+box arcade.marquee.1 0.093 0.037 0.11 0.017 2 @-2.993,-2.525,2.508 :neonBlue
+box arcade.marquee.2 0.093 0.037 0.11 0.017 2 @-2.87,-2.525,2.508 :neonPink
+box arcade.marquee.3 0.093 0.037 0.11 0.017 2 @-2.747,-2.525,2.508 :neonBlue
+box arcade.marquee.4 0.093 0.037 0.11 0.017 2 @-2.624,-2.525,2.508 :neonPink
+box arcade.marquee.5 0.093 0.037 0.11 0.017 2 @-2.501,-2.525,2.508 :neonBlue
+box arcade.screen.1 0.707 0.47 0.842 0.073 2 @-2.747,-2.205,1.944 ^-10,0,0 :night
+box arcade.tube.1 0.61 0.084 0.52 0.039 2 @-2.747,-2.438,1.977 ^-10,0,0 :glass
+box arcade.brick.1 0.091 0.034 0.04 @-2.921,-2.476,2.036 :neonPink
+box arcade.brick.2 0.091 0.034 0.04 @-2.805,-2.476,2.036 :neonPink
+box arcade.brick.3 0.091 0.034 0.04 @-2.689,-2.476,2.036 :neonPink
+box arcade.brick.4 0.091 0.034 0.04 @-2.573,-2.476,2.036 :neonPink
+box arcade.brick.5 0.091 0.034 0.04 @-2.921,-2.466,2.094 :neonBlue
+box arcade.brick.6 0.091 0.034 0.04 @-2.805,-2.466,2.094 :neonBlue
+box arcade.brick.7 0.091 0.034 0.04 @-2.689,-2.466,2.094 :neonBlue
+box arcade.brick.8 0.091 0.034 0.04 @-2.573,-2.466,2.094 :neonBlue
+box arcade.brick.9 0.091 0.034 0.04 @-2.921,-2.456,2.152 :neonMilk
+box arcade.brick.10 0.091 0.034 0.04 @-2.805,-2.456,2.152 :neonMilk
+box arcade.brick.11 0.091 0.034 0.04 @-2.689,-2.456,2.152 :neonMilk
+box arcade.brick.12 0.091 0.034 0.04 @-2.573,-2.456,2.152 :neonMilk
+box arcade.paddle.1 0.149 0.02 0.036 @-2.728,-2.516,1.806 :neonMilk
+box arcade.ball.1 0.042 0.02 0.042 @-2.809,-2.5,1.911 :neonBlue
+box arcade.console.1 0.848 0.431 0.145 0.042 2 @-2.747,-2.496,1.507 :ink
+box arcade.controller.1 0.79 0.375 0.043 0.019 2 @-2.747,-2.497,1.576 :neonPink
+cylinder arcade.stick.1 0.022 0.183 16 @-2.965,-2.556,1.68 :slate
+sphere arcade.ball.2 0.073 12 6 @-2.965,-2.556,1.781 :rose
+cylinder arcade.key.1 0.038 0.043 16 @-2.701,-2.607,1.616 :rose
+cylinder arcade.key.2 0.038 0.043 16 @-2.609,-2.574,1.616 :gold
+cylinder arcade.key.3 0.038 0.043 16 @-2.517,-2.541,1.616 :teal
+box arcade.underlight.1 0.654 0.033 0.03 @-2.747,-2.721,1.526 :neonMilk
+box arcade.stand.2 0.832 0.75 0.155 0.036 2 @-1.791,-2.132,0.622 :ink
+box arcade.mid.2 0.737 0.675 0.817 0.046 2 @-1.791,-2.132,1.073 :teal
+box arcade.panel.3 0.575 0.053 0.561 0.018 2 @-1.791,-2.479,1.098 :ink
+box arcade.coin.2 0.287 0.084 0.286 0.038 2 @-1.791,-2.524,1.151 :slate
+box arcade.slot.5 0.061 0.028 0.119 0.008 2 @-1.859,-2.575,1.195 :neonPeach
+box arcade.slot.6 0.021 0.019 0.085 @-1.859,-2.594,1.198 :night
+box arcade.button.3 0.059 0.033 0.042 0.008 2 @-1.859,-2.578,1.086 :gold
+box arcade.rail.3 0.063 0.655 1.804 0.027 2 @-2.169,-2.132,1.638 :teal
+box arcade.decal.3 0.046 0.029 1.403 @-2.169,-2.466,1.796 :neonLemon
+box arcade.slot.7 0.061 0.028 0.119 0.008 2 @-1.723,-2.575,1.195 :neonPeach
+box arcade.slot.8 0.021 0.019 0.085 @-1.723,-2.594,1.198 :night
+box arcade.button.4 0.059 0.033 0.042 0.008 2 @-1.723,-2.578,1.086 :gold
+box arcade.rail.4 0.063 0.655 1.804 0.027 2 @-1.413,-2.132,1.638 :teal
+box arcade.decal.4 0.046 0.029 1.403 @-1.413,-2.466,1.796 :neonLemon
+box arcade.top.2 0.814 0.708 0.285 0.045 2 @-1.791,-2.132,2.497 :teal
+box arcade.panel.4 0.714 0.054 0.199 0.02 2 @-1.791,-2.489,2.507 :ink
+box arcade.marquee.6 0.093 0.037 0.11 0.017 2 @-2.037,-2.525,2.508 :neonPink
+box arcade.marquee.7 0.093 0.037 0.11 0.017 2 @-1.914,-2.525,2.508 :neonLemon
+box arcade.marquee.8 0.093 0.037 0.11 0.017 2 @-1.791,-2.525,2.508 :neonPink
+box arcade.marquee.9 0.093 0.037 0.11 0.017 2 @-1.668,-2.525,2.508 :neonLemon
+box arcade.marquee.10 0.093 0.037 0.11 0.017 2 @-1.545,-2.525,2.508 :neonPink
+box arcade.screen.2 0.707 0.47 0.842 0.073 2 @-1.791,-2.205,1.944 ^-10,0,0 :night
+box arcade.tube.2 0.61 0.084 0.52 0.039 2 @-1.791,-2.438,1.977 ^-10,0,0 :glass
+box arcade.brick.13 0.091 0.034 0.04 @-1.965,-2.476,2.036 :neonLemon
+box arcade.brick.14 0.091 0.034 0.04 @-1.849,-2.476,2.036 :neonLemon
+box arcade.brick.15 0.091 0.034 0.04 @-1.733,-2.476,2.036 :neonLemon
+box arcade.brick.16 0.091 0.034 0.04 @-1.617,-2.476,2.036 :neonLemon
+box arcade.brick.17 0.091 0.034 0.04 @-1.965,-2.466,2.094 :neonPink
+box arcade.brick.18 0.091 0.034 0.04 @-1.849,-2.466,2.094 :neonPink
+box arcade.brick.19 0.091 0.034 0.04 @-1.733,-2.466,2.094 :neonPink
+box arcade.brick.20 0.091 0.034 0.04 @-1.617,-2.466,2.094 :neonPink
+box arcade.brick.21 0.091 0.034 0.04 @-1.965,-2.456,2.152 :neonMilk
+box arcade.brick.22 0.091 0.034 0.04 @-1.849,-2.456,2.152 :neonMilk
+box arcade.brick.23 0.091 0.034 0.04 @-1.733,-2.456,2.152 :neonMilk
+box arcade.brick.24 0.091 0.034 0.04 @-1.617,-2.456,2.152 :neonMilk
+box arcade.paddle.2 0.149 0.02 0.036 @-1.772,-2.516,1.806 :neonMilk
+box arcade.ball.3 0.042 0.02 0.042 @-1.853,-2.5,1.911 :neonPink
+box arcade.console.2 0.848 0.431 0.145 0.042 2 @-1.791,-2.496,1.507 :ink
+box arcade.controller.2 0.79 0.375 0.043 0.019 2 @-1.791,-2.497,1.576 :neonLemon
+cylinder arcade.stick.2 0.022 0.183 16 @-2.009,-2.556,1.68 :slate
+sphere arcade.ball.4 0.073 12 6 @-2.009,-2.556,1.781 :rose
+cylinder arcade.key.4 0.038 0.043 16 @-1.745,-2.607,1.616 :rose
+cylinder arcade.key.5 0.038 0.043 16 @-1.653,-2.574,1.616 :gold
+cylinder arcade.key.6 0.038 0.043 16 @-1.561,-2.541,1.616 :teal
+box arcade.underlight.2 0.654 0.033 0.03 @-1.791,-2.721,1.526 :neonMilk
+box arcade.stand.3 0.832 0.75 0.155 0.036 2 @0.891,-2.132,0.622 :ink
+box arcade.mid.3 0.737 0.675 0.817 0.046 2 @0.891,-2.132,1.073 :rose
+box arcade.panel.5 0.575 0.053 0.561 0.018 2 @0.891,-2.479,1.098 :ink
+box arcade.coin.3 0.287 0.084 0.286 0.038 2 @0.891,-2.524,1.151 :slate
+box arcade.slot.9 0.061 0.028 0.119 0.008 2 @0.823,-2.575,1.195 :neonPeach
+box arcade.slot.10 0.021 0.019 0.085 @0.823,-2.594,1.198 :night
+box arcade.button.5 0.059 0.033 0.042 0.008 2 @0.823,-2.578,1.086 :gold
+box arcade.rail.5 0.063 0.655 1.804 0.027 2 @0.513,-2.132,1.638 :rose
+box arcade.decal.5 0.046 0.029 1.403 @0.513,-2.466,1.796 :neonMint
+box arcade.slot.11 0.061 0.028 0.119 0.008 2 @0.959,-2.575,1.195 :neonPeach
+box arcade.slot.12 0.021 0.019 0.085 @0.959,-2.594,1.198 :night
+box arcade.button.6 0.059 0.033 0.042 0.008 2 @0.959,-2.578,1.086 :gold
+box arcade.rail.6 0.063 0.655 1.804 0.027 2 @1.269,-2.132,1.638 :rose
+box arcade.decal.6 0.046 0.029 1.403 @1.269,-2.466,1.796 :neonMint
+box arcade.top.3 0.814 0.708 0.285 0.045 2 @0.891,-2.132,2.497 :rose
+box arcade.panel.6 0.714 0.054 0.199 0.02 2 @0.891,-2.489,2.507 :ink
+box arcade.marquee.11 0.093 0.037 0.11 0.017 2 @0.645,-2.525,2.508 :neonLemon
+box arcade.marquee.12 0.093 0.037 0.11 0.017 2 @0.768,-2.525,2.508 :neonMint
+box arcade.marquee.13 0.093 0.037 0.11 0.017 2 @0.891,-2.525,2.508 :neonLemon
+box arcade.marquee.14 0.093 0.037 0.11 0.017 2 @1.014,-2.525,2.508 :neonMint
+box arcade.marquee.15 0.093 0.037 0.11 0.017 2 @1.137,-2.525,2.508 :neonLemon
+box arcade.screen.3 0.707 0.47 0.842 0.073 2 @0.891,-2.205,1.944 ^-10,0,0 :night
+box arcade.tube.3 0.61 0.084 0.52 0.039 2 @0.891,-2.438,1.977 ^-10,0,0 :glass
+box arcade.brick.25 0.091 0.034 0.04 @0.717,-2.476,2.036 :neonMint
+box arcade.brick.26 0.091 0.034 0.04 @0.833,-2.476,2.036 :neonMint
+box arcade.brick.27 0.091 0.034 0.04 @0.949,-2.476,2.036 :neonMint
+box arcade.brick.28 0.091 0.034 0.04 @1.065,-2.476,2.036 :neonMint
+box arcade.brick.29 0.091 0.034 0.04 @0.717,-2.466,2.094 :neonLemon
+box arcade.brick.30 0.091 0.034 0.04 @0.833,-2.466,2.094 :neonLemon
+box arcade.brick.31 0.091 0.034 0.04 @0.949,-2.466,2.094 :neonLemon
+box arcade.brick.32 0.091 0.034 0.04 @1.065,-2.466,2.094 :neonLemon
+box arcade.brick.33 0.091 0.034 0.04 @0.717,-2.456,2.152 :neonMilk
+box arcade.brick.34 0.091 0.034 0.04 @0.833,-2.456,2.152 :neonMilk
+box arcade.brick.35 0.091 0.034 0.04 @0.949,-2.456,2.152 :neonMilk
+box arcade.brick.36 0.091 0.034 0.04 @1.065,-2.456,2.152 :neonMilk
+box arcade.paddle.3 0.149 0.02 0.036 @0.91,-2.516,1.806 :neonMilk
+box arcade.ball.5 0.042 0.02 0.042 @0.829,-2.5,1.911 :neonLemon
+box arcade.console.3 0.848 0.431 0.145 0.042 2 @0.891,-2.496,1.507 :ink
+box arcade.controller.3 0.79 0.375 0.043 0.019 2 @0.891,-2.497,1.576 :neonMint
+cylinder arcade.stick.3 0.022 0.183 16 @0.673,-2.556,1.68 :slate
+sphere arcade.ball.6 0.073 12 6 @0.673,-2.556,1.781 :rose
+cylinder arcade.key.7 0.038 0.043 16 @0.937,-2.607,1.616 :rose
+cylinder arcade.key.8 0.038 0.043 16 @1.029,-2.574,1.616 :gold
+cylinder arcade.key.9 0.038 0.043 16 @1.121,-2.541,1.616 :teal
+box arcade.underlight.3 0.654 0.033 0.03 @0.891,-2.721,1.526 :neonMilk
+box arcade.stand.4 0.832 0.75 0.155 0.036 2 @1.847,-2.132,0.622 :ink
+box arcade.mid.4 0.737 0.675 0.817 0.046 2 @1.847,-2.132,1.073 :grape
+box arcade.panel.7 0.575 0.053 0.561 0.018 2 @1.847,-2.479,1.098 :ink
+box arcade.coin.4 0.287 0.084 0.286 0.038 2 @1.847,-2.524,1.151 :slate
+box arcade.slot.13 0.061 0.028 0.119 0.008 2 @1.779,-2.575,1.195 :neonPeach
+box arcade.slot.14 0.021 0.019 0.085 @1.779,-2.594,1.198 :night
+box arcade.button.7 0.059 0.033 0.042 0.008 2 @1.779,-2.578,1.086 :gold
+box arcade.rail.7 0.063 0.655 1.804 0.027 2 @1.469,-2.132,1.638 :grape
+box arcade.decal.7 0.046 0.029 1.403 @1.469,-2.466,1.796 :neonPink
+box arcade.slot.15 0.061 0.028 0.119 0.008 2 @1.915,-2.575,1.195 :neonPeach
+box arcade.slot.16 0.021 0.019 0.085 @1.915,-2.594,1.198 :night
+box arcade.button.8 0.059 0.033 0.042 0.008 2 @1.915,-2.578,1.086 :gold
+box arcade.rail.8 0.063 0.655 1.804 0.027 2 @2.225,-2.132,1.638 :grape
+box arcade.decal.8 0.046 0.029 1.403 @2.225,-2.466,1.796 :neonPink
+box arcade.top.4 0.814 0.708 0.285 0.045 2 @1.847,-2.132,2.497 :grape
+box arcade.panel.8 0.714 0.054 0.199 0.02 2 @1.847,-2.489,2.507 :ink
+box arcade.marquee.16 0.093 0.037 0.11 0.017 2 @1.601,-2.525,2.508 :neonMint
+box arcade.marquee.17 0.093 0.037 0.11 0.017 2 @1.724,-2.525,2.508 :neonPink
+box arcade.marquee.18 0.093 0.037 0.11 0.017 2 @1.847,-2.525,2.508 :neonMint
+box arcade.marquee.19 0.093 0.037 0.11 0.017 2 @1.97,-2.525,2.508 :neonPink
+box arcade.marquee.20 0.093 0.037 0.11 0.017 2 @2.093,-2.525,2.508 :neonMint
+box arcade.screen.4 0.707 0.47 0.842 0.073 2 @1.847,-2.205,1.944 ^-10,0,0 :night
+box arcade.tube.4 0.61 0.084 0.52 0.039 2 @1.847,-2.438,1.977 ^-10,0,0 :glass
+box arcade.brick.37 0.091 0.034 0.04 @1.673,-2.476,2.036 :neonPink
+box arcade.brick.38 0.091 0.034 0.04 @1.789,-2.476,2.036 :neonPink
+box arcade.brick.39 0.091 0.034 0.04 @1.905,-2.476,2.036 :neonPink
+box arcade.brick.40 0.091 0.034 0.04 @2.021,-2.476,2.036 :neonPink
+box arcade.brick.41 0.091 0.034 0.04 @1.673,-2.466,2.094 :neonMint
+box arcade.brick.42 0.091 0.034 0.04 @1.789,-2.466,2.094 :neonMint
+box arcade.brick.43 0.091 0.034 0.04 @1.905,-2.466,2.094 :neonMint
+box arcade.brick.44 0.091 0.034 0.04 @2.021,-2.466,2.094 :neonMint
+box arcade.brick.45 0.091 0.034 0.04 @1.673,-2.456,2.152 :neonMilk
+box arcade.brick.46 0.091 0.034 0.04 @1.789,-2.456,2.152 :neonMilk
+box arcade.brick.47 0.091 0.034 0.04 @1.905,-2.456,2.152 :neonMilk
+box arcade.brick.48 0.091 0.034 0.04 @2.021,-2.456,2.152 :neonMilk
+box arcade.paddle.4 0.149 0.02 0.036 @1.866,-2.516,1.806 :neonMilk
+box arcade.ball.7 0.042 0.02 0.042 @1.785,-2.5,1.911 :neonMint
+box arcade.console.4 0.848 0.431 0.145 0.042 2 @1.847,-2.496,1.507 :ink
+box arcade.controller.4 0.79 0.375 0.043 0.019 2 @1.847,-2.497,1.576 :neonPink
+cylinder arcade.stick.4 0.022 0.183 16 @1.629,-2.556,1.68 :slate
+sphere arcade.ball.8 0.073 12 6 @1.629,-2.556,1.781 :rose
+cylinder arcade.key.10 0.038 0.043 16 @1.893,-2.607,1.616 :rose
+cylinder arcade.key.11 0.038 0.043 16 @1.985,-2.574,1.616 :gold
+cylinder arcade.key.12 0.038 0.043 16 @2.077,-2.541,1.616 :teal
+box arcade.underlight.4 0.654 0.033 0.03 @1.847,-2.721,1.526 :neonMilk
+
+// fascia
+box fascia.lip.1 6.41 5.133 0.265 0.075 2 @-0.45,0.66,3.254 :ink
+box fascia.trim.1 6.45 5.155 0.098 0.029 2 @-0.45,0.66,3.297 :neonMint
+box fascia.gallery.1 5.97 4.373 1.853 0.082 2 @-0.45,0.847,4.27 :berry
+box fascia.cap.1 6.35 4.932 0.204 0.066 2 @-0.45,0.748,5.184 :ink
+box fascia.stripe.1 6.34 4.934 0.106 0.035 2 @-0.45,0.729,5.288 :gold
+box fascia.lip.2 6.5 5.081 0.148 0.053 2 @-0.45,0.69,5.387 :rose
+box fascia.membrane.1 6.036 4.481 0.068 0.022 2 @-0.45,0.77,5.477 :violet
+box fascia.canopy.1 6.451 0.891 0.117 0.05499 2 @-0.45,-2.098,3.054 :ink
+box fascia.fabric.1 0.34 0.881 0.117 0.019 2 @-3.492,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.1 0.338 0.082 0.175 0.012 2 @-3.492,-2.69,2.993 :rose
+cylinder fascia.scallop.1 0.162 0.08 20 @-3.492,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.2 0.34 0.881 0.117 0.019 2 @-3.154,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.2 0.338 0.082 0.175 0.012 2 @-3.154,-2.69,2.993 :vanilla
+cylinder fascia.scallop.2 0.162 0.08 20 @-3.154,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.3 0.34 0.881 0.117 0.019 2 @-2.816,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.3 0.338 0.082 0.175 0.012 2 @-2.816,-2.69,2.993 :rose
+cylinder fascia.scallop.3 0.162 0.08 20 @-2.816,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.4 0.34 0.881 0.117 0.019 2 @-2.478,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.4 0.338 0.082 0.175 0.012 2 @-2.478,-2.69,2.993 :vanilla
+cylinder fascia.scallop.4 0.162 0.08 20 @-2.478,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.5 0.34 0.881 0.117 0.019 2 @-2.14,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.5 0.338 0.082 0.175 0.012 2 @-2.14,-2.69,2.993 :rose
+cylinder fascia.scallop.5 0.162 0.08 20 @-2.14,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.6 0.34 0.881 0.117 0.019 2 @-1.802,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.6 0.338 0.082 0.175 0.012 2 @-1.802,-2.69,2.993 :vanilla
+cylinder fascia.scallop.6 0.162 0.08 20 @-1.802,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.7 0.34 0.881 0.117 0.019 2 @-1.464,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.7 0.338 0.082 0.175 0.012 2 @-1.464,-2.69,2.993 :rose
+cylinder fascia.scallop.7 0.162 0.08 20 @-1.464,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.8 0.34 0.881 0.117 0.019 2 @-1.126,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.8 0.338 0.082 0.175 0.012 2 @-1.126,-2.69,2.993 :vanilla
+cylinder fascia.scallop.8 0.162 0.08 20 @-1.126,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.9 0.34 0.881 0.117 0.019 2 @-0.788,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.9 0.338 0.082 0.175 0.012 2 @-0.788,-2.69,2.993 :rose
+cylinder fascia.scallop.9 0.162 0.08 20 @-0.788,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.10 0.34 0.881 0.117 0.019 2 @-0.45,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.10 0.338 0.082 0.175 0.012 2 @-0.45,-2.69,2.993 :vanilla
+cylinder fascia.scallop.10 0.162 0.08 20 @-0.45,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.11 0.34 0.881 0.117 0.019 2 @-0.112,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.11 0.338 0.082 0.175 0.012 2 @-0.112,-2.69,2.993 :rose
+cylinder fascia.scallop.11 0.162 0.08 20 @-0.112,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.12 0.34 0.881 0.117 0.019 2 @0.226,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.12 0.338 0.082 0.175 0.012 2 @0.226,-2.69,2.993 :vanilla
+cylinder fascia.scallop.12 0.162 0.08 20 @0.226,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.13 0.34 0.881 0.117 0.019 2 @0.564,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.13 0.338 0.082 0.175 0.012 2 @0.564,-2.69,2.993 :rose
+cylinder fascia.scallop.13 0.162 0.08 20 @0.564,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.14 0.34 0.881 0.117 0.019 2 @0.902,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.14 0.338 0.082 0.175 0.012 2 @0.902,-2.69,2.993 :vanilla
+cylinder fascia.scallop.14 0.162 0.08 20 @0.902,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.15 0.34 0.881 0.117 0.019 2 @1.24,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.15 0.338 0.082 0.175 0.012 2 @1.24,-2.69,2.993 :rose
+cylinder fascia.scallop.15 0.162 0.08 20 @1.24,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.16 0.34 0.881 0.117 0.019 2 @1.578,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.16 0.338 0.082 0.175 0.012 2 @1.578,-2.69,2.993 :vanilla
+cylinder fascia.scallop.16 0.162 0.08 20 @1.578,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.17 0.34 0.881 0.117 0.019 2 @1.916,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.17 0.338 0.082 0.175 0.012 2 @1.916,-2.69,2.993 :rose
+cylinder fascia.scallop.17 0.162 0.08 20 @1.916,-2.69,2.912 ^90,0,0 :rose
+box fascia.fabric.18 0.34 0.881 0.117 0.019 2 @2.254,-2.276,3.206 ^18,0,0 :vanilla
+box fascia.fringe.18 0.338 0.082 0.175 0.012 2 @2.254,-2.69,2.993 :vanilla
+cylinder fascia.scallop.18 0.162 0.08 20 @2.254,-2.69,2.912 ^90,0,0 :vanilla
+box fascia.fabric.19 0.34 0.881 0.117 0.019 2 @2.592,-2.276,3.206 ^18,0,0 :rose
+box fascia.fringe.19 0.338 0.082 0.175 0.012 2 @2.592,-2.69,2.993 :rose
+cylinder fascia.scallop.19 0.162 0.08 20 @2.592,-2.69,2.912 ^90,0,0 :rose
+box fascia.sign.1 6.551 0.544 1.961 0.174 4 @-0.45,-1.973,4.316 :ink
+box fascia.keyline.1 6.408 0.156 1.841 0.07332 4 @-0.45,-2.25,4.316 :neonPink
+box fascia.face.1 6.294 0.165 1.686 0.073 3 @-0.45,-2.322,4.316 :ink
+box fascia.bulbStrip.1 6.249 0.061 0.259 0.026 2 @-0.45,-2.408,3.664 :berry
+box fascia.A.1 0.444 0.118 0.157 @-2.822,-2.461,4.849 :berry
+box fascia.A.2 0.296 0.118 0.157 @-3.044,-2.461,4.692 :berry
+box fascia.A.3 0.296 0.118 0.157 @-2.6,-2.461,4.692 :berry
+box fascia.A.4 0.148 0.118 0.157 @-3.118,-2.461,4.535 :berry
+box fascia.A.5 0.148 0.118 0.157 @-2.526,-2.461,4.535 :berry
+box fascia.A.6 0.74 0.118 0.157 @-2.822,-2.461,4.378 :berry
+box fascia.A.7 0.148 0.118 0.157 @-3.118,-2.461,4.221 :berry
+box fascia.A.8 0.148 0.118 0.157 @-2.526,-2.461,4.221 :berry
+box fascia.A.9 0.148 0.118 0.157 @-3.118,-2.461,4.064 :berry
+box fascia.A.10 0.148 0.118 0.157 @-2.526,-2.461,4.064 :berry
+box fascia.A.11 0.148 0.118 0.157 @-3.118,-2.461,3.907 :berry
+box fascia.A.12 0.148 0.118 0.157 @-2.526,-2.461,3.907 :berry
+box fascia.A.13 0.444 0.064 0.157 @-2.855,-2.522,4.915 :neonLemon
+box fascia.A.14 0.296 0.064 0.157 @-3.077,-2.522,4.758 :neonLemon
+box fascia.A.15 0.296 0.064 0.157 @-2.633,-2.522,4.758 :neonLemon
+box fascia.A.16 0.148 0.064 0.157 @-3.151,-2.522,4.601 :neonLemon
+box fascia.A.17 0.148 0.064 0.157 @-2.559,-2.522,4.601 :neonLemon
+box fascia.A.18 0.74 0.064 0.157 @-2.855,-2.522,4.444 :neonLemon
+box fascia.A.19 0.148 0.064 0.157 @-3.151,-2.522,4.287 :neonLemon
+box fascia.A.20 0.148 0.064 0.157 @-2.559,-2.522,4.287 :neonLemon
+box fascia.A.21 0.148 0.064 0.157 @-3.151,-2.522,4.13 :neonLemon
+box fascia.A.22 0.148 0.064 0.157 @-2.559,-2.522,4.13 :neonLemon
+box fascia.A.23 0.148 0.064 0.157 @-3.151,-2.522,3.973 :neonLemon
+box fascia.A.24 0.148 0.064 0.157 @-2.559,-2.522,3.973 :neonLemon
+box fascia.R.1 0.592 0.118 0.157 @-1.934,-2.461,4.849 :berry
+box fascia.R.2 0.148 0.118 0.157 @-2.156,-2.461,4.692 :berry
+box fascia.R.3 0.148 0.118 0.157 @-1.564,-2.461,4.692 :berry
+box fascia.R.4 0.148 0.118 0.157 @-2.156,-2.461,4.535 :berry
+box fascia.R.5 0.148 0.118 0.157 @-1.564,-2.461,4.535 :berry
+box fascia.R.6 0.592 0.118 0.157 @-1.934,-2.461,4.378 :berry
+box fascia.R.7 0.148 0.118 0.157 @-2.156,-2.461,4.221 :berry
+box fascia.R.8 0.148 0.118 0.157 @-1.86,-2.461,4.221 :berry
+box fascia.R.9 0.148 0.118 0.157 @-2.156,-2.461,4.064 :berry
+box fascia.R.10 0.148 0.118 0.157 @-1.712,-2.461,4.064 :berry
+box fascia.R.11 0.148 0.118 0.157 @-2.156,-2.461,3.907 :berry
+box fascia.R.12 0.148 0.118 0.157 @-1.564,-2.461,3.907 :berry
+box fascia.R.13 0.592 0.064 0.157 @-1.967,-2.522,4.915 :neonLemon
+box fascia.R.14 0.148 0.064 0.157 @-2.189,-2.522,4.758 :neonLemon
+box fascia.R.15 0.148 0.064 0.157 @-1.597,-2.522,4.758 :neonLemon
+box fascia.R.16 0.148 0.064 0.157 @-2.189,-2.522,4.601 :neonLemon
+box fascia.R.17 0.148 0.064 0.157 @-1.597,-2.522,4.601 :neonLemon
+box fascia.R.18 0.592 0.064 0.157 @-1.967,-2.522,4.444 :neonLemon
+box fascia.R.19 0.148 0.064 0.157 @-2.189,-2.522,4.287 :neonLemon
+box fascia.R.20 0.148 0.064 0.157 @-1.893,-2.522,4.287 :neonLemon
+box fascia.R.21 0.148 0.064 0.157 @-2.189,-2.522,4.13 :neonLemon
+box fascia.R.22 0.148 0.064 0.157 @-1.745,-2.522,4.13 :neonLemon
+box fascia.R.23 0.148 0.064 0.157 @-2.189,-2.522,3.973 :neonLemon
+box fascia.R.24 0.148 0.064 0.157 @-1.597,-2.522,3.973 :neonLemon
+box fascia.C.1 0.592 0.118 0.157 @-0.824,-2.461,4.849 :berry
+box fascia.C.2 0.296 0.118 0.157 @-1.12,-2.461,4.692 :berry
+box fascia.C.3 0.148 0.118 0.157 @-1.194,-2.461,4.535 :berry
+box fascia.C.4 0.148 0.118 0.157 @-1.194,-2.461,4.378 :berry
+box fascia.C.5 0.148 0.118 0.157 @-1.194,-2.461,4.221 :berry
+box fascia.C.6 0.296 0.118 0.157 @-1.12,-2.461,4.064 :berry
+box fascia.C.7 0.592 0.118 0.157 @-0.824,-2.461,3.907 :berry
+box fascia.C.8 0.592 0.064 0.157 @-0.857,-2.522,4.915 :neonLemon
+box fascia.C.9 0.296 0.064 0.157 @-1.153,-2.522,4.758 :neonLemon
+box fascia.C.10 0.148 0.064 0.157 @-1.227,-2.522,4.601 :neonLemon
+box fascia.C.11 0.148 0.064 0.157 @-1.227,-2.522,4.444 :neonLemon
+box fascia.C.12 0.148 0.064 0.157 @-1.227,-2.522,4.287 :neonLemon
+box fascia.C.13 0.296 0.064 0.157 @-1.153,-2.522,4.13 :neonLemon
+box fascia.C.14 0.592 0.064 0.157 @-0.857,-2.522,3.973 :neonLemon
+box fascia.A.25 0.444 0.118 0.157 @0.064,-2.461,4.849 :berry
+box fascia.A.26 0.296 0.118 0.157 @-0.158,-2.461,4.692 :berry
+box fascia.A.27 0.296 0.118 0.157 @0.286,-2.461,4.692 :berry
+box fascia.A.28 0.148 0.118 0.157 @-0.232,-2.461,4.535 :berry
+box fascia.A.29 0.148 0.118 0.157 @0.36,-2.461,4.535 :berry
+box fascia.A.30 0.74 0.118 0.157 @0.064,-2.461,4.378 :berry
+box fascia.A.31 0.148 0.118 0.157 @-0.232,-2.461,4.221 :berry
+box fascia.A.32 0.148 0.118 0.157 @0.36,-2.461,4.221 :berry
+box fascia.A.33 0.148 0.118 0.157 @-0.232,-2.461,4.064 :berry
+box fascia.A.34 0.148 0.118 0.157 @0.36,-2.461,4.064 :berry
+box fascia.A.35 0.148 0.118 0.157 @-0.232,-2.461,3.907 :berry
+box fascia.A.36 0.148 0.118 0.157 @0.36,-2.461,3.907 :berry
+box fascia.A.37 0.444 0.064 0.157 @0.031,-2.522,4.915 :neonLemon
+box fascia.A.38 0.296 0.064 0.157 @-0.191,-2.522,4.758 :neonLemon
+box fascia.A.39 0.296 0.064 0.157 @0.253,-2.522,4.758 :neonLemon
+box fascia.A.40 0.148 0.064 0.157 @-0.265,-2.522,4.601 :neonLemon
+box fascia.A.41 0.148 0.064 0.157 @0.327,-2.522,4.601 :neonLemon
+box fascia.A.42 0.74 0.064 0.157 @0.031,-2.522,4.444 :neonLemon
+box fascia.A.43 0.148 0.064 0.157 @-0.265,-2.522,4.287 :neonLemon
+box fascia.A.44 0.148 0.064 0.157 @0.327,-2.522,4.287 :neonLemon
+box fascia.A.45 0.148 0.064 0.157 @-0.265,-2.522,4.13 :neonLemon
+box fascia.A.46 0.148 0.064 0.157 @0.327,-2.522,4.13 :neonLemon
+box fascia.A.47 0.148 0.064 0.157 @-0.265,-2.522,3.973 :neonLemon
+box fascia.A.48 0.148 0.064 0.157 @0.327,-2.522,3.973 :neonLemon
+box fascia.D.1 0.592 0.118 0.157 @0.952,-2.461,4.849 :berry
+box fascia.D.2 0.148 0.118 0.157 @0.73,-2.461,4.692 :berry
+box fascia.D.3 0.148 0.118 0.157 @1.322,-2.461,4.692 :berry
+box fascia.D.4 0.148 0.118 0.157 @0.73,-2.461,4.535 :berry
+box fascia.D.5 0.148 0.118 0.157 @1.322,-2.461,4.535 :berry
+box fascia.D.6 0.148 0.118 0.157 @0.73,-2.461,4.378 :berry
+box fascia.D.7 0.148 0.118 0.157 @1.322,-2.461,4.378 :berry
+box fascia.D.8 0.148 0.118 0.157 @0.73,-2.461,4.221 :berry
+box fascia.D.9 0.148 0.118 0.157 @1.322,-2.461,4.221 :berry
+box fascia.D.10 0.148 0.118 0.157 @0.73,-2.461,4.064 :berry
+box fascia.D.11 0.148 0.118 0.157 @1.322,-2.461,4.064 :berry
+box fascia.D.12 0.592 0.118 0.157 @0.952,-2.461,3.907 :berry
+box fascia.D.13 0.592 0.064 0.157 @0.919,-2.522,4.915 :neonLemon
+box fascia.D.14 0.148 0.064 0.157 @0.697,-2.522,4.758 :neonLemon
+box fascia.D.15 0.148 0.064 0.157 @1.289,-2.522,4.758 :neonLemon
+box fascia.D.16 0.148 0.064 0.157 @0.697,-2.522,4.601 :neonLemon
+box fascia.D.17 0.148 0.064 0.157 @1.289,-2.522,4.601 :neonLemon
+box fascia.D.18 0.148 0.064 0.157 @0.697,-2.522,4.444 :neonLemon
+box fascia.D.19 0.148 0.064 0.157 @1.289,-2.522,4.444 :neonLemon
+box fascia.D.20 0.148 0.064 0.157 @0.697,-2.522,4.287 :neonLemon
+box fascia.D.21 0.148 0.064 0.157 @1.289,-2.522,4.287 :neonLemon
+box fascia.D.22 0.148 0.064 0.157 @0.697,-2.522,4.13 :neonLemon
+box fascia.D.23 0.148 0.064 0.157 @1.289,-2.522,4.13 :neonLemon
+box fascia.D.24 0.592 0.064 0.157 @0.919,-2.522,3.973 :neonLemon
+box fascia.E.1 0.74 0.118 0.157 @1.988,-2.461,4.849 :berry
+box fascia.E.2 0.148 0.118 0.157 @1.692,-2.461,4.692 :berry
+box fascia.E.3 0.148 0.118 0.157 @1.692,-2.461,4.535 :berry
+box fascia.E.4 0.592 0.118 0.157 @1.914,-2.461,4.378 :berry
+box fascia.E.5 0.148 0.118 0.157 @1.692,-2.461,4.221 :berry
+box fascia.E.6 0.148 0.118 0.157 @1.692,-2.461,4.064 :berry
+box fascia.E.7 0.74 0.118 0.157 @1.988,-2.461,3.907 :berry
+box fascia.E.8 0.74 0.064 0.157 @1.955,-2.522,4.915 :neonLemon
+box fascia.E.9 0.148 0.064 0.157 @1.659,-2.522,4.758 :neonLemon
+box fascia.E.10 0.148 0.064 0.157 @1.659,-2.522,4.601 :neonLemon
+box fascia.E.11 0.592 0.064 0.157 @1.881,-2.522,4.444 :neonLemon
+box fascia.E.12 0.148 0.064 0.157 @1.659,-2.522,4.287 :neonLemon
+box fascia.E.13 0.148 0.064 0.157 @1.659,-2.522,4.13 :neonLemon
+box fascia.E.14 0.74 0.064 0.157 @1.955,-2.522,3.973 :neonLemon
+cylinder fascia.pin.1 0.042 0.071 10 @-3.428,-2.432,3.996 ^90,0,0 :neonMint
+cylinder fascia.pin.2 0.042 0.071 10 @-3.428,-2.432,4.144 ^90,0,0 :neonMint
+cylinder fascia.pin.3 0.042 0.071 10 @-3.428,-2.432,4.292 ^90,0,0 :neonMint
+cylinder fascia.pin.4 0.042 0.071 10 @-3.428,-2.432,4.44 ^90,0,0 :neonMint
+cylinder fascia.pin.5 0.042 0.071 10 @-3.428,-2.432,4.588 ^90,0,0 :neonMint
+cylinder fascia.pin.6 0.042 0.071 10 @-3.428,-2.432,4.736 ^90,0,0 :neonMint
+cylinder fascia.pin.7 0.042 0.071 10 @-3.428,-2.432,4.884 ^90,0,0 :neonMint
+cylinder fascia.pin.8 0.042 0.071 10 @2.528,-2.432,3.996 ^90,0,0 :neonMint
+cylinder fascia.pin.9 0.042 0.071 10 @2.528,-2.432,4.144 ^90,0,0 :neonMint
+cylinder fascia.pin.10 0.042 0.071 10 @2.528,-2.432,4.292 ^90,0,0 :neonMint
+cylinder fascia.pin.11 0.042 0.071 10 @2.528,-2.432,4.44 ^90,0,0 :neonMint
+cylinder fascia.pin.12 0.042 0.071 10 @2.528,-2.432,4.588 ^90,0,0 :neonMint
+cylinder fascia.pin.13 0.042 0.071 10 @2.528,-2.432,4.736 ^90,0,0 :neonMint
+cylinder fascia.pin.14 0.042 0.071 10 @2.528,-2.432,4.884 ^90,0,0 :neonMint
+
+// side
+box side.window.1 1.04 0.14 1.528 0.046 2 @2.57,-0.882,4.278 ^0,0,90 :ink
+box side.glass.1 0.418 0.103 1.39 0.029 2 @2.662,-1.121,4.287 ^0,0,90 :neonLemon
+box side.gleam.1 0.075 0.018 0.601 @2.718,-1.102,4.469 ^0,26,90 :vanilla
+box side.glass.2 0.418 0.103 1.39 0.029 2 @2.662,-0.643,4.287 ^0,0,90 :neonLemon
+box side.gleam.2 0.075 0.018 0.601 @2.718,-0.662,4.469 ^0,26,90 :vanilla
+box side.transom.1 1.022 0.072 0.075 0.012 2 @2.721,-0.882,4.589 ^0,0,90 :ink
+box side.window.2 1.04 0.14 1.528 0.046 2 @2.57,0.156,4.278 ^0,0,90 :ink
+box side.glass.3 0.418 0.103 1.39 0.029 2 @2.662,-0.083,4.287 ^0,0,90 :neonPeach
+box side.gleam.3 0.075 0.018 0.601 @2.718,-0.064,4.469 ^0,26,90 :vanilla
+box side.glass.4 0.418 0.103 1.39 0.029 2 @2.662,0.395,4.287 ^0,0,90 :neonPeach
+box side.gleam.4 0.075 0.018 0.601 @2.718,0.376,4.469 ^0,26,90 :vanilla
+box side.transom.2 1.022 0.072 0.075 0.012 2 @2.721,0.156,4.589 ^0,0,90 :ink
+box side.window.3 1.04 0.14 1.528 0.046 2 @2.57,1.194,4.278 ^0,0,90 :ink
+box side.glass.5 0.418 0.103 1.39 0.029 2 @2.662,0.955,4.287 ^0,0,90 :neonMint
+box side.gleam.5 0.075 0.018 0.601 @2.718,0.974,4.469 ^0,26,90 :vanilla
+box side.glass.6 0.418 0.103 1.39 0.029 2 @2.662,1.433,4.287 ^0,0,90 :neonMint
+box side.gleam.6 0.075 0.018 0.601 @2.718,1.414,4.469 ^0,26,90 :vanilla
+box side.transom.3 1.022 0.072 0.075 0.012 2 @2.721,1.194,4.589 ^0,0,90 :ink
+box side.window.4 1.04 0.14 1.528 0.046 2 @2.57,2.232,4.278 ^0,0,90 :ink
+box side.glass.7 0.418 0.103 1.39 0.029 2 @2.662,1.993,4.287 ^0,0,90 :neonPink
+box side.gleam.7 0.075 0.018 0.601 @2.718,2.012,4.469 ^0,26,90 :vanilla
+box side.glass.8 0.418 0.103 1.39 0.029 2 @2.662,2.471,4.287 ^0,0,90 :neonPink
+box side.gleam.8 0.075 0.018 0.601 @2.718,2.452,4.469 ^0,26,90 :vanilla
+box side.transom.4 1.022 0.072 0.075 0.012 2 @2.721,2.232,4.589 ^0,0,90 :ink
+box side.walkway.1 4.603 0.739 0.154 0.05 2 @2.953,0.798,3.424 ^0,0,90 :grape
+cylinder side.balustrade.1 0.023 0.724 10 @3.274,-1.287,3.818 ^0,0,90 :ink
+cylinder side.balustrade.2 0.023 0.724 10 @3.274,-0.985,3.818 ^0,0,90 :ink
+cylinder side.balustrade.3 0.023 0.724 10 @3.274,-0.683,3.818 ^0,0,90 :ink
+cylinder side.balustrade.4 0.023 0.724 10 @3.274,-0.381,3.818 ^0,0,90 :ink
+cylinder side.balustrade.5 0.023 0.724 10 @3.274,-0.079,3.818 ^0,0,90 :ink
+cylinder side.balustrade.6 0.023 0.724 10 @3.274,0.223,3.818 ^0,0,90 :ink
+cylinder side.balustrade.7 0.023 0.724 10 @3.274,0.525,3.818 ^0,0,90 :ink
+cylinder side.balustrade.8 0.023 0.724 10 @3.274,0.827,3.818 ^0,0,90 :ink
+cylinder side.balustrade.9 0.023 0.724 10 @3.274,1.129,3.818 ^0,0,90 :ink
+cylinder side.balustrade.10 0.023 0.724 10 @3.274,1.431,3.818 ^0,0,90 :ink
+cylinder side.balustrade.11 0.023 0.724 10 @3.274,1.733,3.818 ^0,0,90 :ink
+cylinder side.balustrade.12 0.023 0.724 10 @3.274,2.035,3.818 ^0,0,90 :ink
+cylinder side.balustrade.13 0.023 0.724 10 @3.274,2.337,3.818 ^0,0,90 :ink
+cylinder side.balustrade.14 0.023 0.724 10 @3.274,2.639,3.818 ^0,0,90 :ink
+cylinder side.balustrade.15 0.023 0.724 10 @3.274,2.941,3.818 ^0,0,90 :ink
+box side.rail.1 4.324 0.068 0.066 0.027 2 @3.282,0.825,3.599 ^0,0,90 :ink
+box side.rail.2 4.324 0.068 0.066 0.027 2 @3.282,0.825,4.118 ^0,0,90 :ink
+box side.rail.3 4.324 0.068 0.066 0.027 2 @3.282,0.825,4.187 ^0,0,90 :teal
+box side.planter.1 0.076 0.237 0.22 @3.092,0.145,3.557 ^0,0,90 :ice
+sphere side.ivy.1 0.139 8 4 @3.138,0.145,3.81099 ^0,0,90 :fern
+box side.planter.2 0.076 0.237 0.22 @3.092,0.232,3.557 ^0,0,90 :ice
+sphere side.ivy.2 0.139 8 4 @3.138,0.233,3.75586 ^0,0,90 :fern
+box side.planter.3 0.076 0.237 0.22 @3.092,0.319,3.557 ^0,0,90 :ice
+sphere side.ivy.3 0.139 8 4 @3.138,0.321,3.73614 ^0,0,90 :jade
+box side.planter.4 0.076 0.237 0.22 @3.092,0.406,3.557 ^0,0,90 :ice
+sphere side.ivy.4 0.139 8 4 @3.138,0.409,3.77315 ^0,0,90 :lime
+box side.planter.5 0.076 0.237 0.22 @3.092,0.493,3.557 ^0,0,90 :ice
+sphere side.ivy.5 0.139 8 4 @3.138,0.497,3.82314 ^0,0,90 :lime
+box side.planter.6 0.076 0.237 0.22 @3.092,0.58,3.557 ^0,0,90 :ice
+sphere side.ivy.6 0.139 8 4 @3.138,0.585,3.78473 ^0,0,90 :lime
+box side.planter.7 0.076 0.237 0.22 @3.092,0.667,3.557 ^0,0,90 :ice
+sphere side.ivy.7 0.139 8 4 @3.138,0.673,3.75105 ^0,0,90 :fern
+box side.planter.8 0.076 0.237 0.22 @3.092,0.754,3.557 ^0,0,90 :ice
+sphere side.ivy.8 0.139 8 4 @3.138,0.761,3.79879 ^0,0,90 :fern
+box side.planter.9 0.076 0.237 0.22 @3.092,0.841,3.557 ^0,0,90 :ice
+sphere side.ivy.9 0.139 8 4 @3.138,0.849,3.79603 ^0,0,90 :fern
+box side.planter.10 0.076 0.237 0.22 @3.092,0.928,3.557 ^0,0,90 :ice
+sphere side.ivy.10 0.139 8 4 @3.138,0.937,3.8259 ^0,0,90 :lime
+box side.planter.11 0.076 0.237 0.22 @3.092,1.015,3.557 ^0,0,90 :ice
+sphere side.ivy.11 0.139 8 4 @3.138,1.025,3.70987 ^0,0,90 :lime
+box side.planter.12 0.076 0.237 0.22 @3.092,1.102,3.557 ^0,0,90 :ice
+sphere side.ivy.12 0.139 8 4 @3.138,1.113,3.79639 ^0,0,90 :jade
+tube side.pipe.1 0.047 8 1.201,-0.066,0.054 1.201,-0.066,1.671 1.333,-0.066,1.813 1.333,-0.066,2.665 @2.556,0.675,0.54 ^0,0,90 :teal
+cylinder side.cuff.1 0.071 0.087 16 @2.622,1.876,0.848 ^0,0,90 :ink
+cylinder side.cuff.2 0.071 0.087 16 @2.622,1.876,2.033 ^0,0,90 :ink
+cylinder side.cuff.3 0.071 0.087 16 @2.622,2.008,2.582 ^0,0,90 :ink
+tube side.pipe.2 0.047 8 1.38,-0.066,0.054 1.38,-0.066,1.671 1.512,-0.066,1.813 1.512,-0.066,2.665 @2.556,0.675,0.54 ^0,0,90 :lilac
+cylinder side.cuff.4 0.071 0.087 16 @2.622,2.055,0.848 ^0,0,90 :ink
+cylinder side.cuff.5 0.071 0.087 16 @2.622,2.055,2.033 ^0,0,90 :ink
+cylinder side.cuff.6 0.071 0.087 16 @2.622,2.187,2.582 ^0,0,90 :ink
+tube side.pipe.3 0.047 8 1.559,-0.066,0.054 1.559,-0.066,1.671 1.691,-0.066,1.813 1.691,-0.066,2.665 @2.556,0.675,0.54 ^0,0,90 :teal
+cylinder side.cuff.7 0.071 0.087 16 @2.622,2.234,0.848 ^0,0,90 :ink
+cylinder side.cuff.8 0.071 0.087 16 @2.622,2.234,2.033 ^0,0,90 :ink
+cylinder side.cuff.9 0.071 0.087 16 @2.622,2.366,2.582 ^0,0,90 :ink
+tube side.pipe.4 0.047 8 1.738,-0.066,0.054 1.738,-0.066,1.671 1.87,-0.066,1.813 1.87,-0.066,2.665 @2.556,0.675,0.54 ^0,0,90 :lilac
+cylinder side.cuff.10 0.071 0.087 16 @2.622,2.413,0.848 ^0,0,90 :ink
+cylinder side.cuff.11 0.071 0.087 16 @2.622,2.413,2.033 ^0,0,90 :ink
+cylinder side.cuff.12 0.071 0.087 16 @2.622,2.545,2.582 ^0,0,90 :ink
+box side.aircon.1 1.02 0.345 0.668 0.04 2 @2.73,2.157,1.349 ^0,0,90 :lilac
+cylinder side.vent.1 0.272 0.075 24 @2.937,2.034,1.349 ^90,0,90 :ink
+torus side.fan.1 0.196 0.017 20 8 @2.985,2.034,1.349 ^90,0,90 :slate
+cylinder side.fan.2 0.063 0.042 16 @2.978,2.034,1.349 ^90,0,90 :mist
+box side.grille.1 0.022 0.029 0.21 @2.983,2.034,1.481 ^0,0,90 :mist
+box side.grille.2 0.022 0.029 0.21 @2.983,2.1372,1.4313 ^0,51.42857,90 :mist
+box side.grille.3 0.022 0.029 0.21 @2.983,2.16269,1.31963 ^0,102.85714,90 :mist
+box side.grille.4 0.022 0.029 0.21 @2.983,2.09127,1.23007 ^0,154.28571,90 :mist
+box side.grille.5 0.022 0.029 0.21 @2.983,1.97673,1.23007 ^0,205.71429,90 :mist
+box side.grille.6 0.022 0.029 0.21 @2.983,1.90531,1.31963 ^0,257.14286,90 :mist
+box side.grille.7 0.022 0.029 0.21 @2.983,1.9308,1.4313 ^0,308.57143,90 :mist
+box side.slot.1 0.192 0.034 0.025 @2.917,2.464,1.235 ^0,0,90 :slate
+box side.slot.2 0.192 0.034 0.025 @2.917,2.464,1.292 ^0,0,90 :slate
+box side.slot.3 0.192 0.034 0.025 @2.917,2.464,1.349 ^0,0,90 :slate
+box side.slot.4 0.192 0.034 0.025 @2.917,2.464,1.406 ^0,0,90 :slate
+box side.slot.5 0.192 0.034 0.025 @2.917,2.464,1.463 ^0,0,90 :slate
+box side.aircon.2 1.02 0.345 0.668 0.04 2 @2.73,2.157,2.116 ^0,0,90 :lilac
+cylinder side.vent.2 0.272 0.075 24 @2.937,2.034,2.116 ^90,0,90 :ink
+torus side.fan.3 0.196 0.017 20 8 @2.985,2.034,2.116 ^90,0,90 :slate
+cylinder side.fan.4 0.063 0.042 16 @2.978,2.034,2.116 ^90,0,90 :mist
+box side.grille.8 0.022 0.029 0.21 @2.983,2.034,2.248 ^0,0,90 :mist
+box side.grille.9 0.022 0.029 0.21 @2.983,2.1372,2.1983 ^0,51.42857,90 :mist
+box side.grille.10 0.022 0.029 0.21 @2.983,2.16269,2.08663 ^0,102.85714,90 :mist
+box side.grille.11 0.022 0.029 0.21 @2.983,2.09127,1.99707 ^0,154.28571,90 :mist
+box side.grille.12 0.022 0.029 0.21 @2.983,1.97673,1.99707 ^0,205.71429,90 :mist
+box side.grille.13 0.022 0.029 0.21 @2.983,1.90531,2.08663 ^0,257.14286,90 :mist
+box side.grille.14 0.022 0.029 0.21 @2.983,1.9308,2.1983 ^0,308.57143,90 :mist
+box side.slot.6 0.192 0.034 0.025 @2.917,2.464,2.002 ^0,0,90 :slate
+box side.slot.7 0.192 0.034 0.025 @2.917,2.464,2.059 ^0,0,90 :slate
+box side.slot.8 0.192 0.034 0.025 @2.917,2.464,2.116 ^0,0,90 :slate
+box side.slot.9 0.192 0.034 0.025 @2.917,2.464,2.173 ^0,0,90 :slate
+box side.slot.10 0.192 0.034 0.025 @2.917,2.464,2.23 ^0,0,90 :slate
+box side.drinks.1 1.197 0.731 2.035 0.063 2 @2.954,-0.886,1.574 ^0,0,90 :teal
+box side.toe.1 1.208 0.717 0.163 0.042 2 @2.954,-0.886,0.628 ^0,0,90 :ink
+box side.menu.1 1.072 0.097 0.89 0.029 2 @3.336,-0.886,2.041 ^0,0,90 :night
+cylinder side.soda.1 0.061 0.162 10 @3.415,-1.291,1.782 ^0,0,90 :neonPeach
+cylinder side.lid.1 0.05 0.023 10 @3.415,-1.291,1.861 ^0,0,90 :ice
+box side.key.1 0.073 0.048 0.036 @3.438,-1.291,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.2 0.061 0.162 10 @3.415,-1.129,1.782 ^0,0,90 :neonLemon
+cylinder side.lid.2 0.05 0.023 10 @3.415,-1.129,1.861 ^0,0,90 :ice
+box side.key.2 0.073 0.048 0.036 @3.438,-1.129,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.3 0.061 0.162 10 @3.415,-0.967,1.782 ^0,0,90 :neonMint
+cylinder side.lid.3 0.05 0.023 10 @3.415,-0.967,1.861 ^0,0,90 :ice
+box side.key.3 0.073 0.048 0.036 @3.438,-0.967,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.4 0.061 0.162 10 @3.415,-0.805,1.782 ^0,0,90 :neonLilac
+cylinder side.lid.4 0.05 0.023 10 @3.415,-0.805,1.861 ^0,0,90 :ice
+box side.key.4 0.073 0.048 0.036 @3.438,-0.805,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.5 0.061 0.162 10 @3.415,-0.643,1.782 ^0,0,90 :neonMint
+cylinder side.lid.5 0.05 0.023 10 @3.415,-0.643,1.861 ^0,0,90 :ice
+box side.key.5 0.073 0.048 0.036 @3.438,-0.643,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.6 0.061 0.162 10 @3.415,-0.481,1.782 ^0,0,90 :neonPink
+cylinder side.lid.6 0.05 0.023 10 @3.415,-0.481,1.861 ^0,0,90 :ice
+box side.key.6 0.073 0.048 0.036 @3.438,-0.481,1.651 ^0,0,90 :neonMilk
+box side.shelf.1 1.032 0.088 0.04 @3.41,-0.886,1.681 ^0,0,90 :lilac
+cylinder side.soda.7 0.061 0.162 10 @3.415,-1.291,2.042 ^0,0,90 :neonLemon
+cylinder side.lid.7 0.05 0.023 10 @3.415,-1.291,2.121 ^0,0,90 :ice
+box side.key.7 0.073 0.048 0.036 @3.438,-1.291,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.8 0.061 0.162 10 @3.415,-1.129,2.042 ^0,0,90 :neonMint
+cylinder side.lid.8 0.05 0.023 10 @3.415,-1.129,2.121 ^0,0,90 :ice
+box side.key.8 0.073 0.048 0.036 @3.438,-1.129,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.9 0.061 0.162 10 @3.415,-0.967,2.042 ^0,0,90 :neonLilac
+cylinder side.lid.9 0.05 0.023 10 @3.415,-0.967,2.121 ^0,0,90 :ice
+box side.key.9 0.073 0.048 0.036 @3.438,-0.967,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.10 0.061 0.162 10 @3.415,-0.805,2.042 ^0,0,90 :neonMint
+cylinder side.lid.10 0.05 0.023 10 @3.415,-0.805,2.121 ^0,0,90 :ice
+box side.key.10 0.073 0.048 0.036 @3.438,-0.805,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.11 0.061 0.162 10 @3.415,-0.643,2.042 ^0,0,90 :neonPink
+cylinder side.lid.11 0.05 0.023 10 @3.415,-0.643,2.121 ^0,0,90 :ice
+box side.key.11 0.073 0.048 0.036 @3.438,-0.643,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.12 0.061 0.162 10 @3.415,-0.481,2.042 ^0,0,90 :neonPeach
+cylinder side.lid.12 0.05 0.023 10 @3.415,-0.481,2.121 ^0,0,90 :ice
+box side.key.12 0.073 0.048 0.036 @3.438,-0.481,1.911 ^0,0,90 :neonMilk
+box side.shelf.2 1.032 0.088 0.04 @3.41,-0.886,1.941 ^0,0,90 :lilac
+cylinder side.soda.13 0.061 0.162 10 @3.415,-1.291,2.302 ^0,0,90 :neonMint
+cylinder side.lid.13 0.05 0.023 10 @3.415,-1.291,2.381 ^0,0,90 :ice
+box side.key.13 0.073 0.048 0.036 @3.438,-1.291,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.14 0.061 0.162 10 @3.415,-1.129,2.302 ^0,0,90 :neonLilac
+cylinder side.lid.14 0.05 0.023 10 @3.415,-1.129,2.381 ^0,0,90 :ice
+box side.key.14 0.073 0.048 0.036 @3.438,-1.129,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.15 0.061 0.162 10 @3.415,-0.967,2.302 ^0,0,90 :neonMint
+cylinder side.lid.15 0.05 0.023 10 @3.415,-0.967,2.381 ^0,0,90 :ice
+box side.key.15 0.073 0.048 0.036 @3.438,-0.967,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.16 0.061 0.162 10 @3.415,-0.805,2.302 ^0,0,90 :neonPink
+cylinder side.lid.16 0.05 0.023 10 @3.415,-0.805,2.381 ^0,0,90 :ice
+box side.key.16 0.073 0.048 0.036 @3.438,-0.805,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.17 0.061 0.162 10 @3.415,-0.643,2.302 ^0,0,90 :neonPeach
+cylinder side.lid.17 0.05 0.023 10 @3.415,-0.643,2.381 ^0,0,90 :ice
+box side.key.17 0.073 0.048 0.036 @3.438,-0.643,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.18 0.061 0.162 10 @3.415,-0.481,2.302 ^0,0,90 :neonLemon
+cylinder side.lid.18 0.05 0.023 10 @3.415,-0.481,2.381 ^0,0,90 :ice
+box side.key.18 0.073 0.048 0.036 @3.438,-0.481,2.171 ^0,0,90 :neonMilk
+box side.shelf.3 1.032 0.088 0.04 @3.41,-0.886,2.201 ^0,0,90 :lilac
+box side.coin.1 0.446 0.083 0.22 0.026 2 @3.343,-0.639,1.402 ^0,0,90 :ink
+box side.key.19 0.136 0.035 0.029 @3.393,-0.523,1.422 ^0,0,90 :neonMint
+cylinder side.handle.1 0.073 0.073 16 @3.409,-0.75,1.409 ^90,0,90 :gold
+box side.slot.11 0.838 0.099 0.278 0.04 2 @3.35,-0.886,0.968 ^0,0,90 :ink
+box side.strip.1 0.771 0.053 0.095 0.016 2 @3.421,-0.886,1.007 ^0,0,90 :slate
+box side.star.1 0.064 0.067 0.068 @3.346,-1.2,1.53 ^0,0,90 :neonLemon
+box side.star.2 0.192 0.067 0.068 @3.346,-1.2,1.462 ^0,0,90 :neonLemon
+box side.star.3 0.32 0.067 0.068 @3.346,-1.2,1.394 ^0,0,90 :neonLemon
+box side.star.4 0.192 0.067 0.068 @3.346,-1.2,1.326 ^0,0,90 :neonLemon
+box side.star.5 0.064 0.067 0.068 @3.346,-1.328,1.258 ^0,0,90 :neonLemon
+box side.star.6 0.064 0.067 0.068 @3.346,-1.2,1.258 ^0,0,90 :neonLemon
+box side.star.7 0.064 0.067 0.068 @3.346,-1.072,1.258 ^0,0,90 :neonLemon
+box side.drinks.2 1.197 0.731 2.035 0.063 2 @2.954,0.38,1.574 ^0,0,90 :rose
+box side.toe.2 1.208 0.717 0.163 0.042 2 @2.954,0.38,0.628 ^0,0,90 :ink
+box side.menu.2 1.072 0.097 0.89 0.029 2 @3.336,0.38,2.041 ^0,0,90 :night
+cylinder side.soda.19 0.061 0.162 10 @3.415,-0.025,1.782 ^0,0,90 :neonPeach
+cylinder side.lid.19 0.05 0.023 10 @3.415,-0.025,1.861 ^0,0,90 :ice
+box side.key.20 0.073 0.048 0.036 @3.438,-0.025,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.20 0.061 0.162 10 @3.415,0.137,1.782 ^0,0,90 :neonLemon
+cylinder side.lid.20 0.05 0.023 10 @3.415,0.137,1.861 ^0,0,90 :ice
+box side.key.21 0.073 0.048 0.036 @3.438,0.137,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.21 0.061 0.162 10 @3.415,0.299,1.782 ^0,0,90 :neonMint
+cylinder side.lid.21 0.05 0.023 10 @3.415,0.299,1.861 ^0,0,90 :ice
+box side.key.22 0.073 0.048 0.036 @3.438,0.299,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.22 0.061 0.162 10 @3.415,0.461,1.782 ^0,0,90 :neonLilac
+cylinder side.lid.22 0.05 0.023 10 @3.415,0.461,1.861 ^0,0,90 :ice
+box side.key.23 0.073 0.048 0.036 @3.438,0.461,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.23 0.061 0.162 10 @3.415,0.623,1.782 ^0,0,90 :neonMint
+cylinder side.lid.23 0.05 0.023 10 @3.415,0.623,1.861 ^0,0,90 :ice
+box side.key.24 0.073 0.048 0.036 @3.438,0.623,1.651 ^0,0,90 :neonMilk
+cylinder side.soda.24 0.061 0.162 10 @3.415,0.785,1.782 ^0,0,90 :neonPink
+cylinder side.lid.24 0.05 0.023 10 @3.415,0.785,1.861 ^0,0,90 :ice
+box side.key.25 0.073 0.048 0.036 @3.438,0.785,1.651 ^0,0,90 :neonMilk
+box side.shelf.4 1.032 0.088 0.04 @3.41,0.38,1.681 ^0,0,90 :lilac
+cylinder side.soda.25 0.061 0.162 10 @3.415,-0.025,2.042 ^0,0,90 :neonLemon
+cylinder side.lid.25 0.05 0.023 10 @3.415,-0.025,2.121 ^0,0,90 :ice
+box side.key.26 0.073 0.048 0.036 @3.438,-0.025,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.26 0.061 0.162 10 @3.415,0.137,2.042 ^0,0,90 :neonMint
+cylinder side.lid.26 0.05 0.023 10 @3.415,0.137,2.121 ^0,0,90 :ice
+box side.key.27 0.073 0.048 0.036 @3.438,0.137,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.27 0.061 0.162 10 @3.415,0.299,2.042 ^0,0,90 :neonLilac
+cylinder side.lid.27 0.05 0.023 10 @3.415,0.299,2.121 ^0,0,90 :ice
+box side.key.28 0.073 0.048 0.036 @3.438,0.299,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.28 0.061 0.162 10 @3.415,0.461,2.042 ^0,0,90 :neonMint
+cylinder side.lid.28 0.05 0.023 10 @3.415,0.461,2.121 ^0,0,90 :ice
+box side.key.29 0.073 0.048 0.036 @3.438,0.461,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.29 0.061 0.162 10 @3.415,0.623,2.042 ^0,0,90 :neonPink
+cylinder side.lid.29 0.05 0.023 10 @3.415,0.623,2.121 ^0,0,90 :ice
+box side.key.30 0.073 0.048 0.036 @3.438,0.623,1.911 ^0,0,90 :neonMilk
+cylinder side.soda.30 0.061 0.162 10 @3.415,0.785,2.042 ^0,0,90 :neonPeach
+cylinder side.lid.30 0.05 0.023 10 @3.415,0.785,2.121 ^0,0,90 :ice
+box side.key.31 0.073 0.048 0.036 @3.438,0.785,1.911 ^0,0,90 :neonMilk
+box side.shelf.5 1.032 0.088 0.04 @3.41,0.38,1.941 ^0,0,90 :lilac
+cylinder side.soda.31 0.061 0.162 10 @3.415,-0.025,2.302 ^0,0,90 :neonMint
+cylinder side.lid.31 0.05 0.023 10 @3.415,-0.025,2.381 ^0,0,90 :ice
+box side.key.32 0.073 0.048 0.036 @3.438,-0.025,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.32 0.061 0.162 10 @3.415,0.137,2.302 ^0,0,90 :neonLilac
+cylinder side.lid.32 0.05 0.023 10 @3.415,0.137,2.381 ^0,0,90 :ice
+box side.key.33 0.073 0.048 0.036 @3.438,0.137,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.33 0.061 0.162 10 @3.415,0.299,2.302 ^0,0,90 :neonMint
+cylinder side.lid.33 0.05 0.023 10 @3.415,0.299,2.381 ^0,0,90 :ice
+box side.key.34 0.073 0.048 0.036 @3.438,0.299,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.34 0.061 0.162 10 @3.415,0.461,2.302 ^0,0,90 :neonPink
+cylinder side.lid.34 0.05 0.023 10 @3.415,0.461,2.381 ^0,0,90 :ice
+box side.key.35 0.073 0.048 0.036 @3.438,0.461,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.35 0.061 0.162 10 @3.415,0.623,2.302 ^0,0,90 :neonPeach
+cylinder side.lid.35 0.05 0.023 10 @3.415,0.623,2.381 ^0,0,90 :ice
+box side.key.36 0.073 0.048 0.036 @3.438,0.623,2.171 ^0,0,90 :neonMilk
+cylinder side.soda.36 0.061 0.162 10 @3.415,0.785,2.302 ^0,0,90 :neonLemon
+cylinder side.lid.36 0.05 0.023 10 @3.415,0.785,2.381 ^0,0,90 :ice
+box side.key.37 0.073 0.048 0.036 @3.438,0.785,2.171 ^0,0,90 :neonMilk
+box side.shelf.6 1.032 0.088 0.04 @3.41,0.38,2.201 ^0,0,90 :lilac
+box side.coin.2 0.446 0.083 0.22 0.026 2 @3.343,0.627,1.402 ^0,0,90 :ink
+box side.key.38 0.136 0.035 0.029 @3.393,0.743,1.422 ^0,0,90 :neonMint
+cylinder side.handle.2 0.073 0.073 16 @3.409,0.516,1.409 ^90,0,90 :gold
+box side.slot.12 0.838 0.099 0.278 0.04 2 @3.35,0.38,0.968 ^0,0,90 :ink
+box side.strip.2 0.771 0.053 0.095 0.016 2 @3.421,0.38,1.007 ^0,0,90 :slate
+box side.star.8 0.064 0.067 0.068 @3.346,0.066,1.53 ^0,0,90 :neonLemon
+box side.star.9 0.192 0.067 0.068 @3.346,0.066,1.462 ^0,0,90 :neonLemon
+box side.star.10 0.32 0.067 0.068 @3.346,0.066,1.394 ^0,0,90 :neonLemon
+box side.star.11 0.192 0.067 0.068 @3.346,0.066,1.326 ^0,0,90 :neonLemon
+box side.star.12 0.064 0.067 0.068 @3.346,-0.062,1.258 ^0,0,90 :neonLemon
+box side.star.13 0.064 0.067 0.068 @3.346,0.066,1.258 ^0,0,90 :neonLemon
+box side.star.14 0.064 0.067 0.068 @3.346,0.194,1.258 ^0,0,90 :neonLemon
+
+// vertical
+box vertical.cabinet.1 0.951 0.361 3.476 0.143 3 @3.045,-1.705,3.945 ^0,0,70 :ink
+box vertical.perimeter.1 0.846 0.135 3.351 0.055 2 @3.21696,-1.76759,3.945 ^0,0,70 :neonMint
+box vertical.field.1 0.763 0.115 3.268 0.05 2 @3.2771,-1.78948,3.945 ^0,0,70 :plum
+box vertical.games.1 0.081 0.129 0.09 @3.42109,-1.71259,5.228 ^0,0,70 :neonMilk
+box vertical.games.2 0.081 0.129 0.09 @3.47649,-1.56036,5.228 ^0,0,70 :neonMilk
+box vertical.games.3 0.081 0.129 0.09 @3.33798,-1.94093,5.138 ^0,0,70 :neonMilk
+box vertical.games.4 0.081 0.129 0.09 @3.42109,-1.71259,5.138 ^0,0,70 :neonMilk
+box vertical.games.5 0.081 0.129 0.09 @3.47649,-1.56036,5.138 ^0,0,70 :neonMilk
+box vertical.games.6 0.081 0.129 0.09 @3.33798,-1.94093,5.048 ^0,0,70 :neonMilk
+box vertical.games.7 0.567 0.129 0.09 @3.39338,-1.7887,4.958 ^0,0,70 :neonMilk
+box vertical.games.8 0.162 0.129 0.09 @3.29642,-2.0551,4.868 ^0,0,70 :neonMilk
+box vertical.games.9 0.081 0.129 0.09 @3.42109,-1.71259,4.868 ^0,0,70 :neonMilk
+box vertical.games.10 0.081 0.129 0.09 @3.28257,-2.09316,4.778 ^0,0,70 :neonMilk
+box vertical.games.11 0.081 0.129 0.09 @3.42109,-1.71259,4.778 ^0,0,70 :neonMilk
+box vertical.games.12 0.081 0.129 0.09 @3.39338,-1.7887,4.688 ^0,0,70 :neonMilk
+box vertical.games.13 0.081 0.129 0.09 @3.36568,-1.86482,4.598 ^0,0,70 :neonMilk
+box vertical.games.14 0.081 0.129 0.09 @3.33798,-1.94093,4.508 ^0,0,70 :neonMilk
+box vertical.games.15 0.162 0.129 0.09 @3.3785,-1.82958,4.215 ^0,0,70 :neonMilk
+box vertical.games.16 0.162 0.129 0.09 @3.3785,-1.82958,4.125 ^0,0,70 :neonMilk
+box vertical.games.17 0.162 0.129 0.09 @3.3785,-1.82958,4.035 ^0,0,70 :neonMilk
+box vertical.games.18 0.162 0.129 0.09 @3.3785,-1.82958,3.945 ^0,0,70 :neonMilk
+box vertical.games.19 0.162 0.129 0.09 @3.3785,-1.82958,3.855 ^0,0,70 :neonMilk
+box vertical.games.20 0.162 0.129 0.09 @3.3785,-1.82958,3.765 ^0,0,70 :neonMilk
+box vertical.games.21 0.162 0.129 0.09 @3.3785,-1.82958,3.675 ^0,0,70 :neonMilk
+box vertical.games.22 0.081 0.129 0.09 @3.36568,-1.86482,3.382 ^0,0,70 :neonMilk
+box vertical.games.23 0.081 0.129 0.09 @3.36568,-1.86482,3.292 ^0,0,70 :neonMilk
+box vertical.games.24 0.081 0.129 0.09 @3.33798,-1.94093,3.202 ^0,0,70 :neonMilk
+box vertical.games.25 0.081 0.129 0.09 @3.33798,-1.94093,3.112 ^0,0,70 :neonMilk
+box vertical.games.26 0.081 0.129 0.09 @3.33798,-1.94093,3.022 ^0,0,70 :neonMilk
+box vertical.games.27 0.081 0.129 0.09 @3.42109,-1.71259,3.022 ^0,0,70 :neonMilk
+box vertical.games.28 0.081 0.129 0.09 @3.31027,-2.01705,2.932 ^0,0,70 :neonMilk
+box vertical.games.29 0.081 0.129 0.09 @3.44879,-1.63647,2.932 ^0,0,70 :neonMilk
+box vertical.games.30 0.081 0.129 0.09 @3.31027,-2.01705,2.842 ^0,0,70 :neonMilk
+box vertical.games.31 0.081 0.129 0.09 @3.44879,-1.63647,2.842 ^0,0,70 :neonMilk
+box vertical.games.32 0.648 0.129 0.09 @3.37953,-1.82676,2.752 ^0,0,70 :neonMilk
+box vertical.games.33 0.081 0.129 0.09 @3.47649,-1.56036,2.662 ^0,0,70 :neonMilk
+box vertical.tick.1 0.452 0.091 0.071 0.028 2 @3.36262,-1.8206,2.464 ^0,0,70 :neonPink
+box vertical.tick.2 0.452 0.091 0.071 0.028 2 @3.36262,-1.8206,5.426 ^0,0,70 :neonPink
+box vertical.support.1 0.553 0.116 0.113 0.033 2 @2.774,-1.623,2.572 :ink
+box vertical.support.2 0.553 0.116 0.113 0.033 2 @2.774,-1.623,4.653 :ink
+
+// mascot
+box mascot.pedestal.1 0.366 0.605 0.227 0.041 2 @-2.144,-1.124,5.603 :ink
+box mascot.stanchion.1 0.142 0.132 1.311 0.024 2 @-2.144,-1.366,6.026 :slate
+box mascot.pedestal.2 0.366 0.605 0.227 0.041 2 @-0.45,-1.124,5.603 :ink
+box mascot.stanchion.2 0.142 0.132 1.311 0.024 2 @-0.45,-1.366,6.026 :slate
+box mascot.pedestal.3 0.366 0.605 0.227 0.041 2 @1.244,-1.124,5.603 :ink
+box mascot.stanchion.3 0.142 0.132 1.311 0.024 2 @1.244,-1.366,6.026 :slate
+box mascot.truss.1 3.713 0.138 0.123 0.018 2 @-0.45,-1.448,5.714 :ink
+box mascot.truss.2 3.713 0.138 0.123 0.018 2 @-0.45,-1.448,6.205 :ink
+box mascot.truss.3 3.713 0.138 0.123 0.018 2 @-0.45,-1.448,6.697 :ink
+box mascot.shell.1 1.782 0.418 0.162 @-0.543,-1.816,8.47 ^0,0,8 :ink
+box mascot.shell.2 0.324 0.418 0.162 @-2.22745,-2.05273,8.308 ^0,0,8 :ink
+box mascot.shell.3 0.324 0.418 0.162 @-1.58575,-1.96255,8.308 ^0,0,8 :ink
+box mascot.shell.4 1.782 0.418 0.162 @-0.543,-1.816,8.308 ^0,0,8 :ink
+box mascot.shell.5 0.324 0.418 0.162 @0.49975,-1.66945,8.308 ^0,0,8 :ink
+box mascot.shell.6 0.324 0.418 0.162 @1.14145,-1.57927,8.308 ^0,0,8 :ink
+box mascot.shell.7 0.162 0.418 0.162 @-2.30766,-2.06401,8.146 ^0,0,8 :ink
+box mascot.shell.8 0.162 0.418 0.162 @-2.14723,-2.04146,8.146 ^0,0,8 :ink
+box mascot.shell.9 0.324 0.418 0.162 @-1.9066,-2.00764,8.146 ^0,0,8 :ink
+box mascot.shell.10 0.324 0.418 0.162 @-1.58575,-1.96255,8.146 ^0,0,8 :ink
+box mascot.shell.11 1.782 0.418 0.162 @-0.543,-1.816,8.146 ^0,0,8 :ink
+box mascot.shell.12 0.324 0.418 0.162 @0.49975,-1.66945,8.146 ^0,0,8 :ink
+box mascot.shell.13 0.324 0.418 0.162 @0.8206,-1.62436,8.146 ^0,0,8 :ink
+box mascot.shell.14 0.162 0.418 0.162 @1.06123,-1.59054,8.146 ^0,0,8 :ink
+box mascot.shell.15 0.162 0.418 0.162 @1.22166,-1.56799,8.146 ^0,0,8 :ink
+box mascot.shell.16 0.162 0.418 0.162 @-2.30766,-2.06401,7.984 ^0,0,8 :ink
+box mascot.shell.17 0.324 0.418 0.162 @-2.06702,-2.03019,7.984 ^0,0,8 :ink
+box mascot.shell.18 0.324 0.418 0.162 @-1.74618,-1.9851,7.984 ^0,0,8 :ink
+box mascot.shell.19 0.162 0.418 0.162 @-1.50554,-1.95128,7.984 ^0,0,8 :ink
+box mascot.shell.20 1.782 0.418 0.162 @-0.543,-1.816,7.984 ^0,0,8 :ink
+box mascot.shell.21 0.162 0.418 0.162 @0.41954,-1.68072,7.984 ^0,0,8 :ink
+box mascot.shell.22 0.324 0.418 0.162 @0.66018,-1.6469,7.984 ^0,0,8 :ink
+box mascot.shell.23 0.324 0.418 0.162 @0.98102,-1.60181,7.984 ^0,0,8 :ink
+box mascot.shell.24 0.162 0.418 0.162 @1.22166,-1.56799,7.984 ^0,0,8 :ink
+box mascot.shell.25 0.162 0.418 0.162 @-2.46808,-2.08655,7.822 ^0,0,8 :ink
+box mascot.shell.26 0.162 0.418 0.162 @-2.30766,-2.06401,7.822 ^0,0,8 :ink
+box mascot.shell.27 0.324 0.418 0.162 @-2.06702,-2.03019,7.822 ^0,0,8 :ink
+box mascot.shell.28 0.162 0.418 0.162 @-1.82639,-1.99637,7.822 ^0,0,8 :ink
+box mascot.shell.29 0.324 0.418 0.162 @-1.58575,-1.96255,7.822 ^0,0,8 :ink
+box mascot.shell.30 1.782 0.418 0.162 @-0.543,-1.816,7.822 ^0,0,8 :ink
+box mascot.shell.31 0.324 0.418 0.162 @0.49975,-1.66945,7.822 ^0,0,8 :ink
+box mascot.shell.32 0.162 0.418 0.162 @0.74039,-1.63563,7.822 ^0,0,8 :ink
+box mascot.shell.33 0.324 0.418 0.162 @0.98102,-1.60181,7.822 ^0,0,8 :ink
+box mascot.shell.34 0.162 0.418 0.162 @1.22166,-1.56799,7.822 ^0,0,8 :ink
+box mascot.shell.35 0.162 0.418 0.162 @1.38208,-1.54545,7.822 ^0,0,8 :ink
+box mascot.shell.36 0.162 0.418 0.162 @-2.46808,-2.08655,7.66 ^0,0,8 :ink
+box mascot.shell.37 0.162 0.418 0.162 @-2.30766,-2.06401,7.66 ^0,0,8 :ink
+box mascot.shell.38 0.486 0.418 0.162 @-1.98681,-2.01891,7.66 ^0,0,8 :ink
+box mascot.shell.39 2.43 0.418 0.162 @-0.543,-1.816,7.66 ^0,0,8 :ink
+box mascot.shell.40 0.486 0.418 0.162 @0.90081,-1.61309,7.66 ^0,0,8 :ink
+box mascot.shell.41 0.162 0.418 0.162 @1.22166,-1.56799,7.66 ^0,0,8 :ink
+box mascot.shell.42 0.162 0.418 0.162 @1.38208,-1.54545,7.66 ^0,0,8 :ink
+box mascot.shell.43 0.162 0.418 0.162 @-2.46808,-2.08655,7.498 ^0,0,8 :ink
+box mascot.shell.44 0.162 0.418 0.162 @-2.30766,-2.06401,7.498 ^0,0,8 :ink
+box mascot.shell.45 0.324 0.418 0.162 @-2.06702,-2.03019,7.498 ^0,0,8 :ink
+box mascot.shell.46 2.754 0.418 0.162 @-0.543,-1.816,7.498 ^0,0,8 :ink
+box mascot.shell.47 0.324 0.418 0.162 @0.98102,-1.60181,7.498 ^0,0,8 :ink
+box mascot.shell.48 0.162 0.418 0.162 @1.22166,-1.56799,7.498 ^0,0,8 :ink
+box mascot.shell.49 0.162 0.418 0.162 @1.38208,-1.54545,7.498 ^0,0,8 :ink
+box mascot.shell.50 0.162 0.418 0.162 @-2.6285,-2.1091,7.336 ^0,0,8 :ink
+box mascot.shell.51 4.05 0.418 0.162 @-0.543,-1.816,7.336 ^0,0,8 :ink
+box mascot.shell.52 0.162 0.418 0.162 @1.5425,-1.5229,7.336 ^0,0,8 :ink
+box mascot.shell.53 0.162 0.418 0.162 @-2.6285,-2.1091,7.174 ^0,0,8 :ink
+box mascot.shell.54 4.05 0.418 0.162 @-0.543,-1.816,7.174 ^0,0,8 :ink
+box mascot.shell.55 0.162 0.418 0.162 @1.5425,-1.5229,7.174 ^0,0,8 :ink
+box mascot.shell.56 0.324 0.418 0.162 @-2.70872,-2.12037,7.012 ^0,0,8 :ink
+box mascot.shell.57 0.648 0.418 0.162 @-2.22745,-2.05273,7.012 ^0,0,8 :ink
+box mascot.shell.58 0.648 0.418 0.162 @-1.58575,-1.96255,7.012 ^0,0,8 :ink
+box mascot.shell.59 1.458 0.418 0.162 @-0.543,-1.816,7.012 ^0,0,8 :ink
+box mascot.shell.60 0.648 0.418 0.162 @0.49975,-1.66945,7.012 ^0,0,8 :ink
+box mascot.shell.61 0.648 0.418 0.162 @1.14145,-1.57927,7.012 ^0,0,8 :ink
+box mascot.shell.62 0.324 0.418 0.162 @1.62272,-1.51163,7.012 ^0,0,8 :ink
+box mascot.shell.63 0.162 0.418 0.162 @-2.94935,-2.15419,6.85 ^0,0,8 :ink
+box mascot.shell.64 0.162 0.418 0.162 @-2.78893,-2.13164,6.85 ^0,0,8 :ink
+box mascot.shell.65 0.162 0.418 0.162 @-2.6285,-2.1091,6.85 ^0,0,8 :ink
+box mascot.shell.66 0.648 0.418 0.162 @-2.22745,-2.05273,6.85 ^0,0,8 :ink
+box mascot.shell.67 0.162 0.418 0.162 @-1.82639,-1.99637,6.85 ^0,0,8 :ink
+box mascot.shell.68 0.324 0.418 0.162 @-1.58575,-1.96255,6.85 ^0,0,8 :ink
+box mascot.shell.69 0.162 0.418 0.162 @-1.34512,-1.92873,6.85 ^0,0,8 :ink
+box mascot.shell.70 1.458 0.418 0.162 @-0.543,-1.816,6.85 ^0,0,8 :ink
+box mascot.shell.71 0.162 0.418 0.162 @0.25912,-1.70327,6.85 ^0,0,8 :ink
+box mascot.shell.72 0.324 0.418 0.162 @0.49975,-1.66945,6.85 ^0,0,8 :ink
+box mascot.shell.73 0.162 0.418 0.162 @0.74039,-1.63563,6.85 ^0,0,8 :ink
+box mascot.shell.74 0.648 0.418 0.162 @1.14145,-1.57927,6.85 ^0,0,8 :ink
+box mascot.shell.75 0.162 0.418 0.162 @1.5425,-1.5229,6.85 ^0,0,8 :ink
+box mascot.shell.76 0.162 0.418 0.162 @1.70293,-1.50036,6.85 ^0,0,8 :ink
+box mascot.shell.77 0.162 0.418 0.162 @1.86335,-1.47781,6.85 ^0,0,8 :ink
+box mascot.shell.78 0.162 0.418 0.162 @-2.94935,-2.15419,6.688 ^0,0,8 :ink
+box mascot.shell.79 0.162 0.418 0.162 @-2.78893,-2.13164,6.688 ^0,0,8 :ink
+box mascot.shell.80 0.162 0.418 0.162 @-2.6285,-2.1091,6.688 ^0,0,8 :ink
+box mascot.shell.81 0.648 0.418 0.162 @-2.22745,-2.05273,6.688 ^0,0,8 :ink
+box mascot.shell.82 0.162 0.418 0.162 @-1.82639,-1.99637,6.688 ^0,0,8 :ink
+box mascot.shell.83 0.162 0.418 0.162 @-1.66596,-1.97382,6.688 ^0,0,8 :ink
+box mascot.shell.84 0.324 0.418 0.162 @-1.42533,-1.94,6.688 ^0,0,8 :ink
+box mascot.shell.85 1.458 0.418 0.162 @-0.543,-1.816,6.688 ^0,0,8 :ink
+box mascot.shell.86 0.324 0.418 0.162 @0.33933,-1.692,6.688 ^0,0,8 :ink
+box mascot.shell.87 0.162 0.418 0.162 @0.57996,-1.65818,6.688 ^0,0,8 :ink
+box mascot.shell.88 0.162 0.418 0.162 @0.74039,-1.63563,6.688 ^0,0,8 :ink
+box mascot.shell.89 0.648 0.418 0.162 @1.14145,-1.57927,6.688 ^0,0,8 :ink
+box mascot.shell.90 0.162 0.418 0.162 @1.5425,-1.5229,6.688 ^0,0,8 :ink
+box mascot.shell.91 0.162 0.418 0.162 @1.70293,-1.50036,6.688 ^0,0,8 :ink
+box mascot.shell.92 0.162 0.418 0.162 @1.86335,-1.47781,6.688 ^0,0,8 :ink
+box mascot.shell.93 0.162 0.418 0.162 @-2.94935,-2.15419,6.526 ^0,0,8 :ink
+box mascot.shell.94 0.162 0.418 0.162 @-2.78893,-2.13164,6.526 ^0,0,8 :ink
+box mascot.shell.95 0.162 0.418 0.162 @-2.6285,-2.1091,6.526 ^0,0,8 :ink
+box mascot.shell.96 0.648 0.418 0.162 @-2.22745,-2.05273,6.526 ^0,0,8 :ink
+box mascot.shell.97 0.648 0.418 0.162 @-1.58575,-1.96255,6.526 ^0,0,8 :ink
+box mascot.shell.98 1.458 0.418 0.162 @-0.543,-1.816,6.526 ^0,0,8 :ink
+box mascot.shell.99 0.648 0.418 0.162 @0.49975,-1.66945,6.526 ^0,0,8 :ink
+box mascot.shell.100 0.648 0.418 0.162 @1.14145,-1.57927,6.526 ^0,0,8 :ink
+box mascot.shell.101 0.162 0.418 0.162 @1.5425,-1.5229,6.526 ^0,0,8 :ink
+box mascot.shell.102 0.162 0.418 0.162 @1.70293,-1.50036,6.526 ^0,0,8 :ink
+box mascot.shell.103 0.162 0.418 0.162 @1.86335,-1.47781,6.526 ^0,0,8 :ink
+box mascot.shell.104 0.162 0.418 0.162 @-2.94935,-2.15419,6.364 ^0,0,8 :ink
+box mascot.shell.105 0.162 0.418 0.162 @-2.78893,-2.13164,6.364 ^0,0,8 :ink
+box mascot.shell.106 0.162 0.418 0.162 @-2.6285,-2.1091,6.364 ^0,0,8 :ink
+box mascot.shell.107 0.648 0.418 0.162 @-2.22745,-2.05273,6.364 ^0,0,8 :ink
+box mascot.shell.108 0.648 0.418 0.162 @-1.58575,-1.96255,6.364 ^0,0,8 :ink
+box mascot.shell.109 0.648 0.418 0.162 @-0.94406,-1.87237,6.364 ^0,0,8 :ink
+box mascot.shell.110 0.162 0.418 0.162 @-0.543,-1.816,6.364 ^0,0,8 :ink
+box mascot.shell.111 0.648 0.418 0.162 @-0.14194,-1.75963,6.364 ^0,0,8 :ink
+box mascot.shell.112 0.648 0.418 0.162 @0.49975,-1.66945,6.364 ^0,0,8 :ink
+box mascot.shell.113 0.648 0.418 0.162 @1.14145,-1.57927,6.364 ^0,0,8 :ink
+box mascot.shell.114 0.162 0.418 0.162 @1.5425,-1.5229,6.364 ^0,0,8 :ink
+box mascot.shell.115 0.162 0.418 0.162 @1.70293,-1.50036,6.364 ^0,0,8 :ink
+box mascot.shell.116 0.162 0.418 0.162 @1.86335,-1.47781,6.364 ^0,0,8 :ink
+box mascot.shell.117 0.162 0.418 0.162 @-2.94935,-2.15419,6.202 ^0,0,8 :ink
+box mascot.shell.118 0.162 0.418 0.162 @-2.78893,-2.13164,6.202 ^0,0,8 :ink
+box mascot.shell.119 0.162 0.418 0.162 @-2.6285,-2.1091,6.202 ^0,0,8 :ink
+box mascot.shell.120 0.162 0.418 0.162 @-2.46808,-2.08655,6.202 ^0,0,8 :ink
+box mascot.shell.121 0.648 0.418 0.162 @-2.06702,-2.03019,6.202 ^0,0,8 :ink
+box mascot.shell.122 0.648 0.418 0.162 @-1.42533,-1.94,6.202 ^0,0,8 :ink
+box mascot.shell.123 0.162 0.418 0.162 @-1.02427,-1.88364,6.202 ^0,0,8 :ink
+box mascot.shell.124 0.162 0.418 0.162 @-0.86385,-1.86109,6.202 ^0,0,8 :ink
+box mascot.shell.125 0.486 0.418 0.162 @-0.543,-1.816,6.202 ^0,0,8 :ink
+box mascot.shell.126 0.162 0.418 0.162 @-0.22215,-1.77091,6.202 ^0,0,8 :ink
+box mascot.shell.127 0.162 0.418 0.162 @-0.06173,-1.74836,6.202 ^0,0,8 :ink
+box mascot.shell.128 0.648 0.418 0.162 @0.33933,-1.692,6.202 ^0,0,8 :ink
+box mascot.shell.129 0.648 0.418 0.162 @0.98102,-1.60181,6.202 ^0,0,8 :ink
+box mascot.shell.130 0.162 0.418 0.162 @1.38208,-1.54545,6.202 ^0,0,8 :ink
+box mascot.shell.131 0.162 0.418 0.162 @1.5425,-1.5229,6.202 ^0,0,8 :ink
+box mascot.shell.132 0.162 0.418 0.162 @1.70293,-1.50036,6.202 ^0,0,8 :ink
+box mascot.shell.133 0.162 0.418 0.162 @1.86335,-1.47781,6.202 ^0,0,8 :ink
+box mascot.shell.134 0.162 0.418 0.162 @-2.94935,-2.15419,6.04 ^0,0,8 :ink
+box mascot.shell.135 0.162 0.418 0.162 @-2.78893,-2.13164,6.04 ^0,0,8 :ink
+box mascot.shell.136 0.162 0.418 0.162 @-2.6285,-2.1091,6.04 ^0,0,8 :ink
+box mascot.shell.137 1.62 0.418 0.162 @-1.74618,-1.9851,6.04 ^0,0,8 :ink
+box mascot.shell.138 0.162 0.418 0.162 @-0.86385,-1.86109,6.04 ^0,0,8 :ink
+box mascot.shell.139 0.486 0.418 0.162 @-0.543,-1.816,6.04 ^0,0,8 :ink
+box mascot.shell.140 0.162 0.418 0.162 @-0.22215,-1.77091,6.04 ^0,0,8 :ink
+box mascot.shell.141 1.62 0.418 0.162 @0.66018,-1.6469,6.04 ^0,0,8 :ink
+box mascot.shell.142 0.162 0.418 0.162 @1.5425,-1.5229,6.04 ^0,0,8 :ink
+box mascot.shell.143 0.162 0.418 0.162 @1.70293,-1.50036,6.04 ^0,0,8 :ink
+box mascot.shell.144 0.162 0.418 0.162 @1.86335,-1.47781,6.04 ^0,0,8 :ink
+box mascot.shell.145 0.162 0.418 0.162 @-2.94935,-2.15419,5.878 ^0,0,8 :ink
+box mascot.shell.146 0.162 0.418 0.162 @-2.78893,-2.13164,5.878 ^0,0,8 :ink
+box mascot.shell.147 0.324 0.418 0.162 @-2.54829,-2.09783,5.878 ^0,0,8 :ink
+box mascot.shell.148 1.458 0.418 0.162 @-1.66596,-1.97382,5.878 ^0,0,8 :ink
+box mascot.shell.149 0.162 0.418 0.162 @-0.86385,-1.86109,5.878 ^0,0,8 :ink
+box mascot.shell.150 0.486 0.418 0.162 @-0.543,-1.816,5.878 ^0,0,8 :ink
+box mascot.shell.151 0.162 0.418 0.162 @-0.22215,-1.77091,5.878 ^0,0,8 :ink
+box mascot.shell.152 1.458 0.418 0.162 @0.57996,-1.65818,5.878 ^0,0,8 :ink
+box mascot.shell.153 0.324 0.418 0.162 @1.46229,-1.53417,5.878 ^0,0,8 :ink
+box mascot.shell.154 0.162 0.418 0.162 @1.70293,-1.50036,5.878 ^0,0,8 :ink
+box mascot.shell.155 0.162 0.418 0.162 @1.86335,-1.47781,5.878 ^0,0,8 :ink
+box mascot.shell.156 0.324 0.418 0.162 @-2.70872,-2.12037,5.716 ^0,0,8 :ink
+box mascot.shell.157 0.162 0.418 0.162 @-2.30766,-2.06401,5.716 ^0,0,8 :ink
+box mascot.shell.158 1.458 0.418 0.162 @-1.50554,-1.95128,5.716 ^0,0,8 :ink
+box mascot.shell.159 0.486 0.418 0.162 @-0.543,-1.816,5.716 ^0,0,8 :ink
+box mascot.shell.160 1.458 0.418 0.162 @0.41954,-1.68072,5.716 ^0,0,8 :ink
+box mascot.shell.161 0.162 0.418 0.162 @1.22166,-1.56799,5.716 ^0,0,8 :ink
+box mascot.shell.162 0.324 0.418 0.162 @1.62272,-1.51163,5.716 ^0,0,8 :ink
+box mascot.shell.163 0.486 0.418 0.162 @-1.98681,-2.01891,5.554 ^0,0,8 :ink
+box mascot.shell.164 2.43 0.418 0.162 @-0.543,-1.816,5.554 ^0,0,8 :ink
+box mascot.shell.165 0.486 0.418 0.162 @0.90081,-1.61309,5.554 ^0,0,8 :ink
+box mascot.shell.166 2.43 0.418 0.162 @-0.543,-1.816,5.392 ^0,0,8 :ink
+box mascot.sprite.1 1.782 0.091 0.162 @-0.51252,-2.03287,8.308 ^0,0,8 :neonMint
+box mascot.sprite.2 0.162 0.091 0.162 @-2.11676,-2.25833,8.146 ^0,0,8 :neonMilk
+box mascot.sprite.3 0.324 0.091 0.162 @-1.55527,-2.17942,8.146 ^0,0,8 :neonMint
+box mascot.sprite.4 1.782 0.091 0.162 @-0.51252,-2.03287,8.146 ^0,0,8 :neonLemon
+box mascot.sprite.5 0.324 0.091 0.162 @0.53023,-1.88632,8.146 ^0,0,8 :neonMint
+box mascot.sprite.6 0.162 0.091 0.162 @1.09171,-1.80741,8.146 ^0,0,8 :neonMilk
+box mascot.sprite.7 0.324 0.091 0.162 @-2.03654,-2.24706,7.984 ^0,0,8 :neonMilk
+box mascot.sprite.8 0.162 0.091 0.162 @-1.47506,-2.16814,7.984 ^0,0,8 :neonLemon
+box mascot.sprite.9 0.162 0.091 0.162 @0.45002,-1.89759,7.984 ^0,0,8 :neonLemon
+box mascot.sprite.10 0.324 0.091 0.162 @1.0115,-1.81868,7.984 ^0,0,8 :neonMilk
+box mascot.sprite.11 0.162 0.091 0.162 @-2.27718,-2.28088,7.822 ^0,0,8 :neonMilk
+box mascot.sprite.12 0.324 0.091 0.162 @-2.03654,-2.24706,7.822 ^0,0,8 :neonPink
+box mascot.sprite.13 0.162 0.091 0.162 @-1.79591,-2.21324,7.822 ^0,0,8 :neonMilk
+box mascot.sprite.14 1.782 0.091 0.162 @-0.51252,-2.03287,7.822 ^0,0,8 :neonMilk
+box mascot.sprite.15 0.162 0.091 0.162 @0.77087,-1.8525,7.822 ^0,0,8 :neonMilk
+box mascot.sprite.16 0.324 0.091 0.162 @1.0115,-1.81868,7.822 ^0,0,8 :neonPink
+box mascot.sprite.17 0.162 0.091 0.162 @1.25214,-1.78486,7.822 ^0,0,8 :neonMilk
+box mascot.sprite.18 0.162 0.091 0.162 @-2.27718,-2.28088,7.66 ^0,0,8 :neonMilk
+box mascot.sprite.19 0.486 0.091 0.162 @-1.95633,-2.23578,7.66 ^0,0,8 :neonPink
+box mascot.sprite.20 2.43 0.091 0.162 @-0.51252,-2.03287,7.66 ^0,0,8 :neonMilk
+box mascot.sprite.21 0.486 0.091 0.162 @0.93129,-1.82995,7.66 ^0,0,8 :neonPink
+box mascot.sprite.22 0.162 0.091 0.162 @1.25214,-1.78486,7.66 ^0,0,8 :neonMilk
+box mascot.sprite.23 0.162 0.091 0.162 @-2.27718,-2.28088,7.498 ^0,0,8 :neonMilk
+box mascot.sprite.24 0.324 0.091 0.162 @-2.03654,-2.24706,7.498 ^0,0,8 :neonPink
+box mascot.sprite.25 2.754 0.091 0.162 @-0.51252,-2.03287,7.498 ^0,0,8 :neonMilk
+box mascot.sprite.26 0.324 0.091 0.162 @1.0115,-1.81868,7.498 ^0,0,8 :neonPink
+box mascot.sprite.27 0.162 0.091 0.162 @1.25214,-1.78486,7.498 ^0,0,8 :neonMilk
+box mascot.sprite.28 4.05 0.091 0.162 @-0.51252,-2.03287,7.336 ^0,0,8 :neonMilk
+box mascot.sprite.29 4.05 0.091 0.162 @-0.51252,-2.03287,7.174 ^0,0,8 :neonMilk
+box mascot.sprite.30 0.648 0.091 0.162 @-2.19697,-2.2696,7.012 ^0,0,8 :neonMilk
+box mascot.sprite.31 1.458 0.091 0.162 @-0.51252,-2.03287,7.012 ^0,0,8 :neonMilk
+box mascot.sprite.32 0.648 0.091 0.162 @1.17192,-1.79614,7.012 ^0,0,8 :neonMilk
+box mascot.sprite.33 0.162 0.091 0.162 @-2.75845,-2.34851,6.85 ^0,0,8 :neonLemon
+box mascot.sprite.34 0.648 0.091 0.162 @-2.19697,-2.2696,6.85 ^0,0,8 :neonMilk
+box mascot.sprite.35 0.324 0.091 0.162 @-1.55527,-2.17942,6.85 ^0,0,8 :neonMilk
+box mascot.sprite.36 1.458 0.091 0.162 @-0.51252,-2.03287,6.85 ^0,0,8 :neonMilk
+box mascot.sprite.37 0.324 0.091 0.162 @0.53023,-1.88632,6.85 ^0,0,8 :neonMilk
+box mascot.sprite.38 0.648 0.091 0.162 @1.17192,-1.79614,6.85 ^0,0,8 :neonMilk
+box mascot.sprite.39 0.162 0.091 0.162 @1.73341,-1.71722,6.85 ^0,0,8 :neonLemon
+box mascot.sprite.40 0.162 0.091 0.162 @-2.75845,-2.34851,6.688 ^0,0,8 :neonPink
+box mascot.sprite.41 0.648 0.091 0.162 @-2.19697,-2.2696,6.688 ^0,0,8 :neonMilk
+box mascot.sprite.42 0.162 0.091 0.162 @-1.63549,-2.19069,6.688 ^0,0,8 :neonMilk
+box mascot.sprite.43 1.458 0.091 0.162 @-0.51252,-2.03287,6.688 ^0,0,8 :neonMilk
+box mascot.sprite.44 0.162 0.091 0.162 @0.61044,-1.87505,6.688 ^0,0,8 :neonMilk
+box mascot.sprite.45 0.648 0.091 0.162 @1.17192,-1.79614,6.688 ^0,0,8 :neonMilk
+box mascot.sprite.46 0.162 0.091 0.162 @1.73341,-1.71722,6.688 ^0,0,8 :neonPink
+box mascot.sprite.47 0.162 0.091 0.162 @-2.75845,-2.34851,6.526 ^0,0,8 :neonMint
+box mascot.sprite.48 0.648 0.091 0.162 @-2.19697,-2.2696,6.526 ^0,0,8 :neonMilk
+box mascot.sprite.49 1.458 0.091 0.162 @-0.51252,-2.03287,6.526 ^0,0,8 :neonMilk
+box mascot.sprite.50 0.648 0.091 0.162 @1.17192,-1.79614,6.526 ^0,0,8 :neonMilk
+box mascot.sprite.51 0.162 0.091 0.162 @1.73341,-1.71722,6.526 ^0,0,8 :neonMint
+box mascot.sprite.52 0.162 0.091 0.162 @-2.75845,-2.34851,6.364 ^0,0,8 :neonMint
+box mascot.sprite.53 0.648 0.091 0.162 @-2.19697,-2.2696,6.364 ^0,0,8 :neonMilk
+box mascot.sprite.54 0.648 0.091 0.162 @-0.91358,-2.08923,6.364 ^0,0,8 :neonMilk
+box mascot.sprite.55 0.648 0.091 0.162 @-0.11146,-1.9765,6.364 ^0,0,8 :neonMilk
+box mascot.sprite.56 0.648 0.091 0.162 @1.17192,-1.79614,6.364 ^0,0,8 :neonMilk
+box mascot.sprite.57 0.162 0.091 0.162 @1.73341,-1.71722,6.364 ^0,0,8 :neonMint
+box mascot.sprite.58 0.162 0.091 0.162 @-2.75845,-2.34851,6.202 ^0,0,8 :neonMint
+box mascot.sprite.59 0.162 0.091 0.162 @-2.4376,-2.30342,6.202 ^0,0,8 :neonMilk
+box mascot.sprite.60 0.648 0.091 0.162 @-2.03654,-2.24706,6.202 ^0,0,8 :neonPink
+box mascot.sprite.61 0.648 0.091 0.162 @-1.39485,-2.15687,6.202 ^0,0,8 :neonMilk
+box mascot.sprite.62 0.162 0.091 0.162 @-0.83337,-2.07796,6.202 ^0,0,8 :neonMilk
+box mascot.sprite.63 0.162 0.091 0.162 @-0.19167,-1.98778,6.202 ^0,0,8 :neonMilk
+box mascot.sprite.64 0.648 0.091 0.162 @0.36981,-1.90887,6.202 ^0,0,8 :neonMilk
+box mascot.sprite.65 0.648 0.091 0.162 @1.0115,-1.81868,6.202 ^0,0,8 :neonPink
+box mascot.sprite.66 0.162 0.091 0.162 @1.41256,-1.76232,6.202 ^0,0,8 :neonMilk
+box mascot.sprite.67 0.162 0.091 0.162 @1.73341,-1.71722,6.202 ^0,0,8 :neonMint
+box mascot.sprite.68 0.162 0.091 0.162 @-2.75845,-2.34851,6.04 ^0,0,8 :neonPink
+box mascot.sprite.69 1.62 0.091 0.162 @-1.7157,-2.20196,6.04 ^0,0,8 :neonMilk
+box mascot.sprite.70 0.486 0.091 0.162 @-0.51252,-2.03287,6.04 ^0,0,8 :neonPink
+box mascot.sprite.71 1.62 0.091 0.162 @0.69065,-1.86377,6.04 ^0,0,8 :neonMilk
+box mascot.sprite.72 0.162 0.091 0.162 @1.73341,-1.71722,6.04 ^0,0,8 :neonPink
+box mascot.sprite.73 0.162 0.091 0.162 @-2.75845,-2.34851,5.878 ^0,0,8 :neonLemon
+box mascot.sprite.74 1.458 0.091 0.162 @-1.63549,-2.19069,5.878 ^0,0,8 :neonMilk
+box mascot.sprite.75 0.486 0.091 0.162 @-0.51252,-2.03287,5.878 ^0,0,8 :neonPink
+box mascot.sprite.76 1.458 0.091 0.162 @0.61044,-1.87505,5.878 ^0,0,8 :neonMilk
+box mascot.sprite.77 0.162 0.091 0.162 @1.73341,-1.71722,5.878 ^0,0,8 :neonLemon
+box mascot.sprite.78 1.458 0.091 0.162 @-1.47506,-2.16814,5.716 ^0,0,8 :neonMilk
+box mascot.sprite.79 1.458 0.091 0.162 @0.45002,-1.89759,5.716 ^0,0,8 :neonMilk
+box mascot.sprite.80 2.43 0.091 0.162 @-0.51252,-2.03287,5.554 ^0,0,8 :neonMilk
+box mascot.spark.1 0.15748 0.163 0.18803 @-3.37835,-2.11956,7.59706 ^0,0,8 :ink
+box mascot.spark.2 0.47244 0.163 0.18803 @-3.37835,-2.11956,7.40903 ^0,0,8 :ink
+box mascot.spark.3 0.7874 0.163 0.18803 @-3.37835,-2.11956,7.221 ^0,0,8 :ink
+box mascot.spark.4 0.47244 0.163 0.18803 @-3.37835,-2.11956,7.03297 ^0,0,8 :ink
+box mascot.spark.5 0.15748 0.163 0.18803 @-3.37835,-2.11956,6.84494 ^0,0,8 :ink
+box mascot.spark.6 0.127 0.163 0.15164 @-3.35998,-2.25027,7.52428 ^0,0,8 :neonLemon
+box mascot.spark.7 0.381 0.163 0.15164 @-3.35998,-2.25027,7.37264 ^0,0,8 :neonLemon
+box mascot.spark.8 0.635 0.163 0.15164 @-3.35998,-2.25027,7.221 ^0,0,8 :neonLemon
+box mascot.spark.9 0.381 0.163 0.15164 @-3.35998,-2.25027,7.06936 ^0,0,8 :neonLemon
+box mascot.spark.10 0.127 0.163 0.15164 @-3.35998,-2.25027,6.91772 ^0,0,8 :neonLemon
+box mascot.spark.11 0.17732 0.163 0.21172 @2.17508,-1.33908,8.02344 ^0,0,8 :ink
+box mascot.spark.12 0.53196 0.163 0.21172 @2.17508,-1.33908,7.81172 ^0,0,8 :ink
+box mascot.spark.13 0.8866 0.163 0.21172 @2.17508,-1.33908,7.6 ^0,0,8 :ink
+box mascot.spark.14 0.53196 0.163 0.21172 @2.17508,-1.33908,7.38828 ^0,0,8 :ink
+box mascot.spark.15 0.17732 0.163 0.21172 @2.17508,-1.33908,7.17656 ^0,0,8 :ink
+box mascot.spark.16 0.143 0.163 0.17074 @2.19345,-1.46979,7.94148 ^0,0,8 :neonLemon
+box mascot.spark.17 0.429 0.163 0.17074 @2.19345,-1.46979,7.77074 ^0,0,8 :neonLemon
+box mascot.spark.18 0.715 0.163 0.17074 @2.19345,-1.46979,7.6 ^0,0,8 :neonLemon
+box mascot.spark.19 0.429 0.163 0.17074 @2.19345,-1.46979,7.42926 ^0,0,8 :neonLemon
+box mascot.spark.20 0.143 0.163 0.17074 @2.19345,-1.46979,7.25852 ^0,0,8 :neonLemon
+box mascot.spark.21 0.10416 0.163 0.12437 @2.28995,-1.32293,6.55973 ^0,0,8 :ink
+box mascot.spark.22 0.31248 0.163 0.12437 @2.28995,-1.32293,6.43537 ^0,0,8 :ink
+box mascot.spark.23 0.5208 0.163 0.12437 @2.28995,-1.32293,6.311 ^0,0,8 :ink
+box mascot.spark.24 0.31248 0.163 0.12437 @2.28995,-1.32293,6.18663 ^0,0,8 :ink
+box mascot.spark.25 0.10416 0.163 0.12437 @2.28995,-1.32293,6.06227 ^0,0,8 :ink
+box mascot.spark.26 0.084 0.163 0.1003 @2.30832,-1.45365,6.51159 ^0,0,8 :neonMint
+box mascot.spark.27 0.252 0.163 0.1003 @2.30832,-1.45365,6.4113 ^0,0,8 :neonMint
+box mascot.spark.28 0.42 0.163 0.1003 @2.30832,-1.45365,6.311 ^0,0,8 :neonMint
+box mascot.spark.29 0.252 0.163 0.1003 @2.30832,-1.45365,6.2107 ^0,0,8 :neonMint
+box mascot.spark.30 0.084 0.163 0.1003 @2.30832,-1.45365,6.11041 ^0,0,8 :neonMint
+box mascot.spark.31 0.0868 0.163 0.10364 @-2.8238,-2.04162,8.24228 ^0,0,8 :ink
+box mascot.spark.32 0.2604 0.163 0.10364 @-2.8238,-2.04162,8.13864 ^0,0,8 :ink
+box mascot.spark.33 0.434 0.163 0.10364 @-2.8238,-2.04162,8.035 ^0,0,8 :ink
+box mascot.spark.34 0.2604 0.163 0.10364 @-2.8238,-2.04162,7.93136 ^0,0,8 :ink
+box mascot.spark.35 0.0868 0.163 0.10364 @-2.8238,-2.04162,7.82772 ^0,0,8 :ink
+box mascot.spark.36 0.07 0.163 0.08358 @-2.80543,-2.17234,8.20216 ^0,0,8 :neonPink
+box mascot.spark.37 0.21 0.163 0.08358 @-2.80543,-2.17234,8.11858 ^0,0,8 :neonPink
+box mascot.spark.38 0.35 0.163 0.08358 @-2.80543,-2.17234,8.035 ^0,0,8 :neonPink
+box mascot.spark.39 0.21 0.163 0.08358 @-2.80543,-2.17234,7.95142 ^0,0,8 :neonPink
+box mascot.spark.40 0.07 0.163 0.08358 @-2.80543,-2.17234,7.86784 ^0,0,8 :neonPink
+
+// roof
+box roof.plenum.1 1.444 1.365 0.696 0.064 2 @-2.139,1.288,5.829 :mist
+box roof.panel.1 1.277 0.042 0.503 0.017 2 @-2.139,0.605,5.844 :ink
+box roof.vent.1 1.228 0.062 0.021 @-2.139,0.567,5.649 :concrete
+box roof.vent.2 1.228 0.062 0.021 @-2.139,0.567,5.71 :concrete
+box roof.vent.3 1.228 0.062 0.021 @-2.139,0.567,5.771 :concrete
+box roof.vent.4 1.228 0.062 0.021 @-2.139,0.567,5.832 :concrete
+box roof.vent.5 1.228 0.062 0.021 @-2.139,0.567,5.893 :concrete
+box roof.vent.6 1.228 0.062 0.021 @-2.139,0.567,5.954 :concrete
+box roof.vent.7 1.228 0.062 0.021 @-2.139,0.567,6.015 :concrete
+cylinder roof.extractor.1 0.572 0.078 32 @-2.139,1.288,6.198 :ink
+cylinder roof.hub.1 0.117 0.089 20 @-2.139,1.288,6.252 :slate
+box roof.blade.1 0.408 0.097 0.036 0.012 2 @-1.839,1.288,6.243 ^0,0,19 :slate
+box roof.blade.2 0.408 0.097 0.036 0.012 2 @-1.89629,1.46434,6.243 ^0,0,55 :slate
+box roof.blade.3 0.408 0.097 0.036 0.012 2 @-2.04629,1.57332,6.243 ^0,0,91 :slate
+box roof.blade.4 0.408 0.097 0.036 0.012 2 @-2.23171,1.57332,6.243 ^0,0,127 :slate
+box roof.blade.5 0.408 0.097 0.036 0.012 2 @-2.38171,1.46434,6.243 ^0,0,163 :slate
+box roof.blade.6 0.408 0.097 0.036 0.012 2 @-2.439,1.288,6.243 ^0,0,199 :slate
+box roof.blade.7 0.408 0.097 0.036 0.012 2 @-2.38171,1.11166,6.243 ^0,0,235 :slate
+box roof.blade.8 0.408 0.097 0.036 0.012 2 @-2.23171,1.00268,6.243 ^0,0,271 :slate
+box roof.blade.9 0.408 0.097 0.036 0.012 2 @-2.04629,1.00268,6.243 ^0,0,307 :slate
+box roof.blade.10 0.408 0.097 0.036 0.012 2 @-1.89629,1.11166,6.243 ^0,0,343 :slate
+torus roof.wire.1 0.213 0.013 32 8 @-2.139,1.288,6.311 :lilac
+torus roof.wire.2 0.325 0.013 32 8 @-2.139,1.288,6.311 :lilac
+torus roof.wire.3 0.437 0.013 32 8 @-2.139,1.288,6.311 :lilac
+torus roof.wire.4 0.549 0.013 32 8 @-2.139,1.288,6.311 :lilac
+box roof.crossbar.1 1.144 0.03 0.035 @-2.139,1.288,6.33 :mist
+box roof.crossbar.2 1.144 0.03 0.035 @-2.139,1.288,6.33 ^0,0,60 :mist
+box roof.crossbar.3 1.144 0.03 0.035 @-2.139,1.288,6.33 ^0,0,120 :mist
+box roof.plenum.2 1.444 1.365 0.696 0.064 2 @-0.571,1.288,5.829 :mist
+box roof.panel.2 1.277 0.042 0.503 0.017 2 @-0.571,0.605,5.844 :ink
+box roof.vent.8 1.228 0.062 0.021 @-0.571,0.567,5.649 :concrete
+box roof.vent.9 1.228 0.062 0.021 @-0.571,0.567,5.71 :concrete
+box roof.vent.10 1.228 0.062 0.021 @-0.571,0.567,5.771 :concrete
+box roof.vent.11 1.228 0.062 0.021 @-0.571,0.567,5.832 :concrete
+box roof.vent.12 1.228 0.062 0.021 @-0.571,0.567,5.893 :concrete
+box roof.vent.13 1.228 0.062 0.021 @-0.571,0.567,5.954 :concrete
+box roof.vent.14 1.228 0.062 0.021 @-0.571,0.567,6.015 :concrete
+cylinder roof.extractor.2 0.572 0.078 32 @-0.571,1.288,6.198 :ink
+cylinder roof.hub.2 0.117 0.089 20 @-0.571,1.288,6.252 :slate
+box roof.blade.11 0.408 0.097 0.036 0.012 2 @-0.271,1.288,6.243 ^0,0,19 :slate
+box roof.blade.12 0.408 0.097 0.036 0.012 2 @-0.32829,1.46434,6.243 ^0,0,55 :slate
+box roof.blade.13 0.408 0.097 0.036 0.012 2 @-0.47829,1.57332,6.243 ^0,0,91 :slate
+box roof.blade.14 0.408 0.097 0.036 0.012 2 @-0.66371,1.57332,6.243 ^0,0,127 :slate
+box roof.blade.15 0.408 0.097 0.036 0.012 2 @-0.81371,1.46434,6.243 ^0,0,163 :slate
+box roof.blade.16 0.408 0.097 0.036 0.012 2 @-0.871,1.288,6.243 ^0,0,199 :slate
+box roof.blade.17 0.408 0.097 0.036 0.012 2 @-0.81371,1.11166,6.243 ^0,0,235 :slate
+box roof.blade.18 0.408 0.097 0.036 0.012 2 @-0.66371,1.00268,6.243 ^0,0,271 :slate
+box roof.blade.19 0.408 0.097 0.036 0.012 2 @-0.47829,1.00268,6.243 ^0,0,307 :slate
+box roof.blade.20 0.408 0.097 0.036 0.012 2 @-0.32829,1.11166,6.243 ^0,0,343 :slate
+torus roof.wire.5 0.213 0.013 32 8 @-0.571,1.288,6.311 :lilac
+torus roof.wire.6 0.325 0.013 32 8 @-0.571,1.288,6.311 :lilac
+torus roof.wire.7 0.437 0.013 32 8 @-0.571,1.288,6.311 :lilac
+torus roof.wire.8 0.549 0.013 32 8 @-0.571,1.288,6.311 :lilac
+box roof.crossbar.4 1.144 0.03 0.035 @-0.571,1.288,6.33 :mist
+box roof.crossbar.5 1.144 0.03 0.035 @-0.571,1.288,6.33 ^0,0,60 :mist
+box roof.crossbar.6 1.144 0.03 0.035 @-0.571,1.288,6.33 ^0,0,120 :mist
+tube roof.duct.1 0.105 12 1.344,-0.412,5.486 1.344,-0.412,5.718 1.344,-0.297,5.833 1.344,1.114,5.833 1.344,1.291,5.656 1.344,1.291,5.486 @0,0,0 :grape
+cylinder roof.collar.1 0.124 0.105 16 @1.344,0.138,5.833 ^90,0,0 :ink
+cylinder roof.collar.2 0.124 0.105 16 @1.344,0.91,5.833 ^90,0,0 :ink
+tube roof.duct.2 0.105 12 1.672,-0.412,5.486 1.672,-0.412,5.718 1.672,-0.297,5.833 1.672,1.114,5.833 1.672,1.291,5.656 1.672,1.291,5.486 @0,0,0 :lilac
+cylinder roof.collar.3 0.124 0.105 16 @1.672,0.138,5.833 ^90,0,0 :ink
+cylinder roof.collar.4 0.124 0.105 16 @1.672,0.91,5.833 ^90,0,0 :ink
+tube roof.duct.3 0.105 12 2,-0.412,5.486 2,-0.412,5.718 2,-0.297,5.833 2,1.114,5.833 2,1.291,5.656 2,1.291,5.486 @0,0,0 :teal
+cylinder roof.collar.5 0.124 0.105 16 @2,0.138,5.833 ^90,0,0 :ink
+cylinder roof.collar.6 0.124 0.105 16 @2,0.91,5.833 ^90,0,0 :ink
+box roof.hut.1 1.851 1.191 1.088 0.065 2 @1.244,2.29,6.016 :grape
+box roof.hutCap.1 1.998 1.302 0.156 0.057 2 @1.244,2.29,6.555 :ink
+box roof.hutTrim.1 1.935 1.268 0.076 0.029 2 @1.244,2.29,6.638 :gold
+box roof.inspection.1 1.383 0.06 0.72 0.028 2 @1.255,1.691,6.03 :violet
+box roof.slit.1 0.051 0.899 0.046 @2.171,2.273,5.83 :plum
+box roof.slit.2 0.051 0.899 0.046 @2.171,2.273,5.931 :plum
+box roof.slit.3 0.051 0.899 0.046 @2.171,2.273,6.032 :plum
+box roof.slit.4 0.051 0.899 0.046 @2.171,2.273,6.133 :plum
+box roof.slit.5 0.051 0.899 0.046 @2.171,2.273,6.234 :plum
+box roof.slit.6 0.359 0.035 0.041 @1.632,1.641,6.037 :ink
+box roof.slit.7 0.359 0.035 0.041 @1.632,1.641,6.12 :ink
+box roof.slit.8 0.359 0.035 0.041 @1.632,1.641,6.203 :ink
+cylinder roof.rail.1 0.038 0.742 16 @-3.329,3.014,5.795 :ink
+cylinder roof.rail.2 0.038 0.742 16 @-1.44,3.014,5.795 :ink
+cylinder roof.rail.3 0.038 0.742 16 @0.304,3.014,5.795 :ink
+cylinder roof.rail.4 0.038 0.742 16 @2.465,3.014,5.795 :ink
+box roof.rail.5 5.821 0.063 0.063 0.026 2 @-0.415,3.014,5.838 :ink
+box roof.rail.6 5.821 0.063 0.063 0.026 2 @-0.415,3.014,6.139 :ink
+tube roof.ladder.1 0.042 8 2.259,3.327,0.74 2.259,3.327,5.711 2.259,3.237,5.81 2.259,3.126,5.811 2.259,3.062,5.695 2.259,3.062,5.442 @0,0,0 :lilac
+tube roof.ladder.2 0.042 8 1.628,3.327,0.74 1.628,3.327,5.711 1.628,3.237,5.81 1.628,3.126,5.811 1.628,3.062,5.695 1.628,3.062,5.442 @0,0,0 :lilac
+cylinder roof.rung.1 0.028 0.63 10 @1.944,3.327,0.896 ^0,90,0 :mist
+cylinder roof.rung.2 0.028 0.63 10 @1.944,3.327,1.233 ^0,90,0 :mist
+cylinder roof.rung.3 0.028 0.63 10 @1.944,3.327,1.57 ^0,90,0 :mist
+cylinder roof.rung.4 0.028 0.63 10 @1.944,3.327,1.907 ^0,90,0 :mist
+cylinder roof.rung.5 0.028 0.63 10 @1.944,3.327,2.244 ^0,90,0 :mist
+cylinder roof.rung.6 0.028 0.63 10 @1.944,3.327,2.581 ^0,90,0 :mist
+cylinder roof.rung.7 0.028 0.63 10 @1.944,3.327,2.918 ^0,90,0 :mist
+cylinder roof.rung.8 0.028 0.63 10 @1.944,3.327,3.255 ^0,90,0 :mist
+cylinder roof.rung.9 0.028 0.63 10 @1.944,3.327,3.592 ^0,90,0 :mist
+cylinder roof.rung.10 0.028 0.63 10 @1.944,3.327,3.929 ^0,90,0 :mist
+cylinder roof.rung.11 0.028 0.63 10 @1.944,3.327,4.266 ^0,90,0 :mist
+cylinder roof.rung.12 0.028 0.63 10 @1.944,3.327,4.603 ^0,90,0 :mist
+cylinder roof.rung.13 0.028 0.63 10 @1.944,3.327,4.94 ^0,90,0 :mist
+cylinder roof.rung.14 0.028 0.63 10 @1.944,3.327,5.277 ^0,90,0 :mist
+cylinder roof.rung.15 0.028 0.63 10 @1.944,3.327,5.614 ^0,90,0 :mist
+cylinder roof.signal.1 0.187 0.26 16 @1.582,2.392,6.792 :storm
+cylinder roof.beacon.1 0.127 0.219 16 @1.582,2.392,6.984 :neonRed
+sphere roof.cap.1 0.127 12 6 @1.582,2.392,7.086 :neonRed
+scale roof.cap.1 1 1 0.61
+cylinder roof.mast.1 0.041 1.748 16 @-0.716,2.498,6.354 :slate
+cylinder roof.aerial.1 0.019 0.813 8 @-0.716,2.498,6.481 ^0,90,0 :ink
+cylinder roof.tip.1 0.03 0.053 8 @-0.321,2.498,6.481 ^0,90,0 :neonMint
+cylinder roof.aerial.2 0.019 0.813 8 @-0.716,2.498,6.791 ^0,90,0 :ink
+cylinder roof.tip.2 0.03 0.053 8 @-1.111,2.498,6.791 ^0,90,0 :neonMint
+cylinder roof.aerial.3 0.019 0.813 8 @-0.716,2.498,7.114 ^0,90,0 :ink
+cylinder roof.tip.3 0.03 0.053 8 @-0.321,2.498,7.114 ^0,90,0 :neonMint
+cylinder roof.mast.2 0.041 1.748 16 @-2.793,2.558,6.354 :slate
+cylinder roof.aerial.4 0.019 0.813 8 @-2.793,2.558,6.481 ^0,90,0 :ink
+cylinder roof.tip.4 0.03 0.053 8 @-2.398,2.558,6.481 ^0,90,0 :neonMint
+cylinder roof.aerial.5 0.019 0.813 8 @-2.793,2.558,6.791 ^0,90,0 :ink
+cylinder roof.tip.5 0.03 0.053 8 @-3.188,2.558,6.791 ^0,90,0 :neonMint
+cylinder roof.aerial.6 0.019 0.813 8 @-2.793,2.558,7.114 ^0,90,0 :ink
+cylinder roof.tip.6 0.03 0.053 8 @-2.398,2.558,7.114 ^0,90,0 :neonMint
+tube roof.brace.1 0.028 8 -2.85,0.18,0.29 -1.4991,0.219,0.15196 @-0.543,-1.816,6.931 ^0,0,8 :ink
+tube roof.brace.2 0.028 8 2.758,0.18,0.669 1.45071,0.219,0.35056 @-0.543,-1.816,6.931 ^0,0,8 :ink
+tube roof.brace.3 0.028 8 2.874,0.18,-0.62 1.51172,0.219,-0.32488 @-0.543,-1.816,6.931 ^0,0,8 :ink
+tube roof.brace.4 0.028 8 -2.29,0.18,1.104 -1.20454,0.219,0.5785 @-0.543,-1.816,6.931 ^0,0,8 :ink
+
+// service
+box service.bezel.1 1.067 0.144 1.348 0.05 2 @1.856,3.056,2.039 ^0,0,180 :ink
+box service.pane.1 0.422 0.078 1.197 0.029 2 @2.095,3.137,2.039 ^0,0,180 :neonPeach
+box service.pane.2 0.422 0.078 1.197 0.029 2 @1.617,3.137,2.039 ^0,0,180 :neonPeach
+box service.sash.1 1.031 0.036 0.062 @1.856,3.183,2.242 ^0,0,180 :ink
+box service.drip.1 1.077 0.231 0.095 0.039 2 @1.856,3.192,1.363 ^0,0,180 :grape
+box service.bezel.2 1.067 0.144 1.348 0.05 2 @1.856,3.056,4.285 ^0,0,180 :ink
+box service.pane.3 0.422 0.078 1.197 0.029 2 @2.095,3.137,4.285 ^0,0,180 :glass2
+box service.pane.4 0.422 0.078 1.197 0.029 2 @1.617,3.137,4.285 ^0,0,180 :neonMint
+box service.sash.2 1.031 0.036 0.062 @1.856,3.183,4.488 ^0,0,180 :ink
+box service.drip.2 1.077 0.231 0.095 0.039 2 @1.856,3.192,3.609 ^0,0,180 :grape
+box service.bezel.3 1.067 0.144 1.348 0.05 2 @0.703,3.056,2.039 ^0,0,180 :ink
+box service.pane.5 0.422 0.078 1.197 0.029 2 @0.942,3.137,2.039 ^0,0,180 :glass
+box service.pane.6 0.422 0.078 1.197 0.029 2 @0.464,3.137,2.039 ^0,0,180 :glass
+box service.sash.3 1.031 0.036 0.062 @0.703,3.183,2.242 ^0,0,180 :ink
+box service.drip.3 1.077 0.231 0.095 0.039 2 @0.703,3.192,1.363 ^0,0,180 :grape
+box service.bezel.4 1.067 0.144 1.348 0.05 2 @0.703,3.056,4.285 ^0,0,180 :ink
+box service.pane.7 0.422 0.078 1.197 0.029 2 @0.942,3.137,4.285 ^0,0,180 :glass2
+box service.pane.8 0.422 0.078 1.197 0.029 2 @0.464,3.137,4.285 ^0,0,180 :glass
+box service.sash.4 1.031 0.036 0.062 @0.703,3.183,4.488 ^0,0,180 :ink
+box service.drip.4 1.077 0.231 0.095 0.039 2 @0.703,3.192,3.609 ^0,0,180 :grape
+box service.bezel.5 1.067 0.144 1.348 0.05 2 @-0.45,3.056,2.039 ^0,0,180 :ink
+box service.pane.9 0.422 0.078 1.197 0.029 2 @-0.211,3.137,2.039 ^0,0,180 :neonMint
+box service.pane.10 0.422 0.078 1.197 0.029 2 @-0.689,3.137,2.039 ^0,0,180 :neonMint
+box service.sash.5 1.031 0.036 0.062 @-0.45,3.183,2.242 ^0,0,180 :ink
+box service.drip.5 1.077 0.231 0.095 0.039 2 @-0.45,3.192,1.363 ^0,0,180 :grape
+box service.bezel.6 1.067 0.144 1.348 0.05 2 @-0.45,3.056,4.285 ^0,0,180 :ink
+box service.pane.11 0.422 0.078 1.197 0.029 2 @-0.211,3.137,4.285 ^0,0,180 :neonMint
+box service.pane.12 0.422 0.078 1.197 0.029 2 @-0.689,3.137,4.285 ^0,0,180 :neonPeach
+box service.sash.6 1.031 0.036 0.062 @-0.45,3.183,4.488 ^0,0,180 :ink
+box service.drip.6 1.077 0.231 0.095 0.039 2 @-0.45,3.192,3.609 ^0,0,180 :grape
+box service.bezel.7 1.067 0.144 1.348 0.05 2 @-1.603,3.056,2.039 ^0,0,180 :ink
+box service.pane.13 0.422 0.078 1.197 0.029 2 @-1.364,3.137,2.039 ^0,0,180 :glass2
+box service.pane.14 0.422 0.078 1.197 0.029 2 @-1.842,3.137,2.039 ^0,0,180 :neonMint
+box service.sash.7 1.031 0.036 0.062 @-1.603,3.183,2.242 ^0,0,180 :ink
+box service.drip.7 1.077 0.231 0.095 0.039 2 @-1.603,3.192,1.363 ^0,0,180 :grape
+box service.bezel.8 1.067 0.144 1.348 0.05 2 @-1.603,3.056,4.285 ^0,0,180 :ink
+box service.pane.15 0.422 0.078 1.197 0.029 2 @-1.364,3.137,4.285 ^0,0,180 :glass2
+box service.pane.16 0.422 0.078 1.197 0.029 2 @-1.842,3.137,4.285 ^0,0,180 :glass
+box service.sash.8 1.031 0.036 0.062 @-1.603,3.183,4.488 ^0,0,180 :ink
+box service.drip.8 1.077 0.231 0.095 0.039 2 @-1.603,3.192,3.609 ^0,0,180 :grape
+box service.bezel.9 1.067 0.144 1.348 0.05 2 @-2.756,3.056,2.039 ^0,0,180 :ink
+box service.pane.17 0.422 0.078 1.197 0.029 2 @-2.517,3.137,2.039 ^0,0,180 :glass
+box service.pane.18 0.422 0.078 1.197 0.029 2 @-2.995,3.137,2.039 ^0,0,180 :neonMint
+box service.sash.9 1.031 0.036 0.062 @-2.756,3.183,2.242 ^0,0,180 :ink
+box service.drip.9 1.077 0.231 0.095 0.039 2 @-2.756,3.192,1.363 ^0,0,180 :grape
+box service.bezel.10 1.067 0.144 1.348 0.05 2 @-2.756,3.056,4.285 ^0,0,180 :ink
+box service.pane.19 0.422 0.078 1.197 0.029 2 @-2.517,3.137,4.285 ^0,0,180 :glass2
+box service.pane.20 0.422 0.078 1.197 0.029 2 @-2.995,3.137,4.285 ^0,0,180 :neonMint
+box service.sash.10 1.031 0.036 0.062 @-2.756,3.183,4.488 ^0,0,180 :ink
+box service.drip.10 1.077 0.231 0.095 0.039 2 @-2.756,3.192,3.609 ^0,0,180 :grape
+box service.conduit.1 5.765 0.078 0.078 0.03 2 @-0.45,3.213,0.841 ^0,0,180 :teal
+box service.conduit.2 5.765 0.078 0.078 0.03 2 @-0.45,3.213,1.064 ^0,0,180 :teal
+box service.conduit.3 5.765 0.078 0.078 0.03 2 @-0.45,3.213,2.932 ^0,0,180 :teal
+cylinder service.drain.1 0.076 4.718 16 @2.3125,3.267,2.961 ^0,0,180 :slate
+cylinder service.coupling.1 0.094 0.101 16 @2.3125,3.267,0.78 ^0,0,180 :lilac
+cylinder service.coupling.2 0.094 0.101 16 @2.3125,3.267,1.78 ^0,0,180 :lilac
+cylinder service.coupling.3 0.094 0.101 16 @2.3125,3.267,2.78 ^0,0,180 :lilac
+cylinder service.coupling.4 0.094 0.101 16 @2.3125,3.267,3.78 ^0,0,180 :lilac
+cylinder service.coupling.5 0.094 0.101 16 @2.3125,3.267,4.78 ^0,0,180 :lilac
+cylinder service.drain.2 0.076 4.718 16 @-3.2125,3.267,2.961 ^0,0,180 :slate
+cylinder service.coupling.6 0.094 0.101 16 @-3.2125,3.267,0.78 ^0,0,180 :lilac
+cylinder service.coupling.7 0.094 0.101 16 @-3.2125,3.267,1.78 ^0,0,180 :lilac
+cylinder service.coupling.8 0.094 0.101 16 @-3.2125,3.267,2.78 ^0,0,180 :lilac
+cylinder service.coupling.9 0.094 0.101 16 @-3.2125,3.267,3.78 ^0,0,180 :lilac
+cylinder service.coupling.10 0.094 0.101 16 @-3.2125,3.267,4.78 ^0,0,180 :lilac
+box service.bezel.11 1.067 0.144 1.348 0.05 2 @-3.455,2.36888,2.039 ^0,0,-90 :ink
+box service.pane.21 0.422 0.078 1.197 0.029 2 @-3.536,2.60787,2.039 ^0,0,-90 :glass2
+box service.pane.22 0.422 0.078 1.197 0.029 2 @-3.536,2.12988,2.039 ^0,0,-90 :glass2
+box service.sash.11 1.031 0.036 0.062 @-3.582,2.36888,2.242 ^0,0,-90 :ink
+box service.drip.11 1.077 0.231 0.095 0.039 2 @-3.591,2.36888,1.363 ^0,0,-90 :grape
+box service.bezel.12 1.067 0.144 1.348 0.05 2 @-3.455,2.36888,4.285 ^0,0,-90 :ink
+box service.pane.23 0.422 0.078 1.197 0.029 2 @-3.536,2.60787,4.285 ^0,0,-90 :glass2
+box service.pane.24 0.422 0.078 1.197 0.029 2 @-3.536,2.12988,4.285 ^0,0,-90 :glass2
+box service.sash.12 1.031 0.036 0.062 @-3.582,2.36888,4.488 ^0,0,-90 :ink
+box service.drip.12 1.077 0.231 0.095 0.039 2 @-3.591,2.36888,3.609 ^0,0,-90 :grape
+box service.bezel.13 1.067 0.144 1.348 0.05 2 @-3.455,1.23963,2.039 ^0,0,-90 :ink
+box service.pane.25 0.422 0.078 1.197 0.029 2 @-3.536,1.47863,2.039 ^0,0,-90 :glass2
+box service.pane.26 0.422 0.078 1.197 0.029 2 @-3.536,1.00063,2.039 ^0,0,-90 :neonMint
+box service.sash.13 1.031 0.036 0.062 @-3.582,1.23963,2.242 ^0,0,-90 :ink
+box service.drip.13 1.077 0.231 0.095 0.039 2 @-3.591,1.23963,1.363 ^0,0,-90 :grape
+box service.bezel.14 1.067 0.144 1.348 0.05 2 @-3.455,1.23963,4.285 ^0,0,-90 :ink
+box service.pane.27 0.422 0.078 1.197 0.029 2 @-3.536,1.47863,4.285 ^0,0,-90 :neonPeach
+box service.pane.28 0.422 0.078 1.197 0.029 2 @-3.536,1.00063,4.285 ^0,0,-90 :glass
+box service.sash.14 1.031 0.036 0.062 @-3.582,1.23963,4.488 ^0,0,-90 :ink
+box service.drip.14 1.077 0.231 0.095 0.039 2 @-3.591,1.23963,3.609 ^0,0,-90 :grape
+box service.bezel.15 1.067 0.144 1.348 0.05 2 @-3.455,0.11038,2.039 ^0,0,-90 :ink
+box service.pane.29 0.422 0.078 1.197 0.029 2 @-3.536,0.34937,2.039 ^0,0,-90 :neonMint
+box service.pane.30 0.422 0.078 1.197 0.029 2 @-3.536,-0.12862,2.039 ^0,0,-90 :neonMint
+box service.sash.15 1.031 0.036 0.062 @-3.582,0.11037,2.242 ^0,0,-90 :ink
+box service.drip.15 1.077 0.231 0.095 0.039 2 @-3.591,0.11037,1.363 ^0,0,-90 :grape
+box service.bezel.16 1.067 0.144 1.348 0.05 2 @-3.455,0.11038,4.285 ^0,0,-90 :ink
+box service.pane.31 0.422 0.078 1.197 0.029 2 @-3.536,0.34937,4.285 ^0,0,-90 :glass2
+box service.pane.32 0.422 0.078 1.197 0.029 2 @-3.536,-0.12862,4.285 ^0,0,-90 :neonMint
+box service.sash.16 1.031 0.036 0.062 @-3.582,0.11037,4.488 ^0,0,-90 :ink
+box service.drip.16 1.077 0.231 0.095 0.039 2 @-3.591,0.11037,3.609 ^0,0,-90 :grape
+box service.bezel.17 1.067 0.144 1.348 0.05 2 @-3.455,-1.01888,2.039 ^0,0,-90 :ink
+box service.pane.33 0.422 0.078 1.197 0.029 2 @-3.536,-0.77988,2.039 ^0,0,-90 :neonPeach
+box service.pane.34 0.422 0.078 1.197 0.029 2 @-3.536,-1.25788,2.039 ^0,0,-90 :glass2
+box service.sash.17 1.031 0.036 0.062 @-3.582,-1.01888,2.242 ^0,0,-90 :ink
+box service.drip.17 1.077 0.231 0.095 0.039 2 @-3.591,-1.01888,1.363 ^0,0,-90 :grape
+box service.bezel.18 1.067 0.144 1.348 0.05 2 @-3.455,-1.01888,4.285 ^0,0,-90 :ink
+box service.pane.35 0.422 0.078 1.197 0.029 2 @-3.536,-0.77988,4.285 ^0,0,-90 :glass2
+box service.pane.36 0.422 0.078 1.197 0.029 2 @-3.536,-1.25788,4.285 ^0,0,-90 :glass
+box service.sash.18 1.031 0.036 0.062 @-3.582,-1.01888,4.488 ^0,0,-90 :ink
+box service.drip.18 1.077 0.231 0.095 0.039 2 @-3.591,-1.01888,3.609 ^0,0,-90 :grape
+box service.conduit.4 4.517 0.078 0.078 0.03 2 @-3.612,0.675,0.841 ^0,0,-90 :teal
+box service.conduit.5 4.517 0.078 0.078 0.03 2 @-3.612,0.675,1.064 ^0,0,-90 :teal
+box service.conduit.6 4.517 0.078 0.078 0.03 2 @-3.612,0.675,2.932 ^0,0,-90 :teal
+cylinder service.drain.3 0.076 4.718 16 @-3.666,2.8135,2.961 ^0,0,-90 :slate
+cylinder service.coupling.11 0.094 0.101 16 @-3.666,2.8135,0.78 ^0,0,-90 :lilac
+cylinder service.coupling.12 0.094 0.101 16 @-3.666,2.8135,1.78 ^0,0,-90 :lilac
+cylinder service.coupling.13 0.094 0.101 16 @-3.666,2.8135,2.78 ^0,0,-90 :lilac
+cylinder service.coupling.14 0.094 0.101 16 @-3.666,2.8135,3.78 ^0,0,-90 :lilac
+cylinder service.coupling.15 0.094 0.101 16 @-3.666,2.8135,4.78 ^0,0,-90 :lilac
+cylinder service.drain.4 0.076 4.718 16 @-3.666,-1.4635,2.961 ^0,0,-90 :slate
+cylinder service.coupling.16 0.094 0.101 16 @-3.666,-1.4635,0.78 ^0,0,-90 :lilac
+cylinder service.coupling.17 0.094 0.101 16 @-3.666,-1.4635,1.78 ^0,0,-90 :lilac
+cylinder service.coupling.18 0.094 0.101 16 @-3.666,-1.4635,2.78 ^0,0,-90 :lilac
+cylinder service.coupling.19 0.094 0.101 16 @-3.666,-1.4635,3.78 ^0,0,-90 :lilac
+cylinder service.coupling.20 0.094 0.101 16 @-3.666,-1.4635,4.78 ^0,0,-90 :lilac
+
+// sakura
+cylinder sakura.planter.1 0.59213 0.229 20 @-4.239,-1.933,0.653 :ink
+cylinder sakura.soil.1 0.52839 0.032 20 @-4.239,-1.933,0.773 :jade
+cylinder sakura.lip.1 0.62605 0.091 20 @-4.239,-1.933,0.742 :gold
+cylinder sakura.bark.1 0.105 2.125 16 @-4.239,-1.933,1.8105 :storm
+tube sakura.branch.1 0.041 8 -4.239,-1.933,1.907 -3.94088,-1.933,2.178 -3.79388,-1.933,2.702 @0,0,0 :storm
+tube sakura.branch.2 0.041 8 -4.239,-1.933,1.907 -4.0282,-1.7222,2.178 -3.92425,-1.61825,2.702 @0,0,0 :storm
+tube sakura.branch.3 0.041 8 -4.239,-1.933,1.907 -4.239,-1.63488,2.178 -4.239,-1.48788,2.702 @0,0,0 :storm
+tube sakura.branch.4 0.041 8 -4.239,-1.933,1.907 -4.4498,-1.7222,2.178 -4.55375,-1.61825,2.702 @0,0,0 :storm
+tube sakura.branch.5 0.041 8 -4.239,-1.933,1.907 -4.53712,-1.933,2.178 -4.68412,-1.933,2.702 @0,0,0 :storm
+tube sakura.branch.6 0.041 8 -4.239,-1.933,1.907 -4.4498,-2.1438,2.178 -4.55375,-2.24775,2.702 @0,0,0 :storm
+tube sakura.branch.7 0.041 8 -4.239,-1.933,1.907 -4.239,-2.23112,2.178 -4.239,-2.37812,2.702 @0,0,0 :storm
+tube sakura.branch.8 0.041 8 -4.239,-1.933,1.907 -4.0282,-2.1438,2.178 -3.92425,-2.24775,2.702 @0,0,0 :storm
+sphere sakura.mass.1 0.83268 12 6 @-4.239,-1.933,2.848 :berry
+sphere sakura.cluster.1 0.32862 12 6 @-3.76262,-1.933,2.33856 :rose
+scale sakura.cluster.1 1 0.91 0.95
+sphere sakura.bud.1 0.07504 8 4 @-3.55244,-2.03797,2.08786 :melon
+scale sakura.bud.1 1 1 0.89
+sphere sakura.bud.2 0.07504 8 4 @-3.52825,-1.91666,2.08786 :neonPink
+scale sakura.bud.2 1 1 0.89
+sphere sakura.bud.3 0.07504 8 4 @-3.53239,-1.9798,2.08786 :ice
+scale sakura.bud.3 1 1 0.89
+sphere sakura.cluster.2 0.3738 12 6 @-4.61611,-1.58756,2.37809 :rose
+scale sakura.cluster.2 1 0.91 0.95
+sphere sakura.bud.4 0.07504 8 4 @-4.7948,-1.40956,2.14684 :melon
+scale sakura.bud.4 1 1 0.89
+sphere sakura.bud.5 0.07504 8 4 @-4.82791,-1.45061,2.14684 :neonPink
+scale sakura.bud.5 1 1 0.89
+sphere sakura.bud.6 0.07504 8 4 @-4.83991,-1.47125,2.14684 :ice
+scale sakura.bud.6 1 1 0.89
+sphere sakura.cluster.3 0.38208 12 6 @-4.19161,-2.47255,2.41762 :rose
+scale sakura.cluster.3 1 0.91 0.95
+sphere sakura.bud.7 0.07504 8 4 @-4.19573,-2.73964,2.20583 :melon
+scale sakura.bud.7 1 1 0.89
+sphere sakura.bud.8 0.07504 8 4 @-4.27578,-2.72606,2.20583 :neonPink
+scale sakura.bud.8 1 1 0.89
+sphere sakura.bud.9 0.07504 8 4 @-4.09692,-2.72232,2.20583 :ice
+scale sakura.bud.9 1 1 0.89
+sphere sakura.cluster.4 0.36485 12 6 @-3.89359,-1.48237,2.45715 :rose
+scale sakura.cluster.4 1 0.91 0.95
+sphere sakura.bud.10 0.07504 8 4 @-3.80884,-1.21548,2.26481 :melon
+scale sakura.bud.10 1 1 0.89
+sphere sakura.bud.11 0.07504 8 4 @-3.69149,-1.28855,2.26481 :neonPink
+scale sakura.bud.11 1 1 0.89
+sphere sakura.bud.12 0.07504 8 4 @-3.74828,-1.243,2.26481 :ice
+scale sakura.bud.12 1 1 0.89
+sphere sakura.cluster.5 0.3247 12 6 @-4.82039,-2.03593,2.49668 :rose
+scale sakura.cluster.5 1 0.91 0.95
+sphere sakura.bud.13 0.07504 8 4 @-5.10315,-2.10548,2.3238 :melon
+scale sakura.bud.13 1 1 0.89
+sphere sakura.bud.14 0.07504 8 4 @-5.05372,-2.21014,2.3238 :neonPink
+scale sakura.bud.14 1 1 0.89
+sphere sakura.bud.15 0.07504 8 4 @-5.10068,-2.11482,2.3238 :ice
+scale sakura.bud.15 1 1 0.89
+sphere sakura.cluster.6 0.33618 12 6 @-3.72429,-2.26028,2.53622 :rose
+scale sakura.cluster.6 1 0.91 0.95
+sphere sakura.bud.16 0.07504 8 4 @-3.48911,-2.44784,2.38279 :melon
+scale sakura.bud.16 1 1 0.89
+sphere sakura.bud.17 0.07504 8 4 @-3.42517,-2.29217,2.38279 :neonPink
+scale sakura.bud.17 1 1 0.89
+sphere sakura.bud.18 0.07504 8 4 @-3.44448,-2.37071,2.38279 :ice
+scale sakura.bud.18 1 1 0.89
+sphere sakura.cluster.7 0.32154 12 6 @-4.40181,-1.32788,2.57575 :rose
+scale sakura.cluster.7 1 0.91 0.95
+sphere sakura.bud.19 0.07504 8 4 @-4.3232,-1.029,2.44177 :melon
+scale sakura.bud.19 1 1 0.89
+sphere sakura.bud.20 0.07504 8 4 @-4.54521,-1.05412,2.44177 :neonPink
+scale sakura.bud.20 1 1 0.89
+sphere sakura.bud.21 0.07504 8 4 @-4.57936,-1.07493,2.44177 :ice
+scale sakura.bud.21 1 1 0.89
+sphere sakura.cluster.8 0.46132 12 6 @-4.53417,-2.50169,2.61528 :rose
+scale sakura.cluster.8 1 0.91 0.95
+sphere sakura.bud.22 0.07504 8 4 @-4.67748,-2.7833,2.50076 :melon
+scale sakura.bud.22 1 1 0.89
+sphere sakura.bud.23 0.07504 8 4 @-4.58978,-2.81274,2.50076 :neonPink
+scale sakura.bud.23 1 1 0.89
+sphere sakura.bud.24 0.07504 8 4 @-4.57841,-2.81456,2.50076 :ice
+scale sakura.bud.24 1 1 0.89
+sphere sakura.cluster.9 0.46896 12 6 @-3.62629,-1.70903,2.65481 :rose
+scale sakura.cluster.9 1 0.91 0.95
+sphere sakura.bud.25 0.07504 8 4 @-3.42037,-1.46183,2.55974 :melon
+scale sakura.bud.25 1 1 0.89
+sphere sakura.bud.26 0.07504 8 4 @-3.34522,-1.55247,2.55974 :neonPink
+scale sakura.bud.26 1 1 0.89
+sphere sakura.bud.27 0.07504 8 4 @-3.39587,-1.4845,2.55974 :ice
+scale sakura.bud.27 1 1 0.89
+sphere sakura.cluster.10 0.47165 12 6 @-4.85071,-1.68073,2.69434 :melon
+scale sakura.cluster.10 1 0.91 0.95
+sphere sakura.bud.28 0.07504 8 4 @-5.13194,-1.51519,2.61873 :melon
+scale sakura.bud.28 1 1 0.89
+sphere sakura.bud.29 0.07504 8 4 @-5.07859,-1.44715,2.61873 :neonPink
+scale sakura.bud.29 1 1 0.89
+sphere sakura.bud.30 0.07504 8 4 @-5.17677,-1.69397,2.61873 :ice
+scale sakura.bud.30 1 1 0.89
+sphere sakura.cluster.11 0.32183 12 6 @-3.95531,-2.53865,2.73388 :melon
+scale sakura.cluster.11 1 0.91 0.95
+sphere sakura.bud.31 0.07504 8 4 @-3.94807,-2.86841,2.67771 :melon
+scale sakura.bud.31 1 1 0.89
+sphere sakura.bud.32 0.07504 8 4 @-3.94374,-2.86829,2.67771 :neonPink
+scale sakura.bud.32 1 1 0.89
+sphere sakura.bud.33 0.07504 8 4 @-3.72562,-2.77537,2.67771 :ice
+scale sakura.bud.33 1 1 0.89
+sphere sakura.cluster.12 0.37619 12 6 @-4.03761,-1.29003,2.77341 :rose
+scale sakura.cluster.12 1 0.91 0.95
+sphere sakura.bud.34 0.07504 8 4 @-3.87358,-1.00106,2.7367 :melon
+scale sakura.bud.34 1 1 0.89
+sphere sakura.bud.35 0.07504 8 4 @-3.88336,-0.99572,2.7367 :neonPink
+scale sakura.bud.35 1 1 0.89
+sphere sakura.bud.36 0.07504 8 4 @-3.87947,-0.99779,2.7367 :ice
+scale sakura.bud.36 1 1 0.89
+sphere sakura.cluster.13 0.39501 12 6 @-4.82429,-2.27253,2.81294 :melon
+scale sakura.cluster.13 1 0.91 0.95
+sphere sakura.bud.37 0.07504 8 4 @-5.04666,-2.52134,2.79569 :melon
+scale sakura.bud.37 1 1 0.89
+sphere sakura.bud.38 0.07504 8 4 @-5.13006,-2.40617,2.79569 :neonPink
+scale sakura.bud.38 1 1 0.89
+sphere sakura.bud.39 0.07504 8 4 @-5.15634,-2.30569,2.79569 :ice
+scale sakura.bud.39 1 1 0.89
+sphere sakura.cluster.14 0.33896 12 6 @-3.57729,-2.07814,2.85247 :melon
+scale sakura.cluster.14 1 0.91 0.95
+sphere sakura.bud.40 0.07504 8 4 @-3.25077,-2.14884,2.85467 :melon
+scale sakura.bud.40 1 1 0.89
+sphere sakura.bud.41 0.07504 8 4 @-3.28093,-2.23238,2.85467 :neonPink
+scale sakura.bud.41 1 1 0.89
+sphere sakura.bud.42 0.07504 8 4 @-3.24386,-2.09921,2.85467 :ice
+scale sakura.bud.42 1 1 0.89
+sphere sakura.cluster.15 0.34299 12 6 @-4.62817,-1.38005,2.892 :melon
+scale sakura.cluster.15 1 0.91 0.95
+sphere sakura.bud.43 0.07504 8 4 @-4.81677,-1.10504,2.91366 :melon
+scale sakura.bud.43 1 1 0.89
+sphere sakura.bud.44 0.07504 8 4 @-4.70596,-1.05578,2.91366 :neonPink
+scale sakura.bud.44 1 1 0.89
+sphere sakura.bud.45 0.07504 8 4 @-4.92934,-1.23686,2.91366 :ice
+scale sakura.bud.45 1 1 0.89
+sphere sakura.cluster.16 0.44207 12 6 @-4.3251,-2.6003,2.93154 :melon
+scale sakura.cluster.16 1 0.91 0.95
+sphere sakura.bud.46 0.07504 8 4 @-4.41914,-2.91852,2.97264 :melon
+scale sakura.bud.46 1 1 0.89
+sphere sakura.bud.47 0.07504 8 4 @-4.41793,-2.91887,2.97264 :neonPink
+scale sakura.bud.47 1 1 0.89
+sphere sakura.bud.48 0.07504 8 4 @-4.50984,-2.87594,2.97264 :ice
+scale sakura.bud.48 1 1 0.89
+sphere sakura.cluster.17 0.38766 12 6 @-3.72894,-1.50261,2.97107 :melon
+scale sakura.cluster.17 1 0.91 0.95
+sphere sakura.bud.49 0.07504 8 4 @-3.54027,-1.23292,3.03163 :melon
+scale sakura.bud.49 1 1 0.89
+sphere sakura.bud.50 0.07504 8 4 @-3.6041,-1.19806,3.03163 :neonPink
+scale sakura.bud.50 1 1 0.89
+sphere sakura.bud.51 0.07504 8 4 @-3.46787,-1.30218,3.03163 :ice
+scale sakura.bud.51 1 1 0.89
+sphere sakura.cluster.18 0.41467 12 6 @-4.89823,-1.90615,3.0106 :melon
+scale sakura.cluster.18 1 0.91 0.95
+sphere sakura.bud.52 0.07504 8 4 @-5.20594,-2.01193,3.09062 :melon
+scale sakura.bud.52 1 1 0.89
+sphere sakura.bud.53 0.07504 8 4 @-5.22331,-1.89215,3.09062 :neonPink
+scale sakura.bud.53 1 1 0.89
+sphere sakura.bud.54 0.07504 8 4 @-5.20352,-1.79359,3.09062 :ice
+scale sakura.bud.54 1 1 0.89
+sphere sakura.cluster.19 0.4513 12 6 @-3.778,-2.39115,3.05013 :melon
+scale sakura.cluster.19 1 0.91 0.95
+sphere sakura.bud.55 0.07504 8 4 @-3.57021,-2.6352,3.1496 :melon
+scale sakura.bud.55 1 1 0.89
+sphere sakura.bud.56 0.07504 8 4 @-3.54436,-2.61058,3.1496 :neonPink
+scale sakura.bud.56 1 1 0.89
+sphere sakura.bud.57 0.07504 8 4 @-3.47023,-2.48067,3.1496 :ice
+scale sakura.bud.57 1 1 0.89
+sphere sakura.cluster.20 0.44883 12 6 @-4.2689,-1.29594,3.08966 :melon
+scale sakura.cluster.20 1 0.91 0.95
+sphere sakura.bud.58 0.07504 8 4 @-4.13396,-1.01184,3.20859 :melon
+scale sakura.bud.58 1 1 0.89
+sphere sakura.bud.59 0.07504 8 4 @-4.13992,-1.00908,3.20859 :neonPink
+scale sakura.bud.59 1 1 0.89
+sphere sakura.bud.60 0.07504 8 4 @-4.19345,-0.9906,3.20859 :ice
+scale sakura.bud.60 1 1 0.89
+sphere sakura.cluster.21 0.39592 12 6 @-4.63788,-2.4117,3.1292 :melon
+scale sakura.cluster.21 1 0.91 0.95
+sphere sakura.bud.61 0.07504 8 4 @-4.86916,-2.61404,3.26757 :melon
+scale sakura.bud.61 1 1 0.89
+sphere sakura.bud.62 0.07504 8 4 @-4.9044,-2.56465,3.26757 :neonPink
+scale sakura.bud.62 1 1 0.89
+sphere sakura.bud.63 0.07504 8 4 @-4.80913,-2.66686,3.26757 :ice
+scale sakura.bud.63 1 1 0.89
+sphere sakura.cluster.22 0.38404 12 6 @-3.63868,-1.85176,3.16873 :rose
+scale sakura.cluster.22 1 0.91 0.95
+sphere sakura.bud.64 0.07504 8 4 @-3.34042,-1.83442,3.32656 :melon
+scale sakura.bud.64 1 1 0.89
+sphere sakura.bud.65 0.07504 8 4 @-3.34422,-1.90225,3.32656 :neonPink
+scale sakura.bud.65 1 1 0.89
+sphere sakura.bud.66 0.07504 8 4 @-3.33992,-1.85351,3.32656 :ice
+scale sakura.bud.66 1 1 0.89
+sphere sakura.cluster.23 0.46281 12 6 @-4.71996,-1.59894,3.20826 :rose
+scale sakura.cluster.23 1 0.91 0.95
+sphere sakura.bud.67 0.07504 8 4 @-5.00338,-1.54344,3.38555 :melon
+scale sakura.bud.67 1 1 0.89
+sphere sakura.bud.68 0.07504 8 4 @-4.92785,-1.39848,3.38555 :neonPink
+scale sakura.bud.68 1 1 0.89
+sphere sakura.bud.69 0.07504 8 4 @-4.99668,-1.51629,3.38555 :ice
+scale sakura.bud.69 1 1 0.89
+sphere sakura.cluster.24 0.47 12 6 @-4.11515,-2.48138,3.24779 :rose
+scale sakura.cluster.24 1 0.91 0.95
+sphere sakura.bud.70 0.07504 8 4 @-4.11874,-2.75861,3.44453 :melon
+scale sakura.bud.70 1 1 0.89
+sphere sakura.bud.71 0.07504 8 4 @-3.92768,-2.68566,3.44453 :neonPink
+scale sakura.bud.71 1 1 0.89
+sphere sakura.bud.72 0.07504 8 4 @-4.06054,-2.75321,3.44453 :ice
+scale sakura.bud.72 1 1 0.89
+sphere sakura.cluster.25 0.44839 12 6 @-3.97333,-1.46843,3.28732 :melon
+scale sakura.cluster.25 1 0.91 0.95
+sphere sakura.bud.73 0.07504 8 4 @-3.94946,-1.20558,3.50352 :melon
+scale sakura.bud.73 1 1 0.89
+sphere sakura.bud.74 0.07504 8 4 @-3.76249,-1.30966,3.50352 :neonPink
+scale sakura.bud.74 1 1 0.89
+sphere sakura.bud.75 0.07504 8 4 @-3.83661,-1.24267,3.50352 :ice
+scale sakura.bud.75 1 1 0.89
+sphere sakura.cluster.26 0.37634 12 6 @-4.71896,-2.08661,3.32686 :melon
+scale sakura.cluster.26 1 0.91 0.95
+sphere sakura.bud.76 0.07504 8 4 @-4.96598,-2.11399,3.5625 :melon
+scale sakura.bud.76 1 1 0.89
+sphere sakura.bud.77 0.07504 8 4 @-4.94794,-2.18325,3.5625 :neonPink
+scale sakura.bud.77 1 1 0.89
+sphere sakura.bud.78 0.07504 8 4 @-4.92202,-2.22991,3.5625 :ice
+scale sakura.bud.78 1 1 0.89
+sphere sakura.cluster.27 0.47141 12 6 @-3.81426,-2.12875,3.36639 :melon
+scale sakura.cluster.27 1 0.91 0.95
+sphere sakura.bud.79 0.07504 8 4 @-3.616,-2.2466,3.62149 :melon
+scale sakura.bud.79 1 1 0.89
+sphere sakura.bud.80 0.07504 8 4 @-3.63761,-2.27703,3.62149 :neonPink
+scale sakura.bud.80 1 1 0.89
+sphere sakura.bud.81 0.07504 8 4 @-3.5992,-2.21207,3.62149 :ice
+scale sakura.bud.81 1 1 0.89
+sphere sakura.cluster.28 0.4287 12 6 @-4.40349,-1.54105,3.40592 :melon
+scale sakura.cluster.28 1 0.91 0.95
+sphere sakura.bud.82 0.07504 8 4 @-4.5346,-1.37748,3.68048 :melon
+scale sakura.bud.82 1 1 0.89
+sphere sakura.bud.83 0.07504 8 4 @-4.52629,-1.37115,3.68048 :neonPink
+scale sakura.bud.83 1 1 0.89
+sphere sakura.bud.84 0.07504 8 4 @-4.41221,-1.3316,3.68048 :ice
+scale sakura.bud.84 1 1 0.89
+sphere sakura.cluster.29 0.45306 12 6 @-4.36521,-2.28503,3.44545 :melon
+scale sakura.cluster.29 1 0.91 0.95
+sphere sakura.bud.85 0.07504 8 4 @-4.49022,-2.42063,3.73946 :melon
+scale sakura.bud.85 1 1 0.89
+sphere sakura.bud.86 0.07504 8 4 @-4.45763,-2.44463,3.73946 :neonPink
+scale sakura.bud.86 1 1 0.89
+sphere sakura.bud.87 0.07504 8 4 @-4.36846,-2.46943,3.73946 :ice
+scale sakura.bud.87 1 1 0.89
+sphere sakura.cluster.30 0.44928 12 6 @-3.96456,-1.78839,3.48498 :melon
+scale sakura.cluster.30 1 0.91 0.95
+sphere sakura.bud.88 0.07504 8 4 @-3.87051,-1.66773,3.79845 :melon
+scale sakura.bud.88 1 1 0.89
+sphere sakura.bud.89 0.07504 8 4 @-3.83317,-1.71001,3.79845 :neonPink
+scale sakura.bud.89 1 1 0.89
+sphere sakura.bud.90 0.07504 8 4 @-3.82849,-1.71846,3.79845 :ice
+scale sakura.bud.90 1 1 0.89
+sphere sakura.shrub.1 0.163 10 5 @-3.88331,-1.933,0.861 :jade
+scale sakura.shrub.1 1 0.82 1.33938
+sphere sakura.shrub.2 0.163 10 5 @-4.50128,-1.69275,0.861 :fern
+scale sakura.shrub.2 1 0.82 1.19569
+sphere sakura.shrub.3 0.163 10 5 @-4.20788,-2.28732,0.861 :teal
+scale sakura.shrub.3 1 0.82 1.5514
+sphere sakura.shrub.4 0.163 10 5 @-4.02262,-1.6507,0.861 :jade
+scale sakura.shrub.4 1 0.82 1.21531
+sphere sakura.shrub.5 0.163 10 5 @-4.58924,-1.99501,0.861 :fern
+scale sakura.shrub.5 1 0.82 1.26484
+sphere sakura.shrub.6 0.163 10 5 @-3.93885,-2.12385,0.861 :teal
+scale sakura.shrub.6 1 0.82 1.01821
+sphere sakura.shrub.7 0.163 10 5 @-4.33141,-1.58953,0.861 :jade
+scale sakura.shrub.7 1 0.82 1.01458
+sphere sakura.shrub.8 0.163 10 5 @-4.40286,-2.2487,0.861 :fern
+scale sakura.shrub.8 1 0.82 1.34016
+cylinder sakura.planter.2 0.5639 0.229 20 @-4.239,2.818,0.653 :ink
+cylinder sakura.soil.2 0.50321 0.032 20 @-4.239,2.818,0.773 :jade
+cylinder sakura.lip.2 0.59621 0.091 20 @-4.239,2.818,0.742 :gold
+cylinder sakura.bark.2 0.105 1.809 16 @-4.239,2.818,1.6525 :storm
+tube sakura.branch.9 0.041 8 -4.239,2.818,1.591 -3.95509,2.818,1.862 -3.81509,2.818,2.386 @0,0,0 :storm
+tube sakura.branch.10 0.041 8 -4.239,2.818,1.591 -4.03825,3.01875,1.862 -3.93925,3.11775,2.386 @0,0,0 :storm
+tube sakura.branch.11 0.041 8 -4.239,2.818,1.591 -4.239,3.10191,1.862 -4.239,3.24191,2.386 @0,0,0 :storm
+tube sakura.branch.12 0.041 8 -4.239,2.818,1.591 -4.43975,3.01875,1.862 -4.53875,3.11775,2.386 @0,0,0 :storm
+tube sakura.branch.13 0.041 8 -4.239,2.818,1.591 -4.52291,2.818,1.862 -4.66291,2.818,2.386 @0,0,0 :storm
+tube sakura.branch.14 0.041 8 -4.239,2.818,1.591 -4.43975,2.61725,1.862 -4.53875,2.51825,2.386 @0,0,0 :storm
+tube sakura.branch.15 0.041 8 -4.239,2.818,1.591 -4.239,2.53409,1.862 -4.239,2.39409,2.386 @0,0,0 :storm
+tube sakura.branch.16 0.041 8 -4.239,2.818,1.591 -4.03825,2.61725,1.862 -3.93925,2.51825,2.386 @0,0,0 :storm
+sphere sakura.mass.2 0.79299 12 6 @-4.239,2.818,2.532 :berry
+sphere sakura.cluster.31 0.33119 12 6 @-3.78533,2.818,2.04684 :rose
+scale sakura.cluster.31 1 0.91 0.95
+sphere sakura.bud.91 0.07147 8 4 @-3.56562,2.8603,1.80809 :melon
+scale sakura.bud.91 1 1 0.89
+sphere sakura.bud.92 0.07147 8 4 @-3.57178,2.75124,1.80809 :neonPink
+scale sakura.bud.92 1 1 0.89
+sphere sakura.bud.93 0.07147 8 4 @-3.5732,2.74687,1.80809 :ice
+scale sakura.bud.93 1 1 0.89
+sphere sakura.cluster.32 0.42856 12 6 @-4.59814,3.14698,2.08449 :rose
+scale sakura.cluster.32 1 0.91 0.95
+sphere sakura.bud.94 0.07147 8 4 @-4.77797,3.30621,1.86426 :melon
+scale sakura.bud.94 1 1 0.89
+sphere sakura.bud.95 0.07147 8 4 @-4.78576,3.29695,1.86426 :neonPink
+scale sakura.bud.95 1 1 0.89
+sphere sakura.bud.96 0.07147 8 4 @-4.8177,3.24438,1.86426 :ice
+scale sakura.bud.96 1 1 0.89
+sphere sakura.cluster.33 0.33734 12 6 @-4.19387,2.30417,2.12214 :rose
+scale sakura.cluster.33 1 0.91 0.95
+sphere sakura.bud.97 0.07147 8 4 @-4.23153,2.05259,1.92044 :melon
+scale sakura.bud.97 1 1 0.89
+sphere sakura.bud.98 0.07147 8 4 @-4.06002,2.08784,1.92044 :neonPink
+scale sakura.bud.98 1 1 0.89
+sphere sakura.bud.99 0.07147 8 4 @-4.07967,2.07686,1.92044 :ice
+scale sakura.bud.99 1 1 0.89
+sphere sakura.cluster.34 0.41843 12 6 @-3.91005,3.24715,2.15978 :rose
+scale sakura.cluster.34 1 0.91 0.95
+sphere sakura.bud.100 0.07147 8 4 @-3.82114,3.49857,1.97661 :melon
+scale sakura.bud.100 1 1 0.89
+sphere sakura.bud.101 0.07147 8 4 @-3.85279,3.5076,1.97661 :neonPink
+scale sakura.bud.101 1 1 0.89
+sphere sakura.bud.102 0.07147 8 4 @-3.77519,3.47721,1.97661 :ice
+scale sakura.bud.102 1 1 0.89
+sphere sakura.cluster.35 0.39271 12 6 @-4.79268,2.71998,2.19743 :rose
+scale sakura.cluster.35 1 0.91 0.95
+sphere sakura.bud.103 0.07147 8 4 @-5.06932,2.70085,2.03279 :melon
+scale sakura.bud.103 1 1 0.89
+sphere sakura.bud.104 0.07147 8 4 @-5.06998,2.721,2.03279 :neonPink
+scale sakura.bud.104 1 1 0.89
+sphere sakura.bud.105 0.07147 8 4 @-5.04632,2.60789,2.03279 :ice
+scale sakura.bud.105 1 1 0.89
+sphere sakura.cluster.36 0.31114 12 6 @-3.74882,2.50632,2.23508 :rose
+scale sakura.cluster.36 1 0.91 0.95
+sphere sakura.bud.106 0.07147 8 4 @-3.48172,2.40277,2.08896 :melon
+scale sakura.bud.106 1 1 0.89
+sphere sakura.bud.107 0.07147 8 4 @-3.54246,2.30762,2.08896 :neonPink
+scale sakura.bud.107 1 1 0.89
+sphere sakura.bud.108 0.07147 8 4 @-3.50147,2.3618,2.08896 :ice
+scale sakura.bud.108 1 1 0.89
+sphere sakura.cluster.37 0.30705 12 6 @-4.39405,3.39428,2.27273 :rose
+scale sakura.cluster.37 1 0.91 0.95
+sphere sakura.bud.109 0.07147 8 4 @-4.42605,3.68685,2.14513 :melon
+scale sakura.bud.109 1 1 0.89
+sphere sakura.bud.110 0.07147 8 4 @-4.46996,3.67863,2.14513 :neonPink
+scale sakura.bud.110 1 1 0.89
+sphere sakura.bud.111 0.07147 8 4 @-4.36479,3.68713,2.14513 :ice
+scale sakura.bud.111 1 1 0.89
+sphere sakura.cluster.38 0.38069 12 6 @-4.5201,2.27642,2.31037 :rose
+scale sakura.cluster.38 1 0.91 0.95
+sphere sakura.bud.112 0.07147 8 4 @-4.66222,2.01117,2.20131 :melon
+scale sakura.bud.112 1 1 0.89
+sphere sakura.bud.113 0.07147 8 4 @-4.51365,1.97557,2.20131 :neonPink
+scale sakura.bud.113 1 1 0.89
+sphere sakura.bud.114 0.07147 8 4 @-4.5194,1.9755,2.20131 :ice
+scale sakura.bud.114 1 1 0.89
+sphere sakura.cluster.39 0.30931 12 6 @-3.65549,3.03129,2.34802 :rose
+scale sakura.cluster.39 1 0.91 0.95
+sphere sakura.bud.115 0.07147 8 4 @-3.43731,3.24641,2.25748 :melon
+scale sakura.bud.115 1 1 0.89
+sphere sakura.bud.116 0.07147 8 4 @-3.35819,3.10537,2.25748 :neonPink
+scale sakura.bud.116 1 1 0.89
+sphere sakura.bud.117 0.07147 8 4 @-3.45032,3.25884,2.25748 :ice
+scale sakura.bud.117 1 1 0.89
+sphere sakura.cluster.40 0.31034 12 6 @-4.82156,3.05825,2.38567 :melon
+scale sakura.cluster.40 1 0.91 0.95
+sphere sakura.bud.118 0.07147 8 4 @-5.13138,3.08252,2.31366 :melon
+scale sakura.bud.118 1 1 0.89
+sphere sakura.bud.119 0.07147 8 4 @-5.11163,3.16977,2.31366 :neonPink
+scale sakura.bud.119 1 1 0.89
+sphere sakura.bud.120 0.07147 8 4 @-5.12496,3.12553,2.31366 :ice
+scale sakura.bud.120 1 1 0.89
+sphere sakura.cluster.41 0.38519 12 6 @-3.96883,2.24121,2.42332 :rose
+scale sakura.cluster.41 1 0.91 0.95
+sphere sakura.bud.121 0.07147 8 4 @-3.80436,1.9736,2.36983 :melon
+scale sakura.bud.121 1 1 0.89
+sphere sakura.bud.122 0.07147 8 4 @-3.89193,1.93666,2.36983 :neonPink
+scale sakura.bud.122 1 1 0.89
+sphere sakura.bud.123 0.07147 8 4 @-3.7129,2.0591,2.36983 :ice
+scale sakura.bud.123 1 1 0.89
+sphere sakura.cluster.42 0.32292 12 6 @-4.04721,3.43032,2.46096 :melon
+scale sakura.cluster.42 1 0.91 0.95
+sphere sakura.bud.124 0.07147 8 4 @-3.8485,3.6766,2.42601 :melon
+scale sakura.bud.124 1 1 0.89
+sphere sakura.bud.125 0.07147 8 4 @-3.84087,3.67024,2.42601 :neonPink
+scale sakura.bud.125 1 1 0.89
+sphere sakura.bud.126 0.07147 8 4 @-3.85579,3.68231,2.42601 :ice
+scale sakura.bud.126 1 1 0.89
+sphere sakura.cluster.43 0.35017 12 6 @-4.79639,2.49465,2.49861 :melon
+scale sakura.cluster.43 1 0.91 0.95
+sphere sakura.bud.127 0.07147 8 4 @-5.08435,2.36022,2.48218 :melon
+scale sakura.bud.127 1 1 0.89
+sphere sakura.bud.128 0.07147 8 4 @-5.11418,2.49249,2.48218 :neonPink
+scale sakura.bud.128 1 1 0.89
+sphere sakura.bud.129 0.07147 8 4 @-4.99353,2.2454,2.48218 :ice
+scale sakura.bud.129 1 1 0.89
+sphere sakura.cluster.44 0.30426 12 6 @-3.60883,2.67978,2.53626 :rose
+scale sakura.cluster.44 1 0.91 0.95
+sphere sakura.bud.130 0.07147 8 4 @-3.3283,2.52967,2.53835 :melon
+scale sakura.bud.130 1 1 0.89
+sphere sakura.bud.131 0.07147 8 4 @-3.29087,2.66826,2.53835 :neonPink
+scale sakura.bud.131 1 1 0.89
+sphere sakura.bud.132 0.07147 8 4 @-3.29339,2.72131,2.53835 :ice
+scale sakura.bud.132 1 1 0.89
+sphere sakura.cluster.45 0.34627 12 6 @-4.60962,3.3446,2.57391 :melon
+scale sakura.cluster.45 1 0.91 0.95
+sphere sakura.bud.133 0.07147 8 4 @-4.82412,3.57878,2.59453 :melon
+scale sakura.bud.133 1 1 0.89
+sphere sakura.bud.134 0.07147 8 4 @-4.89847,3.47658,2.59453 :neonPink
+scale sakura.bud.134 1 1 0.89
+sphere sakura.bud.135 0.07147 8 4 @-4.72466,3.6406,2.59453 :ice
+scale sakura.bud.135 1 1 0.89
+sphere sakura.cluster.46 0.34703 12 6 @-4.32099,2.18251,2.61155 :melon
+scale sakura.cluster.46 1 0.91 0.95
+sphere sakura.bud.136 0.07147 8 4 @-4.36407,1.86945,2.6507 :melon
+scale sakura.bud.136 1 1 0.89
+sphere sakura.bud.137 0.07147 8 4 @-4.35519,1.86836,2.6507 :neonPink
+scale sakura.bud.137 1 1 0.89
+sphere sakura.bud.138 0.07147 8 4 @-4.48256,1.91093,2.6507 :ice
+scale sakura.bud.138 1 1 0.89
+sphere sakura.cluster.47 0.30805 12 6 @-3.75325,3.22788,2.6492 :rose
+scale sakura.cluster.47 1 0.91 0.95
+sphere sakura.bud.139 0.07147 8 4 @-3.56886,3.48135,2.70688 :melon
+scale sakura.bud.139 1 1 0.89
+sphere sakura.bud.140 0.07147 8 4 @-3.45192,3.31418,2.70688 :neonPink
+scale sakura.bud.140 1 1 0.89
+sphere sakura.bud.141 0.07147 8 4 @-3.49531,3.40597,2.70688 :ice
+scale sakura.bud.141 1 1 0.89
+sphere sakura.cluster.48 0.41916 12 6 @-4.86681,2.84357,2.68685 :melon
+scale sakura.cluster.48 1 0.91 0.95
+sphere sakura.bud.142 0.07147 8 4 @-5.16621,2.92347,2.76305 :melon
+scale sakura.bud.142 1 1 0.89
+sphere sakura.bud.143 0.07147 8 4 @-5.16522,2.76005,2.76305 :neonPink
+scale sakura.bud.143 1 1 0.89
+sphere sakura.bud.144 0.07147 8 4 @-5.1288,3.00904,2.76305 :ice
+scale sakura.bud.144 1 1 0.89
+sphere sakura.cluster.49 0.43363 12 6 @-3.79998,2.38169,2.7245 :melon
+scale sakura.cluster.49 1 0.91 0.95
+sphere sakura.bud.145 0.07147 8 4 @-3.57263,2.178,2.81923 :melon
+scale sakura.bud.145 1 1 0.89
+sphere sakura.bud.146 0.07147 8 4 @-3.71026,2.08992,2.81923 :neonPink
+scale sakura.bud.146 1 1 0.89
+sphere sakura.bud.147 0.07147 8 4 @-3.58492,2.16506,2.81923 :ice
+scale sakura.bud.147 1 1 0.89
+sphere sakura.cluster.50 0.32809 12 6 @-4.26748,3.42469,2.76214 :melon
+scale sakura.cluster.50 1 0.91 0.95
+sphere sakura.bud.148 0.07147 8 4 @-4.27352,3.72416,2.8754 :melon
+scale sakura.bud.148 1 1 0.89
+sphere sakura.bud.149 0.07147 8 4 @-4.32972,3.71768,2.8754 :neonPink
+scale sakura.bud.149 1 1 0.89
+sphere sakura.bud.150 0.07147 8 4 @-4.22552,3.72127,2.8754 :ice
+scale sakura.bud.150 1 1 0.89
+sphere sakura.cluster.51 0.33917 12 6 @-4.61886,2.36212,2.79979 :melon
+scale sakura.cluster.51 1 0.91 0.95
+sphere sakura.bud.151 0.07147 8 4 @-4.81316,2.14327,2.93158 :melon
+scale sakura.bud.151 1 1 0.89
+sphere sakura.bud.152 0.07147 8 4 @-4.74833,2.09966,2.93158 :neonPink
+scale sakura.bud.152 1 1 0.89
+sphere sakura.bud.153 0.07147 8 4 @-4.80324,2.13486,2.93158 :ice
+scale sakura.bud.153 1 1 0.89
+sphere sakura.cluster.52 0.4096 12 6 @-3.66729,2.89537,2.83744 :rose
+scale sakura.cluster.52 1 0.91 0.95
+sphere sakura.bud.154 0.07147 8 4 @-3.38278,2.89371,2.98775 :melon
+scale sakura.bud.154 1 1 0.89
+sphere sakura.bud.155 0.07147 8 4 @-3.40222,2.99874,2.98775 :neonPink
+scale sakura.bud.155 1 1 0.89
+sphere sakura.bud.156 0.07147 8 4 @-3.3828,2.89897,2.98775 :ice
+scale sakura.bud.156 1 1 0.89
+sphere sakura.cluster.53 0.30913 12 6 @-4.69704,3.13614,2.87509 :melon
+scale sakura.cluster.53 1 0.91 0.95
+sphere sakura.bud.157 0.07147 8 4 @-4.94545,3.25417,3.04392 :melon
+scale sakura.bud.157 1 1 0.89
+sphere sakura.bud.158 0.07147 8 4 @-4.82127,3.38151,3.04392 :neonPink
+scale sakura.bud.158 1 1 0.89
+sphere sakura.bud.159 0.07147 8 4 @-4.86616,3.35302,3.04392 :ice
+scale sakura.bud.159 1 1 0.89
+sphere sakura.cluster.54 0.33746 12 6 @-4.12105,2.29576,2.91274 :melon
+scale sakura.cluster.54 1 0.91 0.95
+sphere sakura.bud.160 0.07147 8 4 @-4.05239,2.0408,3.1001 :melon
+scale sakura.bud.160 1 1 0.89
+sphere sakura.bud.161 0.07147 8 4 @-3.98075,2.07207,3.1001 :neonPink
+scale sakura.bud.161 1 1 0.89
+sphere sakura.bud.162 0.07147 8 4 @-3.98624,2.06872,3.1001 :ice
+scale sakura.bud.162 1 1 0.89
+sphere sakura.cluster.55 0.30352 12 6 @-3.986,3.26043,2.95038 :melon
+scale sakura.cluster.55 1 0.91 0.95
+sphere sakura.bud.163 0.07147 8 4 @-3.78167,3.40681,3.15627 :melon
+scale sakura.bud.163 1 1 0.89
+sphere sakura.bud.164 0.07147 8 4 @-3.84875,3.471,3.15627 :neonPink
+scale sakura.bud.164 1 1 0.89
+sphere sakura.bud.165 0.07147 8 4 @-3.90411,3.49807,3.15627 :ice
+scale sakura.bud.165 1 1 0.89
+sphere sakura.cluster.56 0.39619 12 6 @-4.69609,2.67171,2.98803 :melon
+scale sakura.cluster.56 1 0.91 0.95
+sphere sakura.bud.166 0.07147 8 4 @-4.93257,2.66197,3.21245 :melon
+scale sakura.bud.166 1 1 0.89
+sphere sakura.bud.167 0.07147 8 4 @-4.90382,2.55829,3.21245 :neonPink
+scale sakura.bud.167 1 1 0.89
+sphere sakura.bud.168 0.07147 8 4 @-4.93016,2.70678,3.21245 :ice
+scale sakura.bud.168 1 1 0.89
+sphere sakura.cluster.57 0.40563 12 6 @-3.83451,2.63158,3.02568 :melon
+scale sakura.cluster.57 1 0.91 0.95
+sphere sakura.bud.169 0.07147 8 4 @-3.61754,2.59739,3.26862 :melon
+scale sakura.bud.169 1 1 0.89
+sphere sakura.bud.170 0.07147 8 4 @-3.63641,2.53669,3.26862 :neonPink
+scale sakura.bud.170 1 1 0.89
+sphere sakura.bud.171 0.07147 8 4 @-3.62166,2.57735,3.26862 :ice
+scale sakura.bud.171 1 1 0.89
+sphere sakura.cluster.58 0.43062 12 6 @-4.39565,3.19127,3.06333 :melon
+scale sakura.cluster.58 1 0.91 0.95
+sphere sakura.bud.172 0.07147 8 4 @-4.51385,3.35215,3.3248 :melon
+scale sakura.bud.172 1 1 0.89
+sphere sakura.bud.173 0.07147 8 4 @-4.43854,3.38625,3.3248 :neonPink
+scale sakura.bud.173 1 1 0.89
+sphere sakura.bud.174 0.07147 8 4 @-4.42318,3.389,3.3248 :ice
+scale sakura.bud.174 1 1 0.89
+sphere sakura.cluster.59 0.31173 12 6 @-4.35919,2.48275,3.10097 :melon
+scale sakura.cluster.59 1 0.91 0.95
+sphere sakura.bud.175 0.07147 8 4 @-4.3628,2.30715,3.38097 :melon
+scale sakura.bud.175 1 1 0.89
+sphere sakura.bud.176 0.07147 8 4 @-4.42454,2.31972,3.38097 :neonPink
+scale sakura.bud.176 1 1 0.89
+sphere sakura.bud.177 0.07147 8 4 @-4.45346,2.33455,3.38097 :ice
+scale sakura.bud.177 1 1 0.89
+sphere sakura.cluster.60 0.37034 12 6 @-3.97764,2.95572,3.13862 :melon
+scale sakura.cluster.60 1 0.91 0.95
+sphere sakura.bud.178 0.07147 8 4 @-3.83351,2.97699,3.43714 :melon
+scale sakura.bud.178 1 1 0.89
+sphere sakura.bud.179 0.07147 8 4 @-3.84059,3.00515,3.43714 :neonPink
+scale sakura.bud.179 1 1 0.89
+sphere sakura.bud.180 0.07147 8 4 @-3.86294,3.04556,3.43714 :ice
+scale sakura.bud.180 1 1 0.89
+sphere sakura.shrub.9 0.163 10 5 @-3.90027,2.818,0.861 :jade
+scale sakura.shrub.9 1 0.82 1.39177
+sphere sakura.shrub.10 0.163 10 5 @-4.48878,3.0468,0.861 :fern
+scale sakura.shrub.10 1 0.82 1.14165
+sphere sakura.shrub.11 0.163 10 5 @-4.20936,2.48057,0.861 :teal
+scale sakura.shrub.11 1 0.82 1.0077
+sphere sakura.shrub.12 0.163 10 5 @-4.03293,3.08684,0.861 :jade
+scale sakura.shrub.12 1 0.82 1.04895
+sphere sakura.shrub.13 0.163 10 5 @-4.57255,2.75895,0.861 :fern
+scale sakura.shrub.13 1 0.82 1.61763
+sphere sakura.shrub.14 0.163 10 5 @-3.95316,2.63624,0.861 :teal
+scale sakura.shrub.14 1 0.82 1.56978
+sphere sakura.shrub.15 0.163 10 5 @-4.32701,3.1451,0.861 :jade
+scale sakura.shrub.15 1 0.82 1.45066
+sphere sakura.shrub.16 0.163 10 5 @-4.39505,2.51735,0.861 :fern
+scale sakura.shrub.16 1 0.82 1.35457
+cylinder sakura.planter.3 0.54086 0.229 20 @2.873,3.896,0.653 :ink
+cylinder sakura.soil.3 0.48265 0.032 20 @2.873,3.896,0.773 :jade
+cylinder sakura.lip.3 0.57185 0.091 20 @2.873,3.896,0.742 :gold
+cylinder sakura.bark.3 0.105 2.024 16 @2.873,3.896,1.76 :storm
+tube sakura.branch.17 0.041 8 2.873,3.896,1.806 3.14531,3.896,2.077 3.27959,3.896,2.601 @0,0,0 :storm
+tube sakura.branch.18 0.041 8 2.873,3.896,1.806 3.06555,4.08855,2.077 3.1605,4.1835,2.601 @0,0,0 :storm
+tube sakura.branch.19 0.041 8 2.873,3.896,1.806 2.873,4.16831,2.077 2.873,4.30259,2.601 @0,0,0 :storm
+tube sakura.branch.20 0.041 8 2.873,3.896,1.806 2.68045,4.08855,2.077 2.5855,4.1835,2.601 @0,0,0 :storm
+tube sakura.branch.21 0.041 8 2.873,3.896,1.806 2.60069,3.896,2.077 2.46641,3.896,2.601 @0,0,0 :storm
+tube sakura.branch.22 0.041 8 2.873,3.896,1.806 2.68045,3.70345,2.077 2.5855,3.6085,2.601 @0,0,0 :storm
+tube sakura.branch.23 0.041 8 2.873,3.896,1.806 2.873,3.62369,2.077 2.873,3.48941,2.601 @0,0,0 :storm
+tube sakura.branch.24 0.041 8 2.873,3.896,1.806 3.06555,3.70345,2.077 3.1605,3.6085,2.601 @0,0,0 :storm
+sphere sakura.mass.3 0.76059 12 6 @2.873,3.896,2.747 :berry
+sphere sakura.cluster.61 0.396 12 6 @3.30814,3.896,2.28166 :rose
+scale sakura.cluster.61 1 0.91 0.95
+sphere sakura.bud.181 0.06855 8 4 @3.50618,3.97864,2.05267 :melon
+scale sakura.bud.181 1 1 0.89
+sphere sakura.bud.182 0.06855 8 4 @3.52191,3.87719,2.05267 :neonPink
+scale sakura.bud.182 1 1 0.89
+sphere sakura.bud.183 0.06855 8 4 @3.51996,3.86163,2.05267 :ice
+scale sakura.bud.183 1 1 0.89
+sphere sakura.cluster.62 0.35444 12 6 @2.52853,4.21154,2.31777 :rose
+scale sakura.cluster.62 1 0.91 0.95
+sphere sakura.bud.184 0.06855 8 4 @2.45068,4.42836,2.10655 :melon
+scale sakura.bud.184 1 1 0.89
+sphere sakura.bud.185 0.06855 8 4 @2.3745,4.38285,2.10655 :neonPink
+scale sakura.bud.185 1 1 0.89
+sphere sakura.bud.186 0.06855 8 4 @2.3153,4.29874,2.10655 :ice
+scale sakura.bud.186 1 1 0.89
+sphere sakura.cluster.63 0.35395 12 6 @2.91629,3.40316,2.35388 :rose
+scale sakura.cluster.63 1 0.91 0.95
+sphere sakura.bud.187 0.06855 8 4 @2.91183,3.15921,2.16042 :melon
+scale sakura.bud.187 1 1 0.89
+sphere sakura.bud.188 0.06855 8 4 @2.95573,3.16238,2.16042 :neonPink
+scale sakura.bud.188 1 1 0.89
+sphere sakura.bud.189 0.06855 8 4 @2.8171,3.18024,2.16042 :ice
+scale sakura.bud.189 1 1 0.89
+sphere sakura.cluster.64 0.40175 12 6 @3.18851,4.30762,2.38999 :rose
+scale sakura.cluster.64 1 0.91 0.95
+sphere sakura.bud.190 0.06855 8 4 @3.23354,4.5594,2.2143 :melon
+scale sakura.bud.190 1 1 0.89
+sphere sakura.bud.191 0.06855 8 4 @3.25581,4.55438,2.2143 :neonPink
+scale sakura.bud.191 1 1 0.89
+sphere sakura.bud.192 0.06855 8 4 @3.39846,4.45371,2.2143 :ice
+scale sakura.bud.192 1 1 0.89
+sphere sakura.cluster.65 0.3349 12 6 @2.34194,3.80198,2.4261 :rose
+scale sakura.cluster.65 1 0.91 0.95
+sphere sakura.bud.193 0.06855 8 4 @2.07866,3.83976,2.26818 :melon
+scale sakura.bud.193 1 1 0.89
+sphere sakura.bud.194 0.06855 8 4 @2.07597,3.80375,2.26818 :neonPink
+scale sakura.bud.194 1 1 0.89
+sphere sakura.bud.195 0.06855 8 4 @2.08515,3.7327,2.26818 :ice
+scale sakura.bud.195 1 1 0.89
+sphere sakura.cluster.66 0.41148 12 6 @3.34315,3.59705,2.46221 :rose
+scale sakura.cluster.66 1 0.91 0.95
+sphere sakura.bud.196 0.06855 8 4 @3.60376,3.51,2.32206 :melon
+scale sakura.bud.196 1 1 0.89
+sphere sakura.bud.197 0.06855 8 4 @3.61441,3.55326,2.32206 :neonPink
+scale sakura.bud.197 1 1 0.89
+sphere sakura.bud.198 0.06855 8 4 @3.56933,3.44103,2.32206 :ice
+scale sakura.bud.198 1 1 0.89
+sphere sakura.cluster.67 0.38043 12 6 @2.72428,4.44873,2.49832 :rose
+scale sakura.cluster.67 1 0.91 0.95
+sphere sakura.bud.199 0.06855 8 4 @2.7765,4.72615,2.37594 :melon
+scale sakura.bud.199 1 1 0.89
+sphere sakura.bud.200 0.06855 8 4 @2.64629,4.72003,2.37594 :neonPink
+scale sakura.bud.200 1 1 0.89
+sphere sakura.bud.201 0.06855 8 4 @2.69399,4.72939,2.37594 :ice
+scale sakura.bud.201 1 1 0.89
+sphere sakura.cluster.68 0.40204 12 6 @2.60339,3.37655,2.53443 :rose
+scale sakura.cluster.68 1 0.91 0.95
+sphere sakura.bud.202 0.06855 8 4 @2.3819,3.19148,2.42982 :melon
+scale sakura.bud.202 1 1 0.89
+sphere sakura.bud.203 0.06855 8 4 @2.39225,3.17975,2.42982 :neonPink
+scale sakura.bud.203 1 1 0.89
+sphere sakura.bud.204 0.06855 8 4 @2.42285,3.15135,2.42982 :ice
+scale sakura.bud.204 1 1 0.89
+sphere sakura.cluster.69 0.3146 12 6 @3.43267,4.10058,2.57054 :rose
+scale sakura.cluster.69 1 0.91 0.95
+sphere sakura.bud.205 0.06855 8 4 @3.72652,4.10424,2.4837 :melon
+scale sakura.bud.205 1 1 0.89
+sphere sakura.bud.206 0.06855 8 4 @3.72472,4.0679,2.4837 :neonPink
+scale sakura.bud.206 1 1 0.89
+sphere sakura.bud.207 0.06855 8 4 @3.72176,4.04777,2.4837 :ice
+scale sakura.bud.207 1 1 0.89
+sphere sakura.cluster.70 0.38348 12 6 @2.31424,4.12643,2.60665 :rose
+scale sakura.cluster.70 1 0.91 0.95
+sphere sakura.bud.208 0.06855 8 4 @2.04631,4.25704,2.53758 :melon
+scale sakura.bud.208 1 1 0.89
+sphere sakura.bud.209 0.06855 8 4 @2.11889,4.35156,2.53758 :neonPink
+scale sakura.bud.209 1 1 0.89
+sphere sakura.bud.210 0.06855 8 4 @2.05107,4.26638,2.53758 :ice
+scale sakura.bud.210 1 1 0.89
+sphere sakura.cluster.71 0.30313 12 6 @3.13213,3.34278,2.64276 :melon
+scale sakura.cluster.71 1 0.91 0.95
+sphere sakura.bud.211 0.06855 8 4 @3.16378,3.04317,2.59146 :melon
+scale sakura.bud.211 1 1 0.89
+sphere sakura.bud.212 0.06855 8 4 @3.35752,3.14286,2.59146 :neonPink
+scale sakura.bud.212 1 1 0.89
+sphere sakura.bud.213 0.06855 8 4 @3.33362,3.11879,2.59146 :ice
+scale sakura.bud.213 1 1 0.89
+sphere sakura.cluster.72 0.42371 12 6 @3.05695,4.4833,2.67887 :melon
+scale sakura.cluster.72 1 0.91 0.95
+sphere sakura.bud.214 0.06855 8 4 @3.23087,4.73205,2.64534 :melon
+scale sakura.bud.214 1 1 0.89
+sphere sakura.bud.215 0.06855 8 4 @3.06809,4.78662,2.64534 :neonPink
+scale sakura.bud.215 1 1 0.89
+sphere sakura.bud.216 0.06855 8 4 @3.19202,4.75511,2.64534 :ice
+scale sakura.bud.216 1 1 0.89
+sphere sakura.cluster.73 0.37273 12 6 @2.33838,3.58586,2.71498 :melon
+scale sakura.cluster.73 1 0.91 0.95
+sphere sakura.bud.217 0.06855 8 4 @2.03393,3.57123,2.69922 :melon
+scale sakura.bud.217 1 1 0.89
+sphere sakura.bud.218 0.06855 8 4 @2.04018,3.52277,2.69922 :neonPink
+scale sakura.bud.218 1 1 0.89
+sphere sakura.bud.219 0.06855 8 4 @2.051,3.48427,2.69922 :ice
+scale sakura.bud.219 1 1 0.89
+sphere sakura.cluster.74 0.42664 12 6 @3.47742,3.76342,2.75108 :rose
+scale sakura.cluster.74 1 0.91 0.95
+sphere sakura.bud.220 0.06855 8 4 @3.78177,3.74112,2.7531 :melon
+scale sakura.bud.220 1 1 0.89
+sphere sakura.bud.221 0.06855 8 4 @3.70713,3.56252,2.7531 :neonPink
+scale sakura.bud.221 1 1 0.89
+sphere sakura.bud.222 0.06855 8 4 @3.78071,3.72962,2.7531 :ice
+scale sakura.bud.222 1 1 0.89
+sphere sakura.cluster.75 0.39689 12 6 @2.51752,4.40108,2.78719 :melon
+scale sakura.cluster.75 1 0.91 0.95
+sphere sakura.bud.223 0.06855 8 4 @2.30065,4.61497,2.80697 :melon
+scale sakura.bud.223 1 1 0.89
+sphere sakura.bud.224 0.06855 8 4 @2.31652,4.62994,2.80697 :neonPink
+scale sakura.bud.224 1 1 0.89
+sphere sakura.bud.225 0.06855 8 4 @2.27524,4.58568,2.80697 :ice
+scale sakura.bud.225 1 1 0.89
+sphere sakura.cluster.76 0.37129 12 6 @2.79436,3.28647,2.8233 :melon
+scale sakura.cluster.76 1 0.91 0.95
+sphere sakura.bud.226 0.06855 8 4 @2.74613,2.98724,2.86085 :melon
+scale sakura.bud.226 1 1 0.89
+sphere sakura.bud.227 0.06855 8 4 @2.82763,2.98521,2.86085 :neonPink
+scale sakura.bud.227 1 1 0.89
+sphere sakura.bud.228 0.06855 8 4 @2.8402,2.98686,2.86085 :ice
+scale sakura.bud.228 1 1 0.89
+sphere sakura.cluster.77 0.37152 12 6 @3.3389,4.28913,2.85941 :melon
+scale sakura.cluster.77 1 0.91 0.95
+sphere sakura.bud.229 0.06855 8 4 @3.4798,4.55471,2.91473 :melon
+scale sakura.bud.229 1 1 0.89
+sphere sakura.bud.230 0.06855 8 4 @3.6125,4.41374,2.91473 :neonPink
+scale sakura.bud.230 1 1 0.89
+sphere sakura.bud.231 0.06855 8 4 @3.58649,4.45968,2.91473 :ice
+scale sakura.bud.231 1 1 0.89
+sphere sakura.cluster.78 0.35494 12 6 @2.27084,3.92052,2.89552 :rose
+scale sakura.cluster.78 1 0.91 0.95
+sphere sakura.bud.232 0.06855 8 4 @1.98875,3.82692,2.96861 :melon
+scale sakura.bud.232 1 1 0.89
+sphere sakura.bud.233 0.06855 8 4 @1.99203,4.02348,2.96861 :neonPink
+scale sakura.bud.233 1 1 0.89
+sphere sakura.bud.234 0.06855 8 4 @1.98584,4.00485,2.96861 :ice
+scale sakura.bud.234 1 1 0.89
+sphere sakura.cluster.79 0.34641 12 6 @3.29409,3.47752,2.93163 :melon
+scale sakura.cluster.79 1 0.91 0.95
+sphere sakura.bud.235 0.06855 8 4 @3.38664,3.19975,3.02249 :melon
+scale sakura.bud.235 1 1 0.89
+sphere sakura.bud.236 0.06855 8 4 @3.38928,3.20064,3.02249 :neonPink
+scale sakura.bud.236 1 1 0.89
+sphere sakura.bud.237 0.06855 8 4 @3.55115,3.33739,3.02249 :ice
+scale sakura.bud.237 1 1 0.89
+sphere sakura.cluster.80 0.33242 12 6 @2.84568,4.4779,2.96774 :melon
+scale sakura.cluster.80 1 0.91 0.95
+sphere sakura.bud.238 0.06855 8 4 @2.97828,4.73277,3.07637 :melon
+scale sakura.bud.238 1 1 0.89
+sphere sakura.bud.239 0.06855 8 4 @2.77478,4.75631,3.07637 :neonPink
+scale sakura.bud.239 1 1 0.89
+sphere sakura.bud.240 0.06855 8 4 @2.81601,4.76366,3.07637 :ice
+scale sakura.bud.240 1 1 0.89
+sphere sakura.cluster.81 0.32224 12 6 @2.50866,3.45874,3.00385 :melon
+scale sakura.cluster.81 1 0.91 0.95
+sphere sakura.bud.241 0.06855 8 4 @2.25682,3.33478,3.13025 :melon
+scale sakura.bud.241 1 1 0.89
+sphere sakura.bud.242 0.06855 8 4 @2.34735,3.22903,3.13025 :neonPink
+scale sakura.bud.242 1 1 0.89
+sphere sakura.bud.243 0.06855 8 4 @2.36348,3.21851,3.13025 :ice
+scale sakura.bud.243 1 1 0.89
+sphere sakura.cluster.82 0.33654 12 6 @3.42135,3.97021,3.03996 :rose
+scale sakura.cluster.82 1 0.91 0.95
+sphere sakura.bud.244 0.06855 8 4 @3.69411,3.96166,3.18413 :melon
+scale sakura.bud.244 1 1 0.89
+sphere sakura.bud.245 0.06855 8 4 @3.65725,4.1074,3.18413 :neonPink
+scale sakura.bud.245 1 1 0.89
+sphere sakura.bud.246 0.06855 8 4 @3.68733,3.90917,3.18413 :ice
+scale sakura.bud.246 1 1 0.89
+sphere sakura.cluster.83 0.37396 12 6 @2.43368,4.20114,3.07607 :melon
+scale sakura.cluster.83 1 0.91 0.95
+sphere sakura.bud.247 0.06855 8 4 @2.32409,4.4411,3.23801 :melon
+scale sakura.bud.247 1 1 0.89
+sphere sakura.bud.248 0.06855 8 4 @2.27553,4.41227,3.23801 :neonPink
+scale sakura.bud.248 1 1 0.89
+sphere sakura.bud.249 0.06855 8 4 @2.20375,4.33044,3.23801 :ice
+scale sakura.bud.249 1 1 0.89
+sphere sakura.cluster.84 0.3891 12 6 @2.98613,3.3951,3.11218 :melon
+scale sakura.cluster.84 1 0.91 0.95
+sphere sakura.bud.250 0.06855 8 4 @3.13657,3.19136,3.29189 :melon
+scale sakura.bud.250 1 1 0.89
+sphere sakura.bud.251 0.06855 8 4 @3.14844,3.20069,3.29189 :neonPink
+scale sakura.bud.251 1 1 0.89
+sphere sakura.bud.252 0.06855 8 4 @3.04376,3.14849,3.29189 :ice
+scale sakura.bud.252 1 1 0.89
+sphere sakura.cluster.85 0.40303 12 6 @3.11567,4.32035,3.14829 :melon
+scale sakura.cluster.85 1 0.91 0.95
+sphere sakura.bud.253 0.06855 8 4 @3.28807,4.48886,3.34577 :melon
+scale sakura.bud.253 1 1 0.89
+sphere sakura.bud.254 0.06855 8 4 @3.14745,4.55933,3.34577 :neonPink
+scale sakura.bud.254 1 1 0.89
+sphere sakura.bud.255 0.06855 8 4 @3.18604,4.55093,3.34577 :ice
+scale sakura.bud.255 1 1 0.89
+sphere sakura.cluster.86 0.34789 12 6 @2.43459,3.75569,3.1844 :melon
+scale sakura.cluster.86 1 0.91 0.95
+sphere sakura.bud.256 0.06855 8 4 @2.2097,3.72469,3.39965 :melon
+scale sakura.bud.256 1 1 0.89
+sphere sakura.bud.257 0.06855 8 4 @2.24667,3.62833,3.39965 :neonPink
+scale sakura.bud.257 1 1 0.89
+sphere sakura.bud.258 0.06855 8 4 @2.245,3.63083,3.39965 :ice
+scale sakura.bud.258 1 1 0.89
+sphere sakura.cluster.87 0.33269 12 6 @3.26097,3.7172,3.22051 :melon
+scale sakura.cluster.87 1 0.91 0.95
+sphere sakura.bud.259 0.06855 8 4 @3.3975,3.55675,3.45352 :melon
+scale sakura.bud.259 1 1 0.89
+sphere sakura.bud.260 0.06855 8 4 @3.39121,3.55161,3.45352 :neonPink
+scale sakura.bud.260 1 1 0.89
+sphere sakura.bud.261 0.06855 8 4 @3.40264,3.56128,3.45352 :ice
+scale sakura.bud.261 1 1 0.89
+sphere sakura.cluster.88 0.42465 12 6 @2.72275,4.25402,3.25662 :melon
+scale sakura.cluster.88 1 0.91 0.95
+sphere sakura.bud.262 0.06855 8 4 @2.60681,4.40641,3.5074 :melon
+scale sakura.bud.262 1 1 0.89
+sphere sakura.bud.263 0.06855 8 4 @2.74056,4.44467,3.5074 :neonPink
+scale sakura.bud.263 1 1 0.89
+sphere sakura.bud.264 0.06855 8 4 @2.61233,4.41046,3.5074 :ice
+scale sakura.bud.264 1 1 0.89
+sphere sakura.cluster.89 0.34313 12 6 @2.75772,3.57445,3.29273 :melon
+scale sakura.cluster.89 1 0.91 0.95
+sphere sakura.bud.265 0.06855 8 4 @2.75823,3.40598,3.56128 :melon
+scale sakura.bud.265 1 1 0.89
+sphere sakura.bud.266 0.06855 8 4 @2.75559,3.406,3.56128 :neonPink
+scale sakura.bud.266 1 1 0.89
+sphere sakura.bud.267 0.06855 8 4 @2.71499,3.41149,3.56128 :ice
+scale sakura.bud.267 1 1 0.89
+sphere sakura.cluster.90 0.32077 12 6 @3.12368,4.02809,3.32884 :melon
+scale sakura.cluster.90 1 0.91 0.95
+sphere sakura.bud.268 0.06855 8 4 @3.25123,4.08518,3.61516 :melon
+scale sakura.bud.268 1 1 0.89
+sphere sakura.bud.269 0.06855 8 4 @3.24227,4.10201,3.61516 :neonPink
+scale sakura.bud.269 1 1 0.89
+sphere sakura.bud.270 0.06855 8 4 @3.25591,4.07329,3.61516 :ice
+scale sakura.bud.270 1 1 0.89
+sphere sakura.shrub.17 0.163 10 5 @3.19789,3.896,0.861 :jade
+scale sakura.shrub.17 1 0.82 1.20862
+sphere sakura.shrub.18 0.163 10 5 @2.63343,4.11545,0.861 :fern
+scale sakura.shrub.18 1 0.82 1.37325
+sphere sakura.shrub.19 0.163 10 5 @2.90143,3.57235,0.861 :teal
+scale sakura.shrub.19 1 0.82 1.27688
+sphere sakura.shrub.20 0.163 10 5 @3.07065,4.15386,0.861 :jade
+scale sakura.shrub.20 1 0.82 1.54883
+sphere sakura.shrub.21 0.163 10 5 @2.55308,3.83936,0.861 :fern
+scale sakura.shrub.21 1 0.82 1.18317
+sphere sakura.shrub.22 0.163 10 5 @3.14716,3.72167,0.861 :teal
+scale sakura.shrub.22 1 0.82 1.36844
+sphere sakura.shrub.23 0.163 10 5 @2.78859,4.20974,0.861 :jade
+scale sakura.shrub.23 1 0.82 1.28459
+sphere sakura.shrub.24 0.163 10 5 @2.72333,3.60763,0.861 :fern
+scale sakura.shrub.24 1 0.82 1.16687
+box sakura.box.1 0.656 0.732 0.584 0.064 2 @-4.307,0.095,0.811 :plum
+box sakura.rim.1 0.709 0.789 0.146 0.063 2 @-4.307,0.095,1.047 :teal
+sphere sakura.hedge.1 0.19 10 5 @-4.064,0.095,1.231 :fern
+scale sakura.hedge.1 1 1 1.29621
+sphere sakura.hedge.2 0.19 10 5 @-4.48619,0.26792,1.231 :lime
+scale sakura.hedge.2 1 1 1.61519
+sphere sakura.hedge.3 0.19 10 5 @-4.28574,-0.16002,1.231 :jade
+scale sakura.hedge.3 1 1 1.57692
+sphere sakura.hedge.4 0.19 10 5 @-4.15917,0.29818,1.231 :fern
+scale sakura.hedge.4 1 1 1.55337
+sphere sakura.hedge.5 0.19 10 5 @-4.54628,0.05037,1.231 :lime
+scale sakura.hedge.5 1 1 1.68921
+sphere sakura.hedge.6 0.19 10 5 @-4.10194,-0.04236,1.231 :jade
+scale sakura.hedge.6 1 1 1.66142
+sphere sakura.hedge.7 0.19 10 5 @-4.37014,0.34221,1.231 :fern
+scale sakura.hedge.7 1 1 1.34817
+box sakura.box.2 0.656 0.732 0.584 0.064 2 @-4.307,1.09,0.811 :plum
+box sakura.rim.2 0.709 0.789 0.146 0.063 2 @-4.307,1.09,1.047 :teal
+sphere sakura.hedge.8 0.19 10 5 @-4.064,1.09,1.231 :fern
+scale sakura.hedge.8 1 1 1.31121
+sphere sakura.hedge.9 0.19 10 5 @-4.48619,1.26292,1.231 :lime
+scale sakura.hedge.9 1 1 1.44041
+sphere sakura.hedge.10 0.19 10 5 @-4.28574,0.83498,1.231 :jade
+scale sakura.hedge.10 1 1 1.35784
+sphere sakura.hedge.11 0.19 10 5 @-4.15917,1.29318,1.231 :fern
+scale sakura.hedge.11 1 1 1.59692
+sphere sakura.hedge.12 0.19 10 5 @-4.54628,1.04537,1.231 :lime
+scale sakura.hedge.12 1 1 1.80346
+sphere sakura.hedge.13 0.19 10 5 @-4.10194,0.95264,1.231 :jade
+scale sakura.hedge.13 1 1 1.30314
+sphere sakura.hedge.14 0.19 10 5 @-4.37014,1.33721,1.231 :fern
+scale sakura.hedge.14 1 1 1.49023
+box sakura.box.3 0.656 0.732 0.584 0.064 2 @-2.788,4.054,0.811 :plum
+box sakura.rim.3 0.709 0.789 0.146 0.063 2 @-2.788,4.054,1.047 :teal
+sphere sakura.hedge.15 0.19 10 5 @-2.545,4.054,1.231 :fern
+scale sakura.hedge.15 1 1 1.70642
+sphere sakura.hedge.16 0.19 10 5 @-2.96719,4.22692,1.231 :lime
+scale sakura.hedge.16 1 1 1.21737
+sphere sakura.hedge.17 0.19 10 5 @-2.76674,3.79898,1.231 :jade
+scale sakura.hedge.17 1 1 1.29858
+sphere sakura.hedge.18 0.19 10 5 @-2.64017,4.25718,1.231 :fern
+scale sakura.hedge.18 1 1 1.36735
+sphere sakura.hedge.19 0.19 10 5 @-3.02728,4.00937,1.231 :lime
+scale sakura.hedge.19 1 1 1.59729
+sphere sakura.hedge.20 0.19 10 5 @-2.58294,3.91664,1.231 :jade
+scale sakura.hedge.20 1 1 1.53693
+sphere sakura.hedge.21 0.19 10 5 @-2.85114,4.30121,1.231 :fern
+scale sakura.hedge.21 1 1 1.64293
+box sakura.box.4 0.656 0.732 0.584 0.064 2 @-1.698,4.054,0.811 :plum
+box sakura.rim.4 0.709 0.789 0.146 0.063 2 @-1.698,4.054,1.047 :teal
+sphere sakura.hedge.22 0.19 10 5 @-1.455,4.054,1.231 :fern
+scale sakura.hedge.22 1 1 1.65472
+sphere sakura.hedge.23 0.19 10 5 @-1.87719,4.22692,1.231 :lime
+scale sakura.hedge.23 1 1 1.57585
+sphere sakura.hedge.24 0.19 10 5 @-1.67674,3.79898,1.231 :jade
+scale sakura.hedge.24 1 1 1.44264
+sphere sakura.hedge.25 0.19 10 5 @-1.55017,4.25718,1.231 :fern
+scale sakura.hedge.25 1 1 1.22279
+sphere sakura.hedge.26 0.19 10 5 @-1.93728,4.00937,1.231 :lime
+scale sakura.hedge.26 1 1 1.447
+sphere sakura.hedge.27 0.19 10 5 @-1.49294,3.91664,1.231 :jade
+scale sakura.hedge.27 1 1 1.7554
+sphere sakura.hedge.28 0.19 10 5 @-1.76114,4.30121,1.231 :fern
+scale sakura.hedge.28 1 1 1.79723
+box sakura.box.5 0.656 0.732 0.584 0.064 2 @-0.609,4.054,0.811 :plum
+box sakura.rim.5 0.709 0.789 0.146 0.063 2 @-0.609,4.054,1.047 :teal
+sphere sakura.hedge.29 0.19 10 5 @-0.366,4.054,1.231 :fern
+scale sakura.hedge.29 1 1 1.39097
+sphere sakura.hedge.30 0.19 10 5 @-0.78819,4.22692,1.231 :lime
+scale sakura.hedge.30 1 1 1.43097
+sphere sakura.hedge.31 0.19 10 5 @-0.58774,3.79898,1.231 :jade
+scale sakura.hedge.31 1 1 1.67364
+sphere sakura.hedge.32 0.19 10 5 @-0.46117,4.25718,1.231 :fern
+scale sakura.hedge.32 1 1 1.43623
+sphere sakura.hedge.33 0.19 10 5 @-0.84828,4.00937,1.231 :lime
+scale sakura.hedge.33 1 1 1.30556
+sphere sakura.hedge.34 0.19 10 5 @-0.40394,3.91664,1.231 :jade
+scale sakura.hedge.34 1 1 1.72771
+sphere sakura.hedge.35 0.19 10 5 @-0.67214,4.30121,1.231 :fern
+scale sakura.hedge.35 1 1 1.42938
+box sakura.box.6 0.656 0.732 0.584 0.064 2 @0.479,4.054,0.811 :plum
+box sakura.rim.6 0.709 0.789 0.146 0.063 2 @0.479,4.054,1.047 :teal
+sphere sakura.hedge.36 0.19 10 5 @0.722,4.054,1.231 :fern
+scale sakura.hedge.36 1 1 1.81674
+sphere sakura.hedge.37 0.19 10 5 @0.29981,4.22692,1.231 :lime
+scale sakura.hedge.37 1 1 1.41273
+sphere sakura.hedge.38 0.19 10 5 @0.50026,3.79898,1.231 :jade
+scale sakura.hedge.38 1 1 1.70258
+sphere sakura.hedge.39 0.19 10 5 @0.62683,4.25718,1.231 :fern
+scale sakura.hedge.39 1 1 1.68037
+sphere sakura.hedge.40 0.19 10 5 @0.23972,4.00937,1.231 :lime
+scale sakura.hedge.40 1 1 1.51669
+sphere sakura.hedge.41 0.19 10 5 @0.68406,3.91664,1.231 :jade
+scale sakura.hedge.41 1 1 1.39131
+sphere sakura.hedge.42 0.19 10 5 @0.41586,4.30121,1.231 :fern
+scale sakura.hedge.42 1 1 1.28627
+box sakura.box.7 0.656 0.732 0.584 0.064 2 @3.005,1.998,0.811 :plum
+box sakura.rim.7 0.709 0.789 0.146 0.063 2 @3.005,1.998,1.047 :teal
+sphere sakura.hedge.43 0.19 10 5 @3.248,1.998,1.231 :fern
+scale sakura.hedge.43 1 1 1.4143
+sphere sakura.hedge.44 0.19 10 5 @2.82581,2.17092,1.231 :lime
+scale sakura.hedge.44 1 1 1.42011
+sphere sakura.hedge.45 0.19 10 5 @3.02626,1.74298,1.231 :jade
+scale sakura.hedge.45 1 1 1.4851
+sphere sakura.hedge.46 0.19 10 5 @3.15283,2.20118,1.231 :fern
+scale sakura.hedge.46 1 1 1.25589
+sphere sakura.hedge.47 0.19 10 5 @2.76572,1.95337,1.231 :lime
+scale sakura.hedge.47 1 1 1.63676
+sphere sakura.hedge.48 0.19 10 5 @3.21006,1.86064,1.231 :jade
+scale sakura.hedge.48 1 1 1.31876
+sphere sakura.hedge.49 0.19 10 5 @2.94186,2.24521,1.231 :fern
+scale sakura.hedge.49 1 1 1.68172
+
+// street
+cylinder street.column.1 0.081 6.712 16 @3.552,3.124,3.912 :ink
+cylinder street.shoe.1 0.126 0.854 16 @3.552,3.124,0.971 :slate
+cylinder street.safety.1 0.132 0.079 16 @3.552,3.124,0.717 :gold
+cylinder street.safety.2 0.132 0.079 16 @3.552,3.124,0.858 :gold
+cylinder street.safety.3 0.132 0.079 16 @3.552,3.124,0.999 :gold
+cylinder street.safety.4 0.132 0.079 16 @3.552,3.124,1.14 :gold
+cylinder street.safety.5 0.132 0.079 16 @3.552,3.124,1.281 :gold
+cylinder street.ring.1 0.106 0.076 16 @3.552,3.124,1.43 :mist
+cylinder street.ring.2 0.106 0.076 16 @3.552,3.124,2.731 :mist
+cylinder street.ring.3 0.106 0.076 16 @3.552,3.124,5.448 :mist
+cylinder street.ring.4 0.106 0.076 16 @3.552,3.124,6.348 :mist
+box street.arm.1 1.108 0.097 0.1 0.043 2 @3.552,3.124,6.296 :ink
+cylinder street.isolator.1 0.052 0.192 16 @3.078,3.124,6.386 :mist
+cylinder street.ceramic.1 0.08 0.041 16 @3.078,3.124,6.433 :lilac
+cylinder street.isolator.2 0.052 0.192 16 @4.022,3.124,6.386 :mist
+cylinder street.ceramic.2 0.08 0.041 16 @4.022,3.124,6.433 :lilac
+box street.arm.2 1.108 0.097 0.1 0.043 2 @3.552,3.124,6.784 :ink
+cylinder street.isolator.3 0.052 0.192 16 @3.078,3.124,6.874 :mist
+cylinder street.ceramic.3 0.08 0.041 16 @3.078,3.124,6.921 :lilac
+cylinder street.isolator.4 0.052 0.192 16 @4.022,3.124,6.874 :mist
+cylinder street.ceramic.4 0.08 0.041 16 @4.022,3.124,6.921 :lilac
+cylinder street.cap.1 0.09 0.111 16 @3.552,3.124,7.268 :neonPink
+cylinder street.column.2 0.081 6.062 16 @-3.632,3.683,3.587 :ink
+cylinder street.shoe.2 0.126 0.854 16 @-3.632,3.683,0.971 :slate
+cylinder street.safety.6 0.132 0.079 16 @-3.632,3.683,0.717 :gold
+cylinder street.safety.7 0.132 0.079 16 @-3.632,3.683,0.858 :gold
+cylinder street.safety.8 0.132 0.079 16 @-3.632,3.683,0.999 :gold
+cylinder street.safety.9 0.132 0.079 16 @-3.632,3.683,1.14 :gold
+cylinder street.safety.10 0.132 0.079 16 @-3.632,3.683,1.281 :gold
+cylinder street.ring.5 0.106 0.076 16 @-3.632,3.683,1.43 :mist
+cylinder street.ring.6 0.106 0.076 16 @-3.632,3.683,2.731 :mist
+cylinder street.ring.7 0.106 0.076 16 @-3.632,3.683,4.798 :mist
+cylinder street.ring.8 0.106 0.076 16 @-3.632,3.683,5.698 :mist
+box street.arm.3 1.108 0.097 0.1 0.043 2 @-3.632,3.683,5.646 :ink
+cylinder street.isolator.5 0.052 0.192 16 @-4.106,3.683,5.736 :mist
+cylinder street.ceramic.5 0.08 0.041 16 @-4.106,3.683,5.783 :lilac
+cylinder street.isolator.6 0.052 0.192 16 @-3.162,3.683,5.736 :mist
+cylinder street.ceramic.6 0.08 0.041 16 @-3.162,3.683,5.783 :lilac
+box street.arm.4 1.108 0.097 0.1 0.043 2 @-3.632,3.683,6.134 :ink
+cylinder street.isolator.7 0.052 0.192 16 @-4.106,3.683,6.224 :mist
+cylinder street.ceramic.7 0.08 0.041 16 @-4.106,3.683,6.271 :lilac
+cylinder street.isolator.8 0.052 0.192 16 @-3.162,3.683,6.224 :mist
+cylinder street.ceramic.8 0.08 0.041 16 @-3.162,3.683,6.271 :lilac
+cylinder street.cap.2 0.09 0.111 16 @-3.632,3.683,6.618 :neonPink
+tube street.span.1 0.018 8 -4.098,3.683,6.316 -3.69889,3.65194,6.29186 -3.29978,3.62089,6.26954 -2.90067,3.58983,6.25083 -2.50156,3.55878,6.2374 -2.10244,3.52772,6.23074 -1.70333,3.49667,6.23216 -1.30422,3.46561,6.2427 -0.90511,3.43456,6.26316 -0.506,3.4035,6.294 -0.10689,3.37244,6.33538 0.29222,3.34139,6.38715 0.69133,3.31033,6.44882 1.09044,3.27928,6.51963 1.48956,3.24822,6.59851 1.88867,3.21717,6.68417 2.28778,3.18611,6.7751 2.68689,3.15506,6.86963 3.086,3.124,6.966 @0,0,0 :night
+tube street.span.2 0.018 8 -3.164,3.683,6.316 -2.76489,3.65194,6.27397 -2.36578,3.62089,6.23431 -1.96667,3.58983,6.19933 -1.56756,3.55878,6.17119 -1.16844,3.52772,6.15184 -0.76933,3.49667,6.14296 -0.37022,3.46561,6.14592 0.02889,3.43456,6.16173 0.428,3.4035,6.191 0.82711,3.37244,6.23395 1.22622,3.34139,6.29036 1.62533,3.31033,6.35962 2.02444,3.27928,6.44072 2.42356,3.24822,6.5323 2.82267,3.21717,6.63267 3.22178,3.18611,6.73987 3.62089,3.15506,6.85175 4.02,3.124,6.966 @0,0,0 :night
+tube street.span.3 0.018 8 -3.164,3.683,5.846 -2.76489,3.65194,5.78608 -2.36578,3.62089,5.72909 -1.96667,3.58983,5.67783 -1.56756,3.55878,5.63498 -1.16844,3.52772,5.60293 -0.76933,3.49667,5.58375 -0.37022,3.46561,5.57913 0.02889,3.43456,5.59029 0.428,3.4035,5.618 0.82711,3.37244,5.66251 1.22622,3.34139,5.72357 1.62533,3.31033,5.80042 2.02444,3.27928,5.89182 2.42356,3.24822,5.99609 2.82267,3.21717,6.11117 3.22178,3.18611,6.23464 3.62089,3.15506,6.36386 4.02,3.124,6.496 @0,0,0 :night
+tube street.light.1 0.051 8 3.552,3.124,4.16 3.552,3.124,4.828 3.701,3.124,4.935 4.552,3.124,4.935 @0,0,0 :ink
+box street.lamp.1 0.54 0.337 0.157 0.071 2 @4.552,3.124,4.876 :plum
+box street.lamp.2 0.449 0.28 0.086 0.033 2 @4.552,3.124,4.796 :neonLemon
+box street.box.1 0.442 0.279 0.579 0.038 2 @3.552,2.98,4.315 :mist
+box street.slit.1 0.293 0.029 0.029 @3.552,2.832,4.394 :ink
+box street.slit.2 0.293 0.029 0.029 @3.552,2.832,4.311 :ink
+box street.slit.3 0.293 0.029 0.029 @3.552,2.832,4.228 :ink
+tube street.light.2 0.051 8 -3.632,3.683,3.621 -3.632,3.683,4.289 -3.73183,3.683,4.396 -4.302,3.683,4.396 @0,0,0 :ink
+box street.lamp.3 0.54 0.337 0.157 0.071 2 @-4.302,3.683,4.337 :plum
+box street.lamp.4 0.449 0.28 0.086 0.033 2 @-4.302,3.683,4.257 :neonLemon
+box street.box.2 0.442 0.279 0.579 0.038 2 @-3.632,3.539,3.776 :mist
+box street.slit.4 0.293 0.029 0.029 @-3.632,3.391,3.855 :ink
+box street.slit.5 0.293 0.029 0.029 @-3.632,3.391,3.772 :ink
+box street.slit.6 0.293 0.029 0.029 @-3.632,3.391,3.689 :ink
+cylinder street.crossing.1 0.071 2.204 16 @3.477,-2.82,1.623 :ink
+cylinder street.crossing.2 0.083 0.092 16 @3.477,-2.82,0.725 :gold
+cylinder street.crossing.3 0.083 0.092 16 @3.477,-2.82,0.91 :gold
+cylinder street.crossing.4 0.083 0.092 16 @3.477,-2.82,1.095 :gold
+cylinder street.crossing.5 0.083 0.092 16 @3.477,-2.82,1.28 :gold
+cylinder street.crossing.6 0.083 0.092 16 @3.477,-2.82,1.465 :gold
+box street.signal.1 0.389 0.234 0.924 0.093 3 @3.477,-2.828,2.468 :ink
+cylinder street.signal.2 0.113 0.102 20 @3.477,-2.981,2.187 ^90,0,0 :neonMint
+box street.shade.1 0.297 0.171 0.04 0.017 2 @3.477,-2.982,2.315 :ink
+cylinder street.signal.3 0.113 0.102 20 @3.477,-2.981,2.458 ^90,0,0 :orange
+box street.shade.2 0.297 0.171 0.04 0.017 2 @3.477,-2.982,2.586 :ink
+cylinder street.signal.4 0.113 0.102 20 @3.477,-2.981,2.729 ^90,0,0 :berry
+box street.shade.3 0.297 0.171 0.04 0.017 2 @3.477,-2.982,2.857 :ink
+box street.finial.1 0.396 0.244 0.077 0.032 2 @3.477,-2.829,2.963 :gold
+
+// scooter
+torus scooter.tyre.1 0.178 0.049 24 8 @4.137,-0.82,0.637 ^90,0,90 :night
+cylinder scooter.rim.1 0.143 0.098 24 @4.137,-0.82,0.637 ^90,0,90 :ice
+cylinder scooter.hub.1 0.089 0.131 16 @4.137,-0.82,0.637 ^90,0,90 :teal
+cylinder scooter.hole.1 0.017 0.118 8 @4.137,-0.82,0.749 ^90,0,90 :rubber
+cylinder scooter.hole.2 0.017 0.118 8 @4.137,-0.7408,0.7162 ^90,0,90 :rubber
+cylinder scooter.hole.3 0.017 0.118 8 @4.137,-0.708,0.637 ^90,0,90 :rubber
+cylinder scooter.hole.4 0.017 0.118 8 @4.137,-0.7408,0.5578 ^90,0,90 :rubber
+cylinder scooter.hole.5 0.017 0.118 8 @4.137,-0.82,0.525 ^90,0,90 :rubber
+cylinder scooter.hole.6 0.017 0.118 8 @4.137,-0.8992,0.5578 ^90,0,90 :rubber
+cylinder scooter.hole.7 0.017 0.118 8 @4.137,-0.932,0.637 ^90,0,90 :rubber
+cylinder scooter.hole.8 0.017 0.118 8 @4.137,-0.8992,0.7162 ^90,0,90 :rubber
+cylinder scooter.axle.1 0.041 0.203 16 @4.137,-0.82,0.637 ^90,0,90 :ink
+torus scooter.tyre.2 0.178 0.049 24 8 @4.137,0.276,0.637 ^90,0,90 :night
+cylinder scooter.rim.2 0.143 0.098 24 @4.137,0.276,0.637 ^90,0,90 :ice
+cylinder scooter.hub.2 0.089 0.131 16 @4.137,0.276,0.637 ^90,0,90 :teal
+cylinder scooter.hole.9 0.017 0.118 8 @4.137,0.276,0.749 ^90,0,90 :rubber
+cylinder scooter.hole.10 0.017 0.118 8 @4.137,0.3552,0.7162 ^90,0,90 :rubber
+cylinder scooter.hole.11 0.017 0.118 8 @4.137,0.388,0.637 ^90,0,90 :rubber
+cylinder scooter.hole.12 0.017 0.118 8 @4.137,0.3552,0.5578 ^90,0,90 :rubber
+cylinder scooter.hole.13 0.017 0.118 8 @4.137,0.276,0.525 ^90,0,90 :rubber
+cylinder scooter.hole.14 0.017 0.118 8 @4.137,0.1968,0.5578 ^90,0,90 :rubber
+cylinder scooter.hole.15 0.017 0.118 8 @4.137,0.164,0.637 ^90,0,90 :rubber
+cylinder scooter.hole.16 0.017 0.118 8 @4.137,0.1968,0.7162 ^90,0,90 :rubber
+cylinder scooter.axle.2 0.041 0.203 16 @4.137,0.276,0.637 ^90,0,90 :ink
+box scooter.runningBoard.1 0.837 0.317 0.109 0.048 2 @4.137,-0.272,0.654 ^0,0,90 :teal
+box scooter.tread.1 0.527 0.261 0.041 0.017 2 @4.137,-0.311,0.715 ^0,0,90 :ink
+box scooter.battery.1 0.664 0.378 0.379 0.128 4 @4.137,0.155,0.93 ^0,0,90 :teal
+box scooter.reflector.1 0.307 0.063 0.074 0.029 2 @4.322,0.146,0.932 ^0,0,90 :vanilla
+box scooter.tail.1 0.088 0.239 0.111 0.04136 2 @4.137,0.48,0.985 ^0,0,90 :neonRed
+box scooter.saddle.1 0.638 0.401 0.143 0.066 4 @4.137,0.105,1.138 ^0,-7,90 :ink
+box scooter.rack.1 0.349 0.315 0.045 0.02 2 @4.137,0.425,1.159 ^0,0,90 :mist
+box scooter.topbox.1 0.371 0.374 0.349 0.069 2 @4.137,0.456,1.355 ^0,0,90 :gold
+box scooter.lid.1 0.391 0.395 0.075 0.03 2 @4.137,0.456,1.519 ^0,0,90 :vanilla
+box scooter.lock.1 0.066 0.03 0.085 0.011 2 @4.334,0.456,1.434 ^0,0,90 :ink
+box scooter.cowling.1 0.133 0.362 0.642 0.061 4 @4.137,-0.666,0.997 ^0,-21,90 :teal
+box scooter.apron.1 0.408 0.198 0.126 0.057 4 @4.137,-0.824,0.848 ^0,0,90 :teal
+tube scooter.strut.1 0.021 8 -0.55,-0.094,0.23 -0.423,-0.094,0.6 @4.137,-0.272,0.408 ^0,0,90 :slate
+tube scooter.strut.2 0.021 8 -0.55,0.094,0.23 -0.423,0.094,0.6 @4.137,-0.272,0.408 ^0,0,90 :slate
+cylinder scooter.column.1 0.038 0.209 16 @4.137,-0.746,1.342 ^0,0,90 :ink
+cylinder scooter.handlebar.1 0.029 0.592 16 @4.137,-0.744,1.449 ^90,0,90 :rubber
+box scooter.dash.1 0.181 0.311 0.16 0.074 2 @4.137,-0.772,1.453 ^0,0,90 :teal
+cylinder scooter.lens.1 0.079 0.06 16 @4.137,-0.865,1.454 ^0,90,90 :gold
+cylinder scooter.beam.1 0.057 0.029 16 @4.137,-0.904,1.454 ^0,90,90 :neonMilk
+tube scooter.mirror.1 0.014 8 -0.468,-0.178,1.044 -0.468,-0.213,1.131 -0.468,-0.276,1.198 @4.137,-0.272,0.408 ^0,0,90 :ink
+sphere scooter.mirror.2 0.061 12 6 @4.433,-0.74,1.614 ^0,0,90 :mist
+scale scooter.mirror.2 1 1 0.793
+tube scooter.mirror.3 0.014 8 -0.468,0.178,1.044 -0.468,0.213,1.131 -0.468,0.276,1.198 @4.137,-0.272,0.408 ^0,0,90 :ink
+sphere scooter.mirror.4 0.061 12 6 @3.841,-0.74,1.614 ^0,0,90 :mist
+scale scooter.mirror.4 1 1 0.793
+box scooter.caution.1 0.332 0.333 0.082 0.031 2 @4.076,1.362,0.449 :ink
+cone scooter.cone.1 .145 .034 .418 16 @4.076,1.362,0.674 :orange
+cone scooter.stripe.1 .104 .079 .085 16 @4.076,1.362,0.698 :ice
+box scooter.caution.2 0.332 0.333 0.082 0.031 2 @4.063,1.921,0.449 :ink
+cone scooter.cone.2 .145 .034 .418 16 @4.063,1.921,0.674 :orange
+cone scooter.stripe.2 .104 .079 .085 16 @4.063,1.921,0.698 :ice
+box scooter.caution.3 0.332 0.333 0.082 0.031 2 @-4.239,-2.951,0.58 :ink
+cone scooter.cone.3 .145 .034 .418 16 @-4.239,-2.951,0.805 :orange
+cone scooter.stripe.3 .104 .079 .085 16 @-4.239,-2.951,0.829 :ice
+box scooter.petal.1 0.043 0.078 0.011 0.004 1 @-4.31718,-3.55833,0.412 ^0,0,152 :rose
+box scooter.petal.2 0.043 0.078 0.011 0.004 1 @-4.60307,3.06248,0.543 ^0,0,70 :melon
+box scooter.petal.3 0.043 0.078 0.011 0.004 1 @-4.30144,2.93334,0.543 :lilac
+box scooter.petal.4 0.043 0.078 0.011 0.004 1 @-3.6707,4.28351,0.543 ^0,0,74 :melon
+box scooter.petal.5 0.043 0.078 0.011 0.004 1 @-4.08602,2.28318,0.543 ^0,0,63 :rose
+box scooter.petal.6 0.043 0.078 0.011 0.004 1 @-3.98727,-1.06551,0.543 ^0,0,170 :lilac
+box scooter.petal.7 0.043 0.078 0.011 0.004 1 @-4.14673,3.13877,0.543 ^0,0,113 :melon
+box scooter.petal.8 0.043 0.078 0.011 0.004 1 @-3.76071,2.77094,0.543 ^0,0,112 :rose
+box scooter.petal.9 0.043 0.078 0.011 0.004 1 @-4.24323,-3.15289,0.543 ^0,0,36 :rose
+box scooter.petal.10 0.043 0.078 0.011 0.004 1 @-4.17394,2.49379,0.543 ^0,0,103 :lilac
+box scooter.petal.11 0.043 0.078 0.011 0.004 1 @4.01962,4.46421,0.412 ^0,0,56 :melon
+box scooter.petal.12 0.043 0.078 0.011 0.004 1 @-4.55905,-1.928,0.543 ^0,0,30 :melon
+box scooter.petal.13 0.043 0.078 0.011 0.004 1 @-3.39659,4.42689,0.543 ^0,0,19 :lilac
+box scooter.petal.14 0.043 0.078 0.011 0.004 1 @-3.88457,4.36943,0.543 ^0,0,160 :rose
+box scooter.petal.15 0.043 0.078 0.011 0.004 1 @2.99687,2.6301,0.543 ^0,0,72 :lilac
+box scooter.petal.16 0.043 0.078 0.011 0.004 1 @-4.90381,-3.10168,0.543 ^0,0,91 :lilac
+box scooter.petal.17 0.043 0.078 0.011 0.004 1 @-4.25356,-1.63094,0.543 ^0,0,113 :lilac
+box scooter.petal.18 0.043 0.078 0.011 0.004 1 @-3.38366,3.07366,0.543 ^0,0,33 :lilac
+box scooter.petal.19 0.043 0.078 0.011 0.004 1 @-3.94559,-2.67298,0.543 :melon
+box scooter.petal.20 0.043 0.078 0.011 0.004 1 @3.66854,2.71807,0.412 ^0,0,10 :rose
+box scooter.petal.21 0.043 0.078 0.011 0.004 1 @4.54365,3.23572,0.412 ^0,0,174 :lilac
+box scooter.petal.22 0.043 0.078 0.011 0.004 1 @-3.60828,4.61193,0.543 ^0,0,25 :lilac
+box scooter.petal.23 0.043 0.078 0.011 0.004 1 @-3.82923,-2.17362,0.543 ^0,0,141 :lilac
+box scooter.petal.24 0.043 0.078 0.011 0.004 1 @-4.34128,2.49706,0.543 ^0,0,151 :lilac
+box scooter.petal.25 0.043 0.078 0.011 0.004 1 @-3.5599,-1.13067,0.543 ^0,0,93 :lilac
+box scooter.petal.26 0.043 0.078 0.011 0.004 1 @-4.89922,3.73938,0.543 ^0,0,10 :melon
+box scooter.petal.27 0.043 0.078 0.011 0.004 1 @-3.89114,3.59658,0.543 ^0,0,47 :melon
+box scooter.petal.28 0.043 0.078 0.011 0.004 1 @3.10048,3.3574,0.543 ^0,0,71 :rose
+box scooter.petal.29 0.043 0.078 0.011 0.004 1 @4.33287,3.90062,0.412 ^0,0,101 :melon
+box scooter.petal.30 0.043 0.078 0.011 0.004 1 @-3.44176,2.80853,0.543 ^0,0,157 :rose
+box scooter.petal.31 0.043 0.078 0.011 0.004 1 @3.44243,2.51151,0.543 ^0,0,152 :rose
+box scooter.petal.32 0.043 0.078 0.011 0.004 1 @-3.81724,3.02407,0.543 ^0,0,142 :lilac
+box scooter.petal.33 0.043 0.078 0.011 0.004 1 @-4.49947,2.36335,0.543 ^0,0,11 :melon
+box scooter.petal.34 0.043 0.078 0.011 0.004 1 @-3.70947,3.26867,0.543 ^0,0,161 :melon
+box scooter.petal.35 0.043 0.078 0.011 0.004 1 @-3.85699,4.38651,0.543 ^0,0,41 :rose
+box scooter.petal.36 0.043 0.078 0.011 0.004 1 @-3.73225,-1.46634,0.543 ^0,0,5 :rose
+box scooter.petal.37 0.043 0.078 0.011 0.004 1 @-3.90867,-1.57428,0.543 ^0,0,141 :rose
+box scooter.petal.38 0.043 0.078 0.011 0.004 1 @-3.61715,-3.49097,0.412 ^0,0,69 :rose
+box scooter.petal.39 0.043 0.078 0.011 0.004 1 @3.83801,2.52758,0.412 ^0,0,156 :lilac
+box scooter.petal.40 0.043 0.078 0.011 0.004 1 @-4.49749,-1.2837,0.543 ^0,0,107 :melon
+box scooter.petal.41 0.043 0.078 0.011 0.004 1 @2.89932,3.25781,0.543 ^0,0,157 :rose
+box scooter.petal.42 0.043 0.078 0.011 0.004 1 @-4.75667,4.43368,0.543 ^0,0,38 :melon
+box scooter.petal.43 0.043 0.078 0.011 0.004 1 @-4.90157,2.4799,0.543 ^0,0,56 :rose
+box scooter.petal.44 0.043 0.078 0.011 0.004 1 @3.01478,4.01915,0.543 ^0,0,119 :melon
+box scooter.petal.45 0.043 0.078 0.011 0.004 1 @-5.01479,-2.83636,0.543 ^0,0,14 :rose
+box scooter.petal.46 0.043 0.078 0.011 0.004 1 @-4.14968,-1.13673,0.543 ^0,0,38 :rose
+box scooter.petal.47 0.043 0.078 0.011 0.004 1 @-3.7542,-1.42495,0.543 ^0,0,41 :rose
+box scooter.petal.48 0.043 0.078 0.011 0.004 1 @4.45345,4.60818,0.412 ^0,0,15 :rose
+box scooter.petal.49 0.043 0.078 0.011 0.004 1 @3.03522,4.07694,0.543 ^0,0,97 :lilac
+box scooter.petal.50 0.043 0.078 0.011 0.004 1 @-3.78924,-1.52196,0.543 ^0,0,141 :lilac
+box scooter.petal.51 0.043 0.078 0.011 0.004 1 @-4.99093,-2.65772,0.543 ^0,0,171 :lilac
+box scooter.petal.52 0.043 0.078 0.011 0.004 1 @-4.4538,-2.36974,0.543 ^0,0,14 :melon
+box scooter.petal.53 0.043 0.078 0.011 0.004 1 @4.1677,4.04601,0.412 ^0,0,39 :rose
+box scooter.petal.54 0.043 0.078 0.011 0.004 1 @3.86864,3.67458,0.412 ^0,0,81 :melon
+box scooter.petal.55 0.043 0.078 0.011 0.004 1 @4.26189,4.61486,0.412 ^0,0,146 :lilac
+box scooter.petal.56 0.043 0.078 0.011 0.004 1 @-3.57399,-2.63116,0.543 ^0,0,155 :melon
+box scooter.petal.57 0.043 0.078 0.011 0.004 1 @-4.26883,-1.03327,0.543 ^0,0,144 :rose
+box scooter.petal.58 0.043 0.078 0.011 0.004 1 @-3.59395,-1.61716,0.543 ^0,0,115 :melon
+box scooter.petal.59 0.043 0.078 0.011 0.004 1 @-4.38036,-3.47852,0.412 ^0,0,7 :melon
+box scooter.petal.60 0.043 0.078 0.011 0.004 1 @3.67223,2.79571,0.412 ^0,0,135 :rose
+box scooter.petal.61 0.043 0.078 0.011 0.004 1 @3.06815,3.38139,0.543 ^0,0,166 :rose
+box scooter.petal.62 0.043 0.078 0.011 0.004 1 @3.47595,3.84329,0.543 ^0,0,114 :lilac
+box scooter.petal.63 0.043 0.078 0.011 0.004 1 @-4.36365,4.16806,0.543 ^0,0,4 :rose
+box scooter.petal.64 0.043 0.078 0.011 0.004 1 @-3.43016,-1.07605,0.543 ^0,0,95 :rose
+
+// posters
+box posters.frame.1 0.448 0.053 0.543 0.02491 2 @2.59,-0.907,2.93 ^0,0,90 :plum
+box posters.paper.1 0.399 0.046 0.475 0.018 2 @2.629,-0.907,2.935 ^0,0,90 :rose
+box posters.picture.1 0.054 0.018 0.047 @2.659,-0.961,3.075 ^0,0,90 :vanilla
+box posters.picture.2 0.054 0.018 0.047 @2.659,-0.853,3.075 ^0,0,90 :vanilla
+box posters.picture.3 0.27 0.018 0.047 @2.659,-0.907,3.028 ^0,0,90 :vanilla
+box posters.picture.4 0.27 0.018 0.047 @2.659,-0.907,2.981 ^0,0,90 :vanilla
+box posters.picture.5 0.162 0.018 0.047 @2.659,-0.907,2.934 ^0,0,90 :vanilla
+box posters.picture.6 0.054 0.018 0.047 @2.659,-0.907,2.887 ^0,0,90 :vanilla
+box posters.caption.1 0.254 0.017 0.046 @2.672,-0.907,2.782 ^0,0,90 :ink
+box posters.frame.2 0.448 0.053 0.543 0.02491 2 @2.59,-0.435,2.93 ^0,0,90 :plum
+box posters.paper.2 0.399 0.046 0.475 0.018 2 @2.629,-0.435,2.935 ^0,0,90 :teal
+box posters.picture.7 0.054 0.018 0.047 @2.659,-0.435,3.075 ^0,0,90 :vanilla
+box posters.picture.8 0.162 0.018 0.047 @2.659,-0.435,3.028 ^0,0,90 :vanilla
+box posters.picture.9 0.27 0.018 0.047 @2.659,-0.435,2.981 ^0,0,90 :vanilla
+box posters.picture.10 0.162 0.018 0.047 @2.659,-0.435,2.934 ^0,0,90 :vanilla
+box posters.picture.11 0.054 0.018 0.047 @2.659,-0.543,2.887 ^0,0,90 :vanilla
+box posters.picture.12 0.054 0.018 0.047 @2.659,-0.435,2.887 ^0,0,90 :vanilla
+box posters.picture.13 0.054 0.018 0.047 @2.659,-0.327,2.887 ^0,0,90 :vanilla
+box posters.caption.2 0.254 0.017 0.046 @2.672,-0.435,2.782 ^0,0,90 :ink
+box posters.frame.3 0.448 0.053 0.543 0.02491 2 @2.59,0.037,2.93 ^0,0,90 :plum
+box posters.paper.3 0.399 0.046 0.475 0.018 2 @2.629,0.037,2.935 ^0,0,90 :gold
+box posters.picture.14 0.054 0.018 0.047 @2.659,-0.017,3.075 ^0,0,90 :vanilla
+box posters.picture.15 0.054 0.018 0.047 @2.659,0.091,3.075 ^0,0,90 :vanilla
+box posters.picture.16 0.27 0.018 0.047 @2.659,0.037,3.028 ^0,0,90 :vanilla
+box posters.picture.17 0.27 0.018 0.047 @2.659,0.037,2.981 ^0,0,90 :vanilla
+box posters.picture.18 0.162 0.018 0.047 @2.659,0.037,2.934 ^0,0,90 :vanilla
+box posters.picture.19 0.054 0.018 0.047 @2.659,0.037,2.887 ^0,0,90 :vanilla
+box posters.caption.3 0.254 0.017 0.046 @2.672,0.037,2.782 ^0,0,90 :ink
+box posters.frame.4 0.448 0.053 0.543 0.02491 2 @2.59,0.509,2.93 ^0,0,90 :plum
+box posters.paper.4 0.399 0.046 0.475 0.018 2 @2.629,0.509,2.935 ^0,0,90 :violet
+box posters.picture.20 0.054 0.018 0.047 @2.659,0.509,3.075 ^0,0,90 :vanilla
+box posters.picture.21 0.162 0.018 0.047 @2.659,0.509,3.028 ^0,0,90 :vanilla
+box posters.picture.22 0.27 0.018 0.047 @2.659,0.509,2.981 ^0,0,90 :vanilla
+box posters.picture.23 0.162 0.018 0.047 @2.659,0.509,2.934 ^0,0,90 :vanilla
+box posters.picture.24 0.054 0.018 0.047 @2.659,0.401,2.887 ^0,0,90 :vanilla
+box posters.picture.25 0.054 0.018 0.047 @2.659,0.509,2.887 ^0,0,90 :vanilla
+box posters.picture.26 0.054 0.018 0.047 @2.659,0.617,2.887 ^0,0,90 :vanilla
+box posters.caption.4 0.254 0.017 0.046 @2.672,0.509,2.782 ^0,0,90 :ink
+box posters.frame.5 0.448 0.053 0.543 0.02491 2 @2.59,0.981,2.93 ^0,0,90 :plum
+box posters.paper.5 0.399 0.046 0.475 0.018 2 @2.629,0.981,2.935 ^0,0,90 :rose
+box posters.picture.27 0.054 0.018 0.047 @2.659,0.927,3.075 ^0,0,90 :vanilla
+box posters.picture.28 0.054 0.018 0.047 @2.659,1.035,3.075 ^0,0,90 :vanilla
+box posters.picture.29 0.27 0.018 0.047 @2.659,0.981,3.028 ^0,0,90 :vanilla
+box posters.picture.30 0.27 0.018 0.047 @2.659,0.981,2.981 ^0,0,90 :vanilla
+box posters.picture.31 0.162 0.018 0.047 @2.659,0.981,2.934 ^0,0,90 :vanilla
+box posters.picture.32 0.054 0.018 0.047 @2.659,0.981,2.887 ^0,0,90 :vanilla
+box posters.caption.5 0.254 0.017 0.046 @2.672,0.981,2.782 ^0,0,90 :ink
+
+// lights
+sphere bulb .083 16 8 @-3.45,-2.507,3.664 :neonLemon
+array bulb 25 .25 0 0

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="138" height="32" viewBox="0 0 138 32" role="img" aria-label="Rust 2024">
  <title>Rust 2024</title>
  <defs><clipPath id="pill"><rect width="138" height="32" rx="5"/></clipPath></defs>
- <g clip-path="url(#pill)"><path fill="#0b2630" d="M0 0h138v32H0z"/><path fill="#b4dfd3" d="M78 0H138v32H78z"/></g>
+ <g clip-path="url(#pill)"><path fill="#16161a" d="M0 0h138v32H0z"/><path fill="#b4dfd3" d="M78 0H138v32H78z"/></g>
  <path transform="translate(7,5) scale(.9)" fill="none" stroke="#b4dfd3" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M4 9L12 4L20 9V18L12 22L4 18ZM4 9L12 13L20 9M12 13V22"/>
  <g font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle"><text x="53.5" y="21" fill="#fff">Rust</text><text x="108.0" y="21" fill="#171919">2024</text></g>
 </svg>

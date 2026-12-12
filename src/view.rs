@@ -698,7 +698,7 @@ pub fn live_window(mut load: impl FnMut() -> Option<crate::Scene>) -> Result<(),
 type WindowScene = (Vec<Draw>, Option<crate::Scene>, Vec<Draw>);
 fn open_window(mut load: impl FnMut() -> Option<WindowScene>) -> Result<(), String> {
     let mut window = Window::new(
-        "Tesseralto",
+        "JoltCAD",
         1120,
         800,
         WindowOptions {

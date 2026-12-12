@@ -1,10 +1,10 @@
-# Tesseralto 0.3.0 · AI modeling API
+# JoltCAD 0.4.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
 ## Start here
 
-Tesseralto builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `tesseralto` MCP call per coherent edit. The server owns one .forge document and remembers its contents. Ask for `stats` first on an unfamiliar scene. Keep the returned `rev` for the next write.
+JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. The server owns one .forge document and remembers its contents. Ask for `stats` first on an unfamiliar scene. Keep the returned `rev` for the next write.
 
 ```json
 {"code":"mat clay C45A33 .1 .34;box tile 1 .65 .08 .02 :clay;array tile 4 1.06 0 0;require 800","preview":[32,25]}
@@ -22,7 +22,7 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 - For game assets use `help game`, `help optimize`, `help atlas` or `help motion` to fetch a small workflow. S means an exact object ID, trailing-star prefix or `*`. Finalize geometry before unwrapping and skinning. Keep a high-detail source. The `character` command simplifies explicitly. The `studio` command preserves detail by partitioning meshes over 20,000 triangles.
 - End with `check` to report defects or `require 50000` to reject defects and excess triangles. Review the silhouette with `"preview":[0,0]` and a three-quarter view. Use `export asset.glb` by itself. For Roblox call `studio_check` for the **per-mesh** plan and `studio Delivery` alone to write it. Use a fresh output name.
 - A tool error leaves the document unchanged. Fix the numbered command, then retry the complete failed batch. A stale revision means someone else edited the file. Reinspect before retrying. Never clear a user's scene merely to run an example.
-- The desktop is a live viewer. `./tesseralto run work.forge 'box base 1 1 .1;check'` uses the identical language. `./tesseralto view work.forge` shows the result. Headless operation requires no display or running Blender.
+- The desktop is a live viewer. `./joltcad run work.forge 'box base 1 1 .1;check'` uses the identical language. `./joltcad view work.forge` shows the result. Headless operation requires no display or running Blender.
 
 ### All verbs at a glance
 
@@ -95,10 +95,14 @@ clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.
 ```
 
+## Migrating a 0.3 project
+
+The executable, Cargo package and MCP tool are now named `joltcad`. Replace `tesseralto` in paths, tool calls and Rust imports. Start the updated server on the same document and refresh the MCP tool list. If you installed 0.4 in a new folder, keep the original absolute scene path to preserve your edits. Files retain their `.forge` extension and journal.
+
 ## Migrating a 0.2 project
 
-1. Rebuild with `cargo build --locked --release`. The current launcher is `./tesseralto`. Replace `./codex-forge` with `./codex-tesseralto` for the optional Codex launcher.
-2. Update the MCP command path from `forge` to `tesseralto` and change calls to use the advertised tool name `tesseralto`. Keep the `mcp` argument and your existing scene path. Restart the client and refresh its tool list. Embedded Rust callers now import `tesseralto::Scene` in place of `forge_cad::Scene`.
+1. Rebuild with `cargo build --locked --release`. The current launcher is `./joltcad`. Replace `./codex-forge` with `./codex-joltcad` for the optional Codex launcher.
+2. Update the MCP command path from `forge` to `joltcad` and change calls to use the advertised tool name `joltcad`. Keep the `mcp` argument and your existing scene path. Restart the client and refresh its tool list. Embedded Rust callers now import `joltcad::Scene` in place of `forge_cad::Scene`.
 3. Open the original `.forge` file in place with its texture files. The document extension, undo marker and `forge.uvkit.v1` interchange identifier remain stable. Large scenes saved with 0.3 may exceed the limits in older builds.
 
 For world-scale projects use the file as a shared source and send compact edits to named parts. A document may be 4 MiB while the maximum size of a single `code` argument stays at 64 KiB. A compact `stats` or `require` request can inspect the full scene. Split a large new source into files or write a complete local document before opening the session.
@@ -107,10 +111,10 @@ For world-scale projects use the file as a shared source and send compact edits 
 
 ### MCP
 
-Launch `tesseralto mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or script interpreter. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
+Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or script interpreter. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
 
 ```json
-{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tesseralto","arguments":{"code":"stats;list"}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"joltcad","arguments":{"code":"stats;list"}}}
 ```
 
 | Argument | Type and effect |
@@ -124,20 +128,20 @@ Success returns `result.content[0].text` containing `rev=HEX` and either query o
 
 ### CLI
 
-Run from the application directory. The release executable is `target/release/tesseralto`. The local wrapper `./tesseralto` builds it on first use if absent. Use `cargo build --release --locked` after source changes.
+Run from the application directory. The release executable is `target/release/joltcad`. The local wrapper `./joltcad` builds it on first use if absent. Use `cargo build --release --locked` after source changes.
 
 | Command | Meaning |
 |---|---|
-| `./tesseralto` | The wrapper opens the project's studio.forge in a viewport. The raw binary with no arguments follows studio.forge in the current directory. |
-| `./tesseralto view [SCENE.forge]` | Watch a document, default studio.forge in the working directory. |
-| `./tesseralto mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
-| `./tesseralto run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
-| `./tesseralto render IN.forge NEW.png [width height [azimuth elevation]]` | Output a new file. Defaults 1280 × 960, 32°, 25°. |
-| `./tesseralto export IN.forge NEW.glb [clip\|@pack]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
-| `./tesseralto studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. |
-| `./tesseralto uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
-| `./tesseralto frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. |
-| `./tesseralto help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
+| `./joltcad` | The wrapper opens the project's studio.forge in a viewport. The raw binary with no arguments follows studio.forge in the current directory. |
+| `./joltcad view [SCENE.forge]` | Watch a document, default studio.forge in the working directory. |
+| `./joltcad mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
+| `./joltcad run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
+| `./joltcad render IN.forge NEW.png [width height [azimuth elevation]]` | Output a new file. Defaults 1280 × 960, 32°, 25°. |
+| `./joltcad export IN.forge NEW.glb [clip\|@pack]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
+| `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. |
+| `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
+| `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. |
+| `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Language and state
 
@@ -228,19 +232,19 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 
 ## Mapping Blender knowledge
 
-| Blender habit | Tesseralto equivalent or boundary |
+| Blender habit | JoltCAD equivalent or boundary |
 |---|---|
 | Set Dimensions, apply scale, bevel | Give box the finished dimensions and radius at creation. Keep scale at one for a circular bevel. |
 | Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect convex sections with loft. There is no arbitrary edit-mode selection. |
 | Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
 | Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
 | Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. The local shader supports base color, scalar metallic and scalar roughness. |
-| Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. Tesseralto keeps triangles. |
+| Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. JoltCAD keeps triangles. |
 | UV unwrap, layout export and image texture | `unwrap`, `uvkit`, `paintmap`. Review with a preview before exporting. |
 | Armature, weight groups, actions, keyframes | `joint`, `bind` or `skin`, `clip`, `key` or `track`, `pack`, `play`. |
-| Sculpt, hand-retopologize, use IK constraints, bake high-to-low normals or build shader graphs | Export the GLB and finish the evaluated geometry in Blender. Save the original Tesseralto program for future parameter edits. |
+| Sculpt, hand-retopologize, use IK constraints, bake high-to-low normals or build shader graphs | Export the GLB and finish the evaluated geometry in Blender. Save the original JoltCAD program for future parameter edits. |
 
-The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer. No model training or external AI service is bundled with Tesseralto.
+The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer. No model training or external AI service is bundled with JoltCAD.
 
 ## Geometry reference
 
@@ -317,7 +321,7 @@ UV origin is the top-left of the image. U increases rightward, V downward. Norma
 
 ## Surface refinement and triangle budgets
 
-Use `catmull` on box-like control cages, `subdivide` on triangle meshes and `shade` for a shading change alone. Build the detailed source before reducing it. Review the reduced silhouette and UVs, then unwrap, paint, bind and animate. Separate files for the master and the export variant make it easy to revisit the budget. Tesseralto operates in local mesh space, so design at the final proportions before a nonuniform scale.
+Use `catmull` on box-like control cages, `subdivide` on triangle meshes and `shade` for a shading change alone. Build the detailed source before reducing it. Review the reduced silhouette and UVs, then unwrap, paint, bind and animate. Separate files for the master and the export variant make it easy to revisit the budget. JoltCAD operates in local mesh space, so design at the final proportions before a nonuniform scale.
 
 ### Quick character workflow
 
@@ -356,11 +360,11 @@ Run `cargo test --release --test optimization -- --nocapture` to reproduce geome
 
 ## UV atlases and AI texture painting
 
-Tesseralto can unwrap a selection into one square UV atlas, transfer its existing base colors onto that atlas, and prepare aligned images for painting. The image generator runs separately. Tesseralto neither contacts a provider nor sends it your files.
+JoltCAD can unwrap a selection into one square UV atlas, transfer its existing base colors onto that atlas, and prepare aligned images for painting. The image generator runs separately. JoltCAD neither contacts a provider nor sends it your files.
 
 ### A complete texture round trip
 
-Use an empty scene for this example. Each JSON line is a separate set of arguments for the `tesseralto` tool. For ongoing work, include the latest `rev` on writes.
+Use an empty scene for this example. Each JSON line is a separate set of arguments for the `joltcad` tool. For ongoing work, include the latest `rev` on writes.
 
 ```json
 {"code":"mat clay AC623E .12 .46;box body 2 1 1 .08 4 :clay;copy body lid @0,0,.59;scale lid 1.02 1.02 .15;unwrap * 1024 4;require","preview":[28,20]}
@@ -383,7 +387,7 @@ Compare the front, back and seam locations. Use a fresh filename when revising t
 | `unwrap S [size=1024 [padding=4]]` | Replace the selection's UVs with a shared atlas. Reproject current albedo through the triangle corners, apply the original linear tint, encode as sRGB and bleed the borders. Keep each object's metallic and roughness factors. Construct new white-tint materials sharing the atlas image. |
 | `uvflip id u\|v\|both [index ...]` | Reflect the specified UV islands about the centers of their individual UV bounding boxes. U mirrors left to right, V mirrors top to bottom. Omit indices to reflect every island of this one object. |
 | `uvkit S folder [size=1024 [padding=4]]` | Standalone. Write a new sibling directory with the seven files below, without changing the document. Uses current UVs. Does not perform an implicit unwrap. |
-| `./tesseralto uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Same output from the CLI. Replace S with an ID or selector. Quote any wildcard for the shell. |
+| `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Same output from the CLI. Replace S with an ID or selector. Quote any wildcard for the shell. |
 | `paintmap S texture.png [padding=4]` | Replace base color on selected objects with the painted image using their current UVs. Clip to the selected islands, then extend their edge colors. Preserve geometry, transforms, metallic and roughness. Texture must be a sibling of the document. |
 
 S is an exact ID, a prefix ending in a star, or `*` for all objects. Every selected instance receives separate space in the atlas. For intentionally repeated textures, unwrap one object before copying it. Select that source alone when generating a kit. Copies remain separate objects, so a later paint operation on one object does not automatically propagate to the others.
@@ -410,13 +414,13 @@ For example, `uvflip parcel v 2 4` flips the vertical direction on islands 2 and
 
 ### Technical behavior and checks
 
-Tesseralto uses the Rust uvunwrap chart solver with the parallel feature. It merges obsolete UV splits at matching positions and normals, respects the mesh's transformed scale for texel density, and charts each selected part independently. Charts rotate for packing. For large selections or resolutions the faster row-based packer is used. A multi-page result fails with a suggestion to increase resolution, reduce padding or select fewer objects. UV seams can change the vertex count. The original ordered triangles, positions and normal vectors are retained.
+JoltCAD uses the Rust uvunwrap chart solver with the parallel feature. It merges obsolete UV splits at matching positions and normals, respects the mesh's transformed scale for texel density, and charts each selected part independently. Charts rotate for packing. For large selections or resolutions the faster row-based packer is used. A multi-page result fails with a suggestion to increase resolution, reduce padding or select fewer objects. UV seams can change the vertex count. The original ordered triangles, positions and normal vectors are retained.
 
 The baker reads original UVs at matching barycentric coordinates. It samples repeating RGB images bilinearly in linear light. Samples at texel centers use a half-open edge rule. A second pass reserves uncovered texels for subpixel triangles. The edge bleed grows in simultaneous eight-neighbor rings. Background outside these rings is black. On an unchanged packed atlas, the kit copies full-resolution albedo pixels directly to avoid another interpolation pass.
 
 Finish subdivision, decimation, shape edits and boolean cuts before creating the kit. Changing the UVs or repeating the unwrap after painting may invalidate alignment. Save the original high-resolution scene separately. Repacking and resampling cannot preserve unlimited detail. Unwrap detailed parts separately if the shared atlas gives them too few pixels.
 
-Overlapping texel centers, UVs outside 0–1, collapsed UV faces and objects with no covered pixels cause an error. Subpixel overlaps can still escape a raster check. Review `unsampled_islands` and tiny island bounds in the manifest. Increase resolution for fine lettering. AI image editors can move or redraw details inside the mask. Tesseralto clips the background but cannot infer the correct position of a misaligned design. Check seams on the rendered model and again in the target engine.
+Overlapping texel centers, UVs outside 0–1, collapsed UV faces and objects with no covered pixels cause an error. Subpixel overlaps can still escape a raster check. Review `unsampled_islands` and tiny island bounds in the manifest. Increase resolution for fine lettering. AI image editors can move or redraw details inside the mask. JoltCAD clips the background but cannot infer the correct position of a misaligned design. Check seams on the rendered model and again in the target engine.
 
 ## Skeletons, skinning and animation packs
 
@@ -478,7 +482,7 @@ CPU previews reuse rigid meshes, cache smooth weights by source geometry and tra
 
 The GLB writer bakes bound mesh transforms into rest vertices, corrects mirrored winding, and keeps UVs, outward normals and materials. One skin carries inverse rest matrices, joint hierarchy and four-slot normalized weights. Each joint matrix applies the animated parent transform, the local rest offset plus keyed translation, and the keyed rotation. Multiplication by the inverse global rest matrix produces its deformation matrix. The writer converts positions, pivots and quaternions to glTF Y up. See [Khronos skinning mathematics](https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html).
 
-Regular GLB export includes all clips in name order unless a clip or `@pack` is selected. Pack order is preserved. Clips have independent samplers and reuse matching timestamp arrays. An otherwise absent animated channel receives a reset track when switching actions could leak the previous pose. Loop intent appears as animation metadata. Configure looping in the target engine as needed. Exporting a skeleton requires at least one bound mesh. Bound meshes use world rest vertices, so their original object-space editing pivots are preserved only in the Tesseralto document.
+Regular GLB export includes all clips in name order unless a clip or `@pack` is selected. Pack order is preserved. Clips have independent samplers and reuse matching timestamp arrays. An otherwise absent animated channel receives a reset track when switching actions could leak the previous pose. Loop intent appears as animation metadata. Configure looping in the target engine as needed. Exporting a skeleton requires at least one bound mesh. Bound meshes use world rest vertices, so their original object-space editing pivots are preserved only in the JoltCAD document.
 
 For Studio, follow the [Roblox general rigging requirements](https://create.roblox.com/docs/art/modeling/specifications), including a zero-position root, no root vertex influences and a maximum of four bones per vertex. Use a separate animation file per Studio clip. The included courier is a custom articulated game asset. Publishing an avatar body requires additional [character specifications](https://create.roblox.com/docs/avatar/character-bodies/specifications).
 
@@ -490,13 +494,13 @@ Run the following from the project directory with Blender available. The Rust fi
 
 ```sh
 work=$(mktemp -d)
-TESSERALTO_RIG_FIXTURE="$work" cargo test --release --locked --test rig
+JOLTCAD_RIG_FIXTURE="$work" cargo test --release --locked --test rig
 blender -b --factory-startup --python-exit-code 1 -P tests/rig_blender.py -- "$work"
 ```
 
 ## Roblox Studio delivery
 
-Tesseralto targets general game meshes. Roblox's [general mesh rules](https://create.roblox.com/docs/art/modeling/specifications) allow **20,000 triangles per individual mesh**. A 20,000-triangle mesh passes unchanged. Two such meshes in a model also pass unchanged. Avatar bodies, accessories and cages have their own requirements. Tesseralto does not certify Marketplace eligibility.
+JoltCAD targets general game meshes. Roblox's [general mesh rules](https://create.roblox.com/docs/art/modeling/specifications) allow **20,000 triangles per individual mesh**. A 20,000-triangle mesh passes unchanged. Two such meshes in a model also pass unchanged. Avatar bodies, accessories and cages have their own requirements. JoltCAD does not certify Marketplace eligibility.
 
 ### Export in one request
 
@@ -504,16 +508,16 @@ Tesseralto targets general game meshes. Roblox's [general mesh rules](https://cr
 |---|---|
 | `studio_check [limit=20000]` | Batchable geometry preflight. Plans every cut, reports piece count, total triangles before and after sealing, largest piece and limit. Writes nothing. It does not encode GLBs, validate a particular clip or simulate the Studio importer. |
 | `studio folder [limit=20000 [clip\|@pack]]` | Standalone MCP or session operation. Writes a new sibling folder. No need to call preflight separately. Pass the explicit numeric limit before a clip or pack. |
-| `./tesseralto studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | CLI equivalent. Use a new path with an existing parent. Quote paths containing spaces. |
+| `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | CLI equivalent. Use a new path with an existing parent. Quote paths containing spaces. |
 
 For a static prop send `{"code":"studio Delivery"}`. For Pip send `{"code":"studio Courier 20000 @courier"}`. To build both examples from the project directory use fresh output names.
 
 ```sh
-./tesseralto studio examples/highpoly.forge LoopDelivery
-./tesseralto studio examples/character.forge PipDelivery 20000 @courier
+./joltcad studio examples/highpoly.forge LoopDelivery
+./joltcad studio examples/character.forge PipDelivery 20000 @courier
 ```
 
-With no clips there is one `Model.glb`. With clips Tesseralto writes one complete GLB per animation. Default order is alphabetical, or use the order of an explicit pack. A clip selector writes just that clip. Every variant contains the same rest mesh and rig. Keep one model in your place. Use the other files as animation sources for the same rig, checking which animation formats your Studio build accepts. The [animation rules](https://create.roblox.com/docs/art/modeling/specifications) call for a separate export per animation. An ordinary `export` can preserve the whole pack in one archival GLB.
+With no clips there is one `Model.glb`. With clips JoltCAD writes one complete GLB per animation. Default order is alphabetical, or use the order of an explicit pack. A clip selector writes just that clip. Every variant contains the same rest mesh and rig. Keep one model in your place. Use the other files as animation sources for the same rig, checking which animation formats your Studio build accepts. The [animation rules](https://create.roblox.com/docs/art/modeling/specifications) call for a separate export per animation. An ordinary `export` can preserve the whole pack in one archival GLB.
 
 ### Import once and move as a unit
 
@@ -522,7 +526,7 @@ With no clips there is one `Model.glb`. With clips Tesseralto writes one complet
 3. The parent Model holds aligned MeshParts. Select the Model to move the assembly by its pivot. Retain the separate pieces so each stays within budget. Verify orientation, bounds, lighting, seams, collision and motion. Check scale against [Roblox's unit reference](https://create.roblox.com/docs/physics/units). One stud corresponds to 0.28 m under the standard conversion.
 4. For fixed scenery keep the parts anchored. If a multi-piece static prop should move as one physical assembly, select only the freshly imported Model in edit mode, inspect the included `WeldStatic.luau` and run it in the Studio Command Bar. It chooses the PrimaryPart or largest part by size magnitude, anchors that root, welds all others to it and unanchors them in one undo recording. It rejects rigs, constraints and non-mesh parts. Only unanchor the root if physics is intended. Skip this step for skinned assets.
 
-The exporter is local. It never inserts into an active place, creates asset IDs or publishes. `Import.txt` travels with every export. `manifest.json` records the source-to-part mapping, triangle/vertex counts and base-color factors in **linear** RGB, metallic, roughness and image name. `Texture001.png` and subsequent files are lossless backups of the embedded base images before material tint. Check each assignment in Studio and use these for repair. For a pre-tinted base map use `unwrap` before delivery. See [Roblox texture specifications](https://create.roblox.com/docs/art/modeling/texture-specifications). Tesseralto supports one material per mesh, opaque albedo and scalar metallic and roughness. It does not transfer arbitrary Blender shader nodes or guarantee the same appearance under different lighting.
+The exporter is local. It never inserts into an active place, creates asset IDs or publishes. `Import.txt` travels with every export. `manifest.json` records the source-to-part mapping, triangle/vertex counts and base-color factors in **linear** RGB, metallic, roughness and image name. `Texture001.png` and subsequent files are lossless backups of the embedded base images before material tint. Check each assignment in Studio and use these for repair. For a pre-tinted base map use `unwrap` before delivery. See [Roblox texture specifications](https://create.roblox.com/docs/art/modeling/texture-specifications). JoltCAD supports one material per mesh, opaque albedo and scalar metallic and roughness. It does not transfer arbitrary Blender shader nodes or guarantee the same appearance under different lighting.
 
 ### What happens above budget
 
@@ -536,7 +540,7 @@ All folder writers (`studio`, `uvkit`, `frames`) stage files together, allow up 
 
 ## Viewport and image inspection
 
-`tesseralto` follows `studio.forge` in the working directory. `tesseralto view chair.forge` follows a specific scene. The resizable window contains only the model on a studio backdrop. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
+`joltcad` follows `studio.forge` in the working directory. `joltcad view chair.forge` follows a specific scene. The resizable window contains only the model on a studio backdrop. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
 | Control | Effect |
 |---|---|
@@ -547,7 +551,7 @@ All folder writers (`studio`, `uvkit`, `frames`) stage files together, allow up 
 | Home | Reset to the default three-quarter view and fit |
 | Esc | Close the window |
 
-On Linux the window requires X11 or XWayland. If the desktop input service is unavailable, try `XMODIFIERS=@im=none tesseralto view chair.forge`. Rendering PNGs and running the MCP server work without a display.
+On Linux the window requires X11 or XWayland. If the desktop input service is unavailable, try `XMODIFIERS=@im=none joltcad view chair.forge`. Rendering PNGs and running the MCP server work without a display.
 
 ### Playback
 
@@ -557,13 +561,13 @@ On Linux the window requires X11 or XWayland. If the desktop input service is un
 | `pose clip second` | Hold one pose at a nonnegative time. Loop clips wrap, once clips clamp. |
 | `rest` | Stop playback and show the bind pose. |
 
-These edits persist in the document. Static previews and `tesseralto render` sample a playing clip at time zero. Use `pose` for exact frames. Queries such as `bounds` and geometry exports refer to rest geometry. The window uses draft resolution during motion.
+These edits persist in the document. Static previews and `joltcad render` sample a playing clip at time zero. Use `pose` for exact frames. Queries such as `bounds` and geometry exports refer to rest geometry. The window uses draft resolution during motion.
 
-Use standalone `frames clip folder [fps [width height [az el]]]` or `./tesseralto frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` to write a new sequence from the named clip regardless of display state. Use complete argument pairs for dimensions and angles. Defaults are 24 fps, 640 × 640, 32°, 18°. Limits are 1–60 fps, up to 600 frames, 1–4,096 pixels per axis and 2,097,152 pixels total per frame. Files begin at `0000.png`. Frame i samples i/fps seconds. The count is ceil(duration × fps), excluding the endpoint. Camera fitting uses a common envelope sampled at 17 times. Very fast excursions can still leave that frame. For example, run `./tesseralto frames examples/character.forge wave WaveFrames 24 720 800 19 10`.
+Use standalone `frames clip folder [fps [width height [az el]]]` or `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` to write a new sequence from the named clip regardless of display state. Use complete argument pairs for dimensions and angles. Defaults are 24 fps, 640 × 640, 32°, 18°. Limits are 1–60 fps, up to 600 frames, 1–4,096 pixels per axis and 2,097,152 pixels total per frame. Files begin at `0000.png`. Frame i samples i/fps seconds. The count is ceil(duration × fps), excluding the endpoint. Camera fitting uses a common envelope sampled at 17 times. Very fast excursions can still leave that frame. For example, run `./joltcad frames examples/character.forge wave WaveFrames 24 720 800 19 10`.
 
 ### Headless previews
 
-`tesseralto render IN.forge NEW.png [width height [azimuth elevation]]` writes a new opaque RGB PNG. The defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only.
+`joltcad render IN.forge NEW.png [width height [azimuth elevation]]` writes a new opaque RGB PNG. The defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only.
 
 MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the text response. Omit it for text alone. Use `"code":"stats"` with a preview to inspect the current model without edits.
 
@@ -587,9 +591,9 @@ Navigation uses a lower-resolution draft. After a short pause the full frame rep
 
 ## GLB and Blender handoff
 
-Keep the Tesseralto source and texture inputs for editable parameters. A GLB stores a snapshot of the evaluated scene. The [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) defines the exchange conventions.
+Keep the JoltCAD source and texture inputs for editable parameters. A GLB stores a snapshot of the evaluated scene. The [glTF 2.0 specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) defines the exchange conventions.
 
-| Tesseralto input | GLB output | Blender result |
+| JoltCAD input | GLB output | Blender result |
 |---|---|---|
 | Unbound object, origin, local transform | One named root node, matrix in meters | Mesh object with transform. Blender may shorten long names. |
 | Right-handed Z-up | Position and normal become `(x,z,-y)`. Node matrix becomes `C M C⁻¹` for the same rotation C. | Right-handed Z-up. Avoid applying another axis conversion. |
@@ -607,7 +611,7 @@ The exporter shares identical material factors with the same texture reference. 
 
 ### Open in Blender
 
-Import the GLB through Blender’s glTF importer, or run this command from the Tesseralto directory to create a new Blender file. Use the installed Blender executable in place of `blender` if needed.
+Import the GLB through Blender’s glTF importer, or run this command from the JoltCAD directory to create a new Blender file. Use the installed Blender executable in place of `blender` if needed.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 \
@@ -624,16 +628,16 @@ if obj.data.users > 1:
     obj.data = obj.data.copy()
 ```
 
-Edit the resulting project in Blender for additional rig controls, sculpting, custom node graphs or texture painting. Tesseralto exports evaluated triangles and one material per draw. The bridge does not reconstruct modifier stacks, quad topology or procedural graphs, and edits in Blender do not flow back into Tesseralto. Re-exporting from Tesseralto creates a new snapshot.
+Edit the resulting project in Blender for additional rig controls, sculpting, custom node graphs or texture painting. JoltCAD exports evaluated triangles and one material per draw. The bridge does not reconstruct modifier stacks, quad topology or procedural graphs, and edits in Blender do not flow back into JoltCAD. Re-exporting from JoltCAD creates a new snapshot.
 
 ### Independent verification
 
-Run from the Tesseralto directory with Rust and Blender available. Use an empty temporary directory to avoid overwriting another test fixture.
+Run from the JoltCAD directory with Rust and Blender available. Use an empty temporary directory to avoid overwriting another test fixture.
 
 ```sh
 set -e
 work=$(mktemp -d)
-TESSERALTO_TEST_GLB="$work/fixture.glb" cargo test exchange::tests::round_trip_fixture
+JOLTCAD_TEST_GLB="$work/fixture.glb" cargo test exchange::tests::round_trip_fixture
 blender -b --factory-startup --python-exit-code 1 -P tests/blender_check.py -- "$work/fixture.glb"
 blender -b --factory-startup --python-exit-code 1 -P scripts/bridge.py -- "$work/fixture.glb" "$work/fixture.blend"
 blender -b --factory-startup --python-exit-code 1 -P tests/blender_check.py -- "$work/fixture.blend"

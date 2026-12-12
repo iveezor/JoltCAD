@@ -1,6 +1,12 @@
-# Tesseralto · engineering and production plan
+# JoltCAD · engineering and production plan
 
-## Current build · 0.3.0
+## Current build · 0.4.0
+
+The project is now JoltCAD. The [migration guide](docs/contract.md#migrating-a-03-project) covers the executable, MCP name, Rust crate and existing documents. [R42 Sunburst](examples/racer.forge) opens in a new installation. [Pixel Purr](examples/arcade.forge) provides a complete small environment and a [repeatable test of placing 24 lights](docs/marquee.md).
+
+The 0.4 film compares an array instruction with one request per newly placed light. The array took 1.214459 ms versus 19.781546 ms for 24 requests, using 91 versus 2,369 tokens of JSON-RPC messages in this test. The result measures edit time and text traffic on one machine. It does not predict the price or overall time of generating a model. The original 0.3 benchmark below retains the prior tool name and scene hash.
+
+## Historical build · 0.3.0
 
 The [current release](API.md) supports 32,768 objects, 512 materials, two million triangles, four MiB of document source and 65,536 commands per file. MCP batches retain their 64 KiB input limit. Keep a compiled scene open. Reuse its revision and send the specific edit. The [migration notes](docs/contract.md#migrating-a-02-project) explain how to reopen 0.2 scenes.
 
@@ -34,7 +40,7 @@ The source of truth is a program yielding f32 triangle meshes. Blender scenes ca
 
 ## Why this architecture
 
-1. **Keep the modeling state next to the tool.** An AI host that can link Rust can own `tesseralto::Scene` and invoke `batch` in its own process. See [the in-process example](examples/in_process.rs). A standard MCP host launches the modeler once and writes to its pipes using the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). All geometric commands in a batch are function calls inside one process. A cloud-hosted model still incurs its own inference and client latency. No local program can merge itself into that provider's runtime.
+1. **Keep the modeling state next to the tool.** An AI host that can link Rust can own `joltcad::Scene` and invoke `batch` in its own process. See [the in-process example](examples/in_process.rs). A standard MCP host launches the modeler once and writes to its pipes using the [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). All geometric commands in a batch are function calls inside one process. A cloud-hosted model still incurs its own inference and client latency. No local program can merge itself into that provider's runtime.
 2. **Keep the wire small.** MCP [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) carry a single compact schema. Commands have familiar verbs and stable names. Repeated patterns, material generation, calculations, validation and model export run locally. Return IDs, bounds, counts and issues. Never return vertex buffers or image strings as prompt text. Request the image block only at review points. This follows the context-management techniques discussed in [Anthropic's MCP engineering article](https://www.anthropic.com/engineering/code-execution-with-mcp). The Forge interpreter accepts modeling instructions only.
 3. **Measure document cost separately.** The MCP process retains compiled geometry, checks disk for external edits and applies a batch to a shallow copy. Each commit writes a new journal image. The viewer polls at approximately 150 ms, replays changed documents and draws independently. The viewer may skip intermediate revisions. The CLI starts a fresh process per command. Neither viewer polling nor CLI startup sits inside the MCP geometry call.
 4. **Choose a representation by required result.** [boolmesh](https://github.com/komietty/boolmesh) handles triangle booleans today. Mesh normals, UV seams, shared geometry, transforms and image bytes have independent tests. Precision CAD requires a separate boundary representation with surfaces, trims, topology and tolerances. Evaluate [Truck](https://github.com/ricosjp/truck) alongside [Open CASCADE](https://dev.opencascade.org/doc/overview/html/index.html) using identical fixtures before choosing. Open CASCADE would introduce a native C++ dependency behind the Rust API.

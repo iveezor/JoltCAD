@@ -1,7 +1,7 @@
 """Time a guarded material update in a disposable Sunward Reach scene.
 
-python3 measure_world.py path/to/tesseralto path/to/SunwardReach.forge
-uv run --with tiktoken measure_world.py path/to/tesseralto path/to/SunwardReach.forge
+python3 measure_world.py path/to/joltcad path/to/SunwardReach.forge
+uv run --with tiktoken measure_world.py path/to/joltcad path/to/SunwardReach.forge
 
 The input scene must be self-contained like the assembled Sunward Reach demo.
 Only a temporary copy is mutated. Measured operations commit to disk.
@@ -46,7 +46,7 @@ def factors(path):
 
 
 def run(binary, world, edit):
-    with tempfile.TemporaryDirectory(prefix="tesseralto-") as folder:
+    with tempfile.TemporaryDirectory(prefix="joltcad-") as folder:
         scene = Path(folder) / "bench.forge"
         data = world.read_bytes()
         if not data.endswith(b"\n"):

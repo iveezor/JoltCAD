@@ -1,19 +1,19 @@
 use glam::Vec3;
+use joltcad::{
+    Scene,
+    session::{Request, Session},
+};
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::Arc,
-};
-use tesseralto::{
-    Scene,
-    session::{Request, Session},
 };
 
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
-            "tesseralto-test-{}-{:?}",
+            "joltcad-test-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -172,7 +172,7 @@ fn boolean_operators_preserve_volume_and_seams() {
 #[test]
 fn sibling_png_and_bad_names() {
     let tmp = Temp::new();
-    let bytes = tesseralto::view::render(&[], 8, 8, 0., 0.).unwrap();
+    let bytes = joltcad::view::render(&[], 8, 8, 0., 0.).unwrap();
     fs::write(tmp.0.join("tile.png"), bytes).unwrap();
     let mut s = Session::open(&tmp.0.join("s.forge")).unwrap();
     s.apply(req(
@@ -202,16 +202,13 @@ fn radio_replay_and_glb() {
         s.check(23000)
             .contains("126 objects 22056 tris 12 mats flagged=0 over_budget=0")
     );
-    assert_eq!(
-        &tesseralto::exchange::glb(&s.draws()).unwrap()[..4],
-        b"glTF"
-    );
+    assert_eq!(&joltcad::exchange::glb(&s.draws()).unwrap()[..4], b"glTF");
 }
 
 #[test]
 fn api_document_tracks_help_and_executable_examples() {
     let doc = include_str!("../API.md");
-    assert!(doc.contains(&tesseralto::help(None).unwrap()));
+    assert!(doc.contains(&joltcad::help(None).unwrap()));
     let tmp = Temp::new();
     let mut s = Session::open(&tmp.0.join("demo.forge")).unwrap();
     for (index, block) in doc.split("```json\n").skip(1).take(2).enumerate() {

@@ -55,10 +55,10 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip folder [fps [width height [az el]]]",rig::HELP)),
         Some("optimize")=>return Ok(format!("{}\nSmooth first, then reduce. character defaults to 20000 per object. For an unchanged master, use studio instead.",optimize::HELP)),
         Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png [padding=4]. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
-        Some("render"|"preview")=>return Ok("tesseralto render IN.forge NEW.png [width height [azimuth elevation]] defaults 1280 960 32 25. MCP preview:[32,25] is 640x512. 0,0 from -Y, 90,0 from +X, 0,90 top. Orthographic fit.".into()),
-        Some("run")=>return Ok("tesseralto run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
-        Some("mcp")=>return Ok("tesseralto mcp [SCENE.forge] serves the tesseralto tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
-        Some("view")=>return Ok("tesseralto view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, Esc close.".into()),
+        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation]] defaults 1280 960 32 25. MCP preview:[32,25] is 640x512. 0,0 from -Y, 90,0 from +X, 0,90 top. Orthographic fit.".into()),
+        Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
+        Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
+        Some("view")=>return Ok("joltcad view [SCENE.forge]. Left orbit, right pan, wheel zoom, F fit, Home reset, Esc close.".into()),
         _=>()
     };
     let all = format!(

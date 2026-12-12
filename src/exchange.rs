@@ -236,7 +236,7 @@ impl Export {
     }
 
     fn finish(self) -> Result<Vec<u8>, String> {
-        let mut root = json!({"asset":{"version":"2.0","generator":"Tesseralto"},"scene":0,
+        let mut root = json!({"asset":{"version":"2.0","generator":"JoltCAD"},"scene":0,
             "scenes":[{"nodes":(0..self.nodes.len()).collect::<Vec<_>>()}],
             "buffers":[{"byteLength":self.buffer.bytes.len()}]});
         root["nodes"] = Value::Array(self.nodes);
@@ -373,7 +373,7 @@ mod tests {
             doc["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"],
             json!([0.5, 0.75, 1., 1.])
         );
-        if let Some(path) = std::env::var_os("TESSERALTO_TEST_GLB") {
+        if let Some(path) = std::env::var_os("JOLTCAD_TEST_GLB") {
             std::fs::write(path, bytes).unwrap();
         }
     }
