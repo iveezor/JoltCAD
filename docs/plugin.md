@@ -20,6 +20,8 @@ An AI working on that scene can instead send the single MCP request `{"code":"st
 | **Apply FX** | Choose one permanent Model already imported with Studio, then pick its `Effects.json`. Resolves permanent image IDs and replaces the generated effects folder. The mesh geometry stays in place. |
 | **Include lighting** | Opt in to applying the saved Studio lighting settings to the whole place with the next **Apply FX**. The toggle resets after the request. |
 
+Use the plugin included with 0.10.0 or newer for beam and wave effects. Preview plays them in Edit mode. After **Apply FX**, use Play to see timed layers.
+
 ## Preview versus saved game assets
 
 The temporary model is marked `Archivable = false`. Its geometry and local image references are for visual inspection in this editing session. **Preview does not save assets for play or publishing.** Remove the model or undo the insert. For durable assets use [Studio's native importer](https://create.roblox.com/docs/studio/importer) and the [effects workflow](bridge.md). Map permanent images before applying them. Test the motion player in Play mode.

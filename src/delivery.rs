@@ -69,7 +69,7 @@ fn bundle(dir: &Path, build: impl FnOnce(&mut Output) -> Res<String>) -> Res<Str
 }
 /// Single-file, offline Roblox Studio plugin. No source is read from a model.
 pub const STUDIO_PLUGIN: &str = concat!(
-    include_str!("../scripts/StudioEffects.luau"),
+    crate::studio_bridge::studio_effects_source!(),
     "\n",
     include_str!("../scripts/StudioPreview.luau"),
     "\n",

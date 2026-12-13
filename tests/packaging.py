@@ -103,9 +103,11 @@ def verify_archive(path):
             return
         def read(name):
             return archive.extractfile(name).read()
-        assert read("JoltCAD/JoltCAD.lua") == b"\n".join(
-            read("JoltCAD/scripts/" + name)
-            for name in ("StudioEffects.luau", "StudioPreview.luau", "StudioPlugin.luau"))
+        motion = read("JoltCAD/scripts/StudioMotion.luau")
+        assert read("JoltCAD/JoltCAD.lua") == b"\n".join([
+            motion, b"local joltMotionSource = [==[", motion, b"]==]",
+            *(read("JoltCAD/scripts/" + name)
+              for name in ("StudioEffects.luau", "StudioPreview.luau", "StudioPlugin.luau"))])
         binary = read(executable)
         assert binary.startswith(b"\x7fELF")
         for folder in [Path.home(), ROOT]:

@@ -50,7 +50,8 @@ local function near(actual, expected)
     assert((actual - expected).Magnitude < 0.0001, tostring(actual) .. " expected " .. tostring(expected))
 end
 
-execute(fs.readFile(folder .. "/ApplyEffects.luau"))
+local command = fs.readFile(folder .. "/ApplyEffects.luau")
+execute(command)
 assert(history.commits == 1 and services.Lighting.ClockTime == 12)
 local group = scene.JoltCADEffects
 local origin = group.Origin
@@ -64,6 +65,29 @@ assert(origin.bulb.Light.Range == 10 and origin.fire.fire.Rate == 28)
 assert(origin.smoke.smoke.Texture == "rbxasset://textures/particles/smoke_main.dds")
 assert(origin.sparks.sparks.Texture == "rbxassetid://9007199254740991")
 assert(group.JoltCADMotion.RunContext == roblox.Enum.RunContext.Client)
+
+-- Evaluate the native cubic in the rotated, translated host frame. Its
+-- midpoint must retain the requested quadratic bend and both endpoint widths.
+local beam = origin.tube.Beam
+assert(beam:IsA("Beam") and beam.FaceCamera and beam.Texture == "")
+assert(beam.Width0 == 1 and beam.Width1 == 0.5 and beam.Segments >= 16)
+assert(beam.Color.Keypoints[1].Value == roblox.Color3.fromRGB(204,85,0))
+assert(beam.Color.Keypoints[2].Value == roblox.Color3.fromRGB(17,102,255))
+assert(origin.tube.Halo.Width0 == 2.5 and origin.tube.Core.Width0 < beam.Width0)
+local start = origin.CFrame * beam.Attachment0.CFrame
+local finish = origin.CFrame * beam.Attachment1.CFrame
+local p1 = start.Position + start.XVector * beam.CurveSize0
+local p2 = finish.Position - finish.XVector * beam.CurveSize1
+near(start.Position, transform * Vector3.new(1,3,-2))
+near(finish.Position, transform * Vector3.new(5,3,-2))
+near((start.Position + 3*p1 + 3*p2 + finish.Position) / 8, transform * Vector3.new(3,5,-2))
+local ring = origin.tide
+assert(#ring:GetChildren() == 4 and not ring.Arc1.Enabled)
+for i=1,4 do
+    local arc = ring["Arc"..i]
+    assert(not arc.FaceCamera and arc.Texture == "")
+    assert(arc.Attachment1 == ring["Arc"..(i % 4 + 1)].Attachment0)
+end
 
 -- Drive the actual generated client source at deterministic times.
 local function signal()
@@ -100,10 +124,26 @@ assert(label.Position.Y.Scale == -1)
 added.fn(label)
 heartbeat.fn()
 assert(label.Position.X.Scale == 0 and label.Position.Y.Scale == 0)
+time = 0.39 + 0.625
+heartbeat.fn()
+-- Negative speed travels toward the first attachment, here at phase 0.75.
+assert(math.abs(beam.Transparency.Keypoints[13].Value - 0.2) < 1e-5)
+assert(math.abs(beam.Transparency.Keypoints[5].Value - (1 - 0.8*0.62)) < 1e-5)
+local arc = ring.Arc1
+assert(arc.Enabled and math.abs(arc.Width0 - 0.3375) < 1e-5)
+assert(math.abs(arc.CurveSize1 - 3.75*0.55228475) < 1e-5)
+near((origin.CFrame * arc.Attachment0.CFrame).Position, transform * Vector3.new(6.75,1,-2))
+near((origin.CFrame * arc.Attachment1.CFrame).Position, transform * Vector3.new(3,1,1.75))
+time += 0.75
+heartbeat.fn()
+assert(not arc.Enabled)
+time += 1.25
+heartbeat.fn()
+assert(arc.Enabled)
 destroy.fn()
 assert(not heartbeat.fn and not added.fn and not removed.fn)
 
-local apply = execute(fs.readFile("scripts/StudioEffects.luau") .. "\nreturn applyJoltEffects")
+local apply = execute(command:split("local selected = game:GetService")[1] .. "\nreturn applyJoltEffects")
 local function reject(why, options)
     local ok, err = pcall(apply, scene, data, options)
     assert(not ok and string.find(tostring(err), why, 1, true), tostring(err))

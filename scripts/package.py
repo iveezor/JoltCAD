@@ -108,6 +108,16 @@ def build(source):
     return version, binary
 
 
+def studio_plugin(scripts):
+    # Byte-identical to Rust STUDIO_PLUGIN. Edit and Play share one trusted
+    # motion library. Neither compiles code read from an imported scene.
+    motion = (scripts / "StudioMotion.luau").read_bytes()
+    return b"\n".join([motion, b"local joltMotionSource = [==[", motion, b"]==]",
+                       (scripts / "StudioEffects.luau").read_bytes(),
+                       (scripts / "StudioPreview.luau").read_bytes(),
+                       (scripts / "StudioPlugin.luau").read_bytes()])
+
+
 def archive(source, files, out, binary=None):
     stage = source.parent / out.name
     with stage.open("wb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as compressed, \
@@ -116,8 +126,7 @@ def archive(source, files, out, binary=None):
             bundle.add(source / name, arcname=f"JoltCAD/{name}", filter=package_info)
         if binary:
             plugin = source.parent / "JoltCAD.lua"
-            plugin.write_bytes(b"\n".join((source / "scripts" / name).read_bytes() for name in
-                                          ["StudioEffects.luau", "StudioPreview.luau", "StudioPlugin.luau"]))
+            plugin.write_bytes(studio_plugin(source / "scripts"))
             bundle.add(plugin, arcname="JoltCAD/JoltCAD.lua", filter=package_info)
             bundle.add(binary, arcname="JoltCAD/target/release/joltcad", filter=package_info)
     checksum = stage.with_name(stage.name + ".sha256")

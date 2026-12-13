@@ -9,7 +9,21 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 const M_PER_STUD: f32 = 0.28;
-const APPLY: &str = include_str!("../scripts/StudioEffects.luau");
+// Studio has no runtime Luau compiler. Embed the same trusted motion helpers
+// as Edit functions and as literal source for the generated Play script.
+macro_rules! studio_effects_source {
+    () => {
+        concat!(
+            include_str!("../scripts/StudioMotion.luau"),
+            "\nlocal joltMotionSource = [==[\n",
+            include_str!("../scripts/StudioMotion.luau"),
+            "\n]==]\n",
+            include_str!("../scripts/StudioEffects.luau")
+        )
+    };
+}
+pub(crate) use studio_effects_source;
+const APPLY: &str = studio_effects_source!();
 type Bundle = Vec<(String, Vec<u8>)>;
 
 fn y_up(p: Vec3) -> Vec3 {
@@ -153,6 +167,17 @@ pub fn files(scene: &Scene, plan: &Prepared) -> Result<Bundle, String> {
             }
             Effect::Light{position,color,range,brightness} => {
                 json!({"kind":"light","name":id,"position":studs(*position),"range":range/M_PER_STUD,"brightness":brightness,"color":color})
+            }
+            Effect::Beam{from,to,width,end_width,bend,color,end_color,opacity,speed} => {
+                // Speed is in cycles per second, independent of the stud scale.
+                json!({"kind":"beam","name":id,"from":studs(*from),"to":studs(*to),
+                    "width":width/M_PER_STUD,"end_width":end_width/M_PER_STUD,"bend":bend/M_PER_STUD,
+                    "color":color,"end_color":end_color,"opacity":opacity,"speed":speed})
+            }
+            Effect::Wave{position,radius,width,duration,delay,period,color,opacity} => {
+                json!({"kind":"wave","name":id,"position":studs(*position),"radius":radius/M_PER_STUD,
+                    "width":width/M_PER_STUD,"duration":duration,"delay":delay,"period":period,
+                    "color":color,"opacity":opacity})
             }
             Effect::Particles{position,kind,rate,lifetime,speed,size,color,sprite} => {
                 let preset = match kind {Kind::Fire=>"fire",Kind::Smoke=>"smoke",Kind::Sparks=>"sparks"};

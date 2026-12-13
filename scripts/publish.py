@@ -108,7 +108,7 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-Open a fresh project on each launch. Use **File → Open projects folder** to find your work. Set MCP arguments to `["mcp"]` to follow the active window. Existing files prompt for a choice before edits. This release adds GPU visibility and shadows, reusable linked patterns and portable GLB image panels. Try `help pattern` and `glb_check`.
+Use `start` on a blank project to build, check and preview in one call. Use `kit` for towers, bridges and portals. Design layered gates, fountains, beacons and halos with `fx`, retime them with `fxedit` and review four moments together. Accept a trial by token. Open `examples/starwell.forge` to see it in motion. Use the new `JoltCAD.lua` from a fresh export for Studio playback.
 
 On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to use the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 

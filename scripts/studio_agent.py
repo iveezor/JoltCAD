@@ -16,7 +16,8 @@ import sys
 SCRIPTS = Path(__file__).resolve().parent
 LIMIT = 30 * 1024 * 1024
 TOO_LARGE = "Preview exceeds 30 MiB. Split the scene, use mapped image IDs or use the Studio plugin."
-SOURCES = ("StudioEffects.luau", "StudioPreview.luau", "StudioPacket.luau")
+# Temporary Edit previews never install a Play script.
+SOURCES = ("StudioMotion.luau", "StudioEffects.luau", "StudioPreview.luau", "StudioPacket.luau")
 
 
 def require(condition, reason):
@@ -276,7 +277,7 @@ def arguments(argv=None):
     stage.add_argument("--live", type=int, metavar="SECONDS", help="Orbit a live preview in the dedicated stage for 5 to 600 seconds")
     stage.add_argument("--native", type=Path, help="Capture an actual Studio frame from JoltCADStage.rbxlx into a new PNG")
     parser.add_argument("--view", type=float, nargs=3, metavar=("AZ", "EL", "SECONDS"),
-                        help="Orbit angles and sign/hologram time for --native (default 32 25 0)")
+                        help="Orbit angles and seconds for sheets, holograms, beams and waves in --native (default 32 25 0)")
     parser.add_argument("--insert", action="store_true", help="Explicitly insert one temporary preview")
     args = parser.parse_args(argv)
     if not args.server.is_absolute() or not args.server.is_file():

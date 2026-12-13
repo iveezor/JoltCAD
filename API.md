@@ -1,10 +1,10 @@
-# JoltCAD 0.9.0 · AI modeling API
+# JoltCAD 0.10.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
 ## Start here
 
-JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. Send `workspace` alone first. If its JSON says `"project":"ask"`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
+JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. For a new build, send `start BATCH`. Otherwise send `workspace` alone first. If either reports `project=ask`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
 
 After all edits, previews and final checks for the entire request, call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
 
@@ -21,14 +21,20 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 - Statements run left to right. Separate by semicolon or newline. `//` comments out the rest of a line. Whitespace separates arguments. Omit punctuation around argument lists. Names are case-sensitive.
 - Keep unrelated work separate. For large generated projects use `help workflow` and `build NEW.forge SOURCE.jolt` to validate one local command file. Use `help shots` for a camera sequence with synchronized animation and effects.
 - Create with `shape id dimensions... @x,y,z ^rx,ry,rz :material`. Suffixes are optional. Use XYZ degrees and full lengths, except for radii. `copy src dst` creates an independent snapshot. `link src dst` follows geometry changes. `move` adds world distance. `at`, `rotate` and `scale` set absolute values. `array` and `radial` include the source as instance zero and append `.1`, `.2`, etc.
-- Try a change with `trial` before the batch. Review the draft, then repeat without the prefix using the returned revision. Use `loops` and `region` for local edits, `links` for shared parts and `drift` before accepting a reduced clip.
+- Try a change with `trial` before the batch. Review the draft and send `accept TOKEN` using the returned token. Use `loops` and `region` for local edits, `links` for shared parts and `drift` before accepting a reduced clip.
 - Repeat columns, windows or whole kits with `pattern`. Use `taper` for a rectangular loft. Call `glb_check` before exporting panel artwork.
 - Use `help` for signatures, `help lathe` for one, `list` for names, `bounds` for size, `materials` for the palette. Use `source 0` alone for the first 24 commands. Never send raw vertices through the model when a profile will do.
 - For game assets use `help game`, `help optimize`, `help atlas` or `help motion` to fetch a small workflow. S means an exact object ID, trailing-star prefix or `*`. Finalize geometry before unwrapping and skinning. Keep a high-detail source. The `character` command simplifies explicitly. The `studio` command preserves detail by partitioning meshes over 20,000 triangles.
 - End with `check` to report defects or `require 50000` to reject defects and excess triangles. Review the silhouette with `"preview":[0,0]` and a three-quarter view. Use `export asset.glb` by itself. For Roblox call `studio_check` for the **per-mesh** plan and `studio Delivery` alone to write it. Use a fresh output name.
 - A tool error leaves the document unchanged. Fix the numbered command, then retry the complete failed batch. A stale revision means someone else edited the file. Reinspect before retrying. Never clear a user's scene merely to run an example.
-- For image panels, holograms, emitters, local lights and Studio preview use `help effects`. A timed PNG accepts `"preview":[25,20,0.5]`. For real Studio frames or live review, see **Compare with the Roblox engine**.
+- For beams, waves, image panels, holograms, emitters, local lights and Studio preview use `help effects`. A timed PNG accepts `"preview":[25,20,0.5]`. For real Studio frames or live review, see **Compare with the Roblox engine**.
 - The desktop is a live viewer. `./joltcad run work.forge 'box base 1 1 .1;check'` uses the identical language. `./joltcad view work.forge` shows the result. Headless operation requires no display or running Blender.
+
+### First result in one call
+
+A fresh build can use `{"code":"start kit arch portal palette=dusk;fx glow gate 0 0 0;lighting studio 18","preview":[18,12,0,1.5]}`. The server checks for a blank document under the write lock and appends `require`. This works with any ordinary edit batch. It cannot replace a document or run standalone operations. If the user confirms an existing project, drop `start` and include `require` in your normal revision-checked edit.
+
+Use `kit ID tower|portal|bridge [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB]`. Options use literal `key=value` tokens in any order. Tower takes `tiers=2` (1–4). Its foot has radius 2.5 m with a floor at 0.6 m and tiers 2.4 m tall. Portal takes `radius=1.5` (1–5 m) and faces −Y. Its opening spans twice the radius with an apex 2 m plus radius above the base. Bridge takes `spans=2` (1–6). Its deck runs along X at height zero with length 5 m per span and width 2.6 m. Piers descend 2.4 m. Scale 0.05–100, rotate around Z and translate, in that order. Default origin and yaw are zero. The default palette is dawn. Use a new ID of up to 32 characters. The kit adds named `ID.*` parts, links and five materials. An occupied part or material prefix aborts the batch. Edit generated parts with ordinary commands and inspect actual IDs with `list ID.`.
 
 ### All verbs at a glance
 
@@ -73,8 +79,12 @@ panel id target front|back|left|right|top|bottom file.png [opacity=1 [cols rows 
 hologram id file.png x y z width height [RRGGBB=FFFFFF [cols rows fps]]
 particles id fire|smoke|sparks x y z [rate [life [speed [size [RRGGBB [sprite.png]]]]]]
 light id x y z RRGGBB range [brightness=1]
+beam id x1 y1 z1 x2 y2 z2 width RRGGBB [end_width [end_RRGGBB [bend=0 [speed=0 [opacity=1]]]]]
+wave id x y z radius RRGGBB [width [duration=1 [delay=0 [period=0 [opacity=1]]]]]
+fx id gate|beacon|fountain|halo x y z [scale=1 [RRGGBB]]
+fxedit id|prefix*|* move dx dy dz | speed factor | tint RRGGBB
 asset file.png image_id|-
-unfx id|*
+unfx id|prefix*|*
 effects [id]
 assets [offset]
 append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
@@ -86,6 +96,7 @@ shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
+kit id tower|portal|bridge [key=value ...]
 pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
@@ -125,7 +136,9 @@ workspace
 project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
+start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
+accept token (MCP only, save last draft on its original revision)
 source [offset]
 export name.glb [clip|@pack] [panels=SECONDS|panels=off]
 studio folder [limit=20000 [clip|@pack]]
@@ -165,7 +178,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Defaults to time zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `preview` | Optional [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -195,7 +208,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 
 When local paths are needed, send `{"code":"workspace"}` alone. The session returns `rev=HEX` followed by JSON with `scene` (absolute path), `launcher` (local CLI executable) and `version`. The caller will see local paths, which may include a username. Keep them out of shared logs. Pass paths as separate arguments. Avoid hardcoding a numbered update folder. The top-level CLI `joltcad workspace` prints the last focused viewport’s document. With no viewport, a default headless server uses `~/JoltCAD/Projects/Headless.forge`.
 
-MCP adds `routing` (active or pinned) and `project` (blank, ask or confirmed). A server started with a specific path is pinned. A default server follows the last focused viewport. After switching files, refresh `workspace` before sending edits. A new MCP connection to a nonempty document requires explicit confirmation before modifying it. Queries, trials and separate outputs leave the source intact.
+MCP includes `summary` for existing files with totals and up to six object or effect names. It adds `routing` (active or pinned) and `project` (blank, ask or confirmed). A server started with a specific path is pinned. A default server follows the last focused viewport. After switching files, refresh `workspace` before sending edits. A new MCP connection to a nonempty document requires explicit confirmation before modifying it. Queries, trials and separate outputs leave the source intact.
 
 - When `project` is `ask`, show the user the filename and ask whether to continue it or start a fresh project. Do not select on the user's behalf.
 - To continue after their approval, send `{"code":"project continue","rev":"HEX"}` with the current revision. A stale revision requires a fresh check. Every new connection checks again.
@@ -228,7 +241,7 @@ Prefix any ordinary batch with `trial` to evaluate it against the open document.
 {"code":"trial bounds bay;reshape bay box 2.4 .2 3;bounds bay;links bay;require","preview":[32,25]}
 ```
 
-Send the same batch without `trial` and with the returned `rev` to commit. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
+On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
 
 ## Edits
 
@@ -826,6 +839,43 @@ Open `./joltcad view examples/prism/Station.forge`. The painted cable cars move 
 
 To inspect the same project through MCP, open a copy of `Station.forge` with `Alpenglow.png` and `Crystal.png` beside it. Send `{"code":"effects;assets","preview":[25,20,0.1]}` and then `{"code":"effects departures","preview":[25,20,1.4]}`. The second reply includes the exact command to edit the display.
 
+### Build and retime an effect
+
+Open `examples/starwell.forge`. The two fountains have the same construction. The right one runs at 86% speed. The gate, sparks, ground ripples, orbit and warm rim lights are separate layers. No PNG or asset upload is required for this example.
+
+For a fresh project, send the following once. The result is saved only if the project is blank and geometry checks pass. On `project=ask`, stop and ask whether to continue or start fresh.
+
+```json
+{"code":"start kit arch portal palette=dusk;fx glow gate 0 0 0 1 FF7929;lighting studio 18","preview":[18,12,0,1.5]}
+```
+
+Read the four frames across the top and then the bottom, at 0, 0.5, 1 and 1.5 seconds. Use `trial fxedit glow.* speed .7;fxedit glow.* tint 35AEFF;require` with the same preview. If the timing reads well, send the returned `accept TOKEN` command. To refine just one layer, query `effects glow.ripple`, adjust the returned command and send it back.
+
+#### Layered recipes
+
+`fx ID TYPE x y z [scale [RRGGBB]]` takes a ground center and scale from 0.1 to 4. The default is 1. Pick a new group ID of at most 48 characters. Occupied prefixes fail. It creates native layers under `ID.`. These reuse the normal effect budgets and each can be edited independently. The saved source keeps the compact command and any later edits.
+
+| Type | Design at scale 1 | Default tint | Layers |
+|---|---|---|---|
+| `gate` | Arch facing −Y with two nested filaments, a soft veil and contact sparks. Fits the default portal kit. | `47E7FF` | 8 beams, 2 waves, 3 emitters, 1 light |
+| `fountain` | Two staggered sets of jets. The four outer arcs land 1.55 m from the center. | `57BCFF` | 8 beams, 2 waves, 5 emitters, 1 light |
+| `beacon` | A 6 m vertical column with six smaller rays. | `FF9159` | 8 beams, 2 waves, 1 emitter, 1 light |
+| `halo` | Four broken arcs at 1.65 m with rising tips. | `DC8BFF` | 16 beams, 2 waves, 5 emitters, 1 light |
+
+`fxedit S move dx dy dz` translates world effects, including both ends of a beam. Mounted panels stay with their mesh. `fxedit S tint RRGGBB` recolors lights, holograms, waves, beams and emitters. Beams keep a lighter start. `fxedit S speed factor` multiplies beam pulse speeds and sheet frame rates, divides wave duration, delay and period by the factor, and multiplies emitter rate and speed while dividing lifetime. Particle gravity and built-in hologram bobbing stay fixed. Values from 0.1 to 10 are accepted if every changed layer stays within its own limits. These edits compound. Use an individual ID, `prefix*` or `*`. Inapplicable layers are skipped. No applicable layers or a budget violation fails the batch. `unfx glow.*` removes that entire prefix.
+
+#### Custom beams and waves
+
+`beam ID x1 y1 z1 x2 y2 z2 width RRGGBB [end_width [end_RRGGBB [bend [speed [opacity]]]]]` draws a tapered, camera-facing ribbon between points at least 0.001 m apart. Width is 0.001–28 m and end width may taper to zero. Omitted end width and color match the start. At fraction `t` between endpoints, add `4 × bend × t × (1 − t)` meters in Z. Signed midpoint bend ranges from −280 to 280 m. Pulse speed spans −10 to 10 cycles per second, with negative values reversing direction. Zero speed produces a steady beam. Default bend and speed are zero. Both commands accept opacity 0–1, default 1.
+
+`wave ID x y z radius RRGGBB [width [duration [delay [period [opacity]]]]]` expands a horizontal ring from its center to a centerline radius of 0.01–140 m. Full width is 0.001–28 m up to the radius, default 8% of radius with a 0.001 m floor. Duration is 0.05–60 seconds, default 1. Delay is 0–600 seconds, default 0. Period 0 plays once. For a loop choose a period from duration to 600 seconds, including any pause. At normalized age `u`, the radius fraction is `1 − (1 − u)²`, width fraction `1 − 0.65u` and opacity fraction `min(u / 0.045, 1) × (1 − u)^1.5`. A ring is invisible at its exact start. Sample around a quarter of its duration to inspect it.
+
+```text
+beam current -2 0 .1 2 0 .1 .12 A9FCFF .02 4075FF 1.4 .8 .95
+wave pulse 0 0 .03 2.2 64D8FF .15 1.3 0 2
+wave echo 0 0 .04 2 BCF8FF .045 1.1 .18 2 .7
+```
+
 ### Add an image from an AI tool
 
 1. Ask the image tool for a PNG with the same aspect ratio as the wall face. Use transparency around a cutout. For motion, request a grid of equally sized frames with the same subject, camera and scale. Keep text inside each cell with no outer border or gutters.
@@ -851,7 +901,7 @@ Positions use world meters with Z up. All colors are sRGB `RRGGBB`, optionally p
 | `particles id kind x y z [rate [life [speed [size [color [sprite.png]]]]]]` | Emit upward from one point. Choose `fire`, `smoke` or `sparks`. Override defaults in order. A custom sprite uses the entire PNG. |
 | `light id x y z color range [brightness]` | Add a point light. Range is 0.01–16.8 m. Brightness is 0–10, default 1. A particle emitter alone does not illuminate nearby meshes. |
 | `asset file.png image_id` | Associate the basename with a decimal Roblox image ID from 1 to 9,007,199,254,740,991. This records a mapping locally. Use `asset file.png -` to remove an existing mapping. |
-| `unfx id` or `unfx *` | Remove one named effect or all effects. Retain meshes, image mappings and lighting settings. |
+| `unfx id`, `unfx prefix*` or `unfx *` | Remove one effect, matching layers or all effects. Retain meshes, image mappings and lighting settings. |
 | `effects` | Report saved mode, clock, brightness, ambient color, counts and sorted effect IDs. |
 | `effects id` | Return a replayable command with explicit values for that effect. |
 | `assets [offset]` | List up to 32 effect image filenames and IDs in sorted order, including mappings reserved for future use. A dash means no ID is assigned. If the list ends with `...`, continue with `assets 32`, then `assets 64` and so on. |
@@ -875,7 +925,7 @@ The allowed ranges are 1–400 particles per second, 0.01–20 seconds of life, 
 
 ### Files, budgets and delivery
 
-- Each scene supports 128 named effects, including up to 16 lights. The sum of `ceil(rate × life)` across emitters may not exceed 2,048. Store up to 128 asset mappings independently.
+- Each scene supports 128 named effects, including up to 16 lights, 32 beams and 16 waves. The sum of `ceil(rate × life)` across emitters may not exceed 2,048. Store up to 128 asset mappings independently.
 - Use regular nonsymlink files with lowercase `.png` extensions. Basenames allow letters, digits, dot, underscore and hyphen, up to 128 ASCII bytes, with no leading dot. Use static 8-bit PNGs up to 4,096 × 4,096 pixels and 32 MiB each. RGB, RGBA, grayscale, grayscale with alpha and indexed color are supported. Animated PNGs, GIFs and videos need conversion to a sprite sheet first.
 - The effect image budget is 96 MiB for original PNG bytes plus decoded RGBA, separate from mesh texture storage. Uses of the same basename share one image. The Studio package copies the original PNG bytes, including any embedded metadata. Keep images beside the scene for replay and undo.
 - Geometry queries cover the underlying meshes. Plain `export` includes mesh materials, skeletal animation and static panel snapshots. Use `glb_check` for an effects inventory. Send `studio Delivery` alone to include the effect data and original images. For a persistent Studio import, set image IDs accessible to the destination experience. The local preview can run without them. Check the Studio result before publishing.
@@ -922,6 +972,8 @@ Every Studio bundle carries `JoltCAD.lua`. An effects scene or `lighting studio`
 | `hologram` | A depth-tested [BillboardGui](https://create.roblox.com/docs/reference/engine/classes/BillboardGui) with a tinted image at 70% opacity, a scan line and a vertical float of 5.5% of its height. |
 | Sprite sheet | An [ImageLabel](https://create.roblox.com/docs/reference/engine/classes/ImageLabel) clipped to one grid cell. Playback advances left to right and then down, wrapping at the requested frame rate. Normalized cropping keeps cells aligned even if Roblox resizes an image. Resizing can reduce fine detail. |
 | `particles` | An attachment and [ParticleEmitter](https://create.roblox.com/docs/reference/engine/classes/ParticleEmitter). Fire, smoke and sparks use Studio's built-in textures unless an image is specified. The importer carries rate, lifetime, size, tint and speed with ±20% speed variation. |
+| `beam` | [Roblox Beam](https://create.roblox.com/docs/effects/beams) layers with endpoint attachments, taper, color and glow. The pulse uses 17 transparency keys and 64 cached phases. |
+| `wave` | Four curved Beam segments approximate a ring. No uploaded images are needed for either effect. |
 | `light` | An attachment and [PointLight](https://create.roblox.com/docs/reference/engine/classes/PointLight) with the specified color, brightness and range. |
 | `lighting studio` | With permission to apply lighting, set [Lighting](https://create.roblox.com/docs/reference/engine/classes/Lighting) clock, brightness, global shadows, ambient colors, Realistic style, latitude 41.733333°, environment diffuse and specular scales 1, exposure 0 and shadow softness 0.2. Existing atmosphere, sky and post-processing stay in place. Solid and classic modes leave global settings alone. |
 
@@ -931,7 +983,7 @@ Placement uses `(x, z, -y) / 0.28` in studs. The reference is a named MeshPart's
 
 The importer stages native instances before attaching a `JoltCADEffects` folder to the Model. Reapplying replaces only that generated folder. Move manually added children outside it first. A conflicting folder, missing image mapping or unavailable script-writing permission leaves the previous effects intact. The Command Bar and **Apply FX** paths use a single [undo recording](https://create.roblox.com/docs/reference/engine/classes/ChangeHistoryService) for each application, including any requested lighting changes.
 
-Use a **Play** session to inspect hologram movement, sprite animation, emission and lighting from the player camera. The generated `JoltCADMotion` [client script](https://create.roblox.com/docs/scripting/locations) manages the animated images and tracks streamed descendants. A static panel, light or particle emitter alone needs no motion script. If permitting script writes is unsuitable, set `animate = false` in the Command Bar options for first-frame images and native particle motion only.
+Use a **Play** session to inspect hologram movement, sprite animation, emission and lighting from the player camera. The generated `JoltCADMotion` [client script](https://create.roblox.com/docs/scripting/locations) manages the animated images, beam pulses and wave timing and tracks streamed descendants. A static panel, light or particle emitter alone needs no motion script. If permitting script writes is unsuitable, set `animate = false` in the Command Bar options for first-frame images, static beams and native particle motion. Rings start invisible. In Play the beam and wave clocks run from client startup so new players see single pulses. Edit-mode preview supports timed sampling. Use the new bundled plugin for these layers. Plain GLB omits live beams and rings.
 
 Compare the images, placement, seams and effect scale in the intended place. An ID's presence cannot guarantee asset approval or experience access. Particle simulation, shadows, tone mapping, existing lights and device quality can produce different pixels and timing. Check performance on target devices before shipping.
 
@@ -968,6 +1020,8 @@ An AI working on that scene can instead send the single MCP request `{"code":"st
 | **Preview** | Read the static JoltCAD GLB, build editable meshes in memory, add effects and select one temporary model at the authored coordinates. No upload, automatic placement offset or global lighting change. Omit the JSON to see geometry alone. |
 | **Apply FX** | Choose one permanent Model already imported with Studio, then pick its `Effects.json`. Resolves permanent image IDs and replaces the generated effects folder. The mesh geometry stays in place. |
 | **Include lighting** | Opt in to applying the saved Studio lighting settings to the whole place with the next **Apply FX**. The toggle resets after the request. |
+
+Use the plugin included with 0.10.0 or newer for beam and wave effects. Preview plays them in Edit mode. After **Apply FX**, use Play to see timed layers.
 
 ### Preview versus saved game assets
 
@@ -1029,7 +1083,7 @@ stage_id='REPLACE_WITH_STAGE_SESSION_ID'
 .venv/bin/python scripts/studio_agent.py --server "$server" --studio-id "$stage_id" --bundle Prism --live 60
 ```
 
-**Live** runs the actual engine in the Studio window for 5–600 seconds. Orbit there with Studio controls. Signs, holograms and particles advance in Edit mode. Press Ctrl+C in the terminal to end early. The initial orbit is 32° by 25°. The bundle stays fixed until the next preview.
+**Live** runs the actual engine in the Studio window for 5–600 seconds. Orbit there with Studio controls. Beams, waves, signs, holograms and particles advance in Edit mode. Press Ctrl+C in the terminal to end early. The initial orbit is 32° by 25°. The bundle stays fixed until the next preview.
 
 ```sh
 .venv/bin/python scripts/studio_agent.py --server "$server" --studio-id "$stage_id" --bundle Prism --native Prism.png --view 20 16 0.5

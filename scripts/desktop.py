@@ -10,7 +10,7 @@ import sys
 import tempfile
 import zipfile
 
-from package import ROOT, command, snapshot
+from package import ROOT, command, snapshot, studio_plugin
 
 HOSTS = {
     "x86_64-pc-windows-msvc": "windows-x86_64",
@@ -108,9 +108,7 @@ def package(tmp, host):
         dst = folder / name
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / name, dst)
-    plugin = b"\n".join((source / "scripts" / name).read_bytes() for name in
-                         ("StudioEffects.luau", "StudioPreview.luau", "StudioPlugin.luau"))
-    (folder / "JoltCAD.lua").write_bytes(plugin)
+    (folder / "JoltCAD.lua").write_bytes(studio_plugin(source / "scripts"))
     build = target / host / "release"
     if os.name == "nt":
         app, cli = windows(folder, build, cargo, source, version)

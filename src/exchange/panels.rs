@@ -42,6 +42,8 @@ impl Scene {
                 Effect::Panel { .. } => "embedded.panels",
                 Effect::Hologram { .. } => "omitted.holograms",
                 Effect::Light { .. } => "omitted.lights",
+                Effect::Beam { .. } => "omitted.beams",
+                Effect::Wave { .. } => "omitted.waves",
                 Effect::Particles { .. } => "omitted.particles",
             };
             groups.entry(group).or_default().push(id);

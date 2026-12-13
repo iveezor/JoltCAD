@@ -25,6 +25,7 @@ shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
+kit id tower|portal|bridge [key=value ...]
 pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
@@ -64,7 +65,9 @@ workspace
 project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
+start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
+accept token (MCP only, save last draft on its original revision)
 source [offset]
 export name.glb [clip|@pack] [panels=SECONDS|panels=off]
 studio folder [limit=20000 [clip|@pack]]
@@ -76,6 +79,9 @@ Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. //
 pub fn help(op: Option<&str>) -> Res<String> {
     match op {
         Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB includes panels as stills. Use studio for live effects.".into()),
+        Some("kit")=>return Ok(crate::kits::HELP.into()),
+        Some("fx")=>return Ok(effects::DESIGN.into()),
+        Some("start"|"fast"|"accept"|"trial")=>return Ok("MCP: start BATCH checks for a blank file and appends require. On project=ask, ask the user to continue or start fresh and wait. Example: start kit arch portal;fx aura gate 0 0 0;lighting studio 18. For a draft use trial BATCH and send accept TOKEN once satisfied. Keep the same project and revision. New trial, saved edit, done or cancel discards the token. For options use help kit or help fx.".into()),
         Some("pattern")=>return Ok("pattern src|prefix* dest LAYOUT. Layouts: line total dx dy dz | grid nx ny dx dy | ring total [arc=360 [cx,cy,cz]] | path total x,y,z ... . Original kit is placement 0. Path offsets from 0,0,0, equally spaced through final point, no rotation. Ring rotates around Z, end excluded. pattern kit.* row grid 4 2 3 5 creates row.1.part through row.7.part. Edit kit.part to update linked meshes. No copied rig, effects or snaps.".into()),
         Some("export"|"glb_check")=>return Ok("export NEW.glb [clip|@pack] [panels=SECONDS|panels=off]. Embeds PBR maps and static RGBA panels. Default panels=0, use panels=off to omit panels. Use studio for live flipbooks, holograms, lighting and particles.".into()),
         Some("shots")=>return Ok("shots NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ... . Example: shots Film 24 960 720 0,35,16,1 3,65,12,1.4. Stable perspective, plays the document with effects. Pan by fractions of the frame (+right,+down). Start at 0s, linear keys, repeat a time for a cut. End time exclusive, 1..600 PNGs. CLI: joltcad shots IN.forge NEW_FOLDER ...".into()),
@@ -85,7 +91,7 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip|fx:SECONDS folder [fps [width height [az el]]]",rig::HELP)),
         Some("optimize")=>return Ok(format!("{}\nSmooth first, then reduce. character defaults to 20000 per object. For an unchanged master, use studio instead.",optimize::HELP)),
         Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png [padding=4]. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
-        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]] defaults 1280 960 32 25. MCP preview:[az,el] or [az,el,seconds] is 640x512. 0,0 from -Y, 90,0 from +X, 0,90 top. Studio perspective 50 degrees vertical. Solid and Classic orthographic.".into()),
+        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]] defaults 1280 960 32 25. MCP preview:[az,el] or [az,el,seconds] is 640x512. [az,el,start,end] samples four frames in a 2x2 sheet. 0,0 from -Y, 90,0 from +X, 0,90 top. Studio perspective 50 degrees vertical. Solid and Classic orthographic.".into()),
         Some("proof")=>return Ok("joltcad proof IN.forge NATIVE.png [--check]. Use studio_agent.py --native in JoltCADStage.rbxlx. 1 Studio capture, 2 local, 3 mouse wipe. --check prints meanAbsoluteRgbError without a window.".into()),
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
         Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
@@ -275,6 +281,28 @@ impl Scene {
             .map(|id| Ok((id.clone(), self.get(&id)?.draw(self))))
             .collect()
     }
+    // The source revision only covers command text. Accept must also compare
+    // decoded textures and original effect PNGs with those used in the draft.
+    pub(crate) fn artwork_digest(&self) -> ring::digest::Digest {
+        use ring::digest::{Context, SHA256};
+        let mut hash = Context::new(&SHA256);
+        let mut seen = std::collections::HashSet::new();
+        for (name, mat) in &self.materials {
+            if let Some(tex) = &mat.texture
+                && seen.insert(Arc::as_ptr(tex))
+            {
+                hash.update(name.as_bytes());
+                hash.update(&tex.width.to_le_bytes());
+                hash.update(&tex.height.to_le_bytes());
+                hash.update(&tex.rgb);
+            }
+        }
+        for (file, image) in self.effects.images() {
+            hash.update(file.as_bytes());
+            hash.update(&image.png);
+        }
+        hash.finish()
+    }
     fn texture_budget(&self) -> Res<()> {
         let mut seen = std::collections::HashSet::new();
         let total: usize = self
@@ -340,6 +368,26 @@ impl Scene {
     }
     pub fn items(&self) -> Vec<Draw> {
         self.objects.values().map(|o| o.draw(self)).collect()
+    }
+    pub fn brief(&self) -> String {
+        let mut names = self
+            .objects
+            .keys()
+            .chain(self.effects.items.keys())
+            .take(6)
+            .cloned()
+            .collect::<Vec<_>>();
+        if self.objects.len() + self.effects.items.len() > names.len() {
+            names.push("...".into())
+        }
+        format!(
+            "{} {} fx {}",
+            self.stats(),
+            self.effects.items.len(),
+            names.join(" ")
+        )
+        .trim_end()
+        .into()
     }
     pub fn stats(&self) -> String {
         format!(
@@ -663,6 +711,29 @@ impl Scene {
     fn edit(&mut self, fields: &[&str], dir: &Path) -> Res<()> {
         if fields == ["rest"] {
             self.playback = None;
+            return Ok(());
+        }
+        if let ["kit", args @ ..] = fields {
+            let commands = crate::kits::expand(args)?;
+            let prefix = format!("{}.", args[0]);
+            if self
+                .materials
+                .keys()
+                .chain(self.objects.keys())
+                .any(|k| k.starts_with(&prefix))
+            {
+                return Err(format!("kit prefix {prefix} already in use"));
+            }
+            for part in commands.split([';', '\n']) {
+                let tokens: Vec<_> = part.split_whitespace().collect();
+                if tokens.is_empty() {
+                    continue;
+                }
+                if tokens[0] == "kit" {
+                    return Err("recursive kit".into());
+                }
+                self.edit(&tokens, dir)?;
+            }
             return Ok(());
         }
         if effects::is_edit(fields[0]) {

@@ -1057,6 +1057,57 @@ pub fn render_scene(
     render_pose(scene, &items, time, (width, height), (az, el), &[])
 }
 
+/// Four evenly spaced samples, left-to-right then top-to-bottom. Cache the opaque
+/// pass while only effects move. Bound rigged motion once for a stable camera.
+pub(crate) fn timing_sheet(
+    scene: &Scene,
+    start: f32,
+    end: f32,
+    azimuth: f32,
+    elevation: f32,
+) -> Result<Vec<u8>, String> {
+    if !start.is_finite() || start < 0. || !end.is_finite() || end <= start {
+        return Err("timing sheet needs 0 <= start < end in seconds".into());
+    }
+    if !azimuth.is_finite() || !(-90.0..=90.0).contains(&elevation) {
+        return Err("finite azimuth and elevation -90..90 required".into());
+    }
+    let (w, h) = (320, 256);
+    let mut sheet = vec![0; 4 * w * h];
+    let mut pixels = Vec::new();
+    let step = (end - start) / 3.;
+    let times = [start, start + step, end - step, end];
+    let bounds = scene
+        .playing_clip()
+        .map(|id| sampled_bounds(scene, id, times))
+        .transpose()?
+        .unwrap_or_default();
+    let mut cached = None;
+    for (i, t) in times.into_iter().enumerate() {
+        if cached.is_none() || scene.playing_clip().is_some() {
+            cached = Some(frame(
+                &scene.display(t)?,
+                (w, h),
+                Camera {
+                    azimuth,
+                    elevation,
+                    ..Camera::default()
+                },
+                None,
+                &bounds,
+                Some(scene),
+                scene.effects.mode,
+            ));
+        }
+        cached.as_ref().unwrap().compose(t, &mut pixels);
+        for (y, row) in pixels.chunks_exact(w).enumerate() {
+            let offset = (i / 2 * h + y) * 2 * w + i % 2 * w;
+            sheet[offset..offset + w].copy_from_slice(row);
+        }
+    }
+    encode_png(sheet, (w * 2) as u32, (h * 2) as u32)
+}
+
 pub(crate) fn render_pose(
     scene: &Scene,
     items: &[Draw],
@@ -1081,6 +1132,13 @@ pub fn render(
 // Sample the animation extent once so the camera stays still during movement.
 pub(crate) fn motion_bounds(scene: &crate::Scene, clip: &str) -> Result<Vec<Draw>, String> {
     let duration = scene.rig().duration(clip)?;
+    sampled_bounds(scene, clip, (0..=16).map(|i| duration * (i as f32 / 16.)))
+}
+fn sampled_bounds(
+    scene: &Scene,
+    clip: &str,
+    times: impl IntoIterator<Item = f32>,
+) -> Result<Vec<Draw>, String> {
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;
     let mut reference = scene.items();
@@ -1088,8 +1146,8 @@ pub(crate) fn motion_bounds(scene: &crate::Scene, clip: &str) -> Result<Vec<Draw
     if reference.is_empty() {
         return Ok(reference);
     }
-    for i in 0..=16 {
-        for item in scene.pose(clip, duration * (i as f32 / 16.))? {
+    for time in times {
+        for item in scene.pose(clip, time)? {
             for &p in &item.mesh.positions {
                 let q = item.matrix.transform_point3(p.into());
                 lo = lo.min(q);

@@ -1,0 +1,34 @@
+// Sunward Crossing. A lantern bridge leads east from the sundial to the observatory.
+kit east tower at=7.05,0,-.615 palette=jade accent=FFD074
+kit way bridge palette=jade accent=FFD074
+kit gate portal radius=1.65 at=-7,0,-.015 yaw=55 palette=jade accent=FFD074
+
+// Twin island foundations and a brass-bound reflecting pool.
+lathe island 32 2.48,-2.4 2.48,-2.16 2.12,-1.8 2.12,-.84 2.57,-.68 2.57,-.615 @7.05,0,0 :east.shadow
+link island islandWest @-7,0,0
+cylinder terrace 2.53 .45 40 @-7,0,-.39 :gate.stone
+cylinder dial 2.6 .15 48 @-7,0,-.09 :gate.roof
+torus circle 2.04 .04 48 6 @-7,0,0 :gate.metal
+mat lagoon 316481 .4 .23
+box pool 20 6.8 .24 .1 3 @0,0,-2.52 :lagoon
+box rim 20.1 6.9 .12 .05 2 @0,0,-2.7 :east.metal
+box base 20.3 7.1 .35 .15 3 @0,0,-2.935 :east.shadow
+
+torus band 2.16 .056 48 6 @7.05,0,-1.12 :east.metal
+link band bandWest @-7,0,-1.12
+torus tide 2.68 .026 48 6 @7.05,0,-2.4 :east.accent
+link tide tideWest @-7,0,-2.4
+
+// An armillary dial suspended in the gateway.
+torus limb 1.26 .048 48 6 @-7,0,1.87 ^90,0,55 :gate.metal
+torus orbit .93 .033 48 6 @-7,0,1.87 ^50,0,93 :gate.accent
+torus ecliptic .93 .033 48 6 @-7,0,1.87 ^127,0,12 :gate.accent
+sphere sun .51 24 12 @-7,0,1.87 :gate.accent
+lighting studio 18.22 2.2 B9A8CB
+light stars 7.05 -.4 1.18 FF9E40 4 2
+light transit -6.4 -.6 2.8 FFC351 4 2
+particles motes sparks -7 0 .25 34 3.2 1.9 .072 FFD074
+light rise 7.05 -.6 3.7 FFBC62 3 2
+light lamps 0 -.6 1.48 FFC157 4 2
+light rimlight 2.8 -.7 -1.5 3DCDFF 4 2
+light dusk -2.8 -.7 -1.5 3DCDFF 4 2

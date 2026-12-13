@@ -32,6 +32,7 @@ pub struct Draw {
 
 pub mod exchange;
 pub mod geometry;
+pub mod kits;
 #[doc(hidden)]
 pub mod presence;
 pub mod projects;

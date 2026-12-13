@@ -8,6 +8,9 @@ use std::{
     sync::Arc,
 };
 
+mod design;
+pub use design::DESIGN;
+
 type Res<T> = Result<T, String>;
 const MAX_EFFECTS: usize = 128;
 const IMAGE_BUDGET: usize = 96 << 20;
@@ -19,15 +22,29 @@ panel id target front|back|left|right|top|bottom file.png [opacity=1 [cols rows 
 hologram id file.png x y z width height [RRGGBB=FFFFFF [cols rows fps]]
 particles id fire|smoke|sparks x y z [rate [life [speed [size [RRGGBB [sprite.png]]]]]]
 light id x y z RRGGBB range [brightness=1]
+beam id x1 y1 z1 x2 y2 z2 width RRGGBB [end_width [end_RRGGBB [bend=0 [speed=0 [opacity=1]]]]]
+wave id x y z radius RRGGBB [width [duration=1 [delay=0 [period=0 [opacity=1]]]]]
+fx id gate|beacon|fountain|halo x y z [scale=1 [RRGGBB]]
+fxedit id|prefix*|* move dx dy dz | speed factor | tint RRGGBB
 asset file.png image_id|-
-unfx id|*
+unfx id|prefix*|*
 effects [id]
 assets [offset]";
 
 pub(crate) fn is_edit(op: &str) -> bool {
     matches!(
         op,
-        "lighting" | "panel" | "hologram" | "particles" | "light" | "asset" | "unfx"
+        "lighting"
+            | "panel"
+            | "hologram"
+            | "particles"
+            | "light"
+            | "beam"
+            | "wave"
+            | "fx"
+            | "fxedit"
+            | "asset"
+            | "unfx"
     )
 }
 
@@ -95,6 +112,27 @@ pub enum Effect {
         color: [u8; 3],
         sprite: Option<Arc<Image>>,
     },
+    Beam {
+        from: Vec3,
+        to: Vec3,
+        width: f32,
+        end_width: f32,
+        bend: f32,
+        color: [u8; 3],
+        end_color: [u8; 3],
+        opacity: f32,
+        speed: f32,
+    },
+    Wave {
+        position: Vec3,
+        radius: f32,
+        width: f32,
+        duration: f32,
+        delay: f32,
+        period: f32,
+        color: [u8; 3],
+        opacity: f32,
+    },
     Light {
         position: Vec3,
         color: [u8; 3],
@@ -131,6 +169,8 @@ impl Effects {
         self.items.values().any(|fx| match fx {
             Effect::Panel { sheet, .. } => sheet.fps > 0.,
             Effect::Hologram { .. } | Effect::Particles { .. } => true,
+            Effect::Beam { speed, .. } => *speed != 0.,
+            Effect::Wave { .. } => true,
             Effect::Light { .. } => false,
         })
     }
@@ -305,7 +345,7 @@ impl Effect {
         match self {
             Self::Panel { sheet, .. } | Self::Hologram { sheet, .. } => Some(&sheet.image),
             Self::Particles { sprite, .. } => sprite.as_ref(),
-            Self::Light { .. } => None,
+            Self::Light { .. } | Self::Beam { .. } | Self::Wave { .. } => None,
         }
     }
     /// Return a normalized, replayable command suitable for editing in one call.
@@ -354,6 +394,37 @@ impl Effect {
                     .as_ref()
                     .map(|img| format!(" {}", img.file))
                     .unwrap_or_default()
+            ),
+            Self::Beam {
+                from,
+                to,
+                width,
+                end_width,
+                bend,
+                color,
+                end_color,
+                opacity,
+                speed,
+            } => format!(
+                "beam {name} {} {} {width} {} {end_width} {} {bend} {speed} {opacity}",
+                xyz(from),
+                xyz(to),
+                hex(*color),
+                hex(*end_color)
+            ),
+            Self::Wave {
+                position,
+                radius,
+                width,
+                duration,
+                delay,
+                period,
+                color,
+                opacity,
+            } => format!(
+                "wave {name} {} {radius} {} {width} {duration} {delay} {period} {opacity}",
+                xyz(position),
+                hex(*color)
             ),
             Self::Light {
                 position,
@@ -501,10 +572,33 @@ impl Effects {
     ) -> Res<()> {
         match fields {
             ["lighting", args @ ..] => return self.lighting(args),
+            ["fxedit", selector, args @ ..] => return self.adjust(selector, args, dir),
+            ["fx", args @ ..] => {
+                let layers = design::layers(args)?;
+                let prefix = format!("{}.", args[0]);
+                if self.items.keys().any(|k| k.starts_with(&prefix)) {
+                    return Err(format!(
+                        "effect prefix {prefix} already exists. Use a fresh ID or unfx {prefix}*"
+                    ));
+                }
+                for (name, effect) in layers {
+                    self.insert(&name, effect)?;
+                }
+                return Ok(());
+            }
             ["asset", file, value] => return self.asset(file, value),
             ["unfx", "*"] => {
                 self.items.clear();
                 return Ok(());
+            }
+            ["unfx", selector] if selector.ends_with('*') => {
+                let prefix = selector.strip_suffix('*').unwrap();
+                id(prefix)?;
+                let before = self.items.len();
+                self.items.retain(|key, _| !key.starts_with(prefix));
+                return (before != self.items.len())
+                    .then_some(())
+                    .ok_or_else(|| "unknown effect prefix".into());
             }
             ["unfx", name] => {
                 self.items.remove(*name).ok_or("unknown effect")?;
@@ -583,6 +677,44 @@ impl Effects {
                     sprite,
                 }
             }
+            ("beam", [x, y, z, a, b, c, w, start, opts @ ..]) if opts.len() <= 5 => {
+                let from = vec3(&[x, y, z])?;
+                let to = vec3(&[a, b, c])?;
+                if from.distance(to) < 0.001 {
+                    return Err("beam endpoints must be at least 0.001 m apart".into());
+                }
+                Effect::Beam {
+                    from,
+                    to,
+                    width: number(w, "width", 0.001, 28.)?,
+                    color: color(start)?,
+                    end_width: number(opts.first().unwrap_or(w), "end_width", 0., 28.)?,
+                    end_color: color(opts.get(1).unwrap_or(start))?,
+                    bend: number(opts.get(2).unwrap_or(&"0"), "bend", -280., 280.)?,
+                    speed: number(opts.get(3).unwrap_or(&"0"), "speed", -10., 10.)?,
+                    opacity: number(opts.get(4).unwrap_or(&"1"), "opacity", 0., 1.)?,
+                }
+            }
+            ("wave", [x, y, z, r, c, opts @ ..]) if opts.len() <= 5 => {
+                let radius = number(r, "radius", 0.01, 140.)?;
+                let duration = number(opts.get(1).unwrap_or(&"1"), "duration", 0.05, 60.)?;
+                let period = number(opts.get(3).unwrap_or(&"0"), "period", 0., 600.)?;
+                if period > 0. && period < duration {
+                    return Err("wave period must be 0 or at least duration".into());
+                }
+                Effect::Wave {
+                    position: vec3(&[x, y, z])?,
+                    radius,
+                    color: color(c)?,
+                    width: opts.first().map_or(Ok((radius * 0.08).max(0.001)), |w| {
+                        number(w, "width", 0.001, radius.min(28.))
+                    })?,
+                    duration,
+                    delay: number(opts.get(2).unwrap_or(&"0"), "delay", 0., 600.)?,
+                    period,
+                    opacity: number(opts.get(4).unwrap_or(&"1"), "opacity", 0., 1.)?,
+                }
+            }
             ("light", [x, y, z, c, r, opts @ ..]) if opts.len() <= 1 => {
                 let position = vec3(&[x, y, z])?;
                 let color = color(c)?;
@@ -598,12 +730,19 @@ impl Effects {
             }
             _ => return Err("expected effect arguments, use help effects".into()),
         };
+        self.insert(name, fx)
+    }
+    fn insert(&mut self, name: &str, fx: Effect) -> Res<()> {
+        if self.items.len() >= MAX_EFFECTS && !self.items.contains_key(name) {
+            return Err("128 effects per scene".into());
+        }
         let mut particles = 0;
         let mut lights = 0;
+        let (mut beams, mut waves) = (0, 0);
         for effect in self
             .items
             .iter()
-            .filter(|(id, _)| id.as_str() != *name)
+            .filter(|(id, _)| id.as_str() != name)
             .map(|(_, fx)| fx)
             .chain([&fx])
         {
@@ -611,14 +750,19 @@ impl Effects {
                 Effect::Particles { rate, lifetime, .. } => {
                     particles += (rate * lifetime).ceil() as usize
                 }
+                Effect::Beam { .. } => beams += 1,
+                Effect::Wave { .. } => waves += 1,
                 Effect::Light { .. } => lights += 1,
                 _ => (),
             }
         }
+        if beams > 32 || waves > 16 {
+            return Err("scene limit is 32 beams and 16 waves".into());
+        }
         if lights > 16 || particles > 2048 {
             return Err("scene limit is 16 lights and 2048 simultaneous particles".into());
         }
-        self.items.insert((*name).into(), fx);
+        self.items.insert(name.into(), fx);
         Ok(())
     }
 }

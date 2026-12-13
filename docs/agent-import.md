@@ -50,7 +50,7 @@ stage_id='REPLACE_WITH_STAGE_SESSION_ID'
 .venv/bin/python scripts/studio_agent.py --server "$server" --studio-id "$stage_id" --bundle Prism --live 60
 ```
 
-**Live** runs the actual engine in the Studio window for 5–600 seconds. Orbit there with Studio controls. Signs, holograms and particles advance in Edit mode. Press Ctrl+C in the terminal to end early. The initial orbit is 32° by 25°. The bundle stays fixed until the next preview.
+**Live** runs the actual engine in the Studio window for 5–600 seconds. Orbit there with Studio controls. Beams, waves, signs, holograms and particles advance in Edit mode. Press Ctrl+C in the terminal to end early. The initial orbit is 32° by 25°. The bundle stays fixed until the next preview.
 
 ```sh
 .venv/bin/python scripts/studio_agent.py --server "$server" --studio-id "$stage_id" --bundle Prism --native Prism.png --view 20 16 0.5

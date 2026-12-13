@@ -80,6 +80,23 @@ class StudioAgent(unittest.TestCase):
         self.assertFalse(asyncio.run(agent.main(agent.arguments(options)))["inserted"])
         self.assertTrue(asyncio.run(agent.main(agent.arguments(options + ["--insert"])))["inserted"])
 
+    def test_native_ribbons_need_no_uploaded_assets(self):
+        self.fx.update(unit="stud", lighting={"enabled": True}, camera={"fit": 0.81}, assets=[], items=[
+            {"kind": "beam", "name": "spark", "from": [0, 1, 0], "to": [4, 1, 0], "width": .15,
+             "end_width": 0, "bend": -2, "speed": -1, "color": [0, 200, 255], "end_color": [255, 30, 0], "opacity": 1},
+            {"kind": "wave", "name": "echo", "position": [0, 1, 0], "radius": 3, "width": .25,
+             "duration": 1, "period": 2, "delay": .1, "color": [255, 80, 36], "opacity": .7},
+        ])
+        self.save()
+        view = {"token": "fixture", "az": 0, "el": 0, "time": .25}
+        code = agent.source(self.bundle, False, view)
+        data = unpack(code)
+        self.assertEqual(data["images"], {})
+        self.assertEqual(data["effects"]["items"], self.fx["items"])
+        self.assertEqual(data["view"], view)
+        self.assertIn((ROOT / "scripts/StudioMotion.luau").read_text(), code)
+        self.assertNotIn("untrusted-code-marker", code)
+
     def test_explicit_target_and_server(self):
         with redirect_stderr(io.StringIO()):
             for options in (self.server + ["--insert"], self.server + ["--studio-id", "fixture"],

@@ -6,6 +6,8 @@ local function joltNumber(v, minimum, maximum)
     return v
 end
 local function joltRGB(c)
+    assert(type(c) == "table" and #c == 3, "Invalid effects color")
+    for i = 1, 3 do assert(type(c[i]) == "number" and c[i] % 1 == 0, "Invalid color channel") end
     return Color3.fromRGB(joltNumber(c[1], 0, 255), joltNumber(c[2], 0, 255), joltNumber(c[3], 0, 255))
 end
 -- The native reference view and opt-in Apply FX use exactly the same solar
@@ -23,46 +25,26 @@ local function joltLightingProfile(env)
     }
 end
 
--- Edit mode has no running client scripts. Cache the small set of animated
--- labels once per preview. A seek uses the same f32 seconds as the Rust viewer.
-local function joltLabels(group)
+-- A seek uses the same f32 seconds as the Rust viewer.
+local function joltAnimated(group)
     local active = {}
-    for _, label in group:GetDescendants() do
-        if not label:IsA("ImageLabel") then continue end
-        local fps, float = label:GetAttribute("FPS"), label:GetAttribute("Float")
-        if not (fps or float) then continue end
-        local columns = label:GetAttribute("Columns") or 1
-        active[label] = {
-            fps = fps, float = float, columns = columns,
-            count = columns * (label:GetAttribute("Rows") or 1), last = -1,
-        }
-    end
+    for _, item in group:GetDescendants() do active[item] = joltMotion(item) end
     return active
 end
 
 local function poseJoltEffects(group, seconds, active)
     local t = Vector3.new(joltNumber(seconds, 0, 3.4028234663852886e38), 0, 0).X
-    for label, v in active or joltLabels(group) do
-        if not label:IsDescendantOf(group) then continue end
-        if v.fps then
-            local index = math.floor(t * v.fps) % v.count
-            if v.last ~= index then
-                label.Position = UDim2.fromScale(-(index % v.columns), -math.floor(index / v.columns))
-                v.last = index
-            end
+    for item, v in active or joltAnimated(group) do
+        if not item:IsDescendantOf(group) then
+            if active then active[item] = nil end
+            continue
         end
-        local gui = label.Parent.Parent
-        if v.float and gui and gui:IsA("BillboardGui") then
-            gui.StudsOffsetWorldSpace = Vector3.new(0, v.float * math.sin(((t * 0.55) % 1) * math.pi * 2), 0)
-            local scan = label.Parent:FindFirstChild("Scan")
-            if scan then scan.Position = UDim2.fromScale(0, 0.982 * ((t * 0.6) % 1)) end
-        end
+        if joltPoseItem(item, v, t, t) and active then active[item] = nil end
     end
 end
 
 local function playJoltPreview(group)
     local run = game:GetService("RunService")
-    local active = joltLabels(group)
     local tickConnection
     local function stop()
         if tickConnection then
@@ -76,6 +58,7 @@ local function playJoltPreview(group)
         if not group:IsDescendantOf(workspace) or run:IsRunning() then
             stop()
         elseif not tickConnection then
+            local active = joltAnimated(group)
             local start = os.clock()
             tickConnection = run.Heartbeat:Connect(function()
                 -- A deferred Destroying signal might be discarded on teardown.
@@ -84,6 +67,7 @@ local function playJoltPreview(group)
                     return
                 end
                 poseJoltEffects(group, os.clock() - start, active)
+                if not next(active) then stop() end
             end)
         end
     end
@@ -200,13 +184,16 @@ local function applyJoltEffects(model, data, options)
         return carrier
     end
     local origin
-    local function attachment(item)
+    local function pointAt(name, cf)
         if not origin then
             origin = proxy("Origin", root, root.CFrame, Vector3.new(0.05, 0.05, 0.05))
         end
-        local point = create("Attachment", item.name, origin)
-        point.CFrame = origin.CFrame:ToObjectSpace(placement * CFrame.new(vec(item.position)))
+        local point = create("Attachment", name, origin)
+        point.CFrame = origin.CFrame:ToObjectSpace(placement * cf)
         return point
+    end
+    local function attachment(item)
+        return pointAt(item.name, CFrame.new(vec(item.position)))
     end
     local animate = false
     local function image(gui, sheet)
@@ -346,8 +333,106 @@ local function applyJoltEffects(model, data, options)
         end
     end
 
+    local beamCount, waveCount = 0, 0
+    local function ribbon(parent, name, a, b, color, segments, faceCamera)
+        local strip = create("Beam", name, parent)
+        strip.Attachment0, strip.Attachment1 = a, b
+        strip.FaceCamera = faceCamera
+        strip.Segments = segments
+        strip.Color = color
+        strip.LightInfluence = 0
+        strip.LightEmission = 0.55
+        strip.Texture = ""
+        return strip
+    end
+    -- One millimeter and 1,000,000 meters, allowing f32 rounding in studs.
+    local minWidth = 0.0035714
+    local function fxPoint(p)
+        local v = vec(p)
+        assert(math.max(math.abs(v.X), math.abs(v.Y), math.abs(v.Z)) <= 3571429, "Effect position out of range")
+        return v
+    end
+    local function endpoint(name, position, tangent)
+        -- A vertical arc can have an exactly zero derivative at one end.
+        local x = if tangent.Magnitude > 0 then tangent.Unit else Vector3.xAxis
+        local z = x:Cross(if math.abs(x.Y) > 0.99 then Vector3.zAxis else Vector3.yAxis).Unit
+        return pointAt(name, CFrame.fromMatrix(position, x, z:Cross(x), z))
+    end
+    local function beam(fx)
+        beamCount += 1
+        assert(beamCount <= 32, "Too many JoltCAD beams")
+        local start, finish = fxPoint(fx.from), fxPoint(fx.to)
+        local span = finish - start
+        -- Converting each endpoint from meters to f32 studs can round a
+        -- valid one-millimeter span down by one unit of precision.
+        local tolerance = math.max(start.Magnitude, finish.Magnitude) * 2^-23
+        assert(span.Magnitude > 0 and span.Magnitude + tolerance >= minWidth, "Beam endpoints too close")
+        local w0, w1 = number(fx.width, minWidth, 100), number(fx.end_width, 0, 100)
+        local c0, c1 = rgb(fx.color), rgb(fx.end_color)
+        local lift = Vector3.yAxis * (4 * number(fx.bend, -1000, 1000))
+        local speed, alpha = number(fx.speed, -10, 10), number(fx.opacity, 0, 1)
+        -- Elevate the quadratic 4*t*(1-t)*bend to Roblox's cubic. The handles
+        -- are one third of the two signed endpoint derivatives.
+        local a = endpoint(fx.name .. ".A", start, span + lift)
+        local b = endpoint(fx.name .. ".B", finish, span - lift)
+        local group = create("Folder", fx.name, origin)
+        local function band(name, scale, tint, opacity)
+            local colors = ColorSequence.new(c0:Lerp(Color3.new(1,1,1), tint), c1:Lerp(Color3.new(1,1,1), tint))
+            local strip = ribbon(group, name, a, b, colors, 32, true)
+            strip.Width0, strip.Width1 = w0 * scale, w1 * scale
+            strip.CurveSize0, strip.CurveSize1 = (span + lift).Magnitude / 3, (span - lift).Magnitude / 3
+            if speed ~= 0 then
+                strip:SetAttribute("Speed", speed)
+                strip:SetAttribute("Opacity", opacity)
+                strip.Transparency = joltPulse(opacity, 0)
+                animate = true
+            else
+                strip.Transparency = NumberSequence.new(1 - opacity)
+            end
+            return strip
+        end
+        band("Halo", 2.5, 0, alpha * 0.13).LightEmission = 1
+        band("Beam", 1, 0, alpha)
+        band("Core", 0.23, 0.45, alpha)
+    end
+    local function wave(fx)
+        waveCount += 1
+        assert(waveCount <= 16, "Too many JoltCAD waves")
+        local center = fxPoint(fx.position)
+        local radius = number(fx.radius, 0.035714, 500)
+        local width = number(fx.width, minWidth, math.min(radius, 100))
+        local color = ColorSequence.new(rgb(fx.color))
+        local alpha = number(fx.opacity, 0, 1)
+        local duration = number(fx.duration, 0.05, 60)
+        local delay = number(fx.delay, 0, 600)
+        local period = number(fx.period, 0, 600)
+        assert(period == 0 or period >= duration, "Wave period is shorter than duration")
+        -- Four shared tangents avoid cracks. X is tangent and Y radial, so
+        -- the ring stays on the model's ground plane even after rotation.
+        local axes = {Vector3.xAxis, Vector3.zAxis, -Vector3.xAxis, -Vector3.zAxis}
+        local points = {}
+        for i, radial in axes do
+            local cf = CFrame.fromMatrix(center, axes[i % 4 + 1], radial, Vector3.yAxis)
+            points[i] = pointAt(fx.name .. "." .. i, cf)
+        end
+        local group = create("Folder", fx.name, origin)
+        for i, point in points do
+            local arc = ribbon(group, "Arc" .. i, point, points[i % 4 + 1], color, 16, false)
+            arc.Enabled = false
+            arc:SetAttribute("WaveCenter", point.CFrame)
+            arc:SetAttribute("Radius", radius)
+            arc:SetAttribute("Width", width)
+            arc:SetAttribute("Opacity", alpha)
+            arc:SetAttribute("Duration", duration)
+            arc:SetAttribute("Delay", delay)
+            arc:SetAttribute("Period", period)
+        end
+        animate = true
+    end
+
     local function build()
-        local factories = {panel = panel, hologram = hologram, light = light, particles = particles}
+        local factories = {panel = panel, hologram = hologram, light = light, particles = particles,
+            beam = beam, wave = wave}
         for _, fx in data.items do
             assert(type(fx.name) == "string" and #fx.name <= 64, "Invalid effect name")
             local factory = assert(factories[fx.kind], "Unknown JoltCAD effect")
@@ -362,45 +447,42 @@ local function applyJoltEffects(model, data, options)
         elseif animate and options.animate ~= false then
             local player = create("Script", "JoltCADMotion", folder)
             player.RunContext = Enum.RunContext.Client
-            player.Source = [==[
--- Client-only, one animation loop for every sheet and hologram in this import.
+            player.Source = joltMotionSource .. [==[
+-- Client only. One shared clock, no frame listener after all one-shots end.
 local group = script.Parent
 local active = {}
+local started = workspace:GetServerTimeNow()
+local heartbeat = game:GetService("RunService").Heartbeat
+local tickConnection
+local function stop()
+    if tickConnection then
+        tickConnection:Disconnect()
+        tickConnection = nil
+    end
+end
+local function tickMotion()
+    local clock = workspace:GetServerTimeNow()
+    local elapsed = math.max(0, clock - started)
+    for item, v in active do
+        if joltPoseItem(item, v, clock, elapsed) then active[item] = nil end
+    end
+    if not next(active) then stop() end
+end
 local function add(item)
-    if not item:IsA("ImageLabel") then return end
-    local fps = item:GetAttribute("FPS")
-    local float = item:GetAttribute("Float")
-    if not (fps or float) then return end
-    local columns = item:GetAttribute("Columns") or 1
-    active[item] = {
-        fps = fps, float = float, columns = columns,
-        count = columns * (item:GetAttribute("Rows") or 1), last = -1,
-    }
+    local v = joltMotion(item)
+    if v then
+        active[item] = v
+        if not tickConnection then tickConnection = heartbeat:Connect(tickMotion) end
+    end
 end
 local added = group.DescendantAdded:Connect(add)
-local removed = group.DescendantRemoving:Connect(function(item) active[item] = nil end)
-for _, item in group:GetDescendants() do add(item) end
-local tickConnection = game:GetService("RunService").Heartbeat:Connect(function()
-    if not next(active) then return end
-    local t = workspace:GetServerTimeNow()
-    for label, v in active do
-        if v.fps then
-            local frame = math.floor(t * v.fps) % v.count
-            if v.last ~= frame then
-                label.Position = UDim2.fromScale(-(frame % v.columns), -math.floor(frame / v.columns))
-                v.last = frame
-            end
-        end
-        local gui = if label.Parent then label.Parent.Parent else nil
-        if v.float and gui and gui:IsA("BillboardGui") then
-            gui.StudsOffsetWorldSpace = Vector3.new(0, v.float * math.sin(((t * 0.55) % 1) * math.pi * 2), 0)
-            local scan = label.Parent:FindFirstChild("Scan")
-            if scan then scan.Position = UDim2.fromScale(0, 0.982 * ((t * 0.6) % 1)) end
-        end
-    end
+local removed = group.DescendantRemoving:Connect(function(item)
+    active[item] = nil
+    if not next(active) then stop() end
 end)
+for _, item in group:GetDescendants() do add(item) end
 script.Destroying:Connect(function()
-    tickConnection:Disconnect()
+    stop()
     added:Disconnect()
     removed:Disconnect()
     table.clear(active)

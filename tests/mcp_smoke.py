@@ -116,6 +116,56 @@ async def main():
             assert len(frames)==2 and frames[0].read_bytes()!=frames[1].read_bytes()
             assert path.read_bytes()==active
             await request("done")
+            # Reconnect with existing work. Even start must ask before touching it.
+            retained=path.read_bytes()
+        async with stdio_client(params) as (r,w), ClientSession(r,w) as s:
+            await s.initialize()
+            msg=(await request("start kit a portal",True))[0].text
+            assert "project=ask" in msg and "Ask the user" in msg
+            assert " accept " not in (await request("trial box b 1 2 3"))[0].text
+            assert path.read_bytes()==retained
+            current=msg.split()[0][4:]
+            info=json.loads((await request("project continue",rev=current))[0].text.split(" ",1)[1])
+            assert "objects" in info["summary"] and info["project"]=="confirmed"
+            await request("start box a 1 1 1",True)
+            assert path.read_bytes()==retained
+            await request("cancel")
+        path=Path(tmp)/"gate.forge"
+        params=StdioServerParameters(command=str(binary),args=["mcp",str(path)])
+        async with stdio_client(params) as (r,w), ClientSession(r,w) as s:
+            await s.initialize()
+            for bad in ["start", "start stats", "start export bad.glb", "start clear", "start box slab 1 1 1;require 1"]:
+                await request(bad,True)
+            await request("start box a 1 1 1",True,preview=[10,12,1,.4])
+            assert not path.exists() and not (Path(tmp)/"bad.glb").exists()
+            batch="start kit arch portal palette=dusk;fx glow gate 0 0 0 1 FF7929;lighting studio 18"
+            r=await request(batch,preview=[18,12,0,1.5])
+            assert "flagged=0" in r[0].text and r[1].mimeType=="image/png"
+            raw=path.read_bytes()
+            assert b"kit arch portal" in raw and b"start" not in raw
+            async def draft():
+                result=await request("trial fxedit glow.* speed 1.2;require",preview=[18,12,.7])
+                return "accept "+result[0].text.split(" accept ")[1].split()[0],result[1].data
+            change,frame=await draft()
+            newer,frame2=await draft()
+            assert frame==frame2 and newer!=change
+            await request(change,True)
+            await request(newer,True,replace=True)
+            await request(newer,True,rev="deadbeef")
+            assert path.read_bytes()==raw
+            saved=await request(newer,preview=[18,12,.7])
+            assert saved[1].data==frame and b"fxedit glow.* speed" in path.read_bytes()
+            await request(newer,True)
+            for op in ["done","cancel","trial broken","unfx glow.echo"]:
+                change,_=await draft()
+                await request(op,op=="trial broken")
+                await request(change,True)
+            change,_=await draft()
+            path.write_bytes(path.read_bytes()+b"\n// another writer\n")
+            before=path.read_bytes()
+            await request(change,True)
+            assert path.read_bytes()==before
+            await request("done")
             print("MCP",server.protocolVersion, "SDK smoke passed")
 if __name__=="__main__":
     asyncio.run(main())

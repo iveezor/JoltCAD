@@ -97,7 +97,14 @@ fn split_target_receives_a_single_full_size_panel() {
 
 #[test]
 fn stable_sidecars_deduplicate_png_and_preserve_asset_id_precision() {
-    let code = "box wall 1.12 .56 1.68 @2.8,5.6,8.4;lighting studio 17 2.4 12213F;panel sign wall front parcel.png .8 2 2 8;hologram holo parcel.png 0 .28 .56 .84 1.12 50AAFF;light bulb .28 .56 .84 FF5511 2.8 2;particles fire fire 0 0 0;particles smoke smoke 0 0 0;particles sparks sparks 0 0 0 12 .6 2.8 .14 AABBCC parcel.png";
+    let code = concat!(
+        "box wall 1.12 .56 1.68 @2.8,5.6,8.4;lighting studio 17 2.4 12213F;",
+        "panel sign wall front parcel.png .8 2 2 8;hologram holo parcel.png 0 .28 .56 .84 1.12 50AAFF;",
+        "light bulb .28 .56 .84 FF5511 2.8 2;particles fire fire 0 0 0;particles smoke smoke 0 0 0;",
+        "particles sparks sparks 0 0 0 12 .6 2.8 .14 AABBCC parcel.png;",
+        "beam tube .28 .56 .84 1.4 .56 .84 .28 CC5500 .14 1166FF .56 -2 .8;",
+        "wave tide .84 .56 .28 1.4 55EECC .14 1 .125 2 .75"
+    );
     let base = scene(code);
     let pending = read(&base);
     assert_eq!(pending["assets"][0]["id"], "");
@@ -112,15 +119,38 @@ fn stable_sidecars_deduplicate_png_and_preserve_asset_id_precision() {
     let doc: Value = serde_json::from_slice(&bundle["Effects.json"]).unwrap();
     assert_eq!(doc["schema"], "joltcad.effects.v1");
     assert_eq!(doc["assets"][0]["id"], "9007199254740991");
-    assert_eq!(doc["items"].as_array().unwrap().len(), 6);
+    assert_eq!(doc["items"].as_array().unwrap().len(), 8);
     let bulb = &doc["items"][0];
     assert_eq!(bulb["name"], "bulb");
     near(&bulb["range"], 10.);
     for (i, n) in [1., 3., -2.].into_iter().enumerate() {
         near(&bulb["position"][i], n)
     }
+    let wave = &doc["items"][6];
+    assert_eq!(wave["kind"], "wave");
+    near(&wave["radius"], 5.);
+    near(&wave["width"], 0.5);
+    near(&wave["delay"], 0.125);
+    near(&wave["duration"], 1.);
+    near(&wave["period"], 2.);
+    let beam = &doc["items"][7];
+    assert_eq!(beam["kind"], "beam");
+    near(&beam["width"], 1.);
+    near(&beam["end_width"], 0.5);
+    near(&beam["bend"], 2.);
+    near(&beam["speed"], -2.);
+    assert_eq!(beam["end_color"], serde_json::json!([17, 102, 255]));
+    for (i, n) in [5., 3., -2.].into_iter().enumerate() {
+        near(&beam["to"][i], n);
+    }
     let script = String::from_utf8(bundle["ApplyEffects.luau"].clone()).unwrap();
     assert!(script.contains(include_str!("../scripts/StudioEffects.luau")));
+    assert_eq!(
+        script
+            .matches(include_str!("../scripts/StudioMotion.luau"))
+            .count(),
+        2
+    );
     assert!(!script.contains("loadstring") && !script.contains("GetAsync("));
     if let Some(dir) = std::env::var_os("JOLTCAD_BRIDGE_FIXTURE") {
         let dir = Path::new(&dir);

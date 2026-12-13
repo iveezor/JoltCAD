@@ -6,6 +6,8 @@ use glam::{Mat2, Vec2, Vec3, Vec4, vec2, vec3};
 use rayon::prelude::*;
 use std::{collections::HashMap, f32::consts::TAU, sync::LazyLock};
 
+mod energy;
+
 pub(super) fn envelopes(effects: &Effects, mut include: impl FnMut(Vec3, Vec2)) {
     for item in effects.items.values() {
         match *item {
@@ -15,6 +17,40 @@ pub(super) fn envelopes(effects: &Effects, mut include: impl FnMut(Vec3, Vec2)) 
                 height,
                 ..
             } => include(position, vec2(width * 0.5, height * 0.555)),
+            Effect::Beam {
+                from,
+                to,
+                width,
+                end_width,
+                bend,
+                ..
+            } => {
+                // Bound both halves of the quadratic by their control hulls.
+                // The shared midpoint lies between the two interior controls.
+                for t in [0., 0.25, 0.75, 1.] {
+                    let lift = if t == 0. || t == 1. { 0. } else { bend };
+                    let radius = (width + (end_width - width) * t) * 0.5;
+                    include(
+                        from.lerp(to, t) + Vec3::Z * lift,
+                        Vec2::splat(radius * energy::HALO),
+                    );
+                }
+            }
+            Effect::Wave {
+                position,
+                radius,
+                width,
+                ..
+            } => {
+                // World XY corners cover every orbit angle, including a top
+                // view, without adding fictitious height to Studio's bounds.
+                let span = radius + 0.5 * width;
+                for x in [-span, span] {
+                    for y in [-span, span] {
+                        include(position + vec3(x, y, 0.), Vec2::ZERO);
+                    }
+                }
+            }
             Effect::Particles {
                 position,
                 size,
@@ -135,6 +171,22 @@ struct Panel {
     quad: Quad,
     sheet: Sheet,
     opacity: f32,
+}
+
+enum Layer<'a> {
+    Sprite(Sprite<'a>),
+    Beam(energy::Beam),
+    Wave(energy::Wave),
+}
+
+impl Layer<'_> {
+    fn depth(&self) -> f32 {
+        match self {
+            Self::Sprite(s) => s.quad.center.z,
+            Self::Beam(b) => b.depth,
+            Self::Wave(w) => w.depth,
+        }
+    }
 }
 
 pub(super) struct Backdrop {
@@ -292,10 +344,20 @@ impl Backdrop {
         for panel in &self.panels {
             self.panel(panel, time, pixels);
         }
-        let mut sprites = Vec::new();
+        let mut layers = Vec::new();
         for (seed, fx) in &self.emitters {
             match fx {
-                Effect::Particles { .. } => self.particles(fx, *seed, time, &mut sprites),
+                Effect::Particles { .. } => self.particles(fx, *seed, time, &mut layers),
+                Effect::Beam { .. } => {
+                    if let Some(b) = energy::Beam::new(&self.frame, fx, time) {
+                        layers.push(Layer::Beam(b));
+                    }
+                }
+                Effect::Wave { .. } => {
+                    if let Some(w) = energy::Wave::new(&self.frame, fx, time) {
+                        layers.push(Layer::Wave(w));
+                    }
+                }
                 Effect::Hologram {
                     position,
                     width,
@@ -314,21 +376,21 @@ impl Backdrop {
                     else {
                         continue;
                     };
-                    sprites.push(Sprite {
+                    layers.push(Layer::Sprite(Sprite {
                         quad,
                         tile: Some(tile),
                         tint: linear(*color),
                         kind: None,
                         age: time,
-                    });
+                    }));
                 }
                 _ => (),
             }
         }
-        sprites.sort_by(|a, b| a.quad.center.z.total_cmp(&b.quad.center.z));
+        layers.sort_by(|a, b| a.depth().total_cmp(&b.depth()));
         // Each band blends in the same back-to-front order as the serial
         // path. Partition large sprites across cores, never across time.
-        if sprites.is_empty() {
+        if layers.is_empty() {
             return;
         }
         let w = self.size.0;
@@ -341,7 +403,19 @@ impl Backdrop {
             .par_chunks_mut(w * rows)
             .enumerate()
             .for_each(|(i, dst)| {
-                for sprite in &sprites {
+                let mut scratch = Vec::new();
+                for layer in &layers {
+                    let sprite = match layer {
+                        Layer::Beam(beam) => {
+                            beam.paint(self, i * rows, dst, &mut scratch);
+                            continue;
+                        }
+                        Layer::Wave(wave) => {
+                            wave.paint(self, i * rows, dst);
+                            continue;
+                        }
+                        Layer::Sprite(sprite) => sprite,
+                    };
                     let additive = match sprite.kind {
                         Some(Kind::Smoke) => 0.,
                         Some(Kind::Sparks) => 0.45,
@@ -405,7 +479,7 @@ impl Backdrop {
         }
     }
 
-    fn particles<'a>(&self, fx: &'a Effect, seed: u32, time: f32, out: &mut Vec<Sprite<'a>>) {
+    fn particles<'a>(&self, fx: &'a Effect, seed: u32, time: f32, out: &mut Vec<Layer<'a>>) {
         let &Effect::Particles {
             position,
             kind,
@@ -475,13 +549,13 @@ impl Backdrop {
             ) else {
                 continue;
             };
-            out.push(Sprite {
+            out.push(Layer::Sprite(Sprite {
                 quad,
                 kind: Some(kind),
                 age,
                 tint: linear(color),
                 tile,
-            });
+            }));
         }
     }
 }

@@ -8,17 +8,17 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 
 const ASK: &str = "Ask the user whether to continue this existing project or start a new one. Wait for their answer. Only after confirmation send project continue with the current rev, or project new.";
-const TASK_RULE: &str = "Start with code='workspace'. If project=ask, ask the user whether to continue this file or start fresh and wait for their answer. Never infer consent. Each task starts automatically. After ALL calls and final checks, before reporting completion, call joltcad once with code='done' alone. Never send it between steps. Use code='cancel' alone if abandoning the task.";
+const TASK_RULE: &str = "First call: code='start BATCH' for a new build (blank only, auto-checks) or code='workspace'. On project=ask, ask the user to continue or start fresh and wait. Then project continue with rev or project new. After all checks send code='done' alone once, or code='cancel' if abandoning.";
 
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. Prefix a batch with 'trial ' for an unsaved draft. code='workspace' for local scene and CLI paths, 'help' for grammar, 'help workflow' for large builds or separate projects, 'help shots' for camera animation. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list, glb_check. Reuse geometry: help pattern, taper. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev)."),
+        "description":format!("{TASK_RULE} Z up, meters. Batch with ;. Example: start kit arch portal;fx glow gate 0 0 0;lighting studio 18. kit ID tower|bridge|portal [at=x,y,z] [palette=dawn|jade|dusk]. fx ID gate|fountain|beacon|halo x y z [scale [RRGGBB]]. Custom: box ID 2 1 .5 .04 @0,0,.25;require. Draft: trial BATCH then accept TOKEN. Queries: stats, list, inspect ID, help VERB, help effects|game|workflow. Standalone: studio folder, export name.glb, undo (rev)."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"type":"array","description":"PNG [azimuth,elevation] in degrees, optional third number for seconds","items":{"type":"number"},"minItems":2,"maxItems":3}
+            "preview":{"type":"array","description":"PNG [azimuth,elevation] degrees, add seconds for one frame or start,end seconds for 2x2 timing sheet","items":{"type":"number"},"minItems":2,"maxItems":4}
         }}
     })
 }
@@ -33,6 +33,9 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     if matches!(code.trim(), "done" | "cancel") {
         if a.len() != 1 {
             return Err("Send done or cancel alone, with no other arguments".into());
+        }
+        if let Some(session) = peer.session.as_mut() {
+            session.discard_draft()
         }
         // Transport controls never read or write the scene or its undo journal.
         if let Some(client) = peer.client.as_mut() {
@@ -55,13 +58,17 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         .transpose()?
         .unwrap_or(false);
     let mut seconds = 0.;
+    let mut end = None;
     let preview = if let Some(p) = a.get("preview") {
         let p = p
             .as_array()
-            .filter(|p| matches!(p.len(), 2 | 3))
-            .ok_or("preview is [azimuth,elevation] or [azimuth,elevation,seconds]")?;
+            .filter(|p| matches!(p.len(), 2..=4))
+            .ok_or("preview is [azimuth,elevation, optional seconds, optional endSeconds]")?;
         if let Some(t) = p.get(2) {
             seconds = t.as_f64().ok_or("expected seconds")? as f32;
+        }
+        if let Some(t) = p.get(3) {
+            end = Some(t.as_f64().ok_or("expected end seconds")? as f32)
         }
         Some((
             640,
@@ -117,7 +124,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
             client.begin();
         }
     }
-    let result = session.apply_guarded(
+    let result = session.apply_mcp(
         Request {
             code: if workspace { "workspace" } else { code },
             revision,
@@ -126,6 +133,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         },
         seconds,
         peer.authorized,
+        end,
     );
     if !peer.authorized && session.has_work() {
         peer.asked = true;
@@ -152,6 +160,9 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
             "blank"
         });
         data["routing"] = json!(if peer.follow { "active" } else { "pinned" });
+        if session.has_work() {
+            data["summary"] = json!(session.scene().brief());
+        }
         if asking {
             data["instructions"] = json!(ASK)
         }

@@ -10,7 +10,15 @@ type Res<T> = Result<T, String>;
 const MAX: usize = 4 * 1024 * 1024;
 const SEPARATOR: &str = "// forge:batch\n";
 const NO_EOL: &str = "// forge:no-eol\n";
+// Only the last successful draft lives in this connection. Keep the commands,
+// not another potentially multi-million-triangle scene or a second texture set.
+struct Draft {
+    token: String,
+    code: String,
+    artwork: ring::digest::Digest,
+}
 pub struct Session {
+    draft: Option<Draft>,
     path: PathBuf,
     source: String,
     scene: Scene,
@@ -136,6 +144,7 @@ impl Session {
         let source = read(path)?;
         let scene = compile(path, &source)?;
         Ok(Self {
+            draft: None,
             path: path.into(),
             revision: revision(&source),
             source,
@@ -158,6 +167,13 @@ impl Session {
     pub fn has_work(&self) -> bool {
         !self.source.trim().is_empty()
     }
+    fn ask(&self) -> String {
+        format!(
+            "rev={} project=ask Existing project {:?}. Ask the user whether to continue this project or start a new one. Wait for their answer. Then send project continue with rev, or project new.",
+            self.revision,
+            self.path.file_name().unwrap_or_default()
+        )
+    }
     /// Check the previous work after acquiring the same lock as the commit.
     pub fn apply_guarded(
         &mut self,
@@ -165,6 +181,34 @@ impl Session {
         seconds: f32,
         allow_existing: bool,
     ) -> Res<Response> {
+        self.apply_inner(req, seconds, allow_existing, false, None)
+    }
+    pub fn discard_draft(&mut self) {
+        self.draft = None
+    }
+    pub fn apply_mcp(
+        &mut self,
+        req: Request<'_>,
+        seconds: f32,
+        allow_existing: bool,
+        end: Option<f32>,
+    ) -> Res<Response> {
+        self.apply_inner(req, seconds, allow_existing, true, end)
+    }
+    fn apply_inner(
+        &mut self,
+        req: Request<'_>,
+        seconds: f32,
+        allow_existing: bool,
+        mcp: bool,
+        end: Option<f32>,
+    ) -> Res<Response> {
+        let raw = req.code.trim();
+        let first = raw.split_whitespace().next();
+        let trial = first == Some("trial");
+        if trial {
+            self.discard_draft()
+        }
         if !seconds.is_finite() || seconds < 0. {
             return Err("preview time must be finite and nonnegative".into());
         }
@@ -181,18 +225,39 @@ impl Session {
         lock.try_lock().map_err(|_| "document busy, retry")?;
         let source = read(&self.path)?;
         if source != self.source {
+            self.discard_draft();
             self.scene = compile(&self.path, &source)?;
             self.revision = revision(&source);
             self.source = source;
         }
-        let code = req.code.trim();
-        let trial = code.split_whitespace().next() == Some("trial");
-        let code = if trial { code[5..].trim() } else { code };
-        if trial
-            && (req.replace
-                || code.is_empty()
+        let start = mcp && first == Some("start");
+        let accepting = mcp && first == Some("accept");
+        let expanded;
+        let code = if accepting {
+            let token = raw[6..].trim();
+            let draft = self.draft.as_ref().filter(|d| d.token == token).ok_or(
+                "draft missing, stale or superseded. Review the current revision and retry trial",
+            )?;
+            if req.replace {
+                return Err("accept cannot replace a project".into());
+            }
+            draft.code.as_str()
+        } else if trial || start {
+            if start && self.has_work() {
+                return Err(if allow_existing {
+                    format!(
+                        "rev={} start needs a blank project. Use a regular batch for this confirmed project.",
+                        self.revision
+                    )
+                } else {
+                    self.ask()
+                });
+            }
+            let body = raw[5..].trim();
+            if req.replace
+                || body.is_empty()
                 || matches!(
-                    code.split_whitespace().next(),
+                    body.split_whitespace().next(),
                     Some(
                         "undo"
                             | "clear"
@@ -204,11 +269,25 @@ impl Session {
                             | "shots"
                             | "build"
                             | "export"
+                            | "start"
+                            | "trial"
+                            | "accept"
                     )
-                ))
-        {
-            return Err("trial needs a scene batch without replace or session commands".into());
-        }
+                )
+            {
+                return Err(
+                    "trial or start needs a scene batch without replace or session commands".into(),
+                );
+            }
+            if start {
+                expanded = format!("{body}\nrequire");
+                expanded.as_str()
+            } else {
+                body
+            }
+        } else {
+            raw
+        };
         if req.replace && matches!(code, "clear" | "undo") {
             return Err("do not combine replace with undo or clear".into());
         }
@@ -339,30 +418,53 @@ impl Session {
                     );
                 }
                 update = Some((scene, new))
-            } else if req.replace {
-                return Err("replace needs edits, use clear to empty".into());
+            } else if req.replace || start {
+                return Err("start or replace needs edits".into());
             }
         }
         if !trial && update.is_some() && !allow_existing && self.has_work() {
-            return Err(format!(
-                "rev={} Existing project {:?}. Ask the user whether to continue this project or start a new one. Wait for their answer. Then send project continue with rev, or project new.",
-                self.revision,
-                self.path.file_name().unwrap_or_default()
-            ));
+            return Err(self.ask());
         }
         let saved = !trial && update.is_some();
         let scene = update.as_ref().map(|a| &a.0).unwrap_or(&self.scene);
+        if accepting
+            && self.draft.as_ref().unwrap().artwork.as_ref() != scene.artwork_digest().as_ref()
+        {
+            self.discard_draft();
+            return Err("draft artwork changed. Retry trial to review the new images".into());
+        }
         let png = req
             .preview
-            .map(|(w, h, az, el)| view::render_scene(scene, seconds, w, h, az, el))
+            .map(|(w, h, az, el)| match end {
+                Some(end) => view::timing_sheet(scene, seconds, end, az, el),
+                None => view::render_scene(scene, seconds, w, h, az, el),
+            })
             .transpose()?;
         if trial {
-            text = format!("trial (unsaved) {}\n{text}", scene.stats());
+            let hint = if mcp && update.is_some() && (allow_existing || !self.has_work()) {
+                // A previous response from the same base revision must never select a newer trial.
+                use ring::rand::SecureRandom;
+                let mut nonce = [0; 8];
+                ring::rand::SystemRandom::new()
+                    .fill(&mut nonce)
+                    .map_err(|_| "could not generate a draft ID")?;
+                let token = format!("{:016x}", u64::from_be_bytes(nonce));
+                self.draft = Some(Draft {
+                    token: token.clone(),
+                    code: code.to_string(),
+                    artwork: scene.artwork_digest(),
+                });
+                format!(" accept {token}")
+            } else {
+                String::new()
+            };
+            text = format!("trial (unsaved) {}{hint}\n{text}", scene.stats());
         } else if let Some((scene, new)) = update {
             if read(&self.path)? != self.source {
                 return Err("document changed externally, retry".into());
             }
             write_atomic(&self.path, new.as_bytes(), true)?;
+            self.discard_draft();
             self.revision = revision(&new);
             self.source = new;
             self.scene = scene;

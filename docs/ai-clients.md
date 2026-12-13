@@ -8,6 +8,10 @@ Open the project from **File**, then select **Connect your AI**. For Codex, use 
 
 The copied config uses `["mcp"]` and follows the most recently focused JoltCAD window. Remove a second argument pointing at an old project to enable this. An explicit second argument pins the session to a path. The clipboard buttons leave client settings unchanged.
 
+## Get a first result quickly
+
+Try asking your AI to “Build a dusk portal in a blank project using `start`, `kit` and `fx`. Show four frames from 0 to 1.5 seconds.” One call can check the document, build, validate and show motion. If a file already contains work, the AI will need your decision first. For an adjustment, ask it to “Try half-speed ripples with `trial` and show me before saving.” When you approve, it can use the short `accept` command.
+
 ## Check connection status
 
 **Connected** means at least one local JoltCAD MCP server has a live client session for the visible file. It can stay connected between prompts. Its rainbow border keeps moving while idle. Click the pill to reopen setup. Opening the app or copying settings alone leaves the button at **Connect your AI**.

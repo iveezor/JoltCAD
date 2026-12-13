@@ -1,6 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.9.0
+## Current build · 0.10.0
+
+Rust builds linked architectural kits and layered effects. MCP can start a checked blank build in one call, preview four times together and accept a draft by token. See [measurement notes](docs/fast-workflow.md).
+
+## Historical build · 0.9.0
 
 A launch creates a blank project. MCP follows the focused viewport and guards existing files. Hardware visibility and shadow passes share the existing shading pipeline. Linked assembly patterns and rectangular lofts reduce repetitive instructions. GLB exports include embedded still panels, with a preflight for unsupported live effects.
 
