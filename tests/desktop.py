@@ -1,4 +1,5 @@
 """Exercise an extracted desktop ZIP from a different working directory."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -7,33 +8,40 @@ import tempfile
 import time
 
 
-def gui(app, env):
+def gui(app, env, location, path):
     if sys.platform == "darwin":
         available = subprocess.check_output(
             ["swift", "-e", 'import Metal; print(MTLCreateSystemDefaultDevice() != nil)'], text=True)
         if available.strip() != "true":
             print("No Metal device on this host. Skipping live viewport only.")
-            return
+            return False
     with subprocess.Popen([app], env=env) as process:
         try:
             for _ in range(40):
                 time.sleep(0.25)
                 if process.poll() is not None:
                     raise RuntimeError(f"Desktop exited early with {process.returncode}")
+                if not path.is_file():
+                    continue
                 if os.name == "nt":
                     import ctypes
                     user = ctypes.windll.user32
                     user.FindWindowW.restype = ctypes.c_void_p
-                    handle = user.FindWindowW(None, "studio.forge")
+                    handle = user.FindWindowW(None, path.name)
                     pid = ctypes.c_ulong()
                     if handle:
                         user.GetWindowThreadProcessId(ctypes.c_void_p(handle), ctypes.byref(pid))
-                        if pid.value == process.pid:
-                            break
+                        if pid.value != process.pid:
+                            continue
+                    else:
+                        continue
+                if location() == path:
+                    break
             else:
-                if os.name == "nt":
-                    raise RuntimeError("Missing JoltCAD window")
-            print("Native viewport launch passed")
+                raise RuntimeError(f"Missing JoltCAD window or active path for {path.name}")
+            assert path.read_bytes() == b""
+            print("Native viewport launch passed", path.name)
+            return True
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -52,7 +60,6 @@ def verify(folder, version):
         return subprocess.check_output([cli, *args], text=True, timeout=90).strip()
 
     assert call("--version") == f"joltcad {version}"
-    assert Path(call("workspace")) == Path.home() / "JoltCAD/studio.forge"
     scene = folder / "examples/prism/Station.forge"
     with tempfile.TemporaryDirectory() as tmp:
         image = Path(tmp) / "test.png"
@@ -66,24 +73,45 @@ def verify(folder, version):
         assert (studio / "Effects.json").is_file()
     subprocess.run([sys.executable, folder / "tests/mcp_smoke.py"], check=True, timeout=120,
                    env={**os.environ, "JOLTCAD_TEST_BIN": str(cli)})
-    # Run the actual first-launch path with an isolated user profile. A second
-    # launch through stdio must share that project and preserve modifications.
-    with tempfile.TemporaryDirectory(prefix="Demo home ") as home:
-        env = {**os.environ, "HOME": home, "USERPROFILE": home}
-        path = Path(home) / "JoltCAD/studio.forge"
-        def location():
-            return Path(subprocess.check_output([cli, "workspace"], env=env, text=True).strip())
-        assert location() == path and not path.exists()
-        gui(app, env)
-        if not path.exists() and sys.platform == "darwin":
-            # Headless Mac runners without Metal can still exercise first launch via MCP.
-            subprocess.run([cli, "mcp"], env=env, input=b"", timeout=30, check=True)
-        assert path.read_bytes() == (folder / "examples/racer.forge").read_bytes()
+    # Use isolated project and cache roots. No test may select an outside viewer.
+    with tempfile.TemporaryDirectory(prefix="Project home ") as home:
+        base = Path(home)
+        env = {**os.environ, "HOME": home, "USERPROFILE": home,
+               "LOCALAPPDATA": str(base / "Local"), "XDG_CACHE_HOME": str(base / "cache"),
+               "JOLTCAD_NO_UPDATE": "1", "JOLTCAD_NO_DESKTOP": "1"}
+        folder = base / "JoltCAD" / "Projects"
+        headless = folder / "Headless.forge"
+        legacy = base / "JoltCAD" / "studio.forge"
         project = b"box demo 1 1 1"
-        path.write_bytes(project)
-        subprocess.run([cli, "mcp"], env=env, input=b"", timeout=30, check=True)
-        assert path.read_bytes() == project
-        print("Shared first launch and upgrade preservation passed")
+        legacy.parent.mkdir()
+        legacy.write_bytes(project)
+
+        def location():
+            return Path(subprocess.check_output([cli, "workspace"], env=env, text=True, timeout=10).strip())
+
+        assert location() == headless and not headless.exists()
+        first = folder / "Untitled-001.forge"
+        if gui(app, env, location, first):
+            first.write_bytes(project)
+            assert gui(app, env, location, folder / "Untitled-002.forge")
+            assert first.read_bytes() == project
+        assert location() == headless
+        # Also exercise the real MCP binary on headless Macs without Metal.
+        headless.write_bytes(project)
+        requests = [
+            {"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{}},
+            {"jsonrpc":"2.0", "id":2, "method":"tools/call",
+             "params":{"name":"joltcad","arguments":{"code":"workspace"}}},
+            {"jsonrpc":"2.0", "id":3, "method":"tools/call",
+             "params":{"name":"joltcad","arguments":{"code":"delete demo"}}},
+        ]
+        replies = subprocess.check_output([cli, "mcp"], env=env, timeout=30, text=True,
+                                            input="".join(json.dumps(r)+"\n" for r in requests))
+        _, info, edit = [json.loads(line)["result"] for line in replies.splitlines()]
+        state = json.loads(info["content"][0]["text"].split(" ",1)[1])
+        assert Path(state["scene"]) == headless and state["project"] == "ask"
+        assert edit["isError"] and headless.read_bytes() == legacy.read_bytes() == project
+        print("Fresh project routing and existing work preservation passed")
 
 
 if __name__ == "__main__":
