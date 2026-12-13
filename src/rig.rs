@@ -647,9 +647,18 @@ impl Rig {
         sources: &[String],
         clip: Option<&str>,
     ) -> Res<Vec<u8>> {
+        self.glb_with_panels(items, sources, clip, &[])
+    }
+    pub(crate) fn glb_with_panels(
+        &self,
+        items: &[(String, Draw)],
+        sources: &[String],
+        clip: Option<&str>,
+        panels: &[crate::exchange::Panel],
+    ) -> Res<Vec<u8>> {
         let selected = self.selection(clip)?;
         if self.is_empty() {
-            return crate::exchange::glb(items);
+            return crate::exchange::with_panels(items, panels);
         }
         if sources.len() != items.len() {
             return Err("rig source count mismatch".into());
@@ -669,9 +678,9 @@ impl Rig {
             }
             baked.push((id.clone(), d))
         }
-        let mut out = Binary::from_static(crate::exchange::glb(&baked)?)?;
+        let mut out = Binary::from_static(crate::exchange::with_panels(&baked, panels)?)?;
         drop(baked);
-        let start = items.len();
+        let start = items.len() + panels.len();
         let mut children = vec![Vec::new(); self.joints.len()];
         for (i, j) in self.joints.iter().enumerate() {
             if let Some(p) = j.parent {

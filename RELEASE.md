@@ -1,6 +1,14 @@
-# JoltCAD 0.8.4 · Clearer motion and faster project builds
+# JoltCAD 0.9.0 · Fresh projects, faster motion and portable artwork
 
 JoltCAD is a local mesh editor for AI-assisted game assets. Start with the [build guide](docs/BUILDING.md), then try the [client walkthrough](docs/ai-clients.md). Use `./joltcad --version` to check which binary is running.
+
+## New in 0.9.0
+
+- Launch into a fresh file in `~/JoltCAD/Projects`. Choose **File → Open projects folder** to find your files. The car is available under **Open demo**.
+- Set your MCP arguments to just `["mcp"]` to follow the active window. Restart the server once. The pill shows **Connected** at initialization, even before your first edit. Existing work needs a project choice before a new client can change it.
+- Compatible GPUs accelerate triangle visibility and key shadows during motion and camera sequences. Use `joltcad gpu` to check the device. The software path remains available.
+- Try [The Orchard Dial](examples/rotunda.forge). Use `taper` to create a profile and `pattern` to repeat linked parts or assemblies. Edit the original to update every linked mesh.
+- Plain GLB exports now include transparent wall graphics. `glb_check` lists included panels and omitted effects. Use `panels=1.5` to choose a flipbook frame or `panels=off` for the old export. Use a Studio bundle for live effects.
 
 ## New in 0.8.4
 
@@ -40,13 +48,13 @@ Existing scenes open without migration. A document saved with new commands needs
 - The live viewport starts in a perspective view based on Blender’s factory orientation and 50 mm lens. Middle-drag to orbit, Shift + middle-drag to pan, and scroll to zoom. Use **P** to switch to orthographic inspection. PNG, proof and Studio delivery cameras retain their existing behavior.
 - Use **File** to open a .forge scene, start a separate R42 demo, or check for updates. The window title follows the selected filename. Linux packages register the JoltCAD icon and launcher. Press **Tab** to hide or show the controls.
 - **Connect your AI** copies setup for the active scene. No client files are edited. Restart or reconnect the server after changing the configuration.
-- Desktop downloads check for signed updates in the background. Anyone on 0.6.1 or earlier needs [one new download](README.md#download-joltcad-084). Read the [update and recovery instructions](docs/BUILDING.md#automatic-updates).
+- Desktop downloads check for signed updates in the background. Anyone on 0.6.1 or earlier needs [one new download](README.md#download-joltcad-090). Read the [update and recovery instructions](docs/BUILDING.md#automatic-updates).
 
 ## New in 0.6.1
 
 - The [license](LICENSE) allows free personal and commercial use of JoltCAD. You can sell your original work. The source code, bundled examples and artwork remain proprietary.
-- [Get desktop downloads](README.md#download-joltcad-084) for Windows x64, Mac with Apple silicon, Mac with Intel or Linux x86-64. Each includes the viewport, MCP server, Studio plugin, examples and command reference.
-- The Mac app and Windows viewer share a per-user scene with the MCP server. A missing default opens with the demo car. The launcher leaves existing scenes alone. Run `./joltcad workspace` or `.\joltcad-cli.exe workspace` to locate your project.
+- [Get desktop downloads](README.md#download-joltcad-090) for Windows x64, Mac with Apple silicon, Mac with Intel or Linux x86-64. Each includes the viewport, MCP server, Studio plugin, examples and command reference.
+- Use `./joltcad workspace` or `.\joltcad-cli.exe workspace` to locate the active project.
 - The Linux launcher now selects the same default scene from any working directory. Give `view` and `mcp` an explicit path to follow a different file.
 - CI exercises the extracted downloads with the MCP SDK, a PNG preview and a Studio export. The Windows app has no publisher signature. Mac apps have local ad hoc signatures only. No Apple notarization is included.
 

@@ -337,3 +337,81 @@ fn prism_example_exports_both_original_images_and_all_layers() {
     assert_eq!(panel["sheet"]["rows"], 4);
     assert_eq!(panel["sheet"]["fps"], 6.0);
 }
+
+#[test]
+fn portable_panels_preserve_rgba_frame_uv_material_and_rig() {
+    let d = Scratch::new();
+    d.png(
+        "cells.png",
+        2,
+        2,
+        png::ColorType::Rgba,
+        &[1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 33, 10, 11, 12, 255],
+    );
+    let code = "mat cloth FFFFFF 0 .5 linen;box a 2 .2 1 :cloth;mirror a b x;box arm .5 .5 1;joint Root - 0 0 0;joint J Root 0 0 0;bind arm J;clip nod 1 loop;track nod J 0,0,0,0 .5,0,0,10;panel left a front cells.png .8 2 2 4;panel right b back cells.png 1 2 2 4;particles fire fire 0 0 0";
+    let s = Scene::default().batch(code, &d.0).unwrap().0.unwrap();
+    let check = s.glb_check(&[]).unwrap();
+    assert!(
+        check.contains("snapshot.flipbooks=2 left right")
+            && check.contains("omitted.particles=1 fire")
+    );
+    assert_eq!(
+        s.export_glb(&["nod", "panels=off"]).unwrap(),
+        s.glb(Some("nod")).unwrap()
+    );
+    for bad in [
+        "panels=-1",
+        "panels=nan",
+        "panels=inf",
+        "panels=",
+        "other=3",
+    ] {
+        assert!(s.export_glb(&[bad]).is_err())
+    }
+    let glb = s.export_glb(&["nod", "panels=0.5"]).unwrap();
+    assert_eq!(glb, s.export_glb(&["panels=1.5"]).unwrap());
+    assert_ne!(glb, s.export_glb(&[]).unwrap());
+    let size = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let doc: serde_json::Value = serde_json::from_slice(&glb[20..20 + size]).unwrap();
+    assert_eq!(doc["images"].as_array().unwrap().len(), 2);
+    assert_eq!(doc["skins"][0]["skeleton"], 5);
+    assert_eq!(doc["animations"][0]["channels"][0]["target"]["node"], 6);
+    assert_eq!(doc["nodes"][3]["name"], "panel:left");
+    assert_eq!(doc["textures"][1]["sampler"], 0);
+    assert_eq!(doc["samplers"][0]["wrapS"], 33071);
+    assert!(doc["textures"][0]["sampler"].is_null());
+    let view = |id: &serde_json::Value| {
+        let v = &doc["bufferViews"][id.as_u64().unwrap() as usize];
+        let start = 28 + size + v["byteOffset"].as_u64().unwrap() as usize;
+        assert_eq!(start % 4, 0);
+        &glb[start..start + v["byteLength"].as_u64().unwrap() as usize]
+    };
+    let mut reader = png::Decoder::new(view(&doc["images"][1]["bufferView"]))
+        .read_info()
+        .unwrap();
+    let mut pixel = [0; 4];
+    reader.next_frame(&mut pixel).unwrap();
+    assert_eq!(pixel, [7, 8, 9, 33]);
+    for i in [3, 4] {
+        let mesh = doc["nodes"][i]["mesh"].as_u64().unwrap() as usize;
+        let prim = &doc["meshes"][mesh]["primitives"][0];
+        let mat = &doc["materials"][prim["material"].as_u64().unwrap() as usize];
+        assert_eq!(mat["alphaMode"], "BLEND");
+        assert!(mat["extensions"]["KHR_materials_unlit"].is_object());
+        assert_eq!(mat["pbrMetallicRoughness"]["baseColorTexture"]["index"], 1);
+        let data = |name: &str| {
+            let id = prim["attributes"][name].as_u64().unwrap() as usize;
+            view(&doc["accessors"][id]["bufferView"])
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(data("TEXCOORD_0"), [0., 1., 1., 1., 1., 0., 0., 0.]);
+        let pos = data("POSITION");
+        let p = |i: usize| glam::Vec3::from_slice(&pos[3 * i..]);
+        let normal = glam::Vec3::from_slice(&data("NORMAL"));
+        assert!((p(1) - p(0)).cross(p(2) - p(0)).dot(normal) > 0.);
+    }
+}

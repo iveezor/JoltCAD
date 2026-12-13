@@ -39,7 +39,9 @@ enum Hit {
     Surface,
     File,
     Connect,
+    New,
     Open,
+    Folder,
     Demo,
     Update,
     Hide,
@@ -47,8 +49,10 @@ enum Hit {
     Other,
     Close,
 }
-const ROWS: [(Hit, &str, &str); 4] = [
+const ROWS: [(Hit, &str, &str); 6] = [
+    (Hit::New, "new", "New project"),
     (Hit::Open, "open", "Open file…"),
+    (Hit::Folder, "folder", "Open projects folder"),
     (Hit::Demo, "demo", "Open demo"),
     (Hit::Update, "update", "Check for updates"),
     (Hit::Hide, "hide", "Hide controls"),
@@ -81,7 +85,7 @@ impl Layout {
             (w - 200.).clamp(80., 260.),
         );
         let bar = Rect(24., 24., 151. + width(&title, 17.), 48.);
-        let menu = Rect(69., 80., 240., 176.);
+        let menu = Rect(69., 80., 240., 252.);
         let pill = Rect((w - 208.) / 2., h - 76., 208., 48.);
         let card = Rect((w - 382.) / 2., pill.1 - 193., 382., 181.);
         Self {
@@ -96,7 +100,7 @@ impl Layout {
     fn row(&self, n: usize) -> Rect {
         Rect(
             self.menu.0 + 6.,
-            self.menu.1 + 6. + n as f32 * 38. + if n == 3 { 12. } else { 0. },
+            self.menu.1 + 6. + n as f32 * 38. + if n == 5 { 12. } else { 0. },
             228.,
             38.,
         )
@@ -142,6 +146,9 @@ impl Layout {
 
 pub(super) struct Overlay {
     pub path: PathBuf,
+    registration: Option<crate::projects::Window>,
+    focused: bool,
+    poll_project: Instant,
     connection: energy::Connection,
     layout: Layout,
     dirty: bool,
@@ -162,6 +169,9 @@ impl Overlay {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.into());
         let layout = Layout::new(1120, 800, &path);
         Self {
+            registration: crate::projects::Window::register(&path),
+            focused: false,
+            poll_project: Instant::now(),
             connection: energy::Connection::new(&path),
             path,
             layout,
@@ -180,6 +190,7 @@ impl Overlay {
         }
     }
     pub fn opened(&mut self, path: PathBuf) {
+        self.registration = crate::projects::Window::register(&path);
         self.connection = energy::Connection::new(&path);
         self.path = path;
         self.layout = Layout::new(self.size.0, self.size.1, &self.path);
@@ -246,12 +257,14 @@ impl Overlay {
                     self.note("Press Tab to show controls")
                 }
             }
+            Hit::New => return crate::projects::fresh().map(Some),
             Hit::Open => return system::choose(),
+            Hit::Folder => system::open_folder()?,
             Hit::Demo => return system::demo().map(Some),
             Hit::Update => self.update(true),
             Hit::Codex | Hit::Other => {
                 self.panel = Panel::Connect;
-                let ok = system::copy(&system::config(&self.path, hit == Hit::Codex));
+                let ok = system::copy(&system::config(hit == Hit::Codex));
                 self.note(if !ok {
                     "Clipboard unavailable · See docs/ai-clients.md"
                 } else if hit == Hit::Codex {
@@ -264,7 +277,18 @@ impl Overlay {
         }
         Ok(None)
     }
-    pub fn input(&mut self, window: &Window, w: usize, h: usize) -> Option<PathBuf> {
+    pub fn input(&mut self, window: &mut Window, w: usize, h: usize) -> Option<PathBuf> {
+        if Instant::now() >= self.poll_project {
+            self.poll_project = Instant::now() + Duration::from_millis(125);
+            if let Some(path) = self.registration.as_ref().and_then(|r| r.requested()) {
+                return Some(path);
+            }
+        }
+        let focused = window.is_active();
+        if focused && !self.focused {
+            self.registration = crate::projects::Window::register(&self.path);
+        }
+        self.focused = focused;
         self.tick();
         if self.size != (w, h) {
             self.layout = Layout::new(w, h, &self.path);
@@ -303,6 +327,8 @@ impl Overlay {
             Hit::Close
         } else if pressed(Key::Tab) {
             Hit::Hide
+        } else if ctrl && pressed(Key::N) {
+            Hit::New
         } else if ctrl && pressed(Key::O) {
             Hit::Open
         } else if click && self.capture {
@@ -404,8 +430,8 @@ impl Overlay {
                     if self.hover == *hit { LIME } else { DIM },
                 );
                 p.text(label, r.0 + 40., r.1 + 19., 17.5, WHITE);
-                if n == 0 || n == 3 {
-                    let shortcut = if n == 3 {
+                if n == 1 || n == 5 {
+                    let shortcut = if n == 5 {
                         "Tab"
                     } else if cfg!(target_os = "macos") {
                         "Cmd O"
@@ -421,7 +447,7 @@ impl Overlay {
                     )
                 }
             }
-            p.rect(Rect(l.menu.0 + 1., l.menu.1 + 125., 238., 1.), 0., 0x32343f)
+            p.rect(Rect(l.menu.0 + 1., l.menu.1 + 201., 238., 1.), 0., 0x32343f)
         } else if self.panel == Panel::Connect {
             let c = l.card;
             p.panel(c, 15.);
@@ -449,7 +475,7 @@ impl Overlay {
                 } else if connected {
                     "Your AI is connected to this file."
                 } else {
-                    "Add this file to your client’s MCP settings."
+                    "Connect your AI to the active window."
                 },
                 x,
                 c.1 + 81.,

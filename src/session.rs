@@ -24,6 +24,7 @@ pub struct Request<'a> {
     pub preview: Option<(u32, u32, f32, f32)>,
 }
 pub struct Response {
+    pub saved: bool,
     pub text: String,
     pub png: Option<Vec<u8>>,
 }
@@ -152,6 +153,18 @@ impl Session {
     }
     /// Sample the optional PNG at a nonnegative time without changing playback.
     pub fn apply_at(&mut self, req: Request<'_>, seconds: f32) -> Res<Response> {
+        self.apply_guarded(req, seconds, true)
+    }
+    pub fn has_work(&self) -> bool {
+        !self.source.trim().is_empty()
+    }
+    /// Check the previous work after acquiring the same lock as the commit.
+    pub fn apply_guarded(
+        &mut self,
+        req: Request<'_>,
+        seconds: f32,
+        allow_existing: bool,
+    ) -> Res<Response> {
         if !seconds.is_finite() || seconds < 0. {
             return Err("preview time must be finite and nonnegative".into());
         }
@@ -330,6 +343,14 @@ impl Session {
                 return Err("replace needs edits, use clear to empty".into());
             }
         }
+        if !trial && update.is_some() && !allow_existing && self.has_work() {
+            return Err(format!(
+                "rev={} Existing project {:?}. Ask the user whether to continue this project or start a new one. Wait for their answer. Then send project continue with rev, or project new.",
+                self.revision,
+                self.path.file_name().unwrap_or_default()
+            ));
+        }
+        let saved = !trial && update.is_some();
         let scene = update.as_ref().map(|a| &a.0).unwrap_or(&self.scene);
         let png = req
             .preview
@@ -350,6 +371,7 @@ impl Session {
             text = self.scene.stats();
         }
         Ok(Response {
+            saved,
             text: format!("rev={} {text}", self.revision),
             png,
         })

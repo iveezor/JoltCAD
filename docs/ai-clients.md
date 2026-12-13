@@ -4,25 +4,25 @@ Type in the AI tool you already use. It translates your request into modeling co
 
 ## Use the viewport shortcut
 
-Open the project from **File**, then select **Connect your AI**. For Codex, use **Copy Codex config** and merge the server section into your Codex configuration. For clients using an `mcpServers` object, use **Copy MCP JSON** and merge the entry into their MCP settings. Preserve other server entries. Review the local paths before saving. Restart the server and ask for `stats;list`.
+Open the project from **File**, then select **Connect your AI**. For Codex, use **Copy Codex config** and merge the server section into your Codex configuration. For clients using an `mcpServers` object, use **Copy MCP JSON** and merge the entry into their MCP settings. Preserve other server entries. Review the local paths before saving. Restart the server and ask for `workspace`.
 
-Opening a file in the viewer changes the document on screen only. To edit that document, reconnect the agent with its new path. The clipboard buttons never write client settings or send a prompt.
+The copied config uses `["mcp"]` and follows the most recently focused JoltCAD window. Remove a second argument pointing at an old project to enable this. An explicit second argument pins the session to a path. The clipboard buttons leave client settings unchanged.
 
 ## Check connection status
 
 **Connected** means at least one local JoltCAD MCP server has a live client session for the visible file. It can stay connected between prompts. Its rainbow border keeps moving while idle. Click the pill to reopen setup. Opening the app or copying settings alone leaves the button at **Connect your AI**.
 
-**Jolting...** means your AI has started work on this file. The lightning bolt and green glow stay visible through edits, previews, retries and pauses. Each connected AI starts a task with its first query or edit. Heartbeats and tool discovery leave the pill alone.
+**Jolting...** means your AI has started work on this file. The lightning bolt and green glow stay visible through edits, previews, retries and pauses. Each connected AI starts a task with its first scene query or edit. Initialization, `workspace` and project selection leave the connection idle. Heartbeats and tool discovery leave the pill alone.
 
 JoltCAD asks the AI to call the `joltcad` tool with `{"code":"done"}` after its final checks. A chat reply alone is invisible to JoltCAD. If your AI finishes and the glow stays on, ask it to send that tool call in the same session. If abandoning a task, use `{"code":"cancel"}`. This clears the indicator for that client without interrupting a calculation or undoing edits. Disconnecting also clears that client's task. The glow stays on until every active client on the file has finished.
 
-If the indicator stays off, restart the viewer and the MCP server with JoltCAD 0.8.3 or later. Check that both use the same project path and user cache. One-off CLI edits can refresh the model without creating an MCP session. A sandbox with an isolated or unwritable cache can prevent detection.
+If the indicator stays off, restart the viewer and the MCP server with JoltCAD 0.9.0 or later. Check that both use the same project path and user cache. One-off CLI edits can refresh the model without creating an MCP session. A sandbox with an isolated or unwritable cache can prevent detection.
 
-JoltCAD uses local locks on empty files named by a hash of the document path. It stores no client names, prompts or scene contents in these files. Stale files cannot keep the indicator on after a process exits.
+JoltCAD uses local locks on empty files named by a hash of the document path. It stores no client names, prompts or scene contents in these files. A separate local window record contains the active project path. Only live locks count. Stale files cannot keep the indicator on after a process exits.
 
 ## Build a different project
 
-When needed, the standalone `workspace` tool command shares the active document and launcher paths with your AI. These can contain your local username. If the active file contains previous work, ask your AI to keep it intact. A client with local file access can save scene commands in a sibling `.jolt` file, then send `build NewProject.forge Design.jolt`. This validates the full project in one pass. The session stays with the original file until you connect to the new one. Use `help workflow` for the short recipe, `help shots` for a camera tour and **Space** to inspect an animated pose.
+When needed, the standalone `workspace` tool command shares the active document and launcher paths with your AI. These can contain your local username. If the file contains work, the server tells the agent to ask you before editing. Choose to continue or start a blank project. The server blocks changes to the existing document until the client confirms its revision. The wording and presentation of that question depend on the AI client. A client with local file access can save scene commands in a sibling `.jolt` file, then send `build NewProject.forge Design.jolt`. This validates the full project in one pass. The session stays with the original file until you connect to the new one. Use `help workflow` for the short recipe, `help shots` for a camera tour and **Space** to inspect an animated pose.
 
 ## Connect one client
 
@@ -65,7 +65,7 @@ claude mcp add --transport stdio joltcad -- "$PWD/joltcad" mcp
 
 ## Try the same edit
 
-Check the server list in your client. Ask the agent to read [API.md](../API.md), inspect the scene with `stats;list` and use its current revision before editing. On a fresh working copy of the car, try the following.
+Check the server list in your client. Ask the agent to read [API.md](../API.md), inspect the scene with `stats;list` and use its current revision before editing. Choose File → Open demo to try the car example.
 
 > Turn the orange body panels blue. Keep the ivory stripes and the number. Show me a preview from the front corner.
 

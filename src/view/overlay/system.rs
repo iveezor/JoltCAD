@@ -2,7 +2,7 @@ use serde_json::json;
 use std::{
     env,
     io::Write,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Stdio},
 };
 
@@ -98,17 +98,16 @@ pub fn demo() -> Result<PathBuf, String> {
     }
     Err("Demos folder is full".into())
 }
-pub fn config(scene: &Path, codex: bool) -> String {
+pub fn config(codex: bool) -> String {
     let exe = crate::update::launcher();
     if codex {
         format!(
-            "[mcp_servers.joltcad]\ncommand = {}\nargs = [\"mcp\", {}]\n",
-            json!(exe),
-            json!(scene)
+            "[mcp_servers.joltcad]\ncommand = {}\nargs = [\"mcp\"]\n",
+            json!(exe)
         )
     } else {
         serde_json::to_string_pretty(
-            &json!({"mcpServers":{"joltcad":{"command":exe,"args":["mcp",scene]}}}),
+            &json!({"mcpServers":{"joltcad":{"command":exe,"args":["mcp"]}}}),
         )
         .unwrap()
     }
@@ -122,14 +121,15 @@ pub fn copy(text: &str) -> bool {
     #[cfg(target_os = "macos")]
     let mut cmd = Command::new("/usr/bin/pbcopy");
     #[cfg(not(any(windows, target_os = "macos")))]
-    let mut cmd =
-        if env::var_os("WAYLAND_DISPLAY").is_some() && Path::new("/usr/bin/wl-copy").exists() {
-            Command::new("/usr/bin/wl-copy")
-        } else {
-            let mut cmd = Command::new("/usr/bin/xclip");
-            cmd.args(["-selection", "clipboard", "-in"]);
-            cmd
-        };
+    let mut cmd = if env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::path::Path::new("/usr/bin/wl-copy").exists()
+    {
+        Command::new("/usr/bin/wl-copy")
+    } else {
+        let mut cmd = Command::new("/usr/bin/xclip");
+        cmd.args(["-selection", "clipboard", "-in"]);
+        cmd
+    };
     let Ok(mut p) = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -143,4 +143,26 @@ pub fn copy(text: &str) -> bool {
         .take()
         .is_some_and(|mut input| input.write_all(text.as_bytes()).is_ok());
     p.wait().is_ok_and(|s| s.success()) && wrote
+}
+
+pub fn open_folder() -> Result<(), String> {
+    let dir = crate::projects::folder()?;
+    #[cfg(windows)]
+    let program = PathBuf::from(env::var_os("SystemRoot").ok_or("Cannot find Explorer")?)
+        .join("explorer.exe");
+    #[cfg(target_os = "macos")]
+    let program = "/usr/bin/open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let program = "/usr/bin/xdg-open";
+    let mut child = Command::new(program)
+        .arg(&dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| format!("Projects · {}", dir.display()))?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }

@@ -44,6 +44,9 @@ async def main():
             await request("clear", True, rev=first)
             await request("undo", rev=second)
             assert raw == path.read_bytes()
+            row = await request("trial taper kit.cap 0,.5,.5 1,.3,.2;pattern kit.* row grid 3 2 2 3;links kit.cap;require")
+            assert "instances=5" in row[0].text and "row.5.cap" in row[0].text
+            assert path.read_bytes() == raw
             await request("export sample.glb")
             assert (Path(tmp)/"sample.glb").read_bytes()[:4] == b"glTF"
             await request("export sample.glb",True)
@@ -82,6 +85,14 @@ async def main():
             await request("frames fx:1 Timed 4 160 100")
             captures=sorted((Path(tmp)/"Timed").glob("*.png"))
             assert len(captures)==4 and len({f.read_bytes() for f in captures})>1
+            check=(await request("glb_check panels=.36"))[0].text
+            assert "snapshot.flipbooks=1 logo" in check and "omitted.holograms=1 gem" in check
+            await request("export snapshot.glb panels=.36")
+            await request("export plain.glb panels=off")
+            assert b"panel:logo" in (Path(tmp)/"snapshot.glb").read_bytes()
+            assert b"panel:logo" not in (Path(tmp)/"plain.glb").read_bytes()
+            await request("export invalid.glb panels=nan",True)
+            assert not (Path(tmp)/"invalid.glb").exists() and path.read_bytes()==saved
             await request("studio Showcase")
             delivery=Path(tmp)/"Showcase"
             doc=json.loads((delivery/"Effects.json").read_text())

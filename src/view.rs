@@ -1,10 +1,14 @@
-//! Software viewport. PNG and window share the same cameras and shaders.
-//! No display or GPU is touched by render().
+//! PNG and window share the same cameras and shaders. Interactive motion can
+//! offload visibility and shadows to the GPU. Stills default to CPU rendering.
 #[cfg(test)]
 mod bench;
 #[cfg(target_os = "linux")]
 mod desktop;
 mod fx;
+mod gpu;
+pub fn gpu_info() -> Result<String, String> {
+    gpu::probe()
+}
 mod lighting;
 mod overlay;
 mod track;
@@ -303,7 +307,8 @@ impl Frame {
 
 // Triangle packet at a visible sample. Saving barycentrics instead of material
 // and normal buffers lets shading proceed in parallel after visibility is known.
-#[derive(Clone, Copy)]
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Hit {
     z: f32,
     id: u32,
@@ -609,20 +614,12 @@ struct KeyShadow {
 }
 
 impl KeyShadow {
-    fn new(items: &[Draw], f: &Frame, key: Vec3, fast: bool) -> Self {
+    fn setup(f: &Frame, key: Vec3, fast: bool) -> Self {
         let side = if fast { 384 } else { 1024 };
         let x = key.cross(Vec3::Z).normalize();
         let basis = Mat3::from_cols(x, key.cross(x), key).transpose();
         let scale = 0.995 * (side as f32) / f.extent;
-        let mut depth = vec![f32::NEG_INFINITY; side * side];
-        raster(
-            items,
-            side,
-            &mut depth,
-            0.,
-            |p| basis * (p - f.center) * scale + vec3(0.5, 0.5, 0.) * (side as f32),
-            |d, _, _, z, _, _| *d = d.max(z),
-        );
+        let depth = Vec::new();
         let count = if fast { 4 } else { 20 };
         let offsets = (0..16)
             .map(|r| {
@@ -822,6 +819,47 @@ impl SkyCache {
     }
 }
 
+fn cpu_samples(
+    items: &[Draw],
+    f: &Frame,
+    (w, h): (usize, usize),
+    shadows: &KeyShadow,
+) -> (Vec<Hit>, Vec<f32>) {
+    let KeyShadow {
+        side, basis, scale, ..
+    } = *shadows;
+    let mut depth = vec![f32::NEG_INFINITY; side * side];
+    raster(
+        items,
+        side,
+        &mut depth,
+        0.,
+        |p| basis * (p - f.center) * scale + vec3(0.5, 0.5, 0.) * (side as f32),
+        |d, _, _, z, _, _| *d = d.max(z),
+    );
+
+    let mut hits: Vec<_> = (0..w * h).into_par_iter().map(|_| EMPTY).collect();
+    raster(
+        items,
+        w,
+        &mut hits,
+        f.inv_focal(),
+        |p| f.project(p),
+        |hit, id, first, z, b, c| {
+            if z > hit.z {
+                *hit = Hit {
+                    z,
+                    id: id as u32,
+                    first: first as u32,
+                    b: (b * 65535.).round() as u16,
+                    c: (c * 65535.).round() as u16,
+                };
+            }
+        },
+    );
+    (hits, depth)
+}
+
 fn frame(
     items: &[Draw],
     (width, height): (usize, usize),
@@ -862,26 +900,10 @@ fn frame(
     } else {
         lighting.key
     };
-    let shadows = KeyShadow::new(items, &f, key, fast);
-    let mut hits: Vec<_> = (0..w * h).into_par_iter().map(|_| EMPTY).collect();
-    raster(
-        items,
-        w,
-        &mut hits,
-        f.inv_focal(),
-        |p| f.project(p),
-        |hit, id, first, z, b, c| {
-            if z > hit.z {
-                *hit = Hit {
-                    z,
-                    id: id as u32,
-                    first: first as u32,
-                    b: (b * 65535.).round() as u16,
-                    c: (c * 65535.).round() as u16,
-                };
-            }
-        },
-    );
+    let mut shadows = KeyShadow::setup(&f, key, fast);
+    let (hits, depth) = gpu::sample(items, &f, (w, h), &shadows, fast || !reference.is_empty())
+        .unwrap_or_else(|| cpu_samples(items, &f, (w, h), &shadows));
+    shadows.depth = depth;
     let nm = items
         .iter()
         .map(|obj| Mat3::from_mat4(obj.matrix).inverse().transpose())
@@ -1265,7 +1287,7 @@ fn open_window(
     while window.is_open() {
         let (w, h) = window.get_size();
         let (w, h) = (w.max(1), h.max(1));
-        let request = ui.as_mut().and_then(|u| u.input(&window, w, h));
+        let request = ui.as_mut().and_then(|u| u.input(&mut window, w, h));
         if ui
             .as_ref()
             .map_or_else(|| window.is_key_down(Key::Escape), |u| u.close)

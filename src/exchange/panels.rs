@@ -1,0 +1,182 @@
+//! Portable, unlit RGBA snapshots of the same outward faces used in the viewport.
+use super::Export;
+use crate::{
+    Draw, Mesh, Scene,
+    effects::{Effect, Sheet},
+};
+use glam::Mat4;
+use serde_json::json;
+use std::{collections::HashMap, sync::Arc};
+
+pub(crate) struct Panel<'a> {
+    name: String,
+    draw: Draw,
+    sheet: &'a Sheet,
+    frame: u32,
+    opacity: f32,
+}
+fn panel_time(option: &str) -> Result<Option<f32>, String> {
+    if option == "off" {
+        return Ok(None);
+    }
+    option
+        .parse::<f32>()
+        .ok()
+        .filter(|t| t.is_finite() && *t >= 0.)
+        .map(Some)
+        .ok_or_else(|| "expected panels=SECONDS (nonnegative) or panels=off".into())
+}
+impl Scene {
+    /// Read-only effects compatibility summary. Export still validates geometry and clips.
+    pub fn glb_check(&self, args: &[&str]) -> Result<String, String> {
+        let time = match args {
+            [] => Some(0.),
+            [opt] if opt.starts_with("panels=") => panel_time(&opt[7..])?,
+            _ => return Err("expected glb_check [panels=SECONDS|panels=off]".into()),
+        };
+        let mut groups = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+        for (id, effect) in &self.effects.items {
+            let group = match effect {
+                Effect::Panel { .. } if time.is_none() => "omitted.panels",
+                Effect::Panel { sheet, .. } if sheet.fps > 0. => "snapshot.flipbooks",
+                Effect::Panel { .. } => "embedded.panels",
+                Effect::Hologram { .. } => "omitted.holograms",
+                Effect::Light { .. } => "omitted.lights",
+                Effect::Particles { .. } => "omitted.particles",
+            };
+            groups.entry(group).or_default().push(id);
+        }
+        let mut result = format!(
+            "GLB panels={} lighting=omitted",
+            time.map_or_else(|| "off".into(), |t| format!("{t}s"))
+        );
+        for (group, ids) in groups {
+            result.push_str(&format!("\n{group}={} {}", ids.len(), ids.join(" ")));
+        }
+        Ok(result)
+    }
+
+    /// User-facing GLB export. Raw glb() stays mesh-only for native Studio delivery.
+    pub fn export_glb(&self, opts: &[&str]) -> Result<Vec<u8>, String> {
+        let (clip, option) = match opts {
+            [args @ .., last] if last.starts_with("panels=") => (args, &last[7..]),
+            _ => (opts, "0"),
+        };
+        let clip = match clip {
+            [] => None,
+            [name] if !name.contains('=') => Some(*name),
+            _ => return Err("expected [clip|@pack] [panels=SECONDS|panels=off]".into()),
+        };
+        let Some(time) = panel_time(option)? else {
+            return self.glb(clip);
+        };
+        let draws = self.draws();
+        let mut panels = Vec::new();
+        let mut layers = HashMap::new();
+        for (id, effect) in &self.effects.items {
+            let Effect::Panel {
+                target,
+                face,
+                sheet,
+                opacity,
+            } = effect
+            else {
+                continue;
+            };
+            if !(0.0..=1.).contains(opacity)
+                || !(1..=256).contains(&sheet.rows)
+                || !(1..=256).contains(&sheet.cols)
+                || !(0.0..=60.).contains(&sheet.fps)
+            {
+                return Err(format!("invalid panel {id}"));
+            }
+            let index = draws
+                .binary_search_by(|(key, _)| key.cmp(target))
+                .map_err(|_| format!("panel {id} missing {target}"))?;
+            let host = &draws[index].1;
+            let (center, normal, u, v) = face.frame(host);
+            let layer = layers.entry((index, *face as u8)).or_insert(0_u32);
+            let center = center + normal * (0.004 * 0.28 + *layer as f32 * 0.0001);
+            *layer += 1;
+            let positions = [-u - v, u - v, u + v, -u + v]
+                .map(|corner| (center + corner * 0.5).to_array())
+                .to_vec();
+            let mesh = Arc::new(Mesh {
+                positions,
+                normals: vec![normal.to_array(); 4],
+                uvs: vec![[0., 1.], [1., 1.], [1., 0.], [0., 0.]],
+                indices: vec![0, 1, 2, 0, 2, 3],
+            });
+            panels.push(Panel {
+                name: format!("panel:{id}"),
+                draw: Draw {
+                    mesh,
+                    matrix: Mat4::IDENTITY,
+                    mat: host.mat.clone(),
+                },
+                sheet,
+                frame: sheet.frame(time),
+                opacity: *opacity,
+            });
+        }
+        let sources = draws.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        self.rig().glb_with_panels(&draws, &sources, clip, &panels)
+    }
+}
+impl Export {
+    fn panel_image(&mut self, p: &Panel) -> Result<(usize, bool), String> {
+        let sheet = p.sheet;
+        let image = &sheet.image;
+        let (w, h) = (image.width, image.height);
+        if w == 0
+            || h == 0
+            || !w.is_multiple_of(sheet.cols)
+            || !h.is_multiple_of(sheet.rows)
+            || u64::from(w) * u64::from(h) != image.rgba.len() as u64 / 4
+            || !image.rgba.len().is_multiple_of(4)
+        {
+            return Err(format!("invalid RGBA image for {}", p.name));
+        }
+        let (tw, th) = (w / sheet.cols, h / sheet.rows);
+        let (x, y) = (p.frame % sheet.cols * tw, p.frame / sheet.cols * th);
+        let mut rgba = Vec::with_capacity(tw as usize * th as usize * 4);
+        for line in y..y + th {
+            let start = (line as usize * w as usize + x as usize) * 4;
+            rgba.extend_from_slice(&image.rgba[start..start + tw as usize * 4]);
+        }
+        let index = self.images.len();
+        self.panel_start.get_or_insert(index);
+        self.images
+            .push(self.buffer.png(tw, th, png::ColorType::Rgba, &rgba)?);
+        Ok((index, rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255)))
+    }
+    pub(super) fn panels(&mut self, panels: &[Panel]) -> Result<(), String> {
+        let mut textures = HashMap::new();
+        let mut materials = HashMap::new();
+        for panel in panels {
+            let sheet = panel.sheet;
+            let key = (
+                Arc::as_ptr(&sheet.image),
+                sheet.cols,
+                sheet.rows,
+                panel.frame,
+            );
+            let (index, alpha) = match textures.entry(key) {
+                std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+                std::collections::hash_map::Entry::Vacant(e) => *e.insert(self.panel_image(panel)?),
+            };
+            let mat=materials.entry((index,panel.opacity.to_bits())).or_insert_with(||{
+                let id=self.materials.len();
+                self.materials.push(json!({
+                    "name":panel.name,
+                    "pbrMetallicRoughness":{"baseColorTexture":{"index":index},"baseColorFactor":[1.,1.,1.,panel.opacity],"metallicFactor":0.,"roughnessFactor":1.},
+                    "alphaMode":if alpha||panel.opacity<1. {"BLEND"}else{"OPAQUE"},
+                    "extensions":{"KHR_materials_unlit":{}}
+                }));
+                id
+            });
+            self.node(&panel.name, &panel.draw, *mat)?;
+        }
+        Ok(())
+    }
+}

@@ -83,7 +83,7 @@ def verify_archive(path):
         assert len(entries) == len(names), "duplicate archive entries"
         assert all("JoltCAD/" + name in names for name in bundle.REQUIRED)
         assert "JoltCAD/docs/media/play.gif" not in names
-        assert ("JoltCAD/studio.forge" not in names) == source_only
+        assert "JoltCAD/studio.forge" not in names
         assert {n for n in names if n.startswith("JoltCAD/target/")} == (set() if source_only else {executable})
         for entry in entries:
             name = entry.name
@@ -106,7 +106,6 @@ def verify_archive(path):
         assert read("JoltCAD/JoltCAD.lua") == b"\n".join(
             read("JoltCAD/scripts/" + name)
             for name in ("StudioEffects.luau", "StudioPreview.luau", "StudioPlugin.luau"))
-        assert read("JoltCAD/studio.forge") == read("JoltCAD/examples/racer.forge")
         binary = read(executable)
         assert binary.startswith(b"\x7fELF")
         for folder in [Path.home(), ROOT]:
@@ -123,7 +122,7 @@ if __name__ == "__main__":
             source = path.with_name(path.name.replace("-linux-x86_64.", "-source."))
             verify_archive(source)
             with tarfile.open(path) as binary, tarfile.open(source) as tree:
-                extra = {"JoltCAD/target/release/joltcad", "JoltCAD/studio.forge", "JoltCAD/JoltCAD.lua"}
+                extra = {"JoltCAD/target/release/joltcad", "JoltCAD/JoltCAD.lua"}
                 assert set(binary.getnames()) == set(tree.getnames()) | extra
                 for name in tree.getnames():
                     assert binary.extractfile(name).read() == tree.extractfile(name).read(), name

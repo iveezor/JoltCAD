@@ -68,25 +68,7 @@ impl Quad {
     }
 
     fn panel(f: &Frame, target: &Draw, face: Face) -> Option<Self> {
-        let (u, v) = match face {
-            Face::Front => (Vec3::X, Vec3::Z),
-            Face::Back => (Vec3::NEG_X, Vec3::Z),
-            Face::Right => (Vec3::Y, Vec3::Z),
-            Face::Left => (Vec3::NEG_Y, Vec3::Z),
-            Face::Top => (Vec3::X, Vec3::Y),
-            Face::Bottom => (Vec3::X, Vec3::NEG_Y),
-        };
-        let n = u.cross(v);
-        let m = target.matrix;
-        let mut lo = Vec3::splat(f32::INFINITY);
-        let mut hi = Vec3::splat(f32::NEG_INFINITY);
-        for &p in &target.mesh.positions {
-            lo = lo.min(p.into());
-            hi = hi.max(p.into());
-        }
-        let span = hi - lo;
-        let mut position = m.transform_point3((lo + hi + n * span) * 0.5);
-        let normal = m.transform_vector3(n).normalize_or_zero();
+        let (mut position, normal, u, v) = face.frame(target);
         if normal.dot(f.eye - (position - f.center) * f.inv_distance) <= 0. {
             return None;
         }
@@ -108,8 +90,8 @@ impl Quad {
             ((delta + (center.truncate() - f.origin) * (dz * f.inv_focal())) / w).extend(dz)
         };
         // Reflections reverse the winding. Restore a readable outward panel.
-        let right = basis(m.transform_vector3(u * span) * m.determinant().signum());
-        let down = basis(m.transform_vector3(-v * span));
+        let right = basis(u);
+        let down = basis(-v);
         Some(Self {
             center,
             right,
@@ -628,8 +610,7 @@ impl<'a> Tile<'a> {
         {
             return None;
         }
-        let frame =
-            ((time as f64 * sheet.fps as f64).floor() % (sheet.rows * sheet.cols) as f64) as u32;
+        let frame = sheet.frame(time);
         tile.size = (tile.size.0 / sheet.cols, tile.size.1 / sheet.rows);
         tile.origin = (
             frame % sheet.cols * tile.size.0,

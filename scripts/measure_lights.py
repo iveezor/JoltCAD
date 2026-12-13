@@ -50,7 +50,13 @@ def trial(binary, scene, edits):
 
         p.stdin.write(call(2, "stats"))
         p.stdin.flush()
-        check(p.stdout.readline())
+        # Confirm only the disposable fixture created by this benchmark.
+        stats = check(p.stdout.readline())["content"][0]["text"]
+        if "project=ask" in stats:
+            args = {"code": "project continue", "rev": stats.split()[0][4:]}
+            p.stdin.write(message("tools/call", {"name": "joltcad", "arguments": args}, 0))
+            p.stdin.flush()
+            check(p.stdout.readline())
         requests = [call(i, code) for i, code in enumerate(edits, 3)]
         replies = []
         t = perf_counter_ns()

@@ -1,6 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.8.4
+## Current build · 0.9.0
+
+A launch creates a blank project. MCP follows the focused viewport and guards existing files. Hardware visibility and shadow passes share the existing shading pipeline. Linked assembly patterns and rectangular lofts reduce repetitive instructions. GLB exports include embedded still panels, with a preflight for unsupported live effects.
+
+## Historical build · 0.8.4
 
 Motion retains viewport resolution up to the renderer's pixel limit. Geometry and effect layers render in parallel. `build` validates generated files atomically. `shots` reuses one scene and reference frame across a camera track.
 

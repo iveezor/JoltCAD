@@ -120,8 +120,6 @@ def archive(source, files, out, binary=None):
                                           ["StudioEffects.luau", "StudioPreview.luau", "StudioPlugin.luau"]))
             bundle.add(plugin, arcname="JoltCAD/JoltCAD.lua", filter=package_info)
             bundle.add(binary, arcname="JoltCAD/target/release/joltcad", filter=package_info)
-            bundle.add(source / "examples/racer.forge", arcname="JoltCAD/studio.forge",
-                       filter=package_info)
     checksum = stage.with_name(stage.name + ".sha256")
     with stage.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()

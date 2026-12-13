@@ -23,7 +23,7 @@ pub struct Client {
     activity: PathBuf,
 }
 
-fn cache_dir() -> Option<PathBuf> {
+pub(crate) fn cache_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     let root = env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
@@ -92,6 +92,9 @@ fn held(path: &Path) -> bool {
 }
 
 impl Channel {
+    pub fn following() -> Self {
+        Self(cache_dir().map(|dir| dir.join("live-view")))
+    }
     pub fn new(path: &Path) -> Self {
         Self(cache_dir().zip(key(path)).map(|(dir, id)| dir.join(id)))
     }

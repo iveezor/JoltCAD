@@ -30,7 +30,7 @@ def wait_for(condition, message):
 
 @contextmanager
 def mcp(scene, env):
-    with subprocess.Popen([BIN, "mcp", scene], env=env, stdin=subprocess.PIPE,
+    with subprocess.Popen([BIN, "mcp", *([scene] if scene else [])], env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as server:
         def send(method, request_id=None, **params):
             msg = dict(jsonrpc="2.0", method=method, params=params)
@@ -70,7 +70,7 @@ def check_connection(scene, env, capture, click, press, window):
         other("tools/call", 2, name="joltcad", arguments={"code":"stats"})
         send("ping", 2)
         time.sleep(.35)
-        assert capture() == idle, "unrelated or uninitialized client lit the pill"
+        assert pill(capture()) != pill(idle), "initialize alone did not light the pill"
         send("notifications/initialized")
         wait_for(lambda: pill(capture()) != pill(idle), "no connection feedback")
         time.sleep(.55)
@@ -141,6 +141,76 @@ def check_connection(scene, env, capture, click, press, window):
         server.wait(timeout=5)
         wait_for(lambda: capture() == idle, "killed MCP server left the scene connected")
     print("Connection handshake, active frame, planning gaps, explicit completion, setup, multiple clients, Tab and crash recovery passed")
+
+
+def check_projects(home):
+    env = {**os.environ, "HOME":str(home), "XDG_CACHE_HOME":str(home/"cache"),
+           "JOLTCAD_NO_UPDATE":"1"}
+    projects=home/"JoltCAD/Projects"
+    legacy=home/"studio.forge"
+    legacy.write_text("box existing 1 1 1")
+    def active():
+        return Path(subprocess.check_output([BIN,"workspace"],env=env,text=True).strip())
+    def run(send,code,fail=False,**kw):
+        reply=send("tools/call", 2, name="joltcad", arguments=dict(code=code,**kw))
+        assert bool(reply.get("isError"))==fail,reply
+        return reply["content"][0]["text"]
+    def workspace(send,code="workspace",**kw):
+        rev,data=run(send,code,**kw).split(" ",1)
+        return rev[4:],json.loads(data)
+    with mcp(None,env) as (_,send), subprocess.Popen([BIN],env=env,cwd=home) as viewer:
+        try:
+            a,b,c=[projects/f"Untitled-{i:03}.forge" for i in (1,2,3)]
+            wait_for(lambda: active()==a, "first launch did not select blank file")
+            window=command("xdotool","search","--sync","--onlyvisible","--pid",str(viewer.pid),
+                           "--name","^Untitled-001[.]forge$").splitlines()[0]
+            def pill():
+                frame=command("xwd","-silent","-id",window)[-1120*800*4:]
+                return frame[722*1120*4:776*1120*4]
+            time.sleep(.6)
+            idle=pill()
+            wait_for(lambda: pill()!=idle,"pre-connected MCP missed blank window")
+            assert a.read_bytes()==b""
+            assert workspace(send)[1]["project"]=="blank"
+            run(send,"box kept 2 2 2")
+            run(send,"done")
+            raw=a.read_bytes()
+            with mcp(None,env) as (_,next_client):
+                rev,state=workspace(next_client)
+                assert state["project"]=="ask" and Path(state["scene"])==a
+                assert "Ask the user" in run(next_client,"delete kept",True)
+                run(next_client,"clear",True,rev=rev)
+                run(next_client,"box replacement 1 1 1",True,rev=rev,replace=True)
+                assert raw==a.read_bytes()
+                run(next_client,"project continue",True,rev="deadbeef")
+                assert workspace(next_client,"project continue",rev=rev)[1]["project"]=="confirmed"
+                run(next_client,"move kept 1 0 0")
+                run(next_client,"done")
+            raw=a.read_bytes()
+            with mcp(None,env) as (_,next_client):
+                assert workspace(next_client)[1]["project"]=="ask"
+                assert Path(workspace(next_client,"project new")[1]["scene"])==b
+                assert b.read_bytes()==b"" and active()==b
+                run(next_client,"box own 1 1 1")
+                run(next_client,"done")
+            assert b"own" in b.read_bytes() and raw==a.read_bytes()
+            run(send,"delete kept",True)
+            with subprocess.Popen([BIN,"view"],env=env,cwd=home) as second:
+                try:
+                    wait_for(lambda:active()==c,"second launch reused a document")
+                    assert c.read_bytes()==b""
+                    assert Path(workspace(send)[1]["scene"])==c
+                    command("xdotool","windowfocus",window)
+                    wait_for(lambda:active()==b,"focus did not restore project")
+                    assert workspace(send)[1]["project"]=="ask"
+                finally:
+                    second.kill()
+            assert legacy.read_text()=="box existing 1 1 1" and raw==a.read_bytes()
+        finally:
+            viewer.kill()
+        assert viewer.wait(timeout=8)!=0
+        wait_for(lambda:active()==projects/"Headless.forge","crashed viewer still active")
+    print("Fresh launches, live routing, preconnected pill, confirmation, rejection, switching and cleanup passed")
 
 
 def check(scene):
@@ -249,7 +319,7 @@ def check(scene):
             click(91, 48)
             wait_for(lambda: changed(before), "File menu did not open")
             previous = scene.read_bytes()
-            click(136, 143)
+            click(136, 219)
             wait_for(lambda: b"R42-1.forge" in command("xdotool", "getwindowname", window), "Title did not follow demo")
             assert scene.read_bytes() == previous
             assert (scene.parent / "JoltCAD/Demos/R42-1.forge").read_bytes() == (ROOT / "examples/racer.forge").read_bytes()
@@ -319,8 +389,10 @@ def check_proof(scene):
 if __name__ == "__main__":
     if sys.argv[1:] != ["--inside-xvfb"]:
         subprocess.run(["xvfb-run", "-a", sys.executable, __file__, "--inside-xvfb"],
-                       env={**os.environ, "XMODIFIERS": "@im=none"}, check=True, timeout=60)
+                       env={**os.environ, "XMODIFIERS": "@im=none"}, check=True, timeout=100)
         sys.exit(0)
+    with tempfile.TemporaryDirectory() as temp:
+        check_projects(Path(temp))
     with tempfile.TemporaryDirectory() as temp:
         check(Path(temp) / "Window test.forge")
         check_proof(Path(temp) / "Window test.forge")

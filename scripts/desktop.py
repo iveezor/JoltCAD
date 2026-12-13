@@ -118,9 +118,9 @@ def package(tmp, host):
         app, cli = macos(folder, build, source, version)
     (folder / "START HERE.txt").write_text(
         f"JoltCAD {version}\n\n1. Extract the whole ZIP to a permanent folder. Open {app}.\n"
-        "2. The first launch creates JoltCAD/studio.forge in your home folder. Existing work is preserved.\n"
+        "2. Every launch creates a blank file in JoltCAD/Projects in your home folder. Use File to open a project or demo.\n"
         f"3. In your AI client, add an MCP stdio server with the absolute path to {cli} and one argument, mcp.\n"
-        f"   Run {cli} workspace from this folder to print the shared scene path.\n"
+        f"   Run {cli} workspace from this folder to print the active scene path.\n"
         "4. Ask your client to inspect the scene before editing. See README.md and docs/ai-clients.md.\n"
         "Read LICENSE and THIRD_PARTY.txt. This build has no verified publisher signature.\n")
     out = tmp / f"JoltCAD-{version}-{HOSTS[host]}.zip"

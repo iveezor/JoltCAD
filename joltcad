@@ -8,7 +8,7 @@ build=no
 if [ ! -x "$bin" ]; then
     build=yes
 elif [ -e "$base/.git" ]; then
-    for input in "$base"/Cargo.toml "$base"/Cargo.lock "$base"/src/*.rs "$base"/src/*/*.rs "$base"/src/*/*/*.rs "$base"/scripts/*.luau "$base"/docs/studio-import.txt "$base"/examples/racer.forge; do
+    for input in "$base"/Cargo.toml "$base"/Cargo.lock "$base"/src/*.rs "$base"/src/*/*.rs "$base"/src/*/*.wgsl "$base"/src/*/*/*.rs "$base"/scripts/*.luau "$base"/docs/studio-import.txt "$base"/examples/racer.forge; do
         if [ "$input" -nt "$bin" ]; then build=yes; break; fi
     done
 fi
@@ -21,33 +21,4 @@ if [ "$build" = yes ]; then
     (cd "$base" && cargo build --release --locked --target-dir "$base/target") >&2
 fi
 
-# Seed only the shared demo used by the desktop and the default MCP server.
-if [ "$(uname -s)" = Darwin ]; then
-    exec "$bin" "$@"
-fi
-studio="$base/studio.forge"
-case "$#:${1-}" in
-    1:workspace) printf '%s\n' "$studio"; exit 0 ;;
-    1:view|1:mcp) set -- "$1" "$studio" ;;
-esac
-if [ "$#" -eq 0 ]; then
-    set -- view "$studio"
-fi
-case "$1" in
-    view|mcp)
-        scene=${2-studio.forge}
-        if { [ "$scene" = studio.forge ] || [ "$scene" = ./studio.forge ]; } && [ "$(pwd -P)" = "$base" ]; then
-            scene=$studio
-        fi
-        if [ "$scene" = "$studio" ] && [ ! -e "$studio" ] && [ ! -L "$studio" ]; then
-            # Publish a complete copy, even if two clients start together.
-            seed=$(mktemp "$base/.forge-XXXXXXXX.tmp")
-            trap 'rm -f -- "$seed"' EXIT
-            cat "$base/examples/racer.forge" > "$seed"
-            ln -T -- "$seed" "$studio" || [ -f "$studio" ]
-            rm -f -- "$seed"
-            trap - EXIT
-        fi
-        ;;
-esac
 exec "$bin" "$@"

@@ -1,13 +1,13 @@
 # Build and verify JoltCAD
 
-[Choose your download](../README.md#download-joltcad-084) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
+[Choose your download](../README.md#download-joltcad-090) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
 
 ## Windows x64
 
 Check the digest in PowerShell before extracting. Stop if the files do not match.
 
 ```powershell
-$zip = 'JoltCAD-0.8.4-windows-x86_64.zip'
+$zip = 'JoltCAD-0.9.0-windows-x86_64.zip'
 $expected = (Get-Content "$zip.sha256").Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath JoltCAD-install
@@ -17,7 +17,7 @@ Set-Location JoltCAD-install\JoltCAD
 .\JoltCAD.exe
 ```
 
-Open `JoltCAD.exe` for the viewport. Use `joltcad-cli.exe` in PowerShell and MCP settings. The default document is `%USERPROFILE%\JoltCAD\studio.forge`. The portable ZIP is unsigned. Windows may show a publisher warning. If local policy blocks it, use a trusted source build or consult the administrator.
+Open `JoltCAD.exe` for the viewport. Use `joltcad-cli.exe` in PowerShell and MCP settings. New files go to `%USERPROFILE%\JoltCAD\Projects`. The portable ZIP is unsigned. Windows may show a publisher warning. If local policy blocks it, use a trusted source build or consult the administrator.
 
 ## Mac
 
@@ -25,7 +25,7 @@ Choose **Apple silicon** for an Apple chip or **Intel** for an Intel processor i
 
 ```sh
 set -e
-archive=JoltCAD-0.8.4-macos-arm64.zip
+archive=JoltCAD-0.9.0-macos-arm64.zip
 shasum -a 256 -c "$archive.sha256"
 mkdir JoltCAD-install
 ditto -x -k "$archive" JoltCAD-install
@@ -35,22 +35,22 @@ codesign --verify --deep --strict JoltCAD.app
 open JoltCAD.app
 ```
 
-The default document is `~/JoltCAD/studio.forge`. Keep the `joltcad` launcher next to the app when using MCP. The ad hoc signature checks bundle integrity. It provides no verified developer identity or notarization. macOS may block downloaded apps. Use a trusted source build if the download cannot run under your system policy.
+New files go to `~/JoltCAD/Projects`. Keep the `joltcad` launcher next to the app when using MCP. The ad hoc signature checks bundle integrity. It provides no verified developer identity or notarization. macOS may block downloaded apps. Use a trusted source build if the download cannot run under your system policy.
 
 ## Use the Linux bundle
 
 Check the glibc requirement in the release notes against `getconf GNU_LIBC_VERSION` on your machine. If the loader reports a missing `GLIBC_…` version, build from source locally. The bundled binary runs without Rust. For the viewer, use a graphical session with X11 or XWayland and the X11 and Xcursor runtime libraries.
 
-Place the archive and its matching `.sha256` file together. From that folder, set `archive` to the downloaded filename and run the following in a shell. Always extract into **a new directory**, since the bundle includes a fresh `studio.forge`. Keep your existing project folder and any linked PNGs together when upgrading.
+Place the archive and its matching `.sha256` file together. From that folder, set `archive` to the downloaded filename and run the following in a shell. Always extract into **a new directory**. Keep your existing project folder and any linked PNGs together when upgrading.
 
 ```sh
 set -e
-archive=JoltCAD-0.8.4-linux-x86_64.tar.gz
+archive=JoltCAD-0.9.0-linux-x86_64.tar.gz
 sha256sum --check "$archive.sha256"
 mkdir JoltCAD-install
 tar -xzf "$archive" -C JoltCAD-install
 cd JoltCAD-install/JoltCAD
-./joltcad run studio.forge 'stats'
+./joltcad run examples/racer.forge 'stats'
 ./joltcad
 ```
 
@@ -94,7 +94,7 @@ Replace the old executable and MCP tool name `forge` with `joltcad`. Run `./code
 
 ## Open a viewport or start a local agent
 
-Run `./joltcad workspace` to find the default scene. On Windows use `.\joltcad-cli.exe workspace`. Launch the app or its default MCP server to initialize a missing scene with [the R42 race car](../examples/racer.forge). Both follow the same file. Linux stores it beside the launcher. Explicit scene arguments take precedence.
+Each normal launch creates a new file under `JoltCAD/Projects` in your home folder. Run `./joltcad workspace` or `.\joltcad-cli.exe workspace` to locate the active file. Launch the local server with `mcp` alone to follow the focused window. Explicit scene arguments pin a server to one path. File → Open demo opens a separate [R42](../examples/racer.forge) copy.
 
 To start a fresh project, use an unused path such as `./joltcad run prop.forge 'box base 2 1 .3 .04;require'`. Point `./joltcad view prop.forge` and `./joltcad mcp prop.forge` at that same file. Commands use the caller's working directory for relative paths. See the [API reference](../API.md) for the wire protocol and [viewport controls](view.md) for navigation.
 
@@ -142,4 +142,4 @@ The [CI workflow](../.github/workflows/ci.yml) tests the source checkout and the
 
 ## Measure motion on your project
 
-Set `JOLTCAD_BENCH_SCENE` to an animated document containing `play CLIP`, then run `cargo test --release --locked --lib motion_benchmark -- --ignored --nocapture`. Each camera path warms up for four frames and measures 48 frames. Times cover posing, visibility, shading and effects. Window presentation and PNG encoding are excluded. Keep CPU thread count, scene and build profile constant for comparisons.
+Run `joltcad gpu` to probe a real adapter and `cargo test --release --locked --lib gpu_parity -- --ignored --nocapture` to compare hardware with software on the same geometry. Set `JOLTCAD_GPU=off` and then `JOLTCAD_GPU=on` for separate timing runs. Set `JOLTCAD_BENCH_SCENE` to an animated document containing `play CLIP`, then run `cargo test --release --locked --lib motion_benchmark -- --ignored --nocapture`. Each camera path warms up for four frames and measures 48 frames. Times cover posing, visibility, shading and effects. Window presentation and PNG encoding are excluded. Keep CPU thread count, scene and build profile constant for comparisons.

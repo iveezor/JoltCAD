@@ -278,9 +278,9 @@ pub fn session(scene: &Scene, dir: &Path, words: &[&str]) -> Res<String> {
         ["studio", dest, opts @ ..] => studio_bundle(scene, &child(dest)?, opts),
         ["uvkit", id, dest, opts @ ..] => uvkit(scene, id, &child(dest)?, opts),
         ["frames", clip, dest, opts @ ..] => frames(scene, clip, &child(dest)?, opts),
-        ["export", filename, opts @ ..] if filename.ends_with(".glb") && opts.len() < 2 => {
+        ["export", filename, opts @ ..] if filename.ends_with(".glb") => {
             let path = child(filename)?;
-            let bytes = scene.glb(opts.first().copied())?;
+            let bytes = scene.export_glb(opts)?;
             crate::session::write_atomic(&path, &bytes, false)?;
             Ok(format!("{filename} {} bytes", bytes.len()))
         }

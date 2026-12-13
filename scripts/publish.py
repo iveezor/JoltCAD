@@ -108,7 +108,7 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-Orbit and playback retain native resolution through 4K. Press **Space** to pause and inspect a pose. Use `help workflow` for a separate project from a local command file and `help shots` for a camera sequence.
+Open a fresh project on each launch. Use **File → Open projects folder** to find your work. Set MCP arguments to `["mcp"]` to follow the active window. Existing files prompt for a choice before edits. This release adds GPU visibility and shadows, reusable linked patterns and portable GLB image panels. Try `help pattern` and `glb_check`.
 
 On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to use the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 

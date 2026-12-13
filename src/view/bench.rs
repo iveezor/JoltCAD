@@ -1,4 +1,4 @@
-//! Repeatable CPU timings without a window, desktop compositing or PNG encoding.
+//! Repeatable frame timings without a window, desktop compositing or PNG encoding.
 use super::*;
 #[test]
 #[ignore = "set JOLTCAD_BENCH_SCENE to a local animated .forge file"]

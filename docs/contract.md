@@ -1,10 +1,10 @@
-# JoltCAD 0.8.4 · AI modeling API
+# JoltCAD 0.9.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
 ## Start here
 
-JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. The server owns one .forge document and remembers its contents. Ask for `stats` first on an unfamiliar scene. Keep the returned `rev` for the next write.
+JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. Send `workspace` alone first. If its JSON says `"project":"ask"`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
 
 After all edits, previews and final checks for the entire request, call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
 
@@ -22,6 +22,7 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 - Keep unrelated work separate. For large generated projects use `help workflow` and `build NEW.forge SOURCE.jolt` to validate one local command file. Use `help shots` for a camera sequence with synchronized animation and effects.
 - Create with `shape id dimensions... @x,y,z ^rx,ry,rz :material`. Suffixes are optional. Use XYZ degrees and full lengths, except for radii. `copy src dst` creates an independent snapshot. `link src dst` follows geometry changes. `move` adds world distance. `at`, `rotate` and `scale` set absolute values. `array` and `radial` include the source as instance zero and append `.1`, `.2`, etc.
 - Try a change with `trial` before the batch. Review the draft, then repeat without the prefix using the returned revision. Use `loops` and `region` for local edits, `links` for shared parts and `drift` before accepting a reduced clip.
+- Repeat columns, windows or whole kits with `pattern`. Use `taper` for a rectangular loft. Call `glb_check` before exporting panel artwork.
 - Use `help` for signatures, `help lathe` for one, `list` for names, `bounds` for size, `materials` for the palette. Use `source 0` alone for the first 24 commands. Never send raw vertices through the model when a profile will do.
 - For game assets use `help game`, `help optimize`, `help atlas` or `help motion` to fetch a small workflow. S means an exact object ID, trailing-star prefix or `*`. Finalize geometry before unwrapping and skinning. Keep a high-detail source. The `character` command simplifies explicitly. The `studio` command preserves detail by partitioning meshes over 20,000 triangles.
 - End with `check` to report defects or `require 50000` to reject defects and excess triangles. Review the silhouette with `"preview":[0,0]` and a three-quarter view. Use `export asset.glb` by itself. For Roblox call `studio_check` for the **per-mesh** plan and `studio Delivery` alone to write it. Use a fresh output name.
@@ -42,6 +43,7 @@ torus id major_radius minor_radius [sides=48 [tube_sides=12]]
 extrude id depth x,y x,y x,y ...
 lathe id sides radius,z radius,z ... (ascending z)
 tube id radius sides x,y,z x,y,z ...
+taper id z,w,d[,x,y] z,w,d[,x,y] ... (ascending z)
 loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)
 subdivide id [levels=1 [crease=180]]
 catmull id [levels=1 [crease=180]]
@@ -84,6 +86,7 @@ shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
+pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
 socket id name type fx fy fz (local bounds fractions 0..1)
@@ -115,14 +118,16 @@ uvflip id u|v|both [island index...]
 play clip
 pose clip second
 rest
+glb_check [panels=SECONDS|panels=off]
 studio_check [limit=20000]
 Session commands (alone)
 workspace
+project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
 trial batch... (preview edits without saving)
 source [offset]
-export name.glb [clip|@pack]
+export name.glb [clip|@pack] [panels=SECONDS|panels=off]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
 frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
@@ -153,7 +158,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"joltcad","arguments":{"code":"stats;list"}}}
 ```
 
-**Task lifetime.** The first ordinary tool call opens a task for this connection and file. Pauses, failed edits and retries keep it open. End it with `{"code":"done"}` or `{"code":"cancel"}` alone. These MCP controls are idempotent and cannot be batched or combined with other arguments. They return `rev=HEX task=done` or `rev=HEX task=cancel` using the last session revision, without reading the file, editing it or changing undo history. Neither interrupts a running computation. Disconnecting ends only that client's task. Discovery and ping never open or close tasks.
+**Task lifetime.** The first ordinary tool call opens a task for this connection and file. Pauses, failed edits and retries keep it open. End it with `{"code":"done"}` or `{"code":"cancel"}` alone. These MCP controls are idempotent and cannot be batched or combined with other arguments. They return `rev=HEX task=done` or `rev=HEX task=cancel` using the last session revision, without reading the file, editing it or changing undo history. Neither interrupts a running computation. Disconnecting ends only that client's task. Discovery, ping, workspace and project selection do not begin a task. Before the first document load the revision field on a finish reply is `none`.
 
 | Argument | Type and effect |
 |---|---|
@@ -166,20 +171,21 @@ A successful scene call returns `result.content[0].text` containing `rev=HEX` an
 
 ### CLI
 
-Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` for `./joltcad` and keep `JoltCAD.exe` for the graphical viewer. On macOS, use the executable launcher beside the app. On Windows and macOS the default document is `JoltCAD/studio.forge` under the current user's home folder. On Linux it lives beside the launcher, or in the current directory when running the binary directly. Explicit paths are relative to the caller's directory. Use `cargo build --release --locked` for source builds.
+Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` for `./joltcad` and keep `JoltCAD.exe` for the graphical viewer. On macOS, use the executable launcher beside the app. Every platform starts each new window in a fresh blank file under `~/JoltCAD/Projects` unless given a specific scene. Explicit paths are relative to the caller's directory. Use `cargo build --release --locked` for source builds.
 
 | Command | Meaning |
 |---|---|
-| `./joltcad` | Open the default scene in a live viewport. Desktop downloads initialize a missing default scene from the bundled car. Existing work is preserved. |
+| `./joltcad` | Create a fresh project in a new viewport. Select File → Open demo to load the car. |
+| `./joltcad gpu` | Probe the hardware adapter with a visibility and shadow draw. |
 | `./joltcad update [--check]` | Official downloads only. Verify the release record and stage an update for next launch. With `--check`, check availability without downloading the package. |
-| `./joltcad workspace` | Print the absolute path to the default scene without creating or editing it. |
-| `./joltcad view [SCENE.forge]` | Watch the named document or the default scene. |
-| `./joltcad mcp [SCENE.forge]` | Persistent local standard I/O server. Same default. |
+| `./joltcad workspace` | Print the active project path, or the headless path if no window is open. |
+| `./joltcad view [SCENE.forge]` | Watch the named document or start a fresh one. |
+| `./joltcad mcp [SCENE.forge]` | Persistent local standard I/O server. Follows the last focused window unless given a path. |
 | `./joltcad run SCENE.forge [--rev HEX [--replace]] CODE` | One session request. Quote the code as one argument, or use `-` to read stdin. Prints the text result. Errors go to stderr and exit nonzero. |
 | `./joltcad build NEW.forge SOURCE.jolt` | Validate and create a new project. The CLI accepts `-` for UTF-8 commands on stdin. |
 | `./joltcad shots IN.forge NEW_FOLDER fps width height KEY KEY ...` | Render a camera sequence using saved playback and lighting. See Camera sequences. |
 | `./joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` | Output a new file. Defaults 1280 × 960, 32°, 25°, time zero. |
-| `./joltcad export IN.forge NEW.glb [clip\|@pack]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
+| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
 | `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. Studio mode or attached effects add Effects.json and the native effects importer. |
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
@@ -187,7 +193,14 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 
 ### Find the active file
 
-When local paths are needed, send `{"code":"workspace"}` alone. The session returns `rev=HEX` followed by JSON with `scene` (absolute path), `launcher` (local CLI executable) and `version`. The caller will see local paths, which may include a username. Keep them out of shared logs. Pass paths as separate arguments. Avoid hardcoding a numbered update folder. The top-level CLI `joltcad workspace` still reports the default document.
+When local paths are needed, send `{"code":"workspace"}` alone. The session returns `rev=HEX` followed by JSON with `scene` (absolute path), `launcher` (local CLI executable) and `version`. The caller will see local paths, which may include a username. Keep them out of shared logs. Pass paths as separate arguments. Avoid hardcoding a numbered update folder. The top-level CLI `joltcad workspace` prints the last focused viewport’s document. With no viewport, a default headless server uses `~/JoltCAD/Projects/Headless.forge`.
+
+MCP adds `routing` (active or pinned) and `project` (blank, ask or confirmed). A server started with a specific path is pinned. A default server follows the last focused viewport. After switching files, refresh `workspace` before sending edits. A new MCP connection to a nonempty document requires explicit confirmation before modifying it. Queries, trials and separate outputs leave the source intact.
+
+- When `project` is `ask`, show the user the filename and ask whether to continue it or start a fresh project. Do not select on the user's behalf.
+- To continue after their approval, send `{"code":"project continue","rev":"HEX"}` with the current revision. A stale revision requires a fresh check. Every new connection checks again.
+- To start fresh, send `{"code":"project new"}`. This creates another blank numbered file and opens it in the active viewport. Headless and explicitly pinned sessions switch only their own MCP target. Inspect the new path in the reply.
+- The client presents the question. The server checks the revision and command. File locks coordinate local writers. CLI and direct Rust edits do not use the MCP consent step.
 
 ### Create a separate project
 
@@ -235,6 +248,28 @@ In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`
 | `radial src total [arc=360]` | Same naming and count. Rotate position and orientation about world Z by i × arc / total degrees. Upper endpoint excluded. Negative arcs reverse direction. Offset the source from the axis first. |
 | `boolean target mode tool` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Consume tool on success. Target retains transform, name and material. See details below. |
 | `delete S` | Remove matched objects and panels attached to them. Materials and world-space effects remain defined. |
+
+### Procedural assemblies
+
+Use `pattern src dest LAYOUT` for one independent part or `pattern kit.* dest LAYOUT` for a set. The original is placement zero. Further IDs are `dest.1`, `dest.2` and so on. For a prefix selector, append a dot and the matched suffix. For example `kit.cap` becomes `row.1.cap` with `pattern kit.* row line 4 2 0 0`. Generated objects follow the original mesh and sockets. Each has its own transform and material assignment. Pattern creation omits rig bindings, attachments and effects. Use `unlink` to detach an individual copy.
+
+| Layout | Placement |
+|---|---|
+| `line total dx dy dz` | Add the nonzero step times the placement index to each source position. |
+| `grid nx ny dx dy` | Repeat on X then Y, with X changing fastest. Each repeated axis needs a nonzero step. |
+| `ring total [arc=360 [cx,cy,cz]]` | Rotate positions and orientations around Z through the chosen center, default origin. Step is arc divided by total, so the endpoint is excluded. Nonzero arc within ±360°. |
+| `path total x,y,z ...` | Trace offsets from an implicit 0,0,0 through 1–512 points. Equally space by total path length and include the end. Keep orientation. Adjacent points must be more than 0.000001 m apart. |
+
+Use at least two placements including the original, up to the scene limits of 32,768 objects and two million triangles. Name collisions, invalid IDs or excessive totals reject the whole batch. For a new layout, delete just the generated prefix and repeat the source. In the following example a single shape edit changes all eight shafts.
+
+```text
+taper kit.shaft 0,.45,.45 2,.32,.32
+box kit.cap .55 .55 .12 @0,0,2.06
+pattern kit.* row grid 4 2 2 4
+reshape kit.shaft taper 0,.52,.52 2,.32,.32
+links kit.shaft
+require
+```
 
 ### Linked components and sockets
 
@@ -306,6 +341,7 @@ Queries see all preceding edits in a batch. They are silent on replay of a saved
 | `materials [name]` | All material names or one linear color, metallic, roughness and texture dimensions. Use source for the image name. |
 | `check [budget=2000000]` | Stats plus flagged object count, number of triangles over budget and the first eight offending objects. Reports only. |
 | `require [budget=2000000]` | Same checks, but a flag or excess triangles rejects the entire batch. Put it last. |
+| `glb_check [panels=SECONDS]` | Report embedded panels, frozen sheets and omitted effects by ID. Defaults to zero seconds. Use `panels=off` to omit all panel quads. |
 | `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, workspace, game, optimize, motion, effects and atlas. |
 
 `edges` counts local undirected edges without exactly one directed edge each way after welding exact matching positions, including signed zero. `degenerate` counts zero-area local triangles. `uv0` counts zero-area UV triangles. Validation caches shared meshes within one query. These checks do not certify physical fit, self-intersections, UV overlap, texel density, flipped whole shells, outward orientation, surface finish or manufacturing readiness. The camera fits every scene. Use bounds to verify scale.
@@ -320,7 +356,7 @@ Pass exactly one of these as the entire code string. For file and folder outputs
 | `studio folder [limit [clip\|@pack]]` | Write a Studio bundle. Default 20,000 triangles per mesh. |
 | `uvkit S folder [size [padding]]` | Write a UV kit using the current UVs. Defaults 1,024 pixels, 4 pixels of padding. |
 | `frames clip folder [fps [width height [az el]]]` | Write a PNG sequence. Use fx:SECONDS as the clip to sample timed effects. Defaults 24 fps, 640 × 640, 32°, 18°. |
-| `export new.glb [clip\|@pack]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
+| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
 | `undo` | Requires current rev. Remove the last server-appended batch and replay the prefix. No redo. A hand-written source with no marker has nothing to undo. |
 | `clear` | Requires current rev. Permanently empty the document, including its undo history. Default material returns. |
 

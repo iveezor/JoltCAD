@@ -11,6 +11,7 @@ torus id major_radius minor_radius [sides=48 [tube_sides=12]]
 extrude id depth x,y x,y x,y ...
 lathe id sides radius,z radius,z ... (ascending z)
 tube id radius sides x,y,z x,y,z ...
+taper id z,w,d[,x,y] z,w,d[,x,y] ... (ascending z)
 loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)";
 
 fn number(arg: &str) -> Result<f32, String> {
@@ -110,7 +111,7 @@ pub fn build(op: &str, a: &[&str]) -> Result<Mesh, String> {
             budget(points.len(), n)?;
             lathe(&points, n)
         }
-        ("loft", 2..=128) => loft(a)?,
+        ("loft" | "taper", 2..=128) => loft(a, op == "taper")?,
         ("tube", 4..=514) => {
             let n = sides(1)?;
             budget(a.len() - 2, n)?;
@@ -647,17 +648,40 @@ fn check_sides(lower: &[Vec2], upper: &[Vec2], band: usize) -> Result<(), String
     Ok(())
 }
 
-fn loft(rings: &[&str]) -> Result<Mesh, String> {
+fn loft(rings: &[&str], taper: bool) -> Result<Mesh, String> {
     let mut sections: Vec<(f32, Vec<Vec2>)> = Vec::with_capacity(rings.len());
     let mut winding = None;
     let mut concave = false;
     for (index, ring) in rings.iter().enumerate() {
-        let mut parts = ring.split(':');
-        let z = number(parts.next().unwrap())?;
-        let mut profile = parts
-            .take(129)
-            .map(|s| tuple(s).map(Vec2::from_array))
-            .collect::<Result<Vec<_>, _>>()?;
+        let (z, mut profile) = if taper {
+            let fields = ring.split(',').take(6).collect::<Vec<_>>();
+            let [z, w, d, offset @ ..] = fields.as_slice() else {
+                return Err("taper expects z,width,depth[,x,y]".into());
+            };
+            let center = match offset {
+                [] => Vec2::ZERO,
+                [x, y] => vec2(number(x)?, number(y)?),
+                _ => return Err("taper expects z,width,depth[,x,y]".into()),
+            };
+            let (x, y) = (positive(w)? * 0.5, positive(d)? * 0.5);
+            (
+                number(z)?,
+                vec![
+                    center + vec2(-x, -y),
+                    center + vec2(x, -y),
+                    center + vec2(x, y),
+                    center + vec2(-x, y),
+                ],
+            )
+        } else {
+            let mut parts = ring.split(':');
+            let z = number(parts.next().unwrap())?;
+            let profile = parts
+                .take(129)
+                .map(|s| tuple(s).map(Vec2::from_array))
+                .collect::<Result<Vec<_>, _>>()?;
+            (z, profile)
+        };
         let n = profile.len();
         if !(3..=128).contains(&n) {
             return Err("loft requires 3..128 points in each z:x,y:x,y:x,y ring".into());

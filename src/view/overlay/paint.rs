@@ -171,6 +171,22 @@ impl Paint<'_> {
     pub fn icon(&mut self, name: &str, x: f32, y: f32, color: u32) {
         let mut line = |p: &[(f32, f32)]| self.path(x - 10., y - 10., p, color);
         match name {
+            "new" => {
+                line(&[(3., 10.), (17., 10.)]);
+                line(&[(10., 3.), (10., 17.)])
+            }
+            "folder" => {
+                line(&[
+                    (2., 16.),
+                    (2., 4.),
+                    (8., 4.),
+                    (10., 6.),
+                    (18., 6.),
+                    (18., 16.),
+                    (2., 16.),
+                ]);
+                line(&[(2., 9.), (18., 9.)])
+            }
             "open" => {
                 line(&[
                     (2., 15.),

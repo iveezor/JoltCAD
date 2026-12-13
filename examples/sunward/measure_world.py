@@ -91,6 +91,8 @@ def run(binary, world, edit):
 
             stats = call("require")[0]
             initial = stats.split()[0][4:]
+            if "project=ask" in stats:
+                call("project continue", initial)  # Only the temporary benchmark copy.
             material = edit.split()[1]
             original = call("materials " + material)[0].split(" ", 1)[1]
             call("export before.glb")

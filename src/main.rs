@@ -3,15 +3,16 @@
 mod mcp;
 mod proof;
 use joltcad::{
-    delivery, help,
+    delivery, help, projects,
     session::{self, Request, Session},
     view,
 };
 use std::{env, io::Read, path::Path};
 
-const USAGE: &str = "joltcad                         open the default scene
+const USAGE: &str = "joltcad                         open a fresh blank project
+joltcad gpu                     probe GPU visibility and shadow rendering
 joltcad update [--check]        download a verified update or check only
-joltcad workspace               show the default scene path
+joltcad workspace               show the active project path
 joltcad view [SCENE.forge]      follow a file in a viewport (Tab hides controls and activity glow)
 joltcad proof SCENE.forge NATIVE.png [--check]     inspect a Studio reference
 joltcad mcp [SCENE.forge]       persistent MCP server on stdio (send done or cancel alone to end a task)
@@ -19,7 +20,7 @@ joltcad run SCENE.forge CODE    atomic edit/query, use - for stdin
 joltcad build NEW.forge SOURCE.jolt   validate a new project, use - for stdin
 joltcad shots IN.forge NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ...
 joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]
-joltcad export IN.forge NEW.glb [clip|@pack]
+joltcad export IN.forge NEW.glb [clip|@pack] [panels=SECONDS|panels=off]
 joltcad studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
 joltcad uvkit IN.forge SELECTOR NEW_FOLDER [size=1024 [padding=4]]
 joltcad frames IN.forge CLIP|fx:SECONDS NEW_FOLDER [fps=24 [width height [az el]]]
@@ -54,39 +55,6 @@ fn main() -> std::process::ExitCode {
         }
     }
 }
-fn workspace() -> Result<std::path::PathBuf, String> {
-    // Finder may start an app in / or a read-only translocated directory.
-    // Use the same project outside the installation for both native clients.
-    #[cfg(any(windows, target_os = "macos"))]
-    {
-        let home = env::home_dir().ok_or("home directory unavailable")?;
-        Ok(home.join("JoltCAD").join("studio.forge"))
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        env::current_dir()
-            .map(|dir| dir.join("studio.forge"))
-            .map_err(|e| e.to_string())
-    }
-}
-
-#[cfg(any(windows, target_os = "macos", test))]
-fn seed(path: &Path) -> Result<(), String> {
-    match path.symlink_metadata() {
-        Ok(m) if m.is_file() => return Ok(()),
-        Ok(_) => return Err("default scene must be a regular file".into()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.to_string()),
-    }
-    std::fs::create_dir_all(path.parent().ok_or("missing project folder")?)
-        .map_err(|e| e.to_string())?;
-    // No overwrite, even if the editor and the MCP host start simultaneously.
-    match session::write_atomic(path, include_bytes!("../examples/racer.forge"), false) {
-        Err(_) if path.symlink_metadata().is_ok_and(|m| m.is_file()) => Ok(()),
-        result => result,
-    }
-}
-
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
     let a: Vec<_> = args.iter().map(String::as_str).collect();
@@ -95,7 +63,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if matches!(a.as_slice(), ["workspace"]) {
-        println!("{}", workspace()?.display());
+        println!("{}", projects::current()?.display());
         return Ok(());
     }
     #[cfg(target_os = "macos")]
@@ -104,16 +72,29 @@ fn run() -> Result<(), String> {
     } else {
         a
     };
+    // Linux launchers before 0.9 expanded no-argument view/mcp to this
+    // absolute path before forwarding to an updated binary. Leave that file intact.
+    let legacy = cfg!(target_os = "linux")
+        && env::var_os("JOLTCAD_BOOTSTRAP").is_some()
+        && matches!(a.as_slice(),["view"|"mcp",file] if joltcad::update::launcher().ancestors().nth(3)
+           .is_some_and(|base|base.join("studio.forge")==Path::new(file)&&
+             std::fs::read_to_string(base.join("joltcad")).is_ok_and(|s|s.contains("Seed only the shared demo"))));
     let default;
-    let path = if matches!(a.as_slice(), [] | ["view" | "mcp"]) {
-        default = workspace()?;
-        #[cfg(any(windows, target_os = "macos"))]
-        seed(&default)?;
+    let path = if matches!(a.as_slice(), [] | ["view" | "mcp"]) || legacy {
+        default = if a.first() == Some(&"mcp") {
+            projects::current()?
+        } else {
+            projects::fresh()?
+        };
         &default
     } else {
-        Path::new(a.get(1).copied().unwrap_or("studio.forge"))
+        Path::new(a.get(1).copied().unwrap_or(""))
     };
     match a.as_slice() {
+        ["gpu"] => {
+            println!("{}", view::gpu_info()?);
+            Ok(())
+        }
         ["-V" | "--version"] => {
             println!("joltcad {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -121,7 +102,7 @@ fn run() -> Result<(), String> {
         [] | ["view"] | ["view", _] => watch(path),
         ["proof", _, image] => proof::run(path, Path::new(image), false),
         ["proof", _, image, "--check"] => proof::run(path, Path::new(image), true),
-        ["mcp"] | ["mcp", _] => mcp::serve(Session::open(path)?, path),
+        ["mcp"] | ["mcp", _] => mcp::serve(path, a.len() == 1 || legacy),
         ["run", _, options @ .., code] => {
             let (revision, replace) = match options {
                 [] => (None, false),
@@ -186,13 +167,9 @@ fn run() -> Result<(), String> {
             );
             Ok(())
         }
-        ["export", _, out, opts @ ..] if out.ends_with(".glb") && opts.len() <= 1 => {
+        ["export", _, out, opts @ ..] if out.ends_with(".glb") => {
             let session = Session::open(path)?;
-            session::write_atomic(
-                Path::new(out),
-                &session.scene().glb(opts.first().copied())?,
-                false,
-            )
+            session::write_atomic(Path::new(out), &session.scene().export_glb(opts)?, false)
         }
         ["render", _, out, opts @ ..]
             if out.ends_with(".png") && matches!(opts.len(), 0 | 2 | 4 | 5) =>
@@ -221,27 +198,5 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         _ => Err(USAGE.into()),
-    }
-}
-
-#[cfg(test)]
-mod desktop_tests {
-    use super::*;
-
-    #[test]
-    fn seed_preserves_work_across_upgrades() {
-        let root = env::temp_dir().join(format!("JoltCAD test {}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let p = root.join("JoltCAD").join("studio.forge");
-        seed(&p).unwrap();
-        assert_eq!(
-            std::fs::read(&p).unwrap(),
-            include_bytes!("../examples/racer.forge")
-        );
-        std::fs::write(&p, b"box my_scene 1 2 3").unwrap();
-        seed(&p).unwrap();
-        assert_eq!(std::fs::read(&p).unwrap(), b"box my_scene 1 2 3");
-        assert!(seed(&root).is_err());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

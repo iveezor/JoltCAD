@@ -17,7 +17,7 @@ jobs:
   verify:
     name: Rust · Linux x86-64
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -68,7 +68,7 @@ jobs:
           echo "source=${archive%-linux-x86_64.tar.gz}-source.tar.gz" >> "$GITHUB_OUTPUT"
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/JoltCAD"
-          cmp studio.forge examples/racer.forge
+          test ! -e studio.forge
           ./joltcad --version
           python3 tests/viewport.py
           ./joltcad run examples/character.forge 'studio_check;clips'
@@ -98,7 +98,7 @@ jobs:
   desktop:
     name: Desktop · ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:

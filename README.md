@@ -1,7 +1,7 @@
-<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.8.4 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Available for Windows, macOS and Linux."></a>
+<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 0.9.0 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Available for Windows, macOS and Linux."></a>
 
 <p align="center">
- <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.8.4"></a>
+ <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 0.9.0"></a>
  <a href="Cargo.toml"><img src="docs/media/engine.svg" height="27" alt="Rust 2024"></a>
  <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="27" alt="MCP over stdio"></a>
  <a href="docs/exchange.md"><img src="docs/media/output.svg" height="27" alt="glTF 2.0"></a>
@@ -20,14 +20,16 @@
  <a href="RELEASE.md">Release notes</a>
 </p>
 
-## Download JoltCAD 0.8.4
+## Download JoltCAD 0.9.0
+
+[GPU acceleration](docs/view.md#hardware-acceleration) speeds up visibility and shadows in large scenes. [Linked patterns](docs/contract.md#procedural-assemblies) repeat a whole assembly in one command. [GLB export](docs/exchange.md) carries signs and other image panels into Blender.
 
 | Your computer | Desktop preview | Open after extracting |
 |---|---|---|
-| Windows · Intel or AMD 64-bit | [Windows ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.4-windows-x86_64.zip) | `JoltCAD.exe` |
-| Mac · Apple silicon | [Mac ARM64 ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.4-macos-arm64.zip) | `JoltCAD.app` |
-| Mac · Intel | [Mac Intel ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.4-macos-x86_64.zip) | `JoltCAD.app` |
-| Linux · x86-64 | [Linux archive](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.8.4-linux-x86_64.tar.gz) | `./joltcad` |
+| Windows · Intel or AMD 64-bit | [Windows ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.9.0-windows-x86_64.zip) | `JoltCAD.exe` |
+| Mac · Apple silicon | [Mac ARM64 ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.9.0-macos-arm64.zip) | `JoltCAD.app` |
+| Mac · Intel | [Mac Intel ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.9.0-macos-x86_64.zip) | `JoltCAD.app` |
+| Linux · x86-64 | [Linux archive](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-0.9.0-linux-x86_64.tar.gz) | `./joltcad` |
 
 [Setup and verification](docs/BUILDING.md) · [Checksums and source](https://github.com/iveezor/JoltCAD/releases/latest) · [License](LICENSE)
 
@@ -129,9 +131,9 @@ The single request completed **16× faster** with **about 1/26 as much message t
 
 ## Quick start
 
-Extract the full download into a new folder and open the app listed above. The first launch creates a working copy of the R42 car. Drag with the middle mouse button to orbit, hold **Shift** while dragging it to pan and scroll to zoom. Press **F** to fit the scene and **P** to switch projection. Keep this window open while your agent works.
+Extract the full download into a new folder and open the app listed above. Each launch opens a new blank file in `~/JoltCAD/Projects`. Choose **File → Open projects folder** to find your projects, or **File → Open demo** to load a separate copy of the R42 car. Drag with the middle mouse button to orbit, hold **Shift** while dragging it to pan and scroll to zoom. Press **F** to fit the scene and **P** to switch projection. Keep this window open while your agent works.
 
-Try asking your AI to **turn the orange body blue, keep the stripes, and export the car for Roblox Studio**. To do this yourself on a fresh demo, open a terminal in the extracted JoltCAD folder.
+Try asking your AI to **build a lantern pavilion with twelve linked pillars**. The [Orchard Dial example](examples/rotunda.forge) shows the pattern commands. For the car tutorial, choose **File → Open demo** first, then ask your AI to **turn the orange body blue, keep the stripes, and export the car for Roblox Studio**. To do this yourself on a fresh demo, open a terminal in the extracted JoltCAD folder.
 
 **Windows PowerShell**
 
@@ -155,7 +157,7 @@ Use a new output folder for each export. Verify lighting, images and playback in
 
 The pill reads **Connected** when a local MCP client is connected to the file you’re viewing. When the client uses JoltCAD, the pill switches to **Jolting...** with a lightning bolt and the edges of the viewport glow green. The glow stays on while your AI plans and checks its work. The rainbow returns once every active client has sent `done`, cancelled or disconnected. Click it to copy setup for another client. After an update, restart both JoltCAD and the client’s MCP server.
 
-[Connect your AI client](docs/ai-clients.md) to a local stdio server. Use the absolute path to `joltcad-cli.exe` on Windows or `joltcad` on Mac and Linux. The sole argument `mcp` shares the viewport’s default project. For another project, add its absolute path as a second argument.
+[Connect your AI client](docs/ai-clients.md) to a local stdio server. Use the absolute path to `joltcad-cli.exe` on Windows or `joltcad` on Mac and Linux. Use just `mcp` to follow the last focused window. Remove any old second argument that points to the car. To stay on one file, pass its absolute path as a second argument. A new client must ask whether to continue an existing project or start fresh before making edits.
 
 ```json
 {
@@ -184,7 +186,7 @@ Give the agent [API.md](API.md). Begin with `{"code":"stats;list"}`, reuse the r
 
 ## Release status
 
-JoltCAD 0.8.4 is a desktop preview for Windows, macOS and Linux. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
+JoltCAD 0.9.0 is a desktop preview for Windows, macOS and Linux. It works with triangle meshes, UVs, opaque base color, scalar metal and roughness, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
 
 [Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Dependency notices](THIRD_PARTY.txt)
 

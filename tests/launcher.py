@@ -30,20 +30,13 @@ class Launcher(unittest.TestCase):
     def invoke(self, *args):
         return subprocess.check_output([self.exe, *args], cwd=self.base.parent, text=True)
 
-    def test_default_from_another_directory(self):
-        self.assertEqual(self.invoke("workspace").strip(), str(self.studio))
+    def test_default_delegates_active_project_to_binary(self):
+        for mode in ("view", "mcp", "workspace"):
+            self.assertEqual(self.invoke(mode).splitlines(), [mode])
         self.assertFalse(self.studio.exists())
-        for mode in ("view", "mcp"):
-            self.assertEqual(self.invoke(mode).splitlines(), [mode, str(self.studio)])
-        self.assertTrue(self.studio.is_file())
-
-    def test_viewer_seeds_only_once(self):
-        self.assertEqual(self.invoke().splitlines(), ["view", str(self.studio)])
-        self.assertEqual(self.studio.read_bytes(), (ROOT / "examples/racer.forge").read_bytes())
-        self.studio.write_text("")
-        self.invoke()
-        self.assertEqual(self.studio.read_text(), "")
-        self.assertFalse((self.base.parent / "studio.forge").exists())
+        self.studio.write_text("keep my work")
+        self.assertEqual(self.invoke().strip(), "")
+        self.assertEqual(self.studio.read_text(), "keep my work")
 
     def test_explicit_scenes_are_independent(self):
         self.assertEqual(self.invoke("view", "my scene.forge").splitlines(), ["view", "my scene.forge"])
@@ -51,9 +44,9 @@ class Launcher(unittest.TestCase):
         self.invoke("help")
         self.assertFalse(self.studio.exists())
 
-    def test_dot_relative_view_seeds_the_shared_demo(self):
+    def test_explicit_studio_never_seeds_a_demo(self):
         subprocess.check_output([self.exe, "view", "./studio.forge"], cwd=self.base)
-        self.assertEqual(self.studio.read_bytes(), (ROOT / "examples/racer.forge").read_bytes())
+        self.assertFalse(self.studio.exists())
 
     def test_source_updates_rebuild_in_checkout_only(self):
         cargo = self.base / "cargo"
@@ -103,7 +96,7 @@ class Launcher(unittest.TestCase):
         shutil.copy(ROOT / "target/release/joltcad", self.stub)
         output = subprocess.check_output([self.exe, "mcp", self.studio], cwd=self.base, input=b"")
         self.assertEqual(output, b"")
-        self.assertEqual(self.studio.read_bytes(), (ROOT / "examples/racer.forge").read_bytes())
+        self.assertFalse(self.studio.exists())
 
 
 if __name__ == "__main__":

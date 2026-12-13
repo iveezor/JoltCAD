@@ -13,6 +13,13 @@ Keep the JoltCAD source and texture inputs for editable parameters. A GLB stores
 | UV origin top left, repeat | Same UVs and repeat wrapping | Blender converts V to `1-v` on import. |
 | Linear RGB tint, metallic and roughness in [0,1] | Opaque metallic-roughness material with scalar factors | Principled BSDF. The active lighting and view transform affect appearance. |
 | Optional RGB texture | Embedded lossless 8-bit sRGB PNG, multiplied by linear tint after decoding | Packed image texture. Verify with Material Preview or Rendered shading. |
+| Face panel | Outward UV quad named `panel:ID` with an embedded RGBA PNG, alpha and `KHR_materials_unlit` | A separate static surface that leaves the original mesh and material unchanged. Check orientation and opacity in Material Preview. |
+
+### Transfer signs and flipbooks
+
+Run `glb_check` to list embedded panels, frozen flipbooks and omitted effects. This read-only inventory does not validate geometry or animation selection. A standard `export model.glb` samples frame zero. Send `export model.glb @pack panels=1.5` to capture the sheet cell visible at 1.5 seconds. The time is finite and nonnegative. Sampling loops in row-major order, matching the viewport. Repeated uses of a frame share one embedded image. UVs clamp at the edges. Reflected signs stay readable. Panel placement is fixed at export time.
+
+Use `export model.glb panels=off` to omit the extra quads. The Rust method `Scene::export_glb(&[])` uses the same defaults. `Scene::glb` stays geometry and rig only. Regular GLB lacks JoltCAD lighting, particles, holograms and live flipbook playback. Use `studio Delivery` for those effects. Studio bundles carry the original images and native effect definitions separately, without duplicate panel geometry.
 
 Bound objects have world-space rest vertices, a shared glTF skin and joint weights. The file carries animations selected at export time. Displaying a pose does not bake it into the rest mesh. See Skeletons, skinning and animation packs for clip semantics. The sharing and transform rules in the table refer to unbound objects.
 

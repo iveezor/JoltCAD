@@ -1,6 +1,6 @@
 [package]
 name = "joltcad"
-version = "0.8.4"
+version = "0.9.0"
 edition = "2024"
 license-file = "LICENSE"
 default-run = "joltcad"
@@ -26,6 +26,9 @@ uvunwrap = { version = "=0.3.0", default-features = false, features = ["parallel
 spade = "2.15.1"
 ab_glyph = "0.2.32"
 ring = "0.17.14"
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "vulkan", "dx12", "metal", "wgsl"] }
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11-dl = "2.21"

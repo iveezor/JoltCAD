@@ -34,6 +34,7 @@ pub mod exchange;
 pub mod geometry;
 #[doc(hidden)]
 pub mod presence;
+pub mod projects;
 mod region;
 mod scene;
 mod surface;

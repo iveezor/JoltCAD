@@ -1,17 +1,19 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use joltcad::{
     presence::{Channel, Client},
+    projects,
     session::{Request, Session},
 };
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 
-const TASK_RULE: &str = "Each task starts automatically. After ALL calls and final checks, before reporting completion, call joltcad once with code='done' alone. Never send it between steps. Use code='cancel' alone if abandoning the task.";
+const ASK: &str = "Ask the user whether to continue this existing project or start a new one. Wait for their answer. Only after confirmation send project continue with the current rev, or project new.";
+const TASK_RULE: &str = "Start with code='workspace'. If project=ask, ask the user whether to continue this file or start fresh and wait for their answer. Never infer consent. Each task starts automatically. After ALL calls and final checks, before reporting completion, call joltcad once with code='done' alone. Never send it between steps. Use code='cancel' alone if abandoning the task.";
 
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. Prefix a batch with 'trial ' for an unsaved draft. code='workspace' for local scene and CLI paths, 'help' for grammar, 'help workflow' for large builds or separate projects, 'help shots' for camera animation. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev)."),
+        "description":format!("{TASK_RULE} Edit one persistent Z-up mesh scene. Batch with ; or newlines, atomic. Prefix a batch with 'trial ' for an unsaved draft. code='workspace' for local scene and CLI paths, 'help' for grammar, 'help workflow' for large builds or separate projects, 'help shots' for camera animation. Try 'box part 2 1 .5 .04 @0,0,.25;check'. Queries: stats, inspect id, list, glb_check. Reuse geometry: help pattern, taper. Game workflows: help game, atlas, motion, optimize, effects (lighting, images, particles). Standalone: source, export name.glb, studio folder, uvkit * folder, frames clip folder, undo/clear (rev)."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
@@ -20,7 +22,7 @@ fn tool() -> Value {
         }}
     })
 }
-fn call(session: &mut Session, peer: &mut Peer, args: &Value) -> Result<Value, String> {
+fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     let a = args.as_object().ok_or("expected arguments object")?;
     if a.keys()
         .any(|k| !matches!(k.as_str(), "code" | "rev" | "replace" | "preview"))
@@ -36,7 +38,11 @@ fn call(session: &mut Session, peer: &mut Peer, args: &Value) -> Result<Value, S
         if let Some(client) = peer.client.as_mut() {
             client.finish();
         }
-        let text = format!("rev={} task={}", session.revision(), code.trim());
+        if peer.follow {
+            peer.client = None;
+        }
+        let rev = peer.session.as_ref().map_or("none", Session::revision);
+        let text = format!("rev={} task={}", rev, code.trim());
         return Ok(json!({"content":[{"type":"text","text":text}]}));
     }
     let revision = a
@@ -66,21 +72,93 @@ fn call(session: &mut Session, peer: &mut Peer, args: &Value) -> Result<Value, S
     } else {
         None
     };
-    // Some lightweight hosts go straight to tools/call. Keep this client's
-    // task open across previews, retries, and gaps between model decisions.
     peer.connect();
-    if let Some(client) = peer.client.as_mut() {
-        client.begin();
+    let op = code.trim();
+    if peer.follow {
+        let path = projects::current()?;
+        if path != peer.path {
+            if peer.session.is_some() && op != "workspace" {
+                return Err("The active project changed. Call workspace before continuing.".into());
+            }
+            peer.switch(path);
+        }
     }
-    let response = session.apply_at(
+    if op == "project new" {
+        if a.len() != 1 {
+            return Err("Send project new alone".into());
+        }
+        let path = if peer.follow {
+            projects::new_for_view(&peer.path)?
+        } else {
+            projects::fresh()?
+        };
+        if peer.follow && projects::current()? != path {
+            // A headless session has no window to follow. Keep the new file pinned.
+            peer.follow = false;
+            peer.subscriber = None;
+        }
+        peer.switch(path);
+        peer.connect();
+    }
+    if peer.session.is_none() {
+        peer.session = Some(Session::open(&peer.path)?);
+    }
+    let session = peer.session.as_mut().unwrap();
+    let continuing = op == "project continue";
+    if continuing && (revision.is_none() || replace || preview.is_some() || !peer.asked) {
+        return Err("Read workspace first. After the user confirms this file, send project continue with its rev alone.".into());
+    }
+    let workspace = matches!(op, "workspace" | "project new" | "project continue");
+    if !workspace {
+        if peer.client.is_none() {
+            peer.client = Channel::new(&peer.path).connect()
+        }
+        if let Some(client) = peer.client.as_mut() {
+            client.begin();
+        }
+    }
+    let result = session.apply_guarded(
         Request {
-            code,
+            code: if workspace { "workspace" } else { code },
             revision,
             replace,
             preview,
         },
         seconds,
-    )?;
+        peer.authorized,
+    );
+    if !peer.authorized && session.has_work() {
+        peer.asked = true;
+    }
+    let mut response = match result {
+        Err(e) if !peer.authorized && session.has_work() => {
+            if let Some(client) = peer.client.as_mut() {
+                client.finish()
+            }
+            return Err(e);
+        }
+        other => other?,
+    };
+    peer.authorized |= response.saved || continuing;
+    let asking = session.has_work() && !peer.authorized;
+    if workspace {
+        let (_, data) = response.text.split_once(' ').ok_or("invalid workspace")?;
+        let mut data: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
+        data["project"] = json!(if asking {
+            "ask"
+        } else if session.has_work() {
+            "confirmed"
+        } else {
+            "blank"
+        });
+        data["routing"] = json!(if peer.follow { "active" } else { "pinned" });
+        if asking {
+            data["instructions"] = json!(ASK)
+        }
+        response.text = format!("rev={} {data}", session.revision());
+    } else if asking {
+        response.text.push_str(&format!("\nproject=ask {ASK}"));
+    }
     let mut blocks = vec![json!({"type":"text","text":response.text})];
     if let Some(png) = response.png {
         blocks.push(json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(png)}))
@@ -91,18 +169,34 @@ fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 struct Peer {
-    channel: Channel,
+    path: std::path::PathBuf,
+    follow: bool,
     initialized: bool,
     client: Option<Client>,
+    subscriber: Option<Client>,
+    session: Option<Session>,
+    authorized: bool,
+    asked: bool,
 }
 impl Peer {
+    fn switch(&mut self, path: std::path::PathBuf) {
+        self.client = None;
+        self.session = None;
+        self.path = path;
+        self.authorized = false;
+        self.asked = false;
+    }
     fn connect(&mut self) {
-        if self.client.is_none() {
-            self.client = self.channel.connect();
+        if self.follow {
+            if self.subscriber.is_none() {
+                self.subscriber = Channel::following().connect();
+            }
+        } else if self.client.is_none() {
+            self.client = Channel::new(&self.path).connect();
         }
     }
 }
-fn handle(s: &mut Session, peer: &mut Peer, r: &Value) -> Option<Value> {
+fn handle(peer: &mut Peer, r: &Value) -> Option<Value> {
     let id = &r["id"];
     if r["jsonrpc"] != "2.0"
         || !r["method"].is_string()
@@ -118,6 +212,7 @@ fn handle(s: &mut Session, peer: &mut Peer, r: &Value) -> Option<Value> {
     let result = match r["method"].as_str()? {
         "initialize" => {
             peer.initialized = true;
+            peer.connect();
             let v = p["protocolVersion"]
                 .as_str()
                 .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
@@ -131,7 +226,7 @@ fn handle(s: &mut Session, peer: &mut Peer, r: &Value) -> Option<Value> {
             }
             json!({"tools":[tool()]})
         }
-        "tools/call" if p["name"] == "joltcad" => match call(s, peer, &p["arguments"]) {
+        "tools/call" if p["name"] == "joltcad" => match call(peer, &p["arguments"]) {
             Ok(v) => v,
             Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
         },
@@ -140,11 +235,16 @@ fn handle(s: &mut Session, peer: &mut Peer, r: &Value) -> Option<Value> {
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
-pub fn serve(mut session: Session, path: &std::path::Path) -> Result<(), String> {
+pub fn serve(path: &std::path::Path, follow: bool) -> Result<(), String> {
     let mut peer = Peer {
-        channel: Channel::new(path),
+        path: path.to_owned(),
+        follow,
         initialized: false,
         client: None,
+        subscriber: None,
+        session: None,
+        authorized: false,
+        asked: false,
     };
     let mut input = std::io::stdin().lock();
     let mut out = std::io::stdout().lock();
@@ -163,7 +263,7 @@ pub fn serve(mut session: Session, path: &std::path::Path) -> Result<(), String>
             Some(error(&Value::Null, -32600, "RPC frame exceeds 1 MiB"))
         } else {
             match serde_json::from_slice(&bytes) {
-                Ok(r) => handle(&mut session, &mut peer, &r),
+                Ok(r) => handle(&mut peer, &r),
                 Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
             }
         };

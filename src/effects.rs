@@ -225,7 +225,41 @@ impl Image {
     }
 }
 
+impl Face {
+    /// World center, outward normal, full width and height. Keep mirrored signs readable.
+    pub(crate) fn frame(self, target: &crate::Draw) -> (Vec3, Vec3, Vec3, Vec3) {
+        let (u, v) = match self {
+            Face::Front => (Vec3::X, Vec3::Z),
+            Face::Back => (Vec3::NEG_X, Vec3::Z),
+            Face::Right => (Vec3::Y, Vec3::Z),
+            Face::Left => (Vec3::NEG_Y, Vec3::Z),
+            Face::Top => (Vec3::X, Vec3::Y),
+            Face::Bottom => (Vec3::X, Vec3::NEG_Y),
+        };
+        let n = u.cross(v);
+        let m = target.matrix;
+        let mut lo = Vec3::splat(f32::INFINITY);
+        let mut hi = Vec3::splat(f32::NEG_INFINITY);
+        for &p in &target.mesh.positions {
+            lo = lo.min(p.into());
+            hi = hi.max(p.into());
+        }
+        let span = hi - lo;
+        let position = m.transform_point3((lo + hi + n * span) * 0.5);
+        let normal = m.transform_vector3(n).normalize_or_zero();
+        (
+            position,
+            normal,
+            m.transform_vector3(u * span) * m.determinant().signum(),
+            m.transform_vector3(v * span),
+        )
+    }
+}
+
 impl Sheet {
+    pub(crate) fn frame(&self, time: f32) -> u32 {
+        ((time as f64 * self.fps as f64).floor() % (self.rows * self.cols) as f64) as u32
+    }
     fn new(image: Arc<Image>, opts: &[&str]) -> Res<Self> {
         let (cols, rows, fps) = match opts {
             [] => (1, 1, 0.),

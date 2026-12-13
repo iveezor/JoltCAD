@@ -1,3 +1,4 @@
+mod pattern;
 mod sockets;
 use crate::{
     Draw, Material, Mesh, Texture, atlas, effects, geometry, optimize, region, rig, studio, surface,
@@ -24,6 +25,7 @@ shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
+pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
 socket id name type fx fy fz (local bounds fractions 0..1)
@@ -55,14 +57,16 @@ uvflip id u|v|both [island index...]
 play clip
 pose clip second
 rest
+glb_check [panels=SECONDS|panels=off]
 studio_check [limit=20000]
 Session commands (alone)
 workspace
+project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
 trial batch... (preview edits without saving)
 source [offset]
-export name.glb [clip|@pack]
+export name.glb [clip|@pack] [panels=SECONDS|panels=off]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
 frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
@@ -71,7 +75,9 @@ clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.";
 pub fn help(op: Option<&str>) -> Res<String> {
     match op {
-        Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB omits effects and panels.".into()),
+        Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB includes panels as stills. Use studio for live effects.".into()),
+        Some("pattern")=>return Ok("pattern src|prefix* dest LAYOUT. Layouts: line total dx dy dz | grid nx ny dx dy | ring total [arc=360 [cx,cy,cz]] | path total x,y,z ... . Original kit is placement 0. Path offsets from 0,0,0, equally spaced through final point, no rotation. Ring rotates around Z, end excluded. pattern kit.* row grid 4 2 3 5 creates row.1.part through row.7.part. Edit kit.part to update linked meshes. No copied rig, effects or snaps.".into()),
+        Some("export"|"glb_check")=>return Ok("export NEW.glb [clip|@pack] [panels=SECONDS|panels=off]. Embeds PBR maps and static RGBA panels. Default panels=0, use panels=off to omit panels. Use studio for live flipbooks, holograms, lighting and particles.".into()),
         Some("shots")=>return Ok("shots NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ... . Example: shots Film 24 960 720 0,35,16,1 3,65,12,1.4. Stable perspective, plays the document with effects. Pan by fractions of the frame (+right,+down). Start at 0s, linear keys, repeat a time for a cut. End time exclusive, 1..600 PNGs. CLI: joltcad shots IN.forge NEW_FOLDER ...".into()),
         Some("lighting")=>return Ok(effects::HELP.lines().take(2).collect::<Vec<_>>().join("\n")),
         Some("effects")=>return Ok(effects::HELP.into()),
@@ -83,8 +89,8 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("proof")=>return Ok("joltcad proof IN.forge NATIVE.png [--check]. Use studio_agent.py --native in JoltCADStage.rbxlx. 1 Studio capture, 2 local, 3 mouse wipe. --check prints meanAbsoluteRgbError without a window.".into()),
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
         Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
-        Some("workspace")=>return Ok("Standalone workspace in a session returns the active scene and launcher paths plus the running version. CLI joltcad workspace prints the default scene path.".into()),
-        Some("view")=>return Ok("joltcad view [SCENE.forge]. Middle orbit, Shift+middle pan, wheel zoom, P projection, Tab controls, F fit, Space pause/resume, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc dismiss/close.".into()),
+        Some("project"|"workspace")=>return Ok("MCP workspace returns the active scene, routing and project status. If project=ask, ask whether to continue or start fresh and wait. Then send project continue with rev or project new alone. CLI joltcad workspace prints the active path.".into()),
+        Some("view")=>return Ok("joltcad view [SCENE.forge]. Omit path for a new project. File opens projects and the projects folder. Middle orbit, Shift+middle pan, wheel zoom, P projection, Tab controls, F fit, Space pause/resume, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc dismiss/close.".into()),
         _=>()
     };
     let all = format!(
@@ -549,6 +555,7 @@ impl Scene {
             }
 
             ["effects" | "assets", ..] => self.effects.query(fields)?,
+            ["glb_check", args @ ..] => self.glb_check(args)?,
             ["studio_check", args @ ..] if args.len() <= 1 => studio::Prepared::new(
                 self,
                 args.first()
@@ -859,6 +866,7 @@ impl Scene {
                 }
                 self.update_mesh(&r.object, Arc::new(m))?;
             }
+            ("pattern", [dest, layout @ ..]) => self.pattern(name, dest, layout)?,
             ("copy" | "link", [dest, opts @ ..]) => {
                 let mut o = self.get(name)?.clone();
                 self.suffix(&mut o, opts)?;
@@ -981,7 +989,7 @@ impl Scene {
             }
             (
                 "box" | "sphere" | "cylinder" | "cone" | "torus" | "extrude" | "lathe" | "tube"
-                | "loft",
+                | "loft" | "taper",
                 args,
             ) => {
                 let (args, opts) = split_suffix(args);

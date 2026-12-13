@@ -15,6 +15,8 @@ use std::{
 
 const BREATH_SECONDS: f32 = 3.;
 pub(super) struct Connection {
+    path: std::path::PathBuf,
+    following: Channel,
     channel: Channel,
     status: Status,
     poll: Instant,
@@ -29,6 +31,8 @@ impl Connection {
     pub fn new(path: &Path) -> Self {
         let now = Instant::now();
         Self {
+            path: path.into(),
+            following: Channel::following(),
             channel: Channel::new(path),
             status: Status::default(),
             poll: now,
@@ -59,6 +63,12 @@ impl Connection {
         if now >= self.poll {
             self.poll = now + Duration::from_millis(125);
             self.status = self.channel.status();
+            if !self.status.connected
+                && self.following.status().connected
+                && crate::projects::current().is_ok_and(|p| p == self.path)
+            {
+                self.status.connected = true;
+            }
         }
         self.advance(now)
     }

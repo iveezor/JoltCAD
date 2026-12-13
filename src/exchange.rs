@@ -1,6 +1,8 @@
 //! Self-contained glTF 2.0. Draws can share their geometry even when their materials differ.
+mod panels;
 use crate::{Draw, Material, Mesh, Texture};
 use glam::{Mat4, Vec3, Vec4};
+pub(crate) use panels::Panel;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -140,16 +142,18 @@ impl Buffer {
         if w == 0 || h == 0 || len != Some(texture.rgb.len()) {
             return Err("invalid RGB texture size".into());
         }
+        self.png(w, h, png::ColorType::Rgb, &texture.rgb)
+    }
+
+    fn png(&mut self, w: u32, h: u32, color: png::ColorType, data: &[u8]) -> Result<Value, String> {
         let start = self.bytes.len();
         {
             let mut encoder = png::Encoder::new(&mut self.bytes, w, h);
-            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_color(color);
             encoder.set_depth(png::BitDepth::Eight);
             encoder.set_compression(png::Compression::Fast);
             let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-            writer
-                .write_image_data(&texture.rgb)
-                .map_err(|e| e.to_string())?;
+            writer.write_image_data(data).map_err(|e| e.to_string())?;
             writer.finish().map_err(|e| e.to_string())?;
         }
         let view = self.view(start, None);
@@ -170,6 +174,7 @@ struct Export {
     meshes: Vec<Value>,
     materials: Vec<Value>,
     images: Vec<Value>,
+    panel_start: Option<usize>,
 }
 
 impl Export {
@@ -207,8 +212,11 @@ impl Export {
     }
 
     fn add(&mut self, name: &str, draw: &Draw) -> Result<(), String> {
-        let matrix = node_matrix(draw.matrix)?;
         let mat = self.material(&draw.mat)?;
+        self.node(name, draw, mat)
+    }
+    fn node(&mut self, name: &str, draw: &Draw, mat: usize) -> Result<(), String> {
+        let matrix = node_matrix(draw.matrix)?;
         let key = (Arc::as_ptr(&draw.mesh), mat);
         let mesh = if let Some(&i) = self.mesh_ids.get(&key) {
             i
@@ -245,9 +253,19 @@ impl Export {
         root["bufferViews"] = Value::Array(self.buffer.views);
         root["accessors"] = Value::Array(self.buffer.accessors);
         if !self.images.is_empty() {
+            if self.panel_start.is_some() {
+                root["extensionsUsed"] = json!(["KHR_materials_unlit"]);
+                root["samplers"] = json!([{"wrapS":33071,"wrapT":33071}]);
+            }
             root["textures"] = Value::Array(
                 (0..self.images.len())
-                    .map(|i| json!({"source":i}))
+                    .map(|i| {
+                        if self.panel_start.is_some_and(|start| i >= start) {
+                            json!({"source":i,"sampler":0})
+                        } else {
+                            json!({"source":i})
+                        }
+                    })
                     .collect(),
             );
             root["images"] = Value::Array(self.images);
@@ -278,6 +296,10 @@ impl Export {
 }
 
 pub fn glb(items: &[(String, Draw)]) -> Result<Vec<u8>, String> {
+    with_panels(items, &[])
+}
+
+pub(crate) fn with_panels(items: &[(String, Draw)], panels: &[Panel]) -> Result<Vec<u8>, String> {
     if items.is_empty() {
         return Err("no geometry to export".into());
     }
@@ -285,6 +307,7 @@ pub fn glb(items: &[(String, Draw)]) -> Result<Vec<u8>, String> {
     for (name, draw) in items {
         out.add(name, draw).map_err(|e| format!("{name}: {e}"))?;
     }
+    out.panels(panels)?;
     out.finish()
 }
 
