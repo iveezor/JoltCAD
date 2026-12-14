@@ -1,13 +1,13 @@
 # Build and verify JoltCAD
 
-[Choose your download](../README.md#download-joltcad-0100) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
+[Choose your download](../README.md#download-joltcad-0110) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
 
 ## Windows x64
 
 Check the digest in PowerShell before extracting. Stop if the files do not match.
 
 ```powershell
-$zip = 'JoltCAD-0.10.0-windows-x86_64.zip'
+$zip = 'JoltCAD-0.11.0-windows-x86_64.zip'
 $expected = (Get-Content "$zip.sha256").Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath JoltCAD-install
@@ -25,7 +25,7 @@ Choose **Apple silicon** for an Apple chip or **Intel** for an Intel processor i
 
 ```sh
 set -e
-archive=JoltCAD-0.10.0-macos-arm64.zip
+archive=JoltCAD-0.11.0-macos-arm64.zip
 shasum -a 256 -c "$archive.sha256"
 mkdir JoltCAD-install
 ditto -x -k "$archive" JoltCAD-install
@@ -45,7 +45,7 @@ Place the archive and its matching `.sha256` file together. From that folder, se
 
 ```sh
 set -e
-archive=JoltCAD-0.10.0-linux-x86_64.tar.gz
+archive=JoltCAD-0.11.0-linux-x86_64.tar.gz
 sha256sum --check "$archive.sha256"
 mkdir JoltCAD-install
 tar -xzf "$archive" -C JoltCAD-install

@@ -1,6 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.10.0
+## Current build · 0.11.0
+
+Review the shape of a model, measure skin stretch, find a transition in an authored clip pack and compare the visual weight of effects in a fixed shot. These local tools give the AI concrete feedback. Runtime motion controllers, automatic foot locking and training a model remain outside this release.
+
+## Historical build · 0.10.0
 
 Rust builds linked architectural kits and layered effects. MCP can start a checked blank build in one call, preview four times together and accept a draft by token. See [measurement notes](docs/fast-workflow.md).
 

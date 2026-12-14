@@ -25,6 +25,8 @@ light id x y z RRGGBB range [brightness=1]
 beam id x1 y1 z1 x2 y2 z2 width RRGGBB [end_width [end_RRGGBB [bend=0 [speed=0 [opacity=1]]]]]
 wave id x y z radius RRGGBB [width [duration=1 [delay=0 [period=0 [opacity=1]]]]]
 fx id gate|beacon|fountain|halo x y z [scale=1 [RRGGBB]]
+fxcheck id|prefix* [second=0 [az=32 el=25]]
+fxfocus primary support [factor=.35]
 fxedit id|prefix*|* move dx dy dz | speed factor | tint RRGGBB
 asset file.png image_id|-
 unfx id|prefix*|*
@@ -43,6 +45,7 @@ pub(crate) fn is_edit(op: &str) -> bool {
             | "wave"
             | "fx"
             | "fxedit"
+            | "fxfocus"
             | "asset"
             | "unfx"
     )
@@ -572,6 +575,9 @@ impl Effects {
     ) -> Res<()> {
         match fields {
             ["lighting", args @ ..] => return self.lighting(args),
+            ["fxfocus", primary, support, args @ ..] if args.len() <= 1 => {
+                return self.focus(primary, support, args.first().copied().unwrap_or(".35"));
+            }
             ["fxedit", selector, args @ ..] => return self.adjust(selector, args, dir),
             ["fx", args @ ..] => {
                 let layers = design::layers(args)?;
@@ -763,6 +769,44 @@ impl Effects {
             return Err("scene limit is 16 lights and 2048 simultaneous particles".into());
         }
         self.items.insert(name.into(), fx);
+        Ok(())
+    }
+}
+
+pub(crate) fn selected(id: &str, selector: &str) -> bool {
+    selector
+        .strip_suffix('*')
+        .map_or(id == selector, |s| id.starts_with(s))
+}
+
+impl Effects {
+    pub(crate) fn check_focus(&self, primary: &str) -> Res<()> {
+        if !self.items.keys().any(|k| selected(k, primary)) {
+            return Err(format!("unknown primary effect {primary:.64}"));
+        }
+        Ok(())
+    }
+    fn focus(&mut self, primary: &str, support: &str, factor: &str) -> Res<()> {
+        self.check_focus(primary)?;
+        let k = number(factor, "support factor", 0.01, 1.)?;
+        let mut matched = false;
+        for (id, layer) in &mut self.items {
+            if selected(id, primary) || !selected(id, support) {
+                continue;
+            }
+            match layer {
+                Effect::Light { brightness, .. } => *brightness *= k,
+                Effect::Wave { opacity, .. } | Effect::Beam { opacity, .. } => *opacity *= k,
+                Effect::Particles { rate, .. } => *rate = (*rate * k).max(1.),
+                Effect::Panel { .. } | Effect::Hologram { .. } => continue,
+            }
+            matched = true;
+        }
+        if !matched {
+            return Err(
+                "no supporting lights, beams, waves or particles selected outside primary".into(),
+            );
+        }
         Ok(())
     }
 }

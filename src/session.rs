@@ -10,6 +10,10 @@ type Res<T> = Result<T, String>;
 const MAX: usize = 4 * 1024 * 1024;
 const SEPARATOR: &str = "// forge:batch\n";
 const NO_EOL: &str = "// forge:no-eol\n";
+enum Sheet {
+    Model,
+    Timing(f32),
+}
 // Only the last successful draft lives in this connection. Keep the commands,
 // not another potentially multi-million-triangle scene or a second texture set.
 struct Draft {
@@ -193,7 +197,10 @@ impl Session {
         allow_existing: bool,
         end: Option<f32>,
     ) -> Res<Response> {
-        self.apply_inner(req, seconds, allow_existing, true, end)
+        self.apply_inner(req, seconds, allow_existing, true, end.map(Sheet::Timing))
+    }
+    pub fn apply_model(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
+        self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Model))
     }
     fn apply_inner(
         &mut self,
@@ -201,7 +208,7 @@ impl Session {
         seconds: f32,
         allow_existing: bool,
         mcp: bool,
-        end: Option<f32>,
+        sheet: Option<Sheet>,
     ) -> Res<Response> {
         let raw = req.code.trim();
         let first = raw.split_whitespace().next();
@@ -435,11 +442,17 @@ impl Session {
         }
         let png = req
             .preview
-            .map(|(w, h, az, el)| match end {
-                Some(end) => view::timing_sheet(scene, seconds, end, az, el),
+            .map(|(w, h, az, el)| match sheet {
+                Some(Sheet::Model) => view::model_sheet(scene),
+                Some(Sheet::Timing(end)) => view::timing_sheet(scene, seconds, end, az, el),
                 None => view::render_scene(scene, seconds, w, h, az, el),
             })
             .transpose()?;
+        let notes = if mcp && update.is_some() {
+            scene.craft_notes()
+        } else {
+            vec![]
+        };
         if trial {
             let hint = if mcp && update.is_some() && (allow_existing || !self.has_work()) {
                 // A previous response from the same base revision must never select a newer trial.
@@ -471,6 +484,10 @@ impl Session {
         }
         if text.is_empty() {
             text = self.scene.stats();
+        }
+        for note in notes {
+            text.push_str("\nTip: ");
+            text.push_str(&note);
         }
         Ok(Response {
             saved,

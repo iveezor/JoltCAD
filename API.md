@@ -1,4 +1,4 @@
-# JoltCAD 0.10.0 · AI modeling API
+# JoltCAD 0.11.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -36,6 +36,14 @@ A fresh build can use `{"code":"start kit arch portal palette=dusk;fx glow gate 
 
 Use `kit ID tower|portal|bridge [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB]`. Options use literal `key=value` tokens in any order. Tower takes `tiers=2` (1–4). Its foot has radius 2.5 m with a floor at 0.6 m and tiers 2.4 m tall. Portal takes `radius=1.5` (1–5 m) and faces −Y. Its opening spans twice the radius with an apex 2 m plus radius above the base. Bridge takes `spans=2` (1–6). Its deck runs along X at height zero with length 5 m per span and width 2.6 m. Piers descend 2.4 m. Scale 0.05–100, rotate around Z and translate, in that order. Default origin and yaw are zero. The default palette is dawn. Use a new ID of up to 32 characters. The kit adds named `ID.*` parts, links and five materials. An occupied part or material prefix aborts the batch. Edit generated parts with ordinary commands and inspect actual IDs with `list ID.`.
 
+### Review a design
+
+Initialization and the tool description contain a short art checklist. Ask for `help craft` or one area with `help model`, `help acting`, `help clarity` or `help texture`. MCP edits and trials can append tips for a mesh above 20,000 triangles, a looping track whose explicit end pose differs from its start, or effects hidden in Solid. The loop test compares absolute quaternion dot below 0.99999 or translation over 1 mm, allowing root travel. Tips leave the scene untouched. Revision and accept tokens stay on the first line.
+
+Use `{"code":"stats","preview":"model"}` for one 640 × 512 PNG. The upper row shows orthographic front and right silhouettes without shadows or effects. The lower row pairs a solid three-quarter view with the saved lighting mode from the same direction. Studio perspective and effects may change the framing. The pose follows `pose`, or samples `play` at zero. A model sheet requires geometry. A failed preview rolls back the edit.
+
+Block in large shapes first. Check whether gaps, limbs and the outline still read at thumbnail size. Inspect extreme poses before committing texture detail. Keep enough geometry around joints. Separate a silhouette problem from a surface problem by comparing the two rows. This follows the stages in [Blender Studio's Rain project](https://studio.blender.org/training/stylized-character-workflow/5d528ea95621b81baba49741/).
+
 ### All verbs at a glance
 
 Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
@@ -68,6 +76,9 @@ track clip joint t,rx,ry,rz[,dx,dy,dz] ...
 unkey clip joint second
 reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]
 drift clip candidate [fps=48 [max_mm]]
+strain clip second [max_percent]
+match source cut target|@pack [fade=.2 [fps=30]]
+joinclip new source cut target|@pack [fade=.2 [fps=30]]
 pack name clip...
 rig [joint]
 clips
@@ -82,6 +93,8 @@ light id x y z RRGGBB range [brightness=1]
 beam id x1 y1 z1 x2 y2 z2 width RRGGBB [end_width [end_RRGGBB [bend=0 [speed=0 [opacity=1]]]]]
 wave id x y z radius RRGGBB [width [duration=1 [delay=0 [period=0 [opacity=1]]]]]
 fx id gate|beacon|fountain|halo x y z [scale=1 [RRGGBB]]
+fxcheck id|prefix* [second=0 [az=32 el=25]]
+fxfocus primary support [factor=.35]
 fxedit id|prefix*|* move dx dy dz | speed factor | tint RRGGBB
 asset file.png image_id|-
 unfx id|prefix*|*
@@ -122,7 +135,7 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects)
+help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/texture)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4]
 uvflip id u|v|both [island index...]
@@ -178,7 +191,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `preview` | Optional `"model"` for a model review or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -355,7 +368,7 @@ Queries see all preceding edits in a batch. They are silent on replay of a saved
 | `check [budget=2000000]` | Stats plus flagged object count, number of triangles over budget and the first eight offending objects. Reports only. |
 | `require [budget=2000000]` | Same checks, but a flag or excess triangles rejects the entire batch. Put it last. |
 | `glb_check [panels=SECONDS]` | Report embedded panels, frozen sheets and omitted effects by ID. Defaults to zero seconds. Use `panels=off` to omit all panel quads. |
-| `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, workspace, game, optimize, motion, effects and atlas. |
+| `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, workspace, game, optimize, motion, effects, atlas, craft, model, acting, clarity and texture. |
 
 `edges` counts local undirected edges without exactly one directed edge each way after welding exact matching positions, including signed zero. `degenerate` counts zero-area local triangles. `uv0` counts zero-area UV triangles. Validation caches shared meshes within one query. These checks do not certify physical fit, self-intersections, UV overlap, texel density, flipped whole shells, outward orientation, surface finish or manufacturing readiness. The camera fits every scene. Use bounds to verify scale.
 
@@ -698,6 +711,21 @@ JOLTCAD_RIG_FIXTURE="$work" cargo test --release --locked --test rig
 blender -b --factory-startup --python-exit-code 1 -P tests/rig_blender.py -- "$work"
 ```
 
+### Review and join authored clips
+
+Try this in a copy of `examples/character.forge`. The trial searches the courier's other actions, blends out of idle and checks a bend just after the cut. It leaves the original clips intact. Check the transition at game distance and use the returned accept token only when satisfied.
+
+```json
+{"code":"trial match idle 1.2 @courier;joinclip intro idle 1.2 @courier;strain intro 1.3;play intro;require","preview":[32,15,1.1,1.5]}
+```
+
+- `strain CLIP SECOND [MAX_PERCENT]` samples a time inside the clip. It compares world-space triangle edge lengths of smooth skins against rest, ignoring rest edges below 0.0000001 m. The largest absolute change is reported as a percentage, plus object, zero-based vertex pair and posed/rest ratio. An optional nonnegative tolerance rejects the batch if exceeded. At least one usable skinned edge is required. Inspect deformation and weight painting at the named location. A clean sample cannot rule out intersections or problems at other times.
+- `match SOURCE CUT TARGET|@PACK [FADE=.2 [FPS=30]]` is read-only. CUT is in seconds inside a keyed source. A pack excludes the source. An explicit clip may match itself. Unkeyed targets and clips shorter than FADE are skipped. Search starts at zero on the FPS grid. One-shots include the last valid start at duration minus FADE. Loops exclude the duplicate end. FADE is 0.01–10 seconds and FPS an integer 1–60. Narrow the pack or lower FPS if the search exceeds 4096 poses or 524288 joint samples.
+- The lowest score wins. It averages per joint the squared distance of root-relative positions, squared difference of world travel, and rotation and turn differences (each 1 minus the absolute quaternion dot). Motion uses a 100 ms window, shifted back at the end or shortened for a shorter clip. Exact ties prefer pack order then earlier time. The score ranks this rig's candidates, with no universal passing threshold.
+- `joinclip NEW SOURCE CUT TARGET|@PACK [FADE=.2 [FPS=30]]` repeats the search and writes a fresh one-shot. It preserves the source up to CUT, then crossfades its continuing pose into the matched motion with smoothstep easing, spherical rotation interpolation and linear offset interpolation. During the fade a finished source holds its end. The fade has at least four intervals. Target root translation is rebased at the cut and accumulates stride across the wrap. A one-shot runs to its end, a loop runs one full cycle from the matched phase. The result must fit 3600 seconds and 65536 keys, with at most 65536 inputs per target track. Earlier keys remain editable in the original clips. Export NEW directly or add it to a pack.
+
+This is an offline adaptation of [Epic's pose search approach](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine). Search the actions that make sense for the shot. Preview contacts, foot drift, root direction and loop seams. The tool has no runtime trajectory predictor or foot constraint solver.
+
 ## Roblox Studio delivery
 
 JoltCAD targets general game meshes. Roblox's [general mesh rules](https://create.roblox.com/docs/art/modeling/specifications) allow **20,000 triangles per individual mesh**. A 20,000-triangle mesh passes unchanged. Two such meshes in a model also pass unchanged. Avatar bodies, accessories and cages have their own requirements. JoltCAD does not certify Marketplace eligibility.
@@ -929,6 +957,18 @@ The allowed ranges are 1–400 particles per second, 0.01–20 seconds of life, 
 - Use regular nonsymlink files with lowercase `.png` extensions. Basenames allow letters, digits, dot, underscore and hyphen, up to 128 ASCII bytes, with no leading dot. Use static 8-bit PNGs up to 4,096 × 4,096 pixels and 32 MiB each. RGB, RGBA, grayscale, grayscale with alpha and indexed color are supported. Animated PNGs, GIFs and videos need conversion to a sprite sheet first.
 - The effect image budget is 96 MiB for original PNG bytes plus decoded RGBA, separate from mesh texture storage. Uses of the same basename share one image. The Studio package copies the original PNG bytes, including any embedded metadata. Keep images beside the scene for replay and undo.
 - Geometry queries cover the underlying meshes. Plain `export` includes mesh materials, skeletal animation and static panel snapshots. Use `glb_check` for an effects inventory. Send `studio Delivery` alone to include the effect data and original images. For a persistent Studio import, set image IDs accessible to the destination experience. The local preview can run without them. Check the Studio result before publishing.
+
+### Check a visual cue
+
+Give the player a clear focal point. Stage a small lead-in, legible impact and quieter tail. Following [Riot's visual hierarchy principle](https://www.leagueoflegends.com/en-us/news/dev/clarity-in-league/), compare the important effect against nearby distractions. In `examples/starwell.forge`, try the following draft.
+
+```json
+{"code":"trial fxcheck veil.* .6 18 12;fxfocus veil.* west.* .4;fxcheck veil.* .6 18 12","preview":[18,12,.2,1]}
+```
+
+`fxcheck PRIMARY [SECOND=0 [AZ=32 EL=25]]` compares three 224 × 144 renders with the same camera, bounds, emitter seeds and playback time. It needs Classic or Studio mode, a matching ID or prefix with `*`, a nonnegative time and elevation from −90 to 90 degrees. For each group the tool removes just those layers and measures how much the full shot changes. Support includes all remaining effects, including panels. Changed pixels count when the sum of absolute sRGB byte differences is at least 24. `primary_px` and `support_px` count those pixels. `primary_delta` and `support_delta` sum their differences. `unseen` means no primary pixels passed the threshold, `support-dominates` means the other layers have the higher total, otherwise `primary-leads`. Large background panels can dominate this measure. Check the actual preview from the player angle before deciding.
+
+`fxfocus PRIMARY SUPPORT [FACTOR=.35]` protects the primary group and multiplies selected supporting beam and wave opacity, light brightness and particle emission rate by the factor (0.01–1, minimum 1 particle per second). Select by exact ID, `prefix*` or `*`. Panels and holograms keep their artwork. Missing primary or no eligible support fails the batch. Repeated edits compound. Preview a trial before accepting it.
 
 ## Editable effects in Roblox Studio
 

@@ -16,6 +16,7 @@ async def main():
             tools = (await s.list_tools()).tools
             assert [t.name for t in tools] == ["joltcad"]
             for guidance in (server.instructions, tools[0].description):
+                assert "help craft" in guidance
                 assert "code='done'" in guidance and "code='cancel'" in guidance
             async def request(code, fail=False, **opts):
                 reply = await s.call_tool("joltcad", dict(code=code,**opts))
@@ -63,6 +64,17 @@ async def main():
                               "bind * arm;clip nod 1 loop;track nod arm 0,0,0,0 .5,0,0,45;"
                               "pack demo nod;pose nod .5;studio_check", preview=[12,15])
             assert r[1].mimeType == "image/png"
+            sheet=await request("help model;help acting;help clarity;help texture",preview="model")
+            assert "silhouettes" in sheet[0].text and sheet[1].data != r[1].data
+            assert base64.b64decode(sheet[1].data)[16:24]==bytes.fromhex("0000028000000200")
+            before=path.read_bytes()
+            await request("delete toy",True,preview="model")
+            await request("delete toy",True,preview="typo")
+            assert path.read_bytes()==before
+            draft=await request("trial clip bad 1 loop;track bad arm 0,0,0,0 1,0,90,10;"
+                                "match bad .2 @demo;joinclip blend bad .2 @demo;pose blend .3",preview="model")
+            assert "Loop bad" in draft[0].text and "match=nod" in draft[0].text
+            assert path.read_bytes()==before
             await request("studio Package 20000 @demo")
             assert (Path(tmp)/"Package/01_nod.glb").read_bytes()[:4] == b"glTF"
             assert (Path(tmp)/"Package/manifest.json").is_file()
@@ -141,6 +153,9 @@ async def main():
             batch="start kit arch portal palette=dusk;fx glow gate 0 0 0 1 FF7929;lighting studio 18"
             r=await request(batch,preview=[18,12,0,1.5])
             assert "flagged=0" in r[0].text and r[1].mimeType=="image/png"
+            check=await request("trial fxfocus glow.echo glow.* .25;fxcheck glow.echo .6 18 12")
+            assert "primary_px=" in check[0].text
+            assert "Solid hides" in (await request("trial lighting solid"))[0].text
             raw=path.read_bytes()
             assert b"kit arch portal" in raw and b"start" not in raw
             async def draft():

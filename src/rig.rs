@@ -1,5 +1,6 @@
 //! Bind-space hierarchical animation. Geometry never depends on a sampled frame.
 use crate::{Draw, Mesh};
+mod matching;
 mod pins;
 mod reduce;
 use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
@@ -21,6 +22,9 @@ track clip joint t,rx,ry,rz[,dx,dy,dz] ...
 unkey clip joint second
 reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]
 drift clip candidate [fps=48 [max_mm]]
+strain clip second [max_percent]
+match source cut target|@pack [fade=.2 [fps=30]]
+joinclip new source cut target|@pack [fade=.2 [fps=30]]
 pack name clip...
 rig [joint]
 clips
@@ -39,6 +43,7 @@ pub fn is_edit(op: &str) -> bool {
             | "unkey"
             | "pack"
             | "reduce"
+            | "joinclip"
     )
 }
 
@@ -351,6 +356,9 @@ impl Rig {
                 clip.seconds = seconds;
                 clip.looping = looping;
             }
+            ["joinclip", new, from, cut, target, opts @ ..] => {
+                self.join_clip(new, from, cut, target, opts)?
+            }
             ["reduce", name, new, opts @ ..] => self.reduce(name, new, opts)?,
             ["unkey", name, bone, time] => {
                 let j = self.joint(bone)?;
@@ -420,6 +428,7 @@ impl Rig {
 
     pub fn query(&self, fields: &[&str]) -> Res<Option<String>> {
         let text = match fields {
+            ["match", from, cut, target, opts @ ..] => self.match_pose(from, cut, target, opts)?,
             ["rig"] => format!(
                 "{} joints {} bound {} clips {} packs\n{}",
                 self.joints.len(),
@@ -937,5 +946,79 @@ impl Binary {
         self.bin[offset..offset + 4].copy_from_slice(&(len as u32).to_le_bytes());
         self.bin[offset + 4..offset + 8].copy_from_slice(b"BIN\0");
         Ok(self.bin)
+    }
+}
+
+impl Rig {
+    /// Report the most stretched or compressed skinned edge in one pose.
+    pub(crate) fn strain(
+        &self,
+        items: &[(String, Draw)],
+        clip: &str,
+        time: &str,
+        opts: &[&str],
+    ) -> Res<String> {
+        let t = number(time)?;
+        if t < 0. || t > self.duration(clip)? || opts.len() > 1 {
+            return Err("strain clip second [max_percent] inside clip duration".into());
+        }
+        let max = opts.first().map(|s| number(s)).transpose()?;
+        if max.is_some_and(|v| v < 0.) {
+            return Err("max_percent must be nonnegative".into());
+        }
+        let mut peak = -1.;
+        let mut worst = String::new();
+        for ((id, rest), (_, posed)) in items.iter().zip(self.pose(items, clip, t)?) {
+            if !matches!(self.bindings.get(id), Some(Binding::Smooth { .. })) {
+                continue;
+            }
+            for tri in rest.mesh.indices.as_chunks::<3>().0 {
+                for i in 0..3 {
+                    let (a, b) = (tri[i] as usize, tri[(i + 1) % 3] as usize);
+                    let edge = |d: &Draw| {
+                        let p = &d.mesh.positions;
+                        d.matrix
+                            .transform_vector3(Vec3::from(p[a]) - Vec3::from(p[b]))
+                            .length()
+                    };
+                    let before = edge(rest);
+                    if before < 1e-7 {
+                        continue;
+                    }
+                    let ratio = edge(&posed) / before;
+                    if !ratio.is_finite() {
+                        return Err(format!("non-finite deformation on {id}"));
+                    }
+                    let pct = (ratio - 1.).abs() * 100.;
+                    if pct > peak {
+                        peak = pct;
+                        worst = format!("{id} edge={a},{b} ratio={ratio:.5}");
+                    }
+                }
+            }
+        }
+        if peak < 0. {
+            return Err("strain needs smooth skin on at least one mesh".into());
+        }
+        let note = format!("strain={peak:.3}% object={worst}");
+        if max.is_some_and(|m| peak > m) {
+            return Err(format!(
+                "{note} above tolerance, check weights or add bend loops"
+            ));
+        }
+        Ok(note)
+    }
+
+    pub(crate) fn open_seam(&self) -> Option<&str> {
+        self.clips.iter().find_map(|(name, c)| {
+            (c.looping
+                && c.tracks.iter().any(|(i, keys)| {
+                    let (a, b) = (keys.first().unwrap(), keys.last().unwrap());
+                    b.t == c.seconds
+                        && (a.rot.dot(b.rot).abs() < 0.99999
+                            || (*i != 0 && a.offset.distance(b.offset) > 0.001))
+                }))
+            .then_some(name.as_str())
+        })
     }
 }

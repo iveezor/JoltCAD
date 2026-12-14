@@ -108,7 +108,7 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-Use `start` on a blank project to build, check and preview in one call. Use `kit` for towers, bridges and portals. Design layered gates, fountains, beacons and halos with `fx`, retime them with `fxedit` and review four moments together. Accept a trial by token. Open `examples/starwell.forge` to see it in motion. Use the new `JoltCAD.lua` from a fresh export for Studio playback.
+Review silhouettes and materials in one PNG with `"preview":"model"`. Test skinned bends with `strain`. Find and bake a transition between your own clips with `match` and `joinclip`. Compare VFX layers with `fxcheck` and adjust supporting effects with `fxfocus`. Ask your AI for `help craft`. Try the exercises in [animation]({base}/blob/{tag}/docs/rig.md#review-and-join-authored-clips) and [effects]({base}/blob/{tag}/docs/effects.md#check-a-visual-cue).
 
 On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to use the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 

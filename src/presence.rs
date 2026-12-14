@@ -18,7 +18,7 @@ pub struct Channel(Option<PathBuf>);
 
 pub struct Client {
     // Held for the entire stdio connection, independently of the task.
-    _connection: File,
+    connection: File,
     task: Option<File>,
     activity: PathBuf,
 }
@@ -109,7 +109,7 @@ impl Channel {
         }
         builder.recursive(true).create(path.parent()?).ok()?;
         Some(Client {
-            _connection: share(path)?,
+            connection: share(path)?,
             task: None,
             activity: path.with_extension("busy"),
         })
@@ -137,7 +137,18 @@ impl Client {
     }
 
     pub fn finish(&mut self) {
-        self.task = None;
+        if let Some(task) = self.task.take() {
+            let _ = task.unlock();
+        }
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        // On Unix a forked child can briefly retain a copy of each descriptor.
+        // Release our own locks even if that copy has not closed yet.
+        self.finish();
+        let _ = self.connection.unlock();
     }
 }
 
@@ -171,11 +182,18 @@ mod tests {
         assert!(!channel.status().busy);
         first.begin();
         assert!(channel.status().busy);
+        #[cfg(unix)]
+        let inherited = (
+            first.connection.try_clone().unwrap(),
+            first.task.as_ref().unwrap().try_clone().unwrap(),
+        );
         drop(first);
         assert!(channel.status().connected);
         assert!(!channel.status().busy);
         drop(second);
         assert!(!channel.status().connected);
+        #[cfg(unix)]
+        drop(inherited);
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -51,7 +51,7 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects)
+help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/texture)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4]
 uvflip id u|v|both [island index...]
@@ -79,6 +79,11 @@ Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. //
 pub fn help(op: Option<&str>) -> Res<String> {
     match op {
         Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB includes panels as stills. Use studio for live effects.".into()),
+        Some("craft")=>return Ok("Model: block large shapes first. Check a distinct silhouette in preview=model, refine bends before UVs. Motion: pose extremes, test strain, match a pack, joinclip, check contacts in a timing sheet. FX: one main cue, stagger support, fxcheck at impact. See help model, help acting, help clarity or help texture.".into()),
+        Some("model")=>return Ok("Block proportions with separate named masses. MCP preview=model shows front and right silhouettes over solid and saved 3/4 views. Read the gaps between limbs at small size. Fix proportions before detailing. Keep bend loops. Save a master before decimate. Finish geometry before unwrap, paintmap and skin. Use strain CLIP SECOND on extreme poses and inspect the reported edge before changing weights.".into()),
+        Some("acting")=>return Ok("Block anticipation, contact and recovery. Hold planted feet. match SOURCE CUT @pack [FADE [FPS]] compares poses and movement. joinclip NEW SOURCE CUT @pack [FADE [FPS]] bakes the best transition. Check play NEW with preview=[32,20,START,END]. Inspect foot drift and root travel. Match looping endpoints before export.".into()),
+        Some("clarity")=>return Ok("Give one cue the strongest shape and contrast. Lead into impact, follow with dimmer delayed waves and a short tail. Run fxcheck MAIN.* SECOND [AZ EL] at the reveal. If support overwhelms it try trial fxfocus MAIN.* SUPPORT.* .35 then fxcheck again. Review from gameplay distance. Keep signs legible.".into()),
+        Some("texture")=>return Ok("Lock geometry. unwrap * 1024 4 then uvkit * Paint 1024 4 alone. Edit base.png with guide.png and mask.png as references. Keep UV islands fixed, no outlines, shadows or highlights. Save opaque 1024-square skin.png beside the scene. trial paintmap * skin.png 4 with preview=model. Check seams in side and rear views.".into()),
         Some("kit")=>return Ok(crate::kits::HELP.into()),
         Some("fx")=>return Ok(effects::DESIGN.into()),
         Some("start"|"fast"|"accept"|"trial")=>return Ok("MCP: start BATCH checks for a blank file and appends require. On project=ask, ask the user to continue or start fresh and wait. Example: start kit arch portal;fx aura gate 0 0 0;lighting studio 18. For a draft use trial BATCH and send accept TOKEN once satisfied. Keep the same project and revision. New trial, saved edit, done or cancel discards the token. For options use help kit or help fx.".into()),
@@ -91,7 +96,7 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip|fx:SECONDS folder [fps [width height [az el]]]",rig::HELP)),
         Some("optimize")=>return Ok(format!("{}\nSmooth first, then reduce. character defaults to 20000 per object. For an unchanged master, use studio instead.",optimize::HELP)),
         Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png [padding=4]. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
-        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]] defaults 1280 960 32 25. MCP preview:[az,el] or [az,el,seconds] is 640x512. [az,el,start,end] samples four frames in a 2x2 sheet. 0,0 from -Y, 90,0 from +X, 0,90 top. Studio perspective 50 degrees vertical. Solid and Classic orthographic.".into()),
+        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]] defaults 1280 960 32 25. MCP preview=model shows four views. [az,el] or [az,el,seconds] is 640x512. [az,el,start,end] samples four frames in a 2x2 sheet. 0,0 from -Y, 90,0 from +X, 0,90 top. Studio perspective 50 degrees vertical. Solid and Classic orthographic.".into()),
         Some("proof")=>return Ok("joltcad proof IN.forge NATIVE.png [--check]. Use studio_agent.py --native in JoltCADStage.rbxlx. 1 Studio capture, 2 local, 3 mouse wipe. --check prints meanAbsoluteRgbError without a window.".into()),
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
         Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
@@ -389,6 +394,21 @@ impl Scene {
         .trim_end()
         .into()
     }
+    pub(crate) fn craft_notes(&self) -> Vec<String> {
+        let mut notes = vec![];
+        if let Some((name, _)) = self.objects.iter().find(|(_, o)| o.tris() > 20000) {
+            notes.push(format!(
+                "{name} exceeds 20k tris. For Roblox use studio_check."
+            ));
+        }
+        if let Some(name) = self.rig.open_seam() {
+            notes.push(format!("Loop {name} has mismatched endpoints. Check keys."));
+        }
+        if self.effects.mode == effects::Mode::Solid && !self.effects.items.is_empty() {
+            notes.push("Solid hides effects. Review with lighting studio.".into());
+        }
+        notes
+    }
     pub fn stats(&self) -> String {
         format!(
             "{} objects {} tris {} mats",
@@ -602,6 +622,8 @@ impl Scene {
                 format!("{name} {}", r.summary(&self.get(&r.object)?.mesh))
             }
 
+            ["strain", clip, t, opts @ ..] => self.rig.strain(&self.draws(), clip, t, opts)?,
+            ["fxcheck", primary, opts @ ..] => crate::view::fx_check(self, primary, opts)?,
             ["effects" | "assets", ..] => self.effects.query(fields)?,
             ["glb_check", args @ ..] => self.glb_check(args)?,
             ["studio_check", args @ ..] if args.len() <= 1 => studio::Prepared::new(

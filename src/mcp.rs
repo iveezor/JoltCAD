@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 
 const ASK: &str = "Ask the user whether to continue this existing project or start a new one. Wait for their answer. Only after confirmation send project continue with the current rev, or project new.";
-const TASK_RULE: &str = "First call: code='start BATCH' for a new build (blank only, auto-checks) or code='workspace'. On project=ask, ask the user to continue or start fresh and wait. Then project continue with rev or project new. After all checks send code='done' alone once, or code='cancel' if abandoning.";
+const TASK_RULE: &str = "First call: code='start BATCH' for a new build (blank only, auto-checks) or code='workspace'. On project=ask, ask the user to continue or start fresh and wait. Then project continue with rev or project new. After all checks send code='done' alone once, or code='cancel' if abandoning. Block silhouette before detail, test bends with strain, match poses before joinclip, reserve contrast for one cue (fxcheck). See help craft.";
 
 fn tool() -> Value {
     json!({
@@ -18,7 +18,7 @@ fn tool() -> Value {
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"type":"array","description":"PNG [azimuth,elevation] degrees, add seconds for one frame or start,end seconds for 2x2 timing sheet","items":{"type":"number"},"minItems":2,"maxItems":4}
+            "preview":{"description":"PNG. model = front/side silhouettes, solid and saved view. Or [az,el] degrees, add seconds for one frame or start,end for four moments.","oneOf":[{"type":"string","enum":["model"]},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4}]}
         }}
     })
 }
@@ -59,11 +59,13 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         .unwrap_or(false);
     let mut seconds = 0.;
     let mut end = None;
-    let preview = if let Some(p) = a.get("preview") {
-        let p = p
-            .as_array()
-            .filter(|p| matches!(p.len(), 2..=4))
-            .ok_or("preview is [azimuth,elevation, optional seconds, optional endSeconds]")?;
+    let model = a.get("preview").and_then(Value::as_str) == Some("model");
+    let preview = if model {
+        Some((640, 512, 32., 22.))
+    } else if let Some(p) = a.get("preview") {
+        let p = p.as_array().filter(|p| matches!(p.len(), 2..=4)).ok_or(
+            "preview is model or [azimuth,elevation, optional seconds, optional endSeconds]",
+        )?;
         if let Some(t) = p.get(2) {
             seconds = t.as_f64().ok_or("expected seconds")? as f32;
         }
@@ -124,17 +126,17 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
             client.begin();
         }
     }
-    let result = session.apply_mcp(
-        Request {
-            code: if workspace { "workspace" } else { code },
-            revision,
-            replace,
-            preview,
-        },
-        seconds,
-        peer.authorized,
-        end,
-    );
+    let request = Request {
+        code: if workspace { "workspace" } else { code },
+        revision,
+        replace,
+        preview,
+    };
+    let result = if model {
+        session.apply_model(request, peer.authorized)
+    } else {
+        session.apply_mcp(request, seconds, peer.authorized, end)
+    };
     if !peer.authorized && session.has_work() {
         peer.asked = true;
     }

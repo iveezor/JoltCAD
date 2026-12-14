@@ -109,3 +109,18 @@ work=$(mktemp -d)
 JOLTCAD_RIG_FIXTURE="$work" cargo test --release --locked --test rig
 blender -b --factory-startup --python-exit-code 1 -P tests/rig_blender.py -- "$work"
 ```
+
+## Review and join authored clips
+
+Try this in a copy of `examples/character.forge`. The trial searches the courier's other actions, blends out of idle and checks a bend just after the cut. It leaves the original clips intact. Check the transition at game distance and use the returned accept token only when satisfied.
+
+```json
+{"code":"trial match idle 1.2 @courier;joinclip intro idle 1.2 @courier;strain intro 1.3;play intro;require","preview":[32,15,1.1,1.5]}
+```
+
+- `strain CLIP SECOND [MAX_PERCENT]` samples a time inside the clip. It compares world-space triangle edge lengths of smooth skins against rest, ignoring rest edges below 0.0000001 m. The largest absolute change is reported as a percentage, plus object, zero-based vertex pair and posed/rest ratio. An optional nonnegative tolerance rejects the batch if exceeded. At least one usable skinned edge is required. Inspect deformation and weight painting at the named location. A clean sample cannot rule out intersections or problems at other times.
+- `match SOURCE CUT TARGET|@PACK [FADE=.2 [FPS=30]]` is read-only. CUT is in seconds inside a keyed source. A pack excludes the source. An explicit clip may match itself. Unkeyed targets and clips shorter than FADE are skipped. Search starts at zero on the FPS grid. One-shots include the last valid start at duration minus FADE. Loops exclude the duplicate end. FADE is 0.01–10 seconds and FPS an integer 1–60. Narrow the pack or lower FPS if the search exceeds 4096 poses or 524288 joint samples.
+- The lowest score wins. It averages per joint the squared distance of root-relative positions, squared difference of world travel, and rotation and turn differences (each 1 minus the absolute quaternion dot). Motion uses a 100 ms window, shifted back at the end or shortened for a shorter clip. Exact ties prefer pack order then earlier time. The score ranks this rig's candidates, with no universal passing threshold.
+- `joinclip NEW SOURCE CUT TARGET|@PACK [FADE=.2 [FPS=30]]` repeats the search and writes a fresh one-shot. It preserves the source up to CUT, then crossfades its continuing pose into the matched motion with smoothstep easing, spherical rotation interpolation and linear offset interpolation. During the fade a finished source holds its end. The fade has at least four intervals. Target root translation is rebased at the cut and accumulates stride across the wrap. A one-shot runs to its end, a loop runs one full cycle from the matched phase. The result must fit 3600 seconds and 65536 keys, with at most 65536 inputs per target track. Earlier keys remain editable in the original clips. Export NEW directly or add it to a pack.
+
+This is an offline adaptation of [Epic's pose search approach](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine). Search the actions that make sense for the shot. Preview contacts, foot drift, root direction and loop seams. The tool has no runtime trajectory predictor or foot constraint solver.

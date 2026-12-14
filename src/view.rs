@@ -10,6 +10,8 @@ pub fn gpu_info() -> Result<String, String> {
     gpu::probe()
 }
 mod lighting;
+mod review;
+pub(crate) use review::{fx_check, model_sheet};
 mod overlay;
 mod track;
 pub(crate) use track::Track;
@@ -869,6 +871,26 @@ fn frame(
     scene: Option<&Scene>,
     mode: Mode,
 ) -> Backdrop {
+    frame_with_bounds(
+        items,
+        (width, height),
+        camera,
+        motion,
+        (reference, scene.map(|s| &s.effects)),
+        scene,
+        mode,
+    )
+}
+
+fn frame_with_bounds(
+    items: &[Draw],
+    (width, height): (usize, usize),
+    camera: Camera,
+    motion: Option<&mut SkyCache>,
+    (reference, bounds): (&[Draw], Option<&Effects>),
+    scene: Option<&Scene>,
+    mode: Mode,
+) -> Backdrop {
     let fast = motion.is_some();
     let visible = scene.filter(|_| mode != Mode::Solid);
     let ss = if !fast && width * height <= MAX_AREA / 4 {
@@ -886,7 +908,7 @@ fn frame(
         w,
         h,
         camera,
-        visible.map(|s| &s.effects),
+        bounds.filter(|_| mode != Mode::Solid),
         mode,
     );
     let lights = Lights::new(&f, mode, scene.map(|s| &s.effects));
