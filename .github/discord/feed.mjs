@@ -1,18 +1,39 @@
 import {createHash} from 'node:crypto';
+import {setTimeout as sleep} from 'node:timers/promises';
 export const home = 'https://github.com/iveezor/JoltCAD';
-const endpoint = 'https://api.github.com/repositories/1494317954/releases';
+const endpoint = 'https://api.github.com/repos/iveezor/JoltCAD/releases';
 export const digest = v => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const check = (ok,msg) => { if (!ok) throw Error(msg); };
 
-export async function fetchReleases(transport=fetch) {
+async function pageOfReleases(page,transport,wait) {
+  const token=process.env.GH_TOKEN;
+  check(token,'Missing read-only Actions token');
+  const headers={'User-Agent':'DCode-JoltCAD/1.1',Accept:'application/vnd.github+json',
+    Authorization:'Bearer '+token};
+  for(let attempt=0;attempt<3;attempt++) {
+    let res;
+    try {
+      res=await transport(endpoint+'?per_page=100&page='+page,{
+        headers, redirect:'error', signal:AbortSignal.timeout(20000)
+      });
+      if(res.ok) return await res.json();
+    } catch {
+      if(attempt===2) throw Error('GitHub release request failed after three attempts');
+    }
+    const status=res?.status;
+    const delay=Number(res?.headers.get('retry-after')) ||
+      (status===403 || status===429 ? 60 : 2**(attempt+1));
+    if(attempt===2 || delay>90 || (res && !res.ok && status!==403 && status!==429 && status<500))
+      throw Error('GitHub HTTP '+status+' (remaining '+(res?.headers.get('x-ratelimit-remaining')??'unknown')+')');
+    console.log('Retrying GitHub release read after '+delay+' seconds.');
+    await wait(delay*1000);
+  }
+}
+
+export async function fetchReleases(transport=fetch,wait=sleep) {
   const releases=new Map();
   for(let page=1;page<=20;page++) {
-    const res=await transport(endpoint+'?per_page=100&page='+page,{
-      headers:{'User-Agent':'DCode-JoltCAD/1.0',Accept:'application/vnd.github+json'},
-      redirect:'error',signal:AbortSignal.timeout(20000)
-    });
-    check(res.ok,'GitHub HTTP '+res.status);
-    const rows=await res.json();
+    const rows=await pageOfReleases(page,transport,wait);
     check(Array.isArray(rows),'Unexpected GitHub response');
     for(const r of rows) {
       if(r.draft || !r.published_at) continue;

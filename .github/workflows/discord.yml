@@ -9,7 +9,7 @@ on:
     types: [completed]
     branches: [main]
   schedule:
-    - cron: '23 */6 * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -53,6 +53,7 @@ jobs:
           fi
       - name: Publish new builds and refresh changed notes
         env:
+          GH_TOKEN: ${{ github.token }}
           DCODE_RELEASES: ${{ secrets.DCODE_RELEASES }}
           DCODE_CHANGELOG: ${{ secrets.DCODE_CHANGELOG }}
           DCODE_STATE_KEY: ${{ secrets.DCODE_STATE_KEY }}
