@@ -10,24 +10,45 @@
 
 <p align="center">
 <!-- film:start -->
- <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD.mp4"><strong>Watch the film</strong></a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0.mp4"><strong>Watch the 1.0.0 trailer</strong></a> &nbsp; · &nbsp;
+ <a href="#showcase-projects">Showcase projects</a> &nbsp; · &nbsp;
 <!-- film:end -->
+ <a href="#desktop-downloads">Download JoltCAD</a> &nbsp; · &nbsp;
  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
  <a href="API.md">AI handoff</a> &nbsp; · &nbsp;
-<!-- film:start -->
- <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip">Get the three Studio exports</a> &nbsp; · &nbsp;
-<!-- film:end -->
  <a href="RELEASE.md">Release notes</a>
 </p>
 
 ## JoltCAD 1.0.0
 
-Try the [workshop](examples/workshop.forge) to review an editable sign, folded foliage, swept conduit and worn steel. Use [saved views](docs/view.md#saved-views) for repeatable comparisons. [Author material maps](docs/atlas.md#surface-maps) or [generate delivery levels](docs/optimize.md#static-delivery-levels) from the same source.
+**Headless 3D CAD for AI agents.** Describe a model to your AI. JoltCAD’s Rust engine builds it locally from short commands and keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Follow the edits in the live viewer or work entirely through MCP and the command line.
 
-```sh
-./joltcad render examples/workshop.forge Entrance.png entrance
-./joltcad studio examples/workshop.forge Workshop
-```
+<!-- film:start -->
+<a href="https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0.mp4"><img src="docs/media/play.gif" width="100%" alt="First Light trailer preview. A clockwork rabbit offers ticket 13, an electric superbike comes apart and the rings of an orrery turn above the trees."></a>
+
+<p align="center">
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0.mp4"><strong>First Light · 54 s · 1080p · 110 MB</strong></a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0-Compact.mp4">Compact MP4 · 4.75 MB</a> &nbsp; · &nbsp;
+ <a href="https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0.en.srt">English captions</a>
+</p>
+
+### Showcase projects
+
+Download the editable scenes from *First Light*. Each ZIP includes the JoltCAD source, textures, saved camera views, animated GLBs and a Roblox Studio bundle. The trailer adds cinematic lighting and camera work in a separate renderer.
+
+| Project | Explore the scene | Full download |
+|---|---|---|
+| **Last Fare** | Watch the clockwork rabbit offer ticket 13 at the station counter. | [ZIP · 190 MB](https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0-Last-Fare.zip) |
+| **Slipstream 07** | Inspect the superbike’s drilled brake discs and exposed motor windings. | [ZIP · 148 MB](https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0-Slipstream-07.zip) |
+| **Meridian** | Follow a pilgrim to a golden star map turning above the autumn trees. | [ZIP · 358 MB](https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0-Meridian.zip) |
+
+**[Game Pack · 74 MB](https://github.com/iveezor/JoltCAD/releases/download/first-light/JoltCAD-1.0.0-Game-Pack.zip)** includes lower-detail versions of all three scenes and four standalone models.
+
+Extract the ZIP and keep the PNGs beside the scene. Open `Project/master.forge` to edit individual parts or `Project/motion.forge` to play the loop. For an animated import, choose `Runtime/Scene.glb`. For a static Studio import, follow `Studio/Import.txt` in a full project.
+
+[Trailer notes and benchmark details](https://github.com/iveezor/JoltCAD/releases/tag/first-light) · [SHA-256 checksums](https://github.com/iveezor/JoltCAD/releases/download/first-light/SHA256SUMS.txt) · [Example asset license](LICENSE)
+
+<!-- film:end -->
 
 ### Desktop downloads
 
@@ -54,20 +75,14 @@ Ask your AI to **check the silhouette, test how a joint bends or blend two anima
 
 The Windows build is unsigned. Mac builds are ad hoc signed and have no Apple notarization. Your computer may warn or block the first launch. Check the download before running it.
 
-**Describe a model to your AI. Watch it take shape in a live 3D view.** The AI sends short instructions to JoltCAD, a Rust modeling engine that keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Your agent edits the same project and saves the result locally.
+### Try the workshop
 
-<!-- film:start -->
-<a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD.mp4"><img src="docs/media/play.gif" width="100%" alt="Watch Type it. Build it. Codex sends the requests. The race car turns blue, an arcade lights up and a castle rises on an island."></a>
+Try the [workshop](examples/workshop.forge) to review an editable sign, folded foliage, swept conduit and worn steel. Use [saved views](docs/view.md#saved-views) for repeatable comparisons. [Author material maps](docs/atlas.md#surface-maps) or [generate delivery levels](docs/optimize.md#static-delivery-levels) from the same source.
 
-<p align="center">
- <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-4K.mp4">4K · 60 fps</a> &nbsp; · &nbsp;
- <a href="https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Film.zip">Motion graphics, film source and original score</a> &nbsp; · &nbsp;
- <a href="benchmarks/island/">Island timer results</a>
-</p>
-
-The [72-second film](https://github.com/iveezor/JoltCAD/releases/tag/composer-cut) follows six requests in the Codex composer. Watch the race car change color, add 24 lights in one edit, build an island and export all three projects. The conversation is staged. The local server produced [twelve car previews](benchmarks/car/car.json) and the downloadable models. A separate renderer supplies the cinematic shots.
-
-<!-- film:end -->
+```sh
+./joltcad render examples/workshop.forge Entrance.png entrance
+./joltcad studio examples/workshop.forge Workshop
+```
 
 **Start in [Codex, Antigravity or Claude Code](docs/ai-clients.md).** Your AI sends modeling instructions to JoltCAD. The viewer follows your project while your AI edits it. Use **File** to open a scene or try a fresh demo. Select **Connect your AI** to copy setup for that exact file. Press **Tab** for a clean viewport.
 
@@ -108,7 +123,7 @@ Use **1** for Solid, **2** for Studio lighting, **3** for Classic and **0** for 
 
 ### How long does the island take to build?
 
-This test populates two empty scenes with the same 13,398 parts. JoltCAD reads instructions in memory and builds meshes in Rust. The Blender Python script starts with decoded geometry and creates editable meshes, materials and objects, then updates the scene.
+This earlier test with JoltCAD 0.4.0 populates two empty scenes with the same 13,398 parts. JoltCAD reads instructions in memory and builds meshes in Rust. The Blender Python script starts with decoded geometry and creates editable meshes, materials and objects, then updates the scene.
 
 | Scripted build | Median of 15 local runs |
 |---|---:|
@@ -132,9 +147,9 @@ The Blender script took **62.7× as long in this test**. The ratio uses unrounde
 [Rebuild the car and arcade](examples/builders/) · [Rebuild the island](examples/sunward/)
 
 <!-- film:start -->
-To import the edits shown in the film, open the [Studio exports](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip) and pick a model folder. Import its `Model.glb` with meters as the unit and **Merge Meshes** off. The [Studio guide](docs/studio.md) explains grouping, large mesh splitting and checks before publishing.
+For the three examples in [the original film](https://github.com/iveezor/JoltCAD/releases/tag/composer-cut), download the [Studio exports](https://github.com/iveezor/JoltCAD/releases/download/composer-cut/JoltCAD-Studio.zip) and pick a model folder. Import its `Model.glb` with meters as the unit and **Merge Meshes** off. The [Studio guide](docs/studio.md) explains grouping, large mesh splitting and checks before publishing.
 
-The desktop download includes editable originals in `examples/`. Open `racer.forge` to start with the orange car.
+The desktop download includes these three editable originals in `examples/`. Open `racer.forge` to start with the orange car.
 
 <!-- film:end -->
 
