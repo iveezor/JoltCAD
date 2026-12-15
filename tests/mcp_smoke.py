@@ -181,6 +181,18 @@ async def main():
             await request(change,True)
             assert path.read_bytes()==before
             await request("done")
+            await request("camera locked 0 -4 1 0 0 0 35 36 160 100;box reviewPart 1 .2 1",replace=True,
+                          rev=(await request("stats"))[0].text.split()[0][4:])
+            original=path.read_bytes()
+            for cached in ("false","true"):
+                sheet=await request("trial move reviewPart .3 0 0",preview="review:locked")
+                assert "cached_baseline="+cached in sheet[0].text and "first_ids=reviewPart" in sheet[0].text
+                assert base64.b64decode(sheet[1].data)[16:24]==bytes.fromhex("000001e000000064")
+            assert path.read_bytes()==original
+            await request("accept "+sheet[0].text.split("accept ")[1].split()[0])
+            assert path.read_bytes()!=original
+            await request("trial move reviewPart .3 0 0",True,preview="review:missing")
+            await request("done")
             print("MCP",server.protocolVersion, "SDK smoke passed")
 if __name__=="__main__":
     asyncio.run(main())

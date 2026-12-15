@@ -5,7 +5,7 @@ local luau = require("@lune/luau")
 local fs = require("@lune/fs")
 local serde = require("@lune/serde")
 local Instance = roblox.Instance
-local function fixture(roughness)
+local function fixture(roughness,withMaps)
     local doc = {
         asset={generator="JoltCAD"}, textures={{source=0}}, images={{}},
         meshes={}, nodes={}, materials={}, accessors={}, bufferViews={},
@@ -35,6 +35,14 @@ local function fixture(roughness)
             baseColorFactor={0.21404114,0.0,1.0,1.0}, metallicFactor=0.25, roughnessFactor=roughness,
             baseColorTexture=if i==2 then {index=0} else nil,
         }}
+    end
+    if withMaps then
+        doc.images[2]={}
+        doc.images[3]={}
+        doc.textures[2]={source=1}
+        doc.textures[3]={source=2}
+        doc.materials[2].normalTexture={index=1}
+        doc.materials[2].pbrMetallicRoughness.metallicRoughnessTexture={index=2}
     end
     local meta=serde.encode("json",doc)
     meta ..= string.rep(" ",(-#meta)%4)
@@ -104,6 +112,16 @@ preview(uri)
 assert(calls[2].ColorMap.uri==uri)
 preview(content)
 assert(calls[2].ColorMap==content)
+table.clear(calls)
+local mapped={["Texture001.png"]=uri,["Texture002.png"]="rbxtemp://normal",
+              ["Texture003M.png"]="rbxtemp://metal",["Texture003R.png"]="rbxtemp://rough"}
+build(Instance.new("Model"),fixture(0.5,true),mapped)
+assert(calls[2].NormalMap.uri==mapped["Texture002.png"])
+assert(calls[2].MetalnessMap.uri==mapped["Texture003M.png"])
+assert(calls[2].RoughnessMap.uri==mapped["Texture003R.png"])
+mapped["Texture003R.png"]=nil
+local ok,reason=pcall(build,Instance.new("Model"),fixture(0.5,true),mapped)
+assert(not ok and tostring(reason):find("Texture003R.png",1,true))
 service.disabled=true
 assert(preview(uri).part4.TextureID==uri)
 assert(preview(content).part4.TextureContent==content)

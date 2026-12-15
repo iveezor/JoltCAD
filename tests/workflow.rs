@@ -553,3 +553,33 @@ fn build_is_atomic_bounded_and_leaves_the_active_scene_alone() {
     assert!(joltcad::session::build(&fail, vec![b'x'; 4 * 1024 * 1024 + 1].as_slice()).is_err());
     assert!(!fail.exists());
 }
+
+#[test]
+fn appended_revisions_match_full_replay_after_history_changes() {
+    let tmp = Temp::new();
+    let path = tmp.0.join("edit.forge");
+    fs::write(&path, "box base 1 1 1 // no newline").unwrap();
+    let mut s = Session::open(&path).unwrap();
+    for code in [
+        "move base 0 0 1;require",
+        "move base 0 0 2",
+        "undo",
+        "undo",
+        "mat sky 759ACF",
+        "box post 1 1 2",
+        "clear",
+        "box post 2 1 1",
+    ] {
+        let revision = s.revision().to_owned();
+        s.apply(Request {
+            revision: Some(&revision),
+            replace: code == "box post 1 1 2",
+            ..req(code)
+        })
+        .unwrap();
+        assert_eq!(s.revision(), Session::open(&path).unwrap().revision());
+    }
+    fs::write(&path, "box other 1 2 3\n").unwrap();
+    s.apply(req("move other 0 0 1")).unwrap();
+    assert_eq!(s.revision(), Session::open(&path).unwrap().revision());
+}

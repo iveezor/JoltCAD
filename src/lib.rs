@@ -21,6 +21,10 @@ pub struct Material {
     pub metallic: f32,
     pub roughness: f32,
     pub texture: Option<Arc<Texture>>,
+    /// Linear RGB, tangent space, glTF +Y.
+    pub normal: Option<Arc<Texture>>,
+    /// Linear G roughness, B metallic. Factors multiply the corresponding channel.
+    pub packed: Option<Arc<Texture>>,
 }
 
 #[derive(Clone, Debug)]
@@ -30,12 +34,22 @@ pub struct Draw {
     pub mat: Material,
 }
 
+impl Material {
+    pub(crate) fn images(&self) -> [Option<&Arc<Texture>>; 3] {
+        [
+            self.texture.as_ref(),
+            self.normal.as_ref(),
+            self.packed.as_ref(),
+        ]
+    }
+}
 pub mod exchange;
 pub mod geometry;
 pub mod kits;
 #[doc(hidden)]
 pub mod presence;
 pub mod projects;
+mod rays;
 mod region;
 mod scene;
 mod surface;

@@ -31,7 +31,7 @@ local function preview()
         local name = file.Name
         assert(not picked[name], "Duplicate file " .. name)
         picked[name] = file
-        if name:match("^Effect%d+%.png$") or name:match("^Texture%d+%.png$") then
+        if name:match("^Effect%d+%.png$") or name:match("^Texture%d+[RM]?%.png$") then
             images[name] = file:GetTemporaryId()
         end
     end

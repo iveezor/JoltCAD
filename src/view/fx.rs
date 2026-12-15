@@ -731,6 +731,7 @@ mod tests {
             .unwrap()
             .items();
         let camera = Camera {
+            saved: None,
             azimuth: 58.,
             elevation: 24.,
             pan: vec2(-0.2, 0.05),

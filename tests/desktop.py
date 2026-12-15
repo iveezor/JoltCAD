@@ -73,6 +73,7 @@ def verify(folder, version):
         assert (studio / "Effects.json").is_file()
     subprocess.run([sys.executable, folder / "tests/mcp_smoke.py"], check=True, timeout=120,
                    env={**os.environ, "JOLTCAD_TEST_BIN": str(cli)})
+    subprocess.run([sys.executable, folder / "tests/release_smoke.py", cli], check=True, timeout=240)
     # Use isolated project and cache roots. No test may select an outside viewer.
     with tempfile.TemporaryDirectory(prefix="Project home ") as home:
         base = Path(home)

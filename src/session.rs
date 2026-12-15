@@ -11,6 +11,7 @@ const MAX: usize = 4 * 1024 * 1024;
 const SEPARATOR: &str = "// forge:batch\n";
 const NO_EOL: &str = "// forge:no-eol\n";
 enum Sheet {
+    Review(String),
     Model,
     Timing(f32),
 }
@@ -23,10 +24,12 @@ struct Draft {
 }
 pub struct Session {
     draft: Option<Draft>,
+    baseline: Option<(String, Vec<u32>)>,
     path: PathBuf,
     source: String,
     scene: Scene,
     revision: String,
+    command_count: Option<usize>,
 }
 #[derive(Default)]
 pub struct Request<'a> {
@@ -40,10 +43,22 @@ pub struct Response {
     pub text: String,
     pub png: Option<Vec<u8>>,
 }
+fn commands(source: &str) -> impl Iterator<Item = &str> {
+    source
+        .lines()
+        .flat_map(|line| line.split("//").next().unwrap().split(';'))
+        .map(str::trim)
+        .filter(|cmd| !cmd.is_empty())
+}
+
 fn revision(source: &str) -> String {
-    let h = source.bytes().fold(0xcbf29ce484222325u64, |a, b| {
-        (a ^ b as u64).wrapping_mul(0x100000001b3)
-    });
+    extend_revision(0xcbf29ce484222325, source)
+}
+
+fn extend_revision(prefix: u64, suffix: &str) -> String {
+    let h = suffix
+        .bytes()
+        .fold(prefix, |a, b| (a ^ b as u64).wrapping_mul(0x100000001b3));
     format!("{h:016x}")
 }
 fn err(e: std::io::Error) -> String {
@@ -149,8 +164,10 @@ impl Session {
         let scene = compile(path, &source)?;
         Ok(Self {
             draft: None,
+            baseline: None,
             path: path.into(),
             revision: revision(&source),
+            command_count: None,
             source,
             scene,
         })
@@ -199,6 +216,20 @@ impl Session {
     ) -> Res<Response> {
         self.apply_inner(req, seconds, allow_existing, true, end.map(Sheet::Timing))
     }
+    pub fn apply_review(
+        &mut self,
+        req: Request<'_>,
+        allow_existing: bool,
+        spec: &str,
+    ) -> Res<Response> {
+        self.apply_inner(
+            req,
+            0.,
+            allow_existing,
+            true,
+            Some(Sheet::Review(spec.into())),
+        )
+    }
     pub fn apply_model(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
         self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Model))
     }
@@ -233,12 +264,23 @@ impl Session {
         let source = read(&self.path)?;
         if source != self.source {
             self.discard_draft();
+            self.baseline = None;
             self.scene = compile(&self.path, &source)?;
             self.revision = revision(&source);
-            self.source = source;
+            self.source.clone_from(&source);
+            self.command_count = None;
         }
         let start = mcp && first == Some("start");
         let accepting = mcp && first == Some("accept");
+        if accepting && self.source.contains(".png") {
+            let fresh = compile(&self.path, &self.source)?;
+            if fresh.artwork_digest().as_ref() != self.scene.artwork_digest().as_ref() {
+                self.discard_draft();
+                self.baseline = None;
+                self.scene = fresh;
+                return Err("draft artwork changed. Retry trial to review the new images".into());
+            }
+        }
         let expanded;
         let code = if accepting {
             let token = raw[6..].trim();
@@ -273,6 +315,8 @@ impl Session {
                             | "studio"
                             | "uvkit"
                             | "frames"
+                            | "trace"
+                            | "lod"
                             | "shots"
                             | "build"
                             | "export"
@@ -308,6 +352,7 @@ impl Session {
         let dir = parent(&self.path);
         let mut text = String::new();
         let mut update = None;
+        let mut appended = None;
         if code == "undo" {
             let (pos, _) = self
                 .source
@@ -323,7 +368,7 @@ impl Session {
             update = Some((Scene::default(), String::new()));
         } else if matches!(
             code.split_whitespace().next(),
-            Some("studio" | "uvkit" | "frames" | "shots" | "build" | "export")
+            Some("studio" | "uvkit" | "frames" | "trace" | "lod" | "shots" | "build" | "export")
         ) {
             if req.replace || req.preview.is_some() {
                 return Err("output command must be alone".into());
@@ -360,14 +405,7 @@ impl Session {
                     .parse::<usize>()
                     .map_err(|_| "expected command offset")?
             };
-            let mut rows = self
-                .source
-                .lines()
-                .flat_map(|l| l.split("//").next().unwrap().split(';'))
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .skip(offset)
-                .peekable();
+            let mut rows = commands(&self.source).skip(offset).peekable();
             for _ in 0..24 {
                 let Some(row) = rows.next() else { break };
                 if !text.is_empty() {
@@ -390,11 +428,18 @@ impl Session {
             let (s, log, answer) = base.batch(code, dir)?;
             text = answer;
             if let Some(scene) = s {
-                let mut new = if req.replace {
-                    String::new()
+                // A normal edit appends to an unchanged prefix. Reuse the buffer
+                // just read under the lock and scan only the appended commands.
+                let mut new = if req.replace { String::new() } else { source };
+                let previous = if req.replace {
+                    0
                 } else {
-                    self.source.clone()
+                    *self
+                        .command_count
+                        .get_or_insert_with(|| commands(&self.source).count())
                 };
+                let count = previous + commands(&log).count();
+                new.reserve(log.len() + SEPARATOR.len() + NO_EOL.len() + 2);
                 let needs_newline = !new.is_empty() && !new.ends_with('\n');
                 if needs_newline {
                     new.push('\n');
@@ -405,24 +450,14 @@ impl Session {
                 }
                 new += &log;
                 new.push('\n');
-                if new.len() > MAX
-                    || new
-                        .lines()
-                        .map(|l| {
-                            l.split("//")
-                                .next()
-                                .unwrap()
-                                .split(';')
-                                .filter(|s| !s.trim().is_empty())
-                                .count()
-                        })
-                        .sum::<usize>()
-                        > crate::scene::MAX_COMMANDS
-                {
+                if new.len() > MAX || count > crate::scene::MAX_COMMANDS {
                     return Err(
                         "scene history exceeds 4 MiB or 65536 commands, compact with replace"
                             .into(),
                     );
+                }
+                if !req.replace {
+                    appended = Some(count);
                 }
                 update = Some((scene, new))
             } else if req.replace || start {
@@ -443,6 +478,27 @@ impl Session {
         let png = req
             .preview
             .map(|(w, h, az, el)| match sheet {
+                Some(Sheet::Review(spec)) => {
+                    let (name, file) = spec
+                        .split_once(':')
+                        .map_or((spec.as_str(), None), |(n, f)| (n, Some(f)));
+                    let reference = file
+                        .map(|s| crate::surface::read_texture(dir, s))
+                        .transpose()?;
+                    let (png, report) = view::comparison(
+                        &self.scene,
+                        scene,
+                        name,
+                        reference.as_ref(),
+                        &mut self.baseline,
+                    )?;
+                    text += &format!(
+                        "\n{report} {} {}",
+                        scene.differences(&self.scene),
+                        scene.check(crate::scene::MAX_TRIS)
+                    );
+                    Ok(png)
+                }
                 Some(Sheet::Model) => view::model_sheet(scene),
                 Some(Sheet::Timing(end)) => view::timing_sheet(scene, seconds, end, az, el),
                 None => view::render_scene(scene, seconds, w, h, az, el),
@@ -478,8 +534,16 @@ impl Session {
             }
             write_atomic(&self.path, new.as_bytes(), true)?;
             self.discard_draft();
-            self.revision = revision(&new);
+            self.command_count = appended;
+            self.revision = if appended.is_some() {
+                let prefix =
+                    u64::from_str_radix(&self.revision, 16).expect("internal FNV revision");
+                extend_revision(prefix, &new[self.source.len()..])
+            } else {
+                revision(&new)
+            };
             self.source = new;
+            self.baseline = None;
             self.scene = scene;
         }
         if text.is_empty() {

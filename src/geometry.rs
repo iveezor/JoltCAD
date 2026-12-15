@@ -1,9 +1,15 @@
 //! Closed, indexed, right-handed Z-up triangle meshes with split UV and normal seams.
+mod forms;
+mod lettering;
 use crate::Mesh;
 use glam::{Vec2, Vec3, vec2, vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-pub const HELP: &str = "box id x y z [bevel=0 [segments=3]]
+pub const HELP: &str = "text id width height depth WORDS_WITH_SPACES (Inter, XY, extrusion Z)
+mesh id x,y,z,u,v ... / i,j,k ... (closed, zero based)
+leaf id length width fold arc [steps=16]
+sweep id radiusX radiusY twistDegrees sides x,y,z x,y,z ...
+box id x y z [bevel=0 [segments=3]]
 cylinder id radius depth [sides=32]
 cone id bottom_radius top_radius depth [sides=32]
 sphere id radius [sides=32 [rings=16]]
@@ -55,6 +61,29 @@ pub fn build(op: &str, a: &[&str]) -> Result<Mesh, String> {
     };
     let sides = |i| count(i, 32, 3, 512);
     let mesh = match (op, a.len()) {
+        ("text", 4) => lettering::build(a[3], positive(a[0])?, positive(a[1])?, positive(a[2])?)?,
+        ("mesh", _) => return forms::indexed(a),
+        ("leaf", 4..=5) => forms::leaf(
+            positive(a[0])?,
+            positive(a[1])?,
+            positive(a[2])?,
+            number(a[3])?,
+            count(4, 16, 2, 127)?,
+        )?,
+        ("sweep", 6..=516) => {
+            let n = sides(3)?;
+            budget(a.len() - 4, n)?;
+            let p = a[4..]
+                .iter()
+                .map(|v| tuple(v).map(Vec3::from_array))
+                .collect::<Result<Vec<_>, _>>()?;
+            tube(
+                &p,
+                vec2(positive(a[0])?, positive(a[1])?),
+                number(a[2])?.to_radians(),
+                n,
+            )?
+        }
         ("box", 3..=5) => {
             let half = vec3(positive(a[0])?, positive(a[1])?, positive(a[2])?) * 0.5;
             let bevel = a.get(3).map(|v| number(v)).transpose()?.unwrap_or(0.);
@@ -119,7 +148,7 @@ pub fn build(op: &str, a: &[&str]) -> Result<Mesh, String> {
                 .iter()
                 .map(|s| tuple(s).map(Vec3::from_array))
                 .collect::<Result<Vec<_>, _>>()?;
-            tube(&p, positive(a[0])?, n)?
+            tube(&p, Vec2::splat(positive(a[0])?), 0., n)?
         }
         _ => {
             return Err(HELP
@@ -322,7 +351,7 @@ fn torus(major: f32, minor: f32, n: usize, rings: usize) -> Mesh {
     }
     m
 }
-fn tube(path: &[Vec3], radius: f32, n: usize) -> Result<Mesh, String> {
+fn tube(path: &[Vec3], radius: Vec2, twist: f32, n: usize) -> Result<Mesh, String> {
     let mut m = buffers(path.len() * (n + 1) + 2 * n, 2 * path.len() * n - 4);
     let section = directions(n);
     let total = path.windows(2).map(|e| e[0].distance(e[1])).sum::<f32>();
@@ -359,12 +388,28 @@ fn tube(path: &[Vec3], radius: f32, n: usize) -> Result<Mesh, String> {
             tangent = next;
         }
         let y = tangent.cross(x);
+        // Preserve the original tube basis, including signed zero in exported normals.
+        let (axis, side) = if twist == 0. {
+            (x, y)
+        } else {
+            let (s, c) = (twist * dist / total).sin_cos();
+            (x * c + y * s, y * c - x * s)
+        };
         let start = m.positions.len() as u32;
         for (j, &r) in section.iter().enumerate() {
-            let normal = x * r.x + y * r.y;
+            let normal = if radius.x == radius.y {
+                axis * r.x + side * r.y
+            } else {
+                (axis * (r.x / radius.x) + side * (r.y / radius.y)).normalize()
+            };
+            let offset = if radius.x == radius.y {
+                normal * radius.x
+            } else {
+                axis * (r.x * radius.x) + side * (r.y * radius.y)
+            };
             vertex(
                 &mut m,
-                center + radius * normal,
+                center + offset,
                 normal,
                 vec2(j as f32 / n as f32, 0.75 * dist / total),
             );
@@ -810,6 +855,65 @@ fn loft(rings: &[&str], taper: bool) -> Result<Mesh, String> {
         }
     }
     Ok(m)
+}
+
+/// Transform normals by the inverse transpose of the local derivative.
+pub(crate) fn deform(mesh: &mut Mesh, kind: &str, degrees: f32) -> Result<(), String> {
+    if !matches!(kind, "bend" | "twist") || degrees.abs() > 360. {
+        return Err("deform needs bend|twist and ±360 degrees".into());
+    }
+    if degrees == 0. {
+        return Ok(());
+    }
+    let (lo, hi) = mesh
+        .positions
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p[2]), hi.max(p[2]))
+        });
+    if hi - lo < 1e-6 {
+        return Err("deform needs local Z span".into());
+    }
+    let k = degrees.to_radians() / (hi - lo);
+    for (p, n) in mesh.positions.iter_mut().zip(&mut mesh.normals) {
+        let [x, y, z] = *p;
+        let [nx, ny, nz] = *n;
+        let a = k * (z - lo);
+        let (s, c) = a.sin_cos();
+        let normal = if kind == "bend" {
+            let scale = 1. - k * x;
+            if scale <= 0.001 {
+                return Err("bend crosses its radius, reduce angle".into());
+            }
+            *p = [
+                x * c + 2. * (0.5 * a).sin().powi(2) / k,
+                y,
+                lo + s * scale / k,
+            ];
+            vec3(nx * c + nz * s / scale, ny, nz * c / scale - nx * s)
+        } else {
+            *p = [x * c - y * s, x * s + y * c, z];
+            vec3(nx * c - ny * s, nx * s + ny * c, nz + k * (y * nx - x * ny))
+        };
+        *n = normal
+            .try_normalize()
+            .ok_or("invalid deformed normal")?
+            .into();
+    }
+    for (i, face) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
+        let [a, b, c] = face.map(|j| Vec3::from(mesh.positions[j as usize]));
+        let n: Vec3 = face
+            .iter()
+            .map(|j| Vec3::from(mesh.normals[*j as usize]))
+            .sum();
+        let d = (b - a).cross(c - a).dot(n);
+        if !d.is_finite() || d <= 0. {
+            return Err(format!(
+                "deform folds face {i}, add subdivisions or reduce angle"
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

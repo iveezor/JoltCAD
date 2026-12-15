@@ -31,4 +31,14 @@ Use Python 3.11+, a release-capable Rust toolchain with the JoltCAD Linux build 
 python3 measure.py /path/to/JoltCAD --blender /path/to/blender --out rerun.json
 ```
 
-The [driver](measure.py) stages a temporary build and launches independent factory-empty Blender background processes. It runs six blocks in JoltCAD–Blender, Blender–JoltCAD, JoltCAD–Blender order. Each block uses a fresh process, discards two warmups and retains five measured builds. We divide the medians of all 15 measured wall times per route before rounding. [Raw results](results.json) include nanosecond samples, Blender phase timings, checks, versions and input fingerprints.
+The [driver](measure.py) uses the release binary and sunward example from Cargo or stages a temporary build for older releases and launches independent factory-empty Blender background processes. It runs six blocks in JoltCAD–Blender, Blender–JoltCAD, JoltCAD–Blender order. Each block uses a fresh process, discards two warmups and retains five measured builds. We divide the medians of all 15 measured wall times per route before rounding. [Raw results](results.json) include nanosecond samples, Blender phase timings, checks, versions and input fingerprints.
+
+## Time a single material edit
+
+Run from the repository root with a fresh output path.
+
+```sh
+cargo run --locked --release --example material_edit -- changed.glb
+```
+
+This loads Sunward Reach once, then repeatedly changes the ivory material from the same starting state. The command prints 50 timings in nanoseconds after five warmups. Each timed interval covers only the in-memory Rust batch. It excludes saving, producing draws, rendering, the AI round trip and export. The driver verifies that the edit affects the GLB and writes it for comparison. Use the same driver and scene on each revision and compare the resulting files byte for byte.

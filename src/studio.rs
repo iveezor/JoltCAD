@@ -393,18 +393,31 @@ impl Prepared {
         let mut seen = HashSet::new();
         self.draws
             .iter()
-            .filter_map(|(_, d)| d.mat.texture.as_ref())
+            .flat_map(|(_, d)| d.mat.images().into_iter().flatten())
             .filter(|t| seen.insert(Arc::as_ptr(t)))
             .map(Arc::as_ref)
             .collect()
     }
+    pub(crate) fn packed(&self, t: &crate::Texture) -> Option<(f32, f32)> {
+        self.draws.iter().find_map(|(_, d)| {
+            d.mat
+                .packed
+                .as_ref()
+                .filter(|p| std::ptr::eq(p.as_ref(), t))
+                .map(|_| (d.mat.roughness, d.mat.metallic))
+        })
+    }
     pub fn manifest(&self, files: &[String]) -> Res<Vec<u8>> {
         let textures = self.textures();
         let parts:Vec<_>=self.draws.iter().zip(&self.sources).map(|((id,d),source)|{
-            let texture=d.mat.texture.as_ref().and_then(|tex|textures.iter().position(|v|std::ptr::eq(*v,tex.as_ref()))).map(|i|format!("Texture{:03}.png",i+1));
+            let file=|tex:&Arc<crate::Texture>,suffix:&str|textures.iter().position(|v|std::ptr::eq(*v,tex.as_ref())).map(|i|format!("Texture{:03}{suffix}.png",i+1));
+            let texture=d.mat.texture.as_ref().and_then(|t|file(t,""));
+            let normal=d.mat.normal.as_ref().and_then(|t|file(t,""));
+            let rough=d.mat.packed.as_ref().and_then(|t|file(t,"R"));
+            let metal=d.mat.packed.as_ref().and_then(|t|file(t,"M"));
             json!({
                 "node":id, "source":source, "triangles":d.mesh.indices.len()/3, "vertices":d.mesh.positions.len(),
-                "baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
+                "normalMap":normal,"roughnessMap":rough,"metalnessMap":metal,"baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
             })
         }).collect();
         serde_json::to_vec_pretty(&json!({"generator":"JoltCAD","unit":"meter","mergeMeshes":false,"files":files,"maxTriangles":self.limit,

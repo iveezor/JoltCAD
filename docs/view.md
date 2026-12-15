@@ -90,3 +90,19 @@ Use `joltcad gpu` for a real draw and readback test. The renderer supports Vulka
 The viewport uses interpolated normals, two-sided shading, soft shadows and screen-space ambient occlusion. Classic lighting adds an upper-left key light and cool rim. It samples repeating base-color textures bilinearly in linear RGB with UV (0, 0) at the upper left. A highlight rolloff and sRGB encoding finish the image. Metallic and roughness control approximate reflections. The backdrop and ground shadow are preview-only. A standalone GLB includes image panels as stills and omits the other effect layers. Use a Studio delivery to transfer the effect definitions. Lighting, shadows and tone mapping can differ in Blender. For final material judgments inspect the exported GLB under the intended lighting.
 
 Navigation keeps the viewport dimensions within the pixel budget. A short pause restores the full shading sample count. Settled views of opaque geometry use 2 × 2 supersampling through 2,097,152 output pixels and one sample per pixel above that threshold. Very fine textures can alias and screen-space occlusion can miss hidden geometry. Preview cost grows with overlapping geometry, texture sampling and image area. No preview step changes mesh resolution or exported textures.
+
+## Saved views
+
+`camera ID ex ey ez tx ty tz lens sensor width height [EV]` stores a named Z-up perspective view. Eye and target are in world meters. Lens and horizontal sensor width are in millimeters. The horizontal field of view is twice atan(sensor / (2 × lens)). Set EV between −12 and 12. Use `cameras` to list IDs or `cameras ID` for JSON. The live viewport remains independently controllable.
+
+```sh
+./joltcad render examples/workshop.forge Close.png close
+./joltcad proof examples/workshop.forge Close.png --camera close --check
+./joltcad run examples/workshop.forge 'trace close Offline.png 16 17 .12'
+```
+
+Use `proof` with `--camera ID` to compare a full-resolution 8-bit RGB PNG against that camera. The dimensions must match. Omit `--check` to open the interactive comparison. Without a camera name, proof still reads the original Studio capture pose.
+
+The standalone session command `trace CAMERA NEW.png SAMPLES SEED [RADIUS]` writes a new sibling file. It uses a CPU triangle hierarchy, up to three surface interactions, a sky and sun from the scene clock and disk sampling of local lights. Radius is in meters, default .1. Use 1–256 samples per pixel and at most 64 million samples total. It renders meshes at time zero. Panels, animated effects and emitters are rejected. Expect noise at low sample counts. Shading and exposure response differ from Studio.
+
+In MCP request `"preview":"review:close"` with an edit, trial or query. The strip shows the accepted scene, proposed scene and four-times-amplified RGB differences. Each tile preserves framing up to 512 pixels on its longer side. Use `review:close:reference.png` for an opaque sibling reference with matching aspect ratio. Align the camera first. The report counts pixels differing by more than eight code values on any channel. It also lists up to 16 changed object IDs, mesh reuse, geometry checks and review time. Part changes cover object placement, geometry and materials. Lighting or animation can change pixels independently. The accepted image is cached per session and camera. Candidate images are rendered in full to cover changed shadows and reflections. The difference score measures change, not artistic quality.

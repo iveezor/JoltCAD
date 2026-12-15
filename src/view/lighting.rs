@@ -16,7 +16,7 @@ struct Point {
 pub(super) struct Lights {
     pub key: Vec3,
     ambient: Vec3,
-    sun: Vec3,
+    pub(super) sun: Vec3,
     fill: Vec3,
     below: Vec3,
     day: f32,

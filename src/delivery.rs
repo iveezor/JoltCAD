@@ -115,6 +115,26 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
                 writer.finish().map_err(|e| e.to_string())?;
             }
             out.put(&format!("Texture{:03}.png", i + 1), &data)?;
+            if let Some((rough, metal)) = plan.packed(tex) {
+                for (suffix, channel, factor) in [("R", 1, rough), ("M", 2, metal)] {
+                    let gray: Vec<_> = tex
+                        .rgb
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|c| (c[channel] as f32 * factor).round() as u8)
+                        .collect();
+                    let mut bytes = Vec::new();
+                    {
+                        let mut enc = png::Encoder::new(&mut bytes, tex.width, tex.height);
+                        enc.set_color(png::ColorType::Grayscale);
+                        let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+                        writer.write_image_data(&gray).map_err(|e| e.to_string())?;
+                        writer.finish().map_err(|e| e.to_string())?;
+                    }
+                    out.put(&format!("Texture{:03}{suffix}.png", i + 1), &bytes)?;
+                }
+            }
         }
         out.put("manifest.json", &plan.manifest(&files)?)?;
         let extras = crate::studio_bridge::files(scene, &plan)?;
@@ -274,6 +294,59 @@ pub fn session(scene: &Scene, dir: &Path, words: &[&str]) -> Res<String> {
     };
     match words {
         ["build", dest, src] => crate::session::build_file(&child(dest)?, &child(src)?),
+        ["trace", camera, file, samples, seed, opts @ ..]
+            if opts.len() <= 1 && file.ends_with(".png") =>
+        {
+            let path = child(file)?;
+            let bytes = view::trace::render(
+                scene,
+                camera,
+                samples.parse().map_err(|_| "expected sample count")?,
+                seed.parse().map_err(|_| "expected unsigned seed")?,
+                opts.first()
+                    .unwrap_or(&".1")
+                    .parse()
+                    .map_err(|_| "expected light radius")?,
+            )?;
+            crate::session::write_atomic(&path, &bytes, false)?;
+            Ok(format!("{file} {} bytes", bytes.len()))
+        }
+        ["lod", selector, dest, targets @ ..] if (1..=6).contains(&targets.len()) => {
+            let items = scene.selected(selector)?;
+            if items.iter().any(|(name, _)| scene.rig.is_bound(name))
+                || !scene.effects.items.is_empty()
+            {
+                return Err("lod requires static meshes without effects".into());
+            }
+            bundle(&child(dest)?, |out| {
+                let mut report = Vec::new();
+                for (i, target) in targets.iter().enumerate() {
+                    let mut level = items.clone();
+                    let mut cache = std::collections::HashMap::new();
+                    let mut triangles = 0;
+                    for (id, d) in &mut level {
+                        let key = std::sync::Arc::as_ptr(&d.mesh);
+                        if let std::collections::hash_map::Entry::Vacant(slot) = cache.entry(key) {
+                            let mesh = crate::optimize::edit(&d.mesh, "decimate", &[target])
+                                .map_err(|e| format!("{id}: {e}"))?;
+                            if mesh.indices.len() / 3
+                                > target.parse().map_err(|_| "invalid triangle count")?
+                                || crate::surface::audit(&mesh) != [0; 3]
+                            {
+                                return Err(format!("{id}: cannot meet LOD budget safely"));
+                            }
+                            slot.insert(std::sync::Arc::new(mesh));
+                        }
+                        d.mesh = cache[&key].clone();
+                        triangles += d.mesh.indices.len() / 3;
+                    }
+                    let file = format!("Level{i}.glb");
+                    out.put(&file, &crate::exchange::glb(&level)?)?;
+                    report.push(format!("{file} {triangles} tris"));
+                }
+                Ok(report.join(", "))
+            })
+        }
         ["shots", dest, opts @ ..] => shots(scene, &child(dest)?, opts),
         ["studio", dest, opts @ ..] => studio_bundle(scene, &child(dest)?, opts),
         ["uvkit", id, dest, opts @ ..] => uvkit(scene, id, &child(dest)?, opts),

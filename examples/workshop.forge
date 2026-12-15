@@ -1,0 +1,41 @@
+// Workshop fixture in meters. Origin at the doorway, front toward -Y.
+kit entry door palette=jade
+kit sign plaque at=0,-.034,1.56 scale=.82
+kit desk clock hour=10 at=.88,-.01,1.38
+mat steel B1A695 .88 .34
+wear steel 17 512 .82
+paint entry.kick steel
+mat plaster DDC4A1 0 .91
+box west 3.3 .14 4 @-2.22,.085,2 :plaster
+box east 3.3 .14 4 @2.22,.085,2 :plaster
+box beam 1.14 .14 1.83 @0,.085,3.085 :plaster
+box floor 9 6 .08 @0,-1.6,-.04 :entry.shadow
+sweep conduit .012 .009 15 12 .88,-.018,1.6 .88,-.018,1.94 .89,-.018,1.98 .93,-.018,2 1.2,-.018,2 :steel
+mat leaf 49824A 0 .44
+lathe planter 36 .13,0 .17,.32 .176,.34 .15,.341 :sign.stone
+at planter -1 -.34 0
+leaf blade .82 .16 .035 .24 28 @0,0,.28 ^52,0,0 :leaf
+deform blade twist 32
+radial blade 9
+move blade* -1 -.34 0
+light lamp -.3 -1.25 2.45 FFE4BA 4 1.3
+lighting studio 15
+camera entrance -.701 -5.325 1.325 .344 0 1.3 33.89 36 960 540 -.77
+camera entrance09 -.701 -5.325 1.325 .344 0 1.3 33.89 36 2560 1440 -.77
+camera close .3 -1.25 1.59 0 0 1.59 56 36 640 360
+mat trim 984F39 0 .8
+box skirt 3.3 .016 .95 @2.22,.007,.475 :trim
+copy skirt skirtLeft @-2.22,.007,.475
+box rail 3.3 .036 .042 .005 @2.22,-.002,.95 :trim
+copy rail railLeft @-2.22,-.002,.95
+box base 3.3 .045 .125 .004 @2.22,-.005,.0625 :entry.shadow
+copy base baseLeft @-2.22,-.005,.0625
+box rack .178 .096 .41 .012 @1.17,-.035,1.38 :steel
+box timecard .15 .003 .094 @1.17,-.086,1.25 :sign.stone
+array timecard 4 0 0 .09
+box lip .158 .012 .025 @1.17,-.091,1.21 :entry.roof
+array lip 4 0 0 .09
+torus link .016 .003 16 6 @.643,-.066,1.22 ^90,0,0 :steel
+array link 8 0 0 -.048
+link link cross @.643,-.066,1.196 ^90,0,90
+array cross 7 0 0 -.048

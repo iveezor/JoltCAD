@@ -1,4 +1,4 @@
-# JoltCAD 0.11.0 · AI modeling API
+# JoltCAD 1.0.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -49,6 +49,10 @@ Block in large shapes first. Check whether gaps, limbs and the outline still rea
 Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
 
 ```text
+text id width height depth WORDS_WITH_SPACES (Inter, XY, extrusion Z)
+mesh id x,y,z,u,v ... / i,j,k ... (closed, zero based)
+leaf id length width fold arc [steps=16]
+sweep id radiusX radiusY twistDegrees sides x,y,z x,y,z ...
 box id x y z [bevel=0 [segments=3]]
 cylinder id radius depth [sides=32]
 cone id bottom_radius top_radius depth [sides=32]
@@ -103,13 +107,19 @@ assets [offset]
 append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
+camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]
+cameras [id]
+bake low high size cageMeters [padding=4] (project tangent normals to low UVs)
+maps mat normal.png rough.png metal.png (use - to omit a channel)
+wear mat seed size amount (seeded brushed wear on plain material)
 paint id mat
 uv id u v [du dv] (relative)
+deform id bend|twist degrees (along local Z)
 shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
-kit id tower|portal|bridge [key=value ...]
+kit id tower|portal|bridge|plaque|door|clock [key=value ...]
 pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
@@ -148,6 +158,8 @@ Session commands (alone)
 workspace
 project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
+trace camera NEW.png samples seed [lightRadius=.1]
+lod selector NEW_FOLDER targetTris ... (static GLBs)
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
 start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
@@ -191,7 +203,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional `"model"` for a model review or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `preview` | Optional `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -396,7 +408,7 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 | Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect matched sections with loft. There is no arbitrary edit-mode selection. |
 | Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
 | Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
-| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. The local shader supports base color, scalar metallic and scalar roughness. |
+| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. Use maps for tangent normals and per-texel metallic and roughness. |
 | Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. JoltCAD keeps triangles. |
 | UV unwrap, layout export and image texture | `unwrap`, `uvkit`, `paintmap`. Review with a preview before exporting. |
 | Armature, weight groups, actions, keyframes | `joint`, `bind` or `skin`, `clip`, `key` or `track`, `pack`, `play`. |

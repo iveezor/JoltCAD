@@ -60,3 +60,7 @@ blender -b --factory-startup --python-exit-code 1 -P tests/blender_check.py -- "
 ```
 
 The Rust fixture checks binary layout, deterministic output, material factors and data reuse. The Blender test imports a textured triangle, a rotated and mirrored instance, and a material variant. It checks names, geometry, world coordinates, normals, UVs, image pixels and PBR factors before and after saving. These checks cover this exchange path only. They do not measure visual parity with arbitrary Blender projects.
+
+## Material channels
+
+Normal textures use glTF normalTexture. The metallicRoughnessTexture stores linear roughness in green and metallic in blue. Importers derive tangents from the mesh and TEXCOORD_0. The Studio manifest records the separate normalMap, roughnessMap and metalnessMap files. The latter two include their scalar factors. Check map slots after native import and verify them in Play. Studio preview uses temporary images and can report a fallback when the engine cannot allocate a surface.

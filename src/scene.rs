@@ -19,13 +19,19 @@ const MAX_MATERIALS: usize = 512;
 pub const COMMANDS: &str = "append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
+camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]
+cameras [id]
+bake low high size cageMeters [padding=4] (project tangent normals to low UVs)
+maps mat normal.png rough.png metal.png (use - to omit a channel)
+wear mat seed size amount (seeded brushed wear on plain material)
 paint id mat
 uv id u v [du dv] (relative)
+deform id bend|twist degrees (along local Z)
 shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
-kit id tower|portal|bridge [key=value ...]
+kit id tower|portal|bridge|plaque|door|clock [key=value ...]
 pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
@@ -64,6 +70,8 @@ Session commands (alone)
 workspace
 project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
+trace camera NEW.png samples seed [lightRadius=.1]
+lod selector NEW_FOLDER targetTris ... (static GLBs)
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
 start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
@@ -172,11 +180,12 @@ impl Object {
 
 #[derive(Clone, Debug)]
 pub struct Scene {
+    pub(crate) cameras: BTreeMap<String, crate::view::Saved>,
     pub effects: effects::Effects,
     pub(crate) rig: rig::Rig,
     playback: Option<(String, Option<f32>)>,
     atlas_mats: std::collections::BTreeSet<String>,
-    objects: BTreeMap<String, Object>,
+    objects: Arc<BTreeMap<String, Object>>,
     linked: BTreeMap<String, String>,
     attachments: BTreeMap<String, sockets::Attachment>,
     regions: BTreeMap<String, region::Region>,
@@ -187,8 +196,9 @@ pub struct Scene {
 impl Default for Scene {
     fn default() -> Self {
         Self {
+            cameras: BTreeMap::new(),
             effects: effects::Effects::default(),
-            objects: BTreeMap::new(),
+            objects: Arc::default(),
             linked: BTreeMap::new(),
             attachments: BTreeMap::new(),
             regions: BTreeMap::new(),
@@ -202,6 +212,8 @@ impl Default for Scene {
                     metallic: 0.,
                     roughness: 0.48,
                     texture: None,
+                    normal: None,
+                    packed: None,
                 },
             )]),
             tris: 0,
@@ -288,14 +300,63 @@ impl Scene {
     }
     // The source revision only covers command text. Accept must also compare
     // decoded textures and original effect PNGs with those used in the draft.
+    pub(crate) fn differences(&self, old: &Self) -> String {
+        let mut count = 0;
+        let mut names = Vec::new();
+        let mut reused = 0;
+        let mut mark = |name: &str| {
+            count += 1;
+            if names.len() < 16 {
+                names.push(name.to_owned());
+            }
+        };
+        for (name, o) in self.objects.iter() {
+            let Some(prev) = old.objects.get(name) else {
+                mark(name);
+                continue;
+            };
+            if !Arc::ptr_eq(&o.mesh, &prev.mesh) {
+                mark(name);
+                continue;
+            }
+            reused += 1;
+            let (a, b) = (&self.materials[&o.mat], &old.materials[&prev.mat]);
+            if o.mat != prev.mat
+                || o.position != prev.position
+                || o.rotation != prev.rotation
+                || o.scale != prev.scale
+                || a.color != b.color
+                || a.roughness != b.roughness
+                || a.metallic != b.metallic
+                || a.images().map(|im| im.map(Arc::as_ptr))
+                    != b.images().map(|im| im.map(Arc::as_ptr))
+            {
+                mark(name)
+            }
+        }
+        for name in old
+            .objects
+            .keys()
+            .filter(|k| !self.objects.contains_key(*k))
+        {
+            mark(name)
+        }
+        format!(
+            "changed_parts={count} reused_meshes={reused} first_ids={}",
+            names.join(",")
+        )
+    }
     pub(crate) fn artwork_digest(&self) -> ring::digest::Digest {
         use ring::digest::{Context, SHA256};
         let mut hash = Context::new(&SHA256);
         let mut seen = std::collections::HashSet::new();
         for (name, mat) in &self.materials {
-            if let Some(tex) = &mat.texture
-                && seen.insert(Arc::as_ptr(tex))
-            {
+            for (channel, image) in mat.images().into_iter().enumerate() {
+                let Some(tex) = image else { continue };
+                hash.update(&[channel as u8]);
+                if !seen.insert(Arc::as_ptr(tex)) {
+                    continue;
+                }
                 hash.update(name.as_bytes());
                 hash.update(&tex.width.to_le_bytes());
                 hash.update(&tex.height.to_le_bytes());
@@ -313,7 +374,7 @@ impl Scene {
         let total: usize = self
             .materials
             .values()
-            .filter_map(|m| m.texture.as_ref())
+            .flat_map(|m| m.images().into_iter().flatten())
             .filter(|t| seen.insert(Arc::as_ptr(t)))
             .map(|t| t.rgb.len())
             .sum();
@@ -329,7 +390,12 @@ impl Scene {
         let tex = Arc::new(texture);
         let mut names = HashMap::new();
         for (id, d) in items {
-            let key = (d.mat.metallic.to_bits(), d.mat.roughness.to_bits());
+            let key = (
+                d.mat.metallic.to_bits(),
+                d.mat.roughness.to_bits(),
+                d.mat.normal.as_ref().map(Arc::as_ptr),
+                d.mat.packed.as_ref().map(Arc::as_ptr),
+            );
             let mat = names.entry(key).or_insert_with(|| {
                 let mut i = 1;
                 while self.materials.contains_key(&format!("atlas_{i}")) {
@@ -347,7 +413,7 @@ impl Scene {
                 self.atlas_mats.insert(name.clone());
                 name
             });
-            self.objects.get_mut(id).unwrap().mat = mat.clone();
+            Arc::make_mut(&mut self.objects).get_mut(id).unwrap().mat = mat.clone();
         }
         self.atlas_mats.retain(|id| {
             if self.objects.values().any(|o| o.mat == *id) {
@@ -430,17 +496,19 @@ impl Scene {
     }
     fn insert(&mut self, name: &str, o: Object) -> Res<()> {
         id(name)?;
-        if self.objects.contains_key(name) {
-            return Err(format!("{name} exists, use reshape or a new id"));
-        }
         if self.objects.len() >= MAX_OBJECTS || self.tris + o.tris() > MAX_TRIS {
             return Err("scene exceeds 32768 objects or 2M triangles".into());
         }
         if o.position.abs().max_element() > 1e6 {
             return Err("position out of range".into());
         }
+        let std::collections::btree_map::Entry::Vacant(slot) =
+            Arc::make_mut(&mut self.objects).entry(name.to_owned())
+        else {
+            return Err(format!("{name} exists, use reshape or a new id"));
+        };
         self.tris += o.tris();
-        self.objects.insert(name.into(), o);
+        slot.insert(o);
         Ok(())
     }
     fn region(&self, name: &str) -> Res<&region::Region> {
@@ -490,10 +558,13 @@ impl Scene {
         }
         for (child, source) in &self.linked {
             if source == name {
-                self.objects.get_mut(child).unwrap().mesh = m.clone();
+                Arc::make_mut(&mut self.objects)
+                    .get_mut(child)
+                    .unwrap()
+                    .mesh = m.clone();
             }
         }
-        self.objects.get_mut(name).unwrap().mesh = m;
+        Arc::make_mut(&mut self.objects).get_mut(name).unwrap().mesh = m;
         self.tris = count;
         Ok(())
     }
@@ -549,7 +620,10 @@ impl Scene {
         self.linked.remove(name);
         self.rig.forget(name);
         self.effects.forget(name);
-        self.tris -= self.objects.remove(name).unwrap().tris();
+        self.tris -= Arc::make_mut(&mut self.objects)
+            .remove(name)
+            .unwrap()
+            .tris();
         Ok(())
     }
     pub fn check(&self, budget: usize) -> String {
@@ -559,7 +633,7 @@ impl Scene {
         let mut cache = HashMap::new();
         let mut bad = 0;
         let mut detail = String::new();
-        for (id, o) in &self.objects {
+        for (id, o) in self.objects.iter() {
             let issues = *cache
                 .entry(Arc::as_ptr(&o.mesh))
                 .or_insert_with(|| surface::audit(&o.mesh));
@@ -592,6 +666,12 @@ impl Scene {
             ["help"] => help(None)?,
             ["help", s] => help(Some(s))?,
             ["stats"] => self.stats(),
+            ["cameras"] => self.cameras.keys().cloned().collect::<Vec<_>>().join(" "),
+            ["cameras", name] => self
+                .cameras
+                .get(*name)
+                .ok_or("unknown saved camera")?
+                .json(),
             ["drift", from, to, opts @ ..] if opts.len() <= 2 => {
                 self.rig.drift(&self.draws(), from, to, opts)?
             }
@@ -652,8 +732,12 @@ impl Scene {
                     .map(|t| format!("{}x{}", t.width, t.height))
                     .unwrap_or_else(|| "none".into());
                 format!(
-                    "{name} linear={:?} metal={} rough={} texture={tex}",
-                    m.color, m.metallic, m.roughness
+                    "{name} linear={:?} metal={} rough={} texture={tex} normal={} packedMR={}",
+                    m.color,
+                    m.metallic,
+                    m.roughness,
+                    m.normal.is_some(),
+                    m.packed.is_some()
                 )
             }
             ["bounds"] | ["bounds", _] => {
@@ -807,6 +891,8 @@ impl Scene {
                 let (size, padding) = atlas_params(args)?;
                 let meshes = atlas::unwrap(&items, size, padding)?;
                 let texture = atlas::bake(&items, &meshes, size, padding)?;
+                let mut items = items;
+                atlas::repack_maps(&mut items, &meshes, size, padding)?;
                 for ((id, _), m) in items.iter().zip(meshes) {
                     self.replace(id, Arc::new(m))?;
                 }
@@ -906,7 +992,57 @@ impl Scene {
                     }
                 }
                 self.update_mesh(name, mesh)?;
-                self.objects.get_mut(name).unwrap().position = location;
+                Arc::make_mut(&mut self.objects)
+                    .get_mut(name)
+                    .unwrap()
+                    .position = location;
+            }
+            ("bake", [source, size, cage, opts @ ..]) if opts.len() <= 1 => {
+                let low = self.get(name)?.draw(self);
+                let high = self.get(source)?.draw(self);
+                let texture = atlas::normals(
+                    &low,
+                    &high,
+                    size.parse().map_err(|_| "expected size")?,
+                    opts.first()
+                        .unwrap_or(&"4")
+                        .parse()
+                        .map_err(|_| "expected padding")?,
+                    scalar(cage)?,
+                )?;
+                let mut mat = low.mat;
+                mat.normal = Some(Arc::new(texture));
+                let key = (1..=MAX_MATERIALS)
+                    .map(|i| format!("bake_{i}"))
+                    .find(|s| !self.materials.contains_key(s))
+                    .ok_or("512 material limit")?;
+                self.materials.insert(key.clone(), mat);
+                self.atlas_mats.insert(key.clone());
+                Arc::make_mut(&mut self.objects).get_mut(name).unwrap().mat = key;
+                self.texture_budget()?;
+            }
+            ("camera", args) => {
+                id(name)?;
+                if self.cameras.len() >= 128 && !self.cameras.contains_key(name) {
+                    return Err("128 camera limit".into());
+                }
+                self.cameras
+                    .insert(name.to_owned(), crate::view::Saved::parse(args)?);
+            }
+            ("maps", [normal, rough, metal]) => {
+                let m = self.materials.get_mut(name).ok_or("unknown material")?;
+                surface::maps(m, dir, [normal, rough, metal])?;
+                self.texture_budget()?;
+            }
+            ("wear", [seed, size, amount]) => {
+                let m = self.materials.get_mut(name).ok_or("unknown material")?;
+                surface::wear(
+                    m,
+                    seed.parse().map_err(|_| "expected unsigned seed")?,
+                    size.parse().map_err(|_| "expected size")?,
+                    scalar(amount)?,
+                )?;
+                self.texture_budget()?;
             }
             ("mat", args) => {
                 id(name)?;
@@ -987,13 +1123,16 @@ impl Scene {
                     if matches!(op, "at" | "move") && self.attachments.contains_key(&k) {
                         return Err(format!("unsnap {k} before translating it"));
                     }
-                    self.objects.get_mut(&k).unwrap().transform(op, v)?;
+                    Arc::make_mut(&mut self.objects)
+                        .get_mut(&k)
+                        .unwrap()
+                        .transform(op, v)?;
                 }
             }
             ("paint", [mat]) => {
                 self.mat(mat)?;
                 for k in self.select(name)? {
-                    self.objects.get_mut(&k).unwrap().mat = mat.to_string();
+                    Arc::make_mut(&mut self.objects).get_mut(&k).unwrap().mat = mat.to_string();
                 }
             }
             ("delete", []) => {
@@ -1072,6 +1211,11 @@ impl Scene {
                 }
                 self.update_mesh(name, m)?;
             }
+            ("deform", [kind, angle]) => {
+                let mut m = (*self.get(name)?.mesh).clone();
+                geometry::deform(&mut m, kind, scalar(angle)?)?;
+                self.update_mesh(name, Arc::new(m))?;
+            }
             ("shade", [deg]) => {
                 let angle = scalar(deg)?;
                 if !(0.0..=180.).contains(&angle) {
@@ -1082,7 +1226,7 @@ impl Scene {
             }
             (
                 "box" | "sphere" | "cylinder" | "cone" | "torus" | "extrude" | "lathe" | "tube"
-                | "loft" | "taper",
+                | "loft" | "taper" | "leaf" | "mesh" | "text" | "sweep",
                 args,
             ) => {
                 let (args, opts) = split_suffix(args);
@@ -1108,6 +1252,7 @@ impl Scene {
                 op,
                 "snap"
                     | "offset"
+                    | "deform"
                     | "reshape"
                     | "boolean"
                     | "origin"
@@ -1125,7 +1270,8 @@ impl Scene {
     /// Stage edits on a cheap copy. Queries see earlier edits. Nothing is applied on failure.
     pub fn batch(&self, code: &str, dir: &Path) -> Res<(Option<Self>, String, String)> {
         let mut next = None;
-        let mut log = String::new();
+        let mut log = String::with_capacity(code.len().min(4 << 20));
+        let mut fields = Vec::with_capacity(12);
         let mut result = String::new();
         let mut count = 0;
         for line in code.lines() {
@@ -1141,7 +1287,8 @@ impl Scene {
                 if count > MAX_COMMANDS {
                     return Err("too many commands".into());
                 }
-                let fields: Vec<_> = cmd.split_whitespace().collect();
+                fields.clear();
+                fields.extend(cmd.split_whitespace());
                 let error = |s: String| format!("command {count} ({cmd:.70}): {s:.256}");
                 if let Some(s) = next
                     .as_ref()

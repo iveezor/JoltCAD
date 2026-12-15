@@ -36,3 +36,7 @@ Each operation replaces the named mesh only. Existing copies keep their original
 - **Quality limits.** Decimation is lossy. Vertices, silhouette detail and interpolation can change. A seam can move along its contour. There is no global Hausdorff bound, self-intersection proof, baked detail recovery or animation-aware joint weighting in this reducer. For critical deformation areas, preserve extra loops, preview extreme poses and spend more triangles there. A lower budget with visible damage is a reason to raise it, retain the original and split at export, or revise the source.
 
 Run `cargo test --release --test optimization -- --nocapture` to reproduce geometry, UV, winding, volume, crease and topology checks. Timings cover mesh operations only and vary with hardware and concurrent work.
+
+## Static delivery levels
+
+Send `lod SELECTOR NEW_FOLDER 1200 500` as a standalone session command for two GLBs, Level0.glb and Level1.glb. Each target is a per-mesh triangle ceiling. Supply one to six targets. Every level is computed from the original selection, with shared buffers reused within each level. Invalid topology or an unreachable target fails the entire folder. This command preserves the source and placements. It accepts static geometry without effects. Choose levels in the game using device and distance tests.

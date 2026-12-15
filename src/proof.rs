@@ -55,28 +55,37 @@ fn pixels(rgb: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-pub fn run(scene: &Path, reference: &Path, check: bool) -> Result<(), String> {
+pub fn run(
+    scene: &Path,
+    reference: &Path,
+    camera: Option<&str>,
+    check: bool,
+) -> Result<(), String> {
     if !scene.is_file() || !reference.is_file() {
-        return Err("proof requires a scene and an existing native Studio PNG".into());
+        return Err("proof requires a scene and an existing RGB PNG".into());
     }
     let source = Session::open(scene)?;
-    if source.scene().effects.mode != Mode::Studio {
+    if camera.is_none() && source.scene().effects.mode != Mode::Studio {
         return Err("save lighting studio before comparing with Studio".into());
     }
     let file = File::open(reference).map_err(|e| e.to_string())?;
     let captured = decode(std::io::BufReader::new(file.take(40 * 1024 * 1024)))?;
-    let [az, el, time] = captured
-        .pose
-        .ok_or("missing camera data. Use studio_agent.py --native to get a new frame")?;
     let (w, h) = captured.size;
-    let local = decode(Cursor::new(view::render_scene(
-        source.scene(),
-        time,
-        w,
-        h,
-        az,
-        el,
-    )?))?;
+    let (bytes, pose) = if let Some(id) = camera {
+        (view::render_saved(source.scene(), id)?, json!(id))
+    } else {
+        let [az, el, time] = captured
+            .pose
+            .ok_or("missing camera data. Use a Studio capture or specify --camera ID")?;
+        (
+            view::render_scene(source.scene(), time, w, h, az, el)?,
+            json!([az, el, time]),
+        )
+    };
+    let local = decode(Cursor::new(bytes))?;
+    if local.size != captured.size {
+        return Err("reference resolution must match the saved camera".into());
+    }
     let error: u64 = captured
         .rgb
         .iter()
@@ -85,7 +94,7 @@ pub fn run(scene: &Path, reference: &Path, check: bool) -> Result<(), String> {
         .sum();
     println!(
         "{}",
-        json!({"pixels":[w,h],"view":[az,el,time],"meanAbsoluteRgbError":error as f64/captured.rgb.len() as f64})
+        json!({"pixels":[w,h],"view":pose,"meanAbsoluteRgbError":error as f64/captured.rgb.len() as f64})
     );
     if check {
         return Ok(());
@@ -95,12 +104,25 @@ pub fn run(scene: &Path, reference: &Path, check: bool) -> Result<(), String> {
         pixels(&local.rgb),
         w as usize,
         h as usize,
+        camera.is_some(),
     )
 }
 
-fn compare(native: Vec<u32>, local: Vec<u32>, w: usize, h: usize) -> Result<(), String> {
+fn compare(
+    native: Vec<u32>,
+    local: Vec<u32>,
+    w: usize,
+    h: usize,
+    saved: bool,
+) -> Result<(), String> {
+    let title = if saved {
+        "JoltCAD | Reference"
+    } else {
+        "JoltCAD | Roblox Studio"
+    };
+    let split_title = format!("{title} / Local");
     let mut window = Window::new(
-        "JoltCAD | Roblox Studio",
+        title,
         w,
         h,
         WindowOptions {
@@ -119,9 +141,9 @@ fn compare(native: Vec<u32>, local: Vec<u32>, w: usize, h: usize) -> Result<(), 
     let mut edge = w / 2;
     while window.is_open() && !window.is_key_down(Key::Escape) {
         for (key, title) in [
-            (Key::Key1, "JoltCAD | Roblox Studio"),
+            (Key::Key1, title),
             (Key::Key2, "JoltCAD | Local"),
-            (Key::Key3, "JoltCAD | Roblox Studio / Local"),
+            (Key::Key3, split_title.as_str()),
         ] {
             if window.is_key_pressed(key, KeyRepeat::No) {
                 mode = key;

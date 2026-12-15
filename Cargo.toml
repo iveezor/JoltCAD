@@ -1,6 +1,6 @@
 [package]
 name = "joltcad"
-version = "0.11.0"
+version = "1.0.0"
 edition = "2024"
 license-file = "LICENSE"
 default-run = "joltcad"
@@ -33,3 +33,11 @@ bytemuck = { version = "1", features = ["derive"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 x11-dl = "2.21"
 raw-window-handle = "0.6"
+
+[[example]]
+name = "sunward"
+path = "benchmarks/island/sunward.rs"
+
+[[example]]
+name = "material_edit"
+path = "benchmarks/island/material_edit.rs"

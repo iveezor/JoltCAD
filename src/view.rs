@@ -11,7 +11,11 @@ pub fn gpu_info() -> Result<String, String> {
 }
 mod lighting;
 mod review;
+mod saved;
+pub(crate) mod trace;
 pub(crate) use review::{fx_check, model_sheet};
+pub use saved::render_saved;
+pub(crate) use saved::{Saved, comparison};
 mod overlay;
 mod track;
 pub(crate) use track::Track;
@@ -38,6 +42,7 @@ const MAX_AREA: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
 struct Camera {
+    saved: Option<Saved>,
     azimuth: f32,
     elevation: f32,
     pan: Vec2,
@@ -48,6 +53,7 @@ struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         Self {
+            saved: None,
             azimuth: 32.,
             elevation: 25.,
             pan: Vec2::ZERO,
@@ -140,6 +146,9 @@ impl Frame {
         effects: Option<&Effects>,
         mode: Mode,
     ) -> Self {
+        if let Some(saved) = camera.saved {
+            return saved.frame(w, h);
+        }
         // Avoid tiny shears in orthographic front, side and top views.
         fn sin_cos(deg: f32) -> (f32, f32) {
             let d = deg.rem_euclid(360.);
@@ -545,7 +554,29 @@ fn srgb_to_linear(x: u8) -> f32 {
     });
     TABLE[x as usize]
 }
+// U follows the texture. Flip V for the glTF +Y normal convention.
+pub(crate) fn tangent_frame(mesh: &crate::Mesh, face: usize, n: Vec3, transform: Mat3) -> Mat3 {
+    let [i, j, k] = mesh.indices.as_chunks::<3>().0[face].map(|id| id as usize);
+    let point = |id: usize| Vec3::from(mesh.positions[id]);
+    let uv = |id: usize| Vec2::from(mesh.uvs[id]);
+    let (p, q) = (
+        transform * (point(j) - point(i)),
+        transform * (point(k) - point(i)),
+    );
+    let (u, v) = (uv(j) - uv(i), uv(k) - uv(i));
+    let sign = u.perp_dot(v).signum();
+    let t = (p * v.y - q * u.y) * sign;
+    let b = (p * v.x - q * u.x) * sign;
+    let t = (t - n * t.dot(n))
+        .try_normalize()
+        .unwrap_or_else(|| n.any_orthonormal_vector());
+    let bit = n.cross(t);
+    Mat3::from_cols(t, bit * bit.dot(b).signum(), n)
+}
 pub(crate) fn texture(tex: &Texture, uv: Vec2) -> Vec3 {
+    sample_map(tex, uv, true)
+}
+pub(crate) fn sample_map(tex: &Texture, uv: Vec2, srgb: bool) -> Vec3 {
     let a = tex.width as usize;
     let b = tex.height as usize;
     let p = (uv - uv.floor()) * vec2(a as f32, b as f32) - 0.5;
@@ -556,6 +587,9 @@ pub(crate) fn texture(tex: &Texture, uv: Vec2) -> Vec3 {
     let sample = |x: usize, y: usize| {
         let i = (y * a + x) * 3;
         let rgb = &tex.rgb[i..i + 3];
+        if !srgb {
+            return vec3(rgb[0] as f32, rgb[1] as f32, rgb[2] as f32) / 255.;
+        }
         vec3(
             srgb_to_linear(rgb[0]),
             srgb_to_linear(rgb[1]),
@@ -923,8 +957,34 @@ fn frame_with_bounds(
         lighting.key
     };
     let mut shadows = KeyShadow::setup(&f, key, fast);
-    let (hits, depth) = gpu::sample(items, &f, (w, h), &shadows, fast || !reference.is_empty())
+    let (mut hits, depth) = gpu::sample(items, &f, (w, h), &shadows, fast || !reference.is_empty())
         .unwrap_or_else(|| cpu_samples(items, &f, (w, h), &shadows));
+    // An interior camera can straddle large triangles (e.g. the floor).
+    // The fast rasterizer assumes positive W. Resolve primary hits with rays
+    // in this case, keeping shadow geometry and original triangle indices.
+    if camera.saved.is_some()
+        && items.iter().any(|o| {
+            o.mesh.positions.iter().any(|p| {
+                (o.matrix.transform_point3((*p).into()) - f.center).dot(f.eye) * f.inv_distance
+                    >= 0.9999
+            })
+        })
+        && let Ok(tree) = crate::rays::Tree::new(items)
+    {
+        let eye = f.center + f.eye / f.inv_distance;
+        hits.par_iter_mut().enumerate().for_each(|(i, h)| {
+            let d = -f.toward_eye(f.image_plane(vec2((i % w) as f32, (i / w) as f32)));
+            *h = tree
+                .cast(items, eye, d, f32::INFINITY)
+                .map_or(EMPTY, |hit| Hit {
+                    z: (eye + d * hit.distance - f.center).dot(f.eye) * f.scale,
+                    id: hit.object as u32,
+                    first: (3 * hit.face) as u32,
+                    b: (hit.weights.y * 65535.).round() as u16,
+                    c: (hit.weights.z * 65535.).round() as u16,
+                })
+        });
+    }
     shadows.depth = depth;
     let nm = items
         .iter()
@@ -988,11 +1048,23 @@ fn frame_with_bounds(
             n = -n;
         }
         let mut base = Vec3::from(mat.color);
-        if mode != Mode::Solid
-            && let Some(tex) = &mat.texture
-        {
+        let (mut metal, mut rough) = (mat.metallic, mat.roughness);
+        if mode != Mode::Solid && mat.images().iter().any(Option::is_some) {
             let uv = |j: usize| Vec2::from(mesh.uvs[j]);
-            base *= texture(tex, uv(a) * wa + uv(b) * wb + uv(c) * wc);
+            let coord = uv(a) * wa + uv(b) * wb + uv(c) * wc;
+            if let Some(tex) = &mat.texture {
+                base *= texture(tex, coord);
+            }
+            if let Some(tex) = &mat.packed {
+                let mr = sample_map(tex, coord, false);
+                metal *= mr.z;
+                rough *= mr.y;
+            }
+            if let Some(tex) = &mat.normal {
+                let map = sample_map(tex, coord, false) * 2. - 1.;
+                let basis = tangent_frame(mesh, index / 3, n, Mat3::from_mat4(obj.matrix));
+                n = (basis * map).normalize_or(n);
+            }
         }
         let local = vec3(n.dot(f.right), -n.dot(f.up), n.dot(f.eye));
         let phase = (x * 3 + y * 5 + x * y * 4) % 16;
@@ -1000,10 +1072,8 @@ fn frame_with_bounds(
         let relative = f.relative(plane, hit.z);
         let visibility = shadows.visibility(relative, n, phase);
         let shaded = match mode {
-            Mode::Studio => lights.studio(eye, n, base, mat.metallic, mat.roughness, visibility),
-            Mode::Classic => {
-                lighting.shade(f.eye, n, base, mat.metallic, mat.roughness, visibility)
-            }
+            Mode::Studio => lights.studio(eye, n, base, metal, rough, visibility),
+            Mode::Classic => lighting.shade(f.eye, n, base, metal, rough, visibility),
             Mode::Solid => Vec3::splat(
                 0.51 * (0.34
                     + 0.13 * n.z
@@ -1023,6 +1093,7 @@ fn frame_with_bounds(
         color.min(Vec3::splat(0.65))
             + (color - 0.65).max(Vec3::ZERO) / (1. + (color - 0.65).max(Vec3::ZERO) / 0.35)
     };
+    let exposure = camera.saved.map_or(1., |c| c.ev.exp2());
     let mut pixels = vec![0; width * height];
     pixels
         .par_chunks_mut(width)
@@ -1041,7 +1112,7 @@ fn frame_with_bounds(
                         color += sample(ss * x + i, ss * y + j);
                     }
                 }
-                let rgb = color / (ss * ss) as f32;
+                let rgb = color / (ss * ss) as f32 * exposure;
                 if fast {
                     *pixel = fx::encode(rgb);
                     continue;
@@ -1703,6 +1774,7 @@ mod tests {
         for elevation in [-90., -35., 0., 41., 90.] {
             let pan = vec2(0.1, -0.25);
             let camera = Camera {
+                saved: None,
                 azimuth: 77.,
                 elevation,
                 pan,
@@ -1792,6 +1864,8 @@ mod tests {
                 metallic: 0.,
                 roughness: 0.45,
                 texture: None,
+                normal: None,
+                packed: None,
             },
         };
         let objects = [obj(-2., [1., 0., 0.]), obj(2., [0., 1., 0.])];

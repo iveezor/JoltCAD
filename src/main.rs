@@ -14,11 +14,12 @@ joltcad gpu                     probe GPU visibility and shadow rendering
 joltcad update [--check]        download a verified update or check only
 joltcad workspace               show the active project path
 joltcad view [SCENE.forge]      follow a file in a viewport (Tab hides controls and activity glow)
-joltcad proof SCENE.forge NATIVE.png [--check]     inspect a Studio reference
+joltcad proof SCENE.forge FRAME.png [--camera ID] [--check]    compare a reference
 joltcad mcp [SCENE.forge]       persistent MCP server on stdio (send done or cancel alone to end a task)
 joltcad run SCENE.forge CODE    atomic edit/query, use - for stdin
 joltcad build NEW.forge SOURCE.jolt   validate a new project, use - for stdin
 joltcad shots IN.forge NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ...
+joltcad render IN.forge NEW.png CAMERA_ID
 joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]
 joltcad export IN.forge NEW.glb [clip|@pack] [panels=SECONDS|panels=off]
 joltcad studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
@@ -27,7 +28,7 @@ joltcad frames IN.forge CLIP|fx:SECONDS NEW_FOLDER [fps=24 [width height [az el]
 Camera 0 0 looks from -Y, 90 0 from +X, 0 90 from above. Defaults 32 25 degrees.
 joltcad --version
 joltcad help [command]
-Session only (standalone): trial BATCH, source [offset], workspace, build, export, studio, uvkit, frames, shots, clear, undo.
+Session only (standalone): trial BATCH, source [offset], workspace, build, export, studio, uvkit, frames, shots, trace, lod, clear, undo.
 Use joltcad run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
 fn watch(path: &Path) -> Result<(), String> {
     let mut previous = None;
@@ -100,8 +101,17 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         [] | ["view"] | ["view", _] => watch(path),
-        ["proof", _, image] => proof::run(path, Path::new(image), false),
-        ["proof", _, image, "--check"] => proof::run(path, Path::new(image), true),
+        ["proof", _, image, options @ ..] => {
+            let (options, check) = options
+                .strip_suffix(&["--check"])
+                .map_or((options, false), |opts| (opts, true));
+            let camera = match options {
+                [] => None,
+                ["--camera", id] => Some(*id),
+                _ => return Err(USAGE.into()),
+            };
+            proof::run(path, Path::new(image), camera, check)
+        }
         ["mcp"] | ["mcp", _] => mcp::serve(path, a.len() == 1 || legacy),
         ["run", _, options @ .., code] => {
             let (revision, replace) = match options {
@@ -170,6 +180,14 @@ fn run() -> Result<(), String> {
         ["export", _, out, opts @ ..] if out.ends_with(".glb") => {
             let session = Session::open(path)?;
             session::write_atomic(Path::new(out), &session.scene().export_glb(opts)?, false)
+        }
+        ["render", _, out, camera] if out.ends_with(".png") => {
+            let session = Session::open(path)?;
+            session::write_atomic(
+                Path::new(out),
+                &view::render_saved(session.scene(), camera)?,
+                false,
+            )
         }
         ["render", _, out, opts @ ..]
             if out.ends_with(".png") && matches!(opts.len(), 0 | 2 | 4 | 5) =>

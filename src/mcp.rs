@@ -13,12 +13,12 @@ const TASK_RULE: &str = "First call: code='start BATCH' for a new build (blank o
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} Z up, meters. Batch with ;. Example: start kit arch portal;fx glow gate 0 0 0;lighting studio 18. kit ID tower|bridge|portal [at=x,y,z] [palette=dawn|jade|dusk]. fx ID gate|fountain|beacon|halo x y z [scale [RRGGBB]]. Custom: box ID 2 1 .5 .04 @0,0,.25;require. Draft: trial BATCH then accept TOKEN. Queries: stats, list, inspect ID, help VERB, help effects|game|workflow. Standalone: studio folder, export name.glb, undo (rev)."),
+        "description":format!("{TASK_RULE} Z up, meters. Batch with ;. Example: start kit arch portal;fx glow gate 0 0 0;lighting studio 18. kit ID tower|bridge|portal|door|clock|plaque [at=x,y,z] [palette=dawn|jade|dusk]. fx ID gate|fountain|beacon|halo x y z [scale [RRGGBB]]. Custom: box ID 2 1 .5 .04 @0,0,.25;require. Draft: trial BATCH then accept TOKEN. Save camera ID and request preview=review:ID. See help maps, wear, bake, mesh, sweep, text, deform, lod, trace. Queries: stats, list, inspect ID, help VERB, help effects|game|workflow. Standalone: studio folder, export name.glb, undo (rev)."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"description":"PNG. model = front/side silhouettes, solid and saved view. Or [az,el] degrees, add seconds for one frame or start,end for four moments.","oneOf":[{"type":"string","enum":["model"]},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4}]}
+            "preview":{"description":"PNG. review:CAMERA[:reference.png] compares accepted or reference, proposed and 4x difference. model = front/side silhouettes, solid and saved view. Or [az,el] degrees, add seconds for one frame or start,end for four moments.","oneOf":[{"type":"string","enum":["model"]},{"type":"string","pattern":"^review:.+"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4}]}
         }}
     })
 }
@@ -60,7 +60,11 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     let mut seconds = 0.;
     let mut end = None;
     let model = a.get("preview").and_then(Value::as_str) == Some("model");
-    let preview = if model {
+    let review = a
+        .get("preview")
+        .and_then(Value::as_str)
+        .and_then(|s| s.strip_prefix("review:"));
+    let preview = if model || review.is_some() {
         Some((640, 512, 32., 22.))
     } else if let Some(p) = a.get("preview") {
         let p = p.as_array().filter(|p| matches!(p.len(), 2..=4)).ok_or(
@@ -132,7 +136,9 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         replace,
         preview,
     };
-    let result = if model {
+    let result = if let Some(spec) = review {
+        session.apply_review(request, peer.authorized, spec)
+    } else if model {
         session.apply_model(request, peer.authorized)
     } else {
         session.apply_mcp(request, seconds, peer.authorized, end)

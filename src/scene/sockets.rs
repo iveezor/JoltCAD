@@ -66,10 +66,16 @@ impl Scene {
                 fraction,
             },
         );
-        self.objects.get_mut(object).unwrap().sockets = sockets.clone();
+        Arc::make_mut(&mut self.objects)
+            .get_mut(object)
+            .unwrap()
+            .sockets = sockets.clone();
         for (child, source) in &self.linked {
             if source == object {
-                self.objects.get_mut(child).unwrap().sockets = sockets.clone()
+                Arc::make_mut(&mut self.objects)
+                    .get_mut(child)
+                    .unwrap()
+                    .sockets = sockets.clone()
             }
         }
         Ok(())
@@ -145,7 +151,10 @@ impl Scene {
                 {
                     return Err(format!("cannot align {id}.{} within 1 mm", edge.socket));
                 }
-                self.objects.get_mut(id).unwrap().position = position;
+                Arc::make_mut(&mut self.objects)
+                    .get_mut(id)
+                    .unwrap()
+                    .position = position;
             }
         }
         Ok(())

@@ -1,4 +1,4 @@
-# JoltCAD 0.11.0 · AI modeling API
+# JoltCAD 1.0.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -49,6 +49,10 @@ Block in large shapes first. Check whether gaps, limbs and the outline still rea
 Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
 
 ```text
+text id width height depth WORDS_WITH_SPACES (Inter, XY, extrusion Z)
+mesh id x,y,z,u,v ... / i,j,k ... (closed, zero based)
+leaf id length width fold arc [steps=16]
+sweep id radiusX radiusY twistDegrees sides x,y,z x,y,z ...
 box id x y z [bevel=0 [segments=3]]
 cylinder id radius depth [sides=32]
 cone id bottom_radius top_radius depth [sides=32]
@@ -103,13 +107,19 @@ assets [offset]
 append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
+camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]
+cameras [id]
+bake low high size cageMeters [padding=4] (project tangent normals to low UVs)
+maps mat normal.png rough.png metal.png (use - to omit a channel)
+wear mat seed size amount (seeded brushed wear on plain material)
 paint id mat
 uv id u v [du dv] (relative)
+deform id bend|twist degrees (along local Z)
 shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
-kit id tower|portal|bridge [key=value ...]
+kit id tower|portal|bridge|plaque|door|clock [key=value ...]
 pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
@@ -148,6 +158,8 @@ Session commands (alone)
 workspace
 project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
+trace camera NEW.png samples seed [lightRadius=.1]
+lod selector NEW_FOLDER targetTris ... (static GLBs)
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
 start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
@@ -191,7 +203,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional `"model"` for a model review or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `preview` | Optional `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -396,7 +408,7 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 | Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect matched sections with loft. There is no arbitrary edit-mode selection. |
 | Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
 | Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
-| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. The local shader supports base color, scalar metallic and scalar roughness. |
+| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. Use maps for tangent normals and per-texel metallic and roughness. |
 | Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. JoltCAD keeps triangles. |
 | UV unwrap, layout export and image texture | `unwrap`, `uvkit`, `paintmap`. Review with a preview before exporting. |
 | Armature, weight groups, actions, keyframes | `joint`, `bind` or `skin`, `clip`, `key` or `track`, `pack`, `play`. |
@@ -496,6 +508,21 @@ UV origin is the top-left of the image. U increases rightward, V downward. Norma
 - Extrude, lathe, tube and loft reserve V from 0 to 0.25 for caps, with the lower or starting end on the left. Side walls use V from 1 to 0.25. Extrude U follows perimeter from the first vertex, counterclockwise. Lathe and tube U follow section angle, with V proportional to profile or path distance. Loft U advances equally per edge and V follows height.
 - These are deterministic starter charts with no padding for texture baking. Check seams and texel scale with a checker material. Use `uv` for tiling and offset. For authored textures that require a particular unwrap, inspect the exported model before relying on the mapping.
 
+### Shaped parts and fitted lettering
+
+Use the regular placement suffixes on each of these builders. All create closed meshes. Use `reshape` to replace geometry while keeping its placement and material.
+
+| Command | Behavior |
+|---|---|
+| `mesh ID x,y,z,u,v ... / i,j,k ...` | Indexed mesh with top-left UVs, outward triangles and zero-based indices. Split seams by repeating a position with another UV. Requires closed, consistently wound edges and nonzero UV and geometric areas. Starts flat shaded. |
+| `sweep ID rx ry twist sides x,y,z x,y,z ...` | Transport an elliptical section along an open polyline. The twist in degrees accumulates with distance. Use intermediate points around bends. |
+| `leaf ID length width fold arc [steps]` | Thin closed blade along Z. Positive fold raises the central ridge. Arc is the displacement along local Y. Steps range from 2 to 127, default 16. |
+| `deform ID bend⎮twist degrees` | Bend toward local X or twist about Z by up to ±360°. The lowest Z stays fixed. Subdivide first for smooth curvature. Repeated edits accumulate. |
+| `text ID width height depth STOCK_ROOM` | Centered XY lettering with extrusion along Z. Fit the bundled Inter outlines within both limits. Use underscores for spaces, up to 64 characters. Missing glyphs fail. For engraving, overlap a solid with this mesh and use `boolean solid difference ID`. |
+| `kit NAME plaque⎮door⎮clock` | Front faces −Y. Use at, yaw, scale, palette and accent as for architecture. The clock accepts hour=1..12. |
+
+Replace both lines on a copy of the workshop scene with `reshape sign.title text .49 .073 .004 STOCK;reshape sign.subtitle text .49 .073 .004 ROOM;require`. The screws, arch and lettering pivots remain fixed.
+
 ## Surface refinement and triangle budgets
 
 Use `catmull` on box-like control cages, `subdivide` on triangle meshes and `shade` for a shading change alone. Build the detailed source before reducing it. Review the reduced silhouette and UVs, then unwrap, paint, bind and animate. Separate files for the master and the export variant make it easy to revisit the budget. JoltCAD operates in local mesh space, so design at the final proportions before a nonuniform scale.
@@ -534,6 +561,10 @@ Each operation replaces the named mesh only. Existing copies keep their original
 - **Quality limits.** Decimation is lossy. Vertices, silhouette detail and interpolation can change. A seam can move along its contour. There is no global Hausdorff bound, self-intersection proof, baked detail recovery or animation-aware joint weighting in this reducer. For critical deformation areas, preserve extra loops, preview extreme poses and spend more triangles there. A lower budget with visible damage is a reason to raise it, retain the original and split at export, or revise the source.
 
 Run `cargo test --release --test optimization -- --nocapture` to reproduce geometry, UV, winding, volume, crease and topology checks. Timings cover mesh operations only and vary with hardware and concurrent work.
+
+### Static delivery levels
+
+Send `lod SELECTOR NEW_FOLDER 1200 500` as a standalone session command for two GLBs, Level0.glb and Level1.glb. Each target is a per-mesh triangle ceiling. Supply one to six targets. Every level is computed from the original selection, with shared buffers reused within each level. Invalid topology or an unreachable target fails the entire folder. This command preserves the source and placements. It accepts static geometry without effects. Choose levels in the game using device and distance tests.
 
 ## UV atlases and AI texture painting
 
@@ -598,6 +629,23 @@ The baker reads original UVs at matching barycentric coordinates. It samples rep
 Finish subdivision, decimation, shape edits and boolean cuts before creating the kit. Changing the UVs or repeating the unwrap after painting may invalidate alignment. Save the original high-resolution scene separately. Repacking and resampling cannot preserve unlimited detail. Unwrap detailed parts separately if the shared atlas gives them too few pixels.
 
 Overlapping texel centers, UVs outside 0–1, collapsed UV faces and objects with no covered pixels cause an error. Subpixel overlaps can still escape a raster check. Review `unsampled_islands` and tiny island bounds in the manifest. Increase resolution for fine lettering. AI image editors can move or redraw details inside the mask. JoltCAD clips the background but cannot infer the correct position of a misaligned design. Check seams on the rendered model and again in the target engine.
+
+### Surface maps
+
+Use `maps MATERIAL normal.png rough.png metal.png` after defining a material. A dash omits that input. The command replaces all map slots except base color. Normal input is linear tangent-space RGB with positive green pointing up. Roughness and metalness use the red channel or a grayscale image and replace the corresponding factor with 1. Both scalar images must have matching dimensions. Absent channels use the current scalar factor. Redefine the material to reset its factors. The same sibling file and texture budget rules apply as for base color.
+
+`wear MATERIAL SEED SIZE AMOUNT` generates tileable-coordinate color, normal and metallic-roughness textures for a plain material. Use an unsigned 32-bit seed, power-of-two size 64–2048 and amount 0–1. UV scale controls the size of scratches and grime. The result is deterministic for fixed inputs. Repacking with unwrap transfers data channels in linear space, reorients tangent normals and pads islands.
+
+`bake LOW HIGH SIZE CAGE [PADDING]` projects the high mesh onto the low mesh's nonoverlapping UV islands in the rest pose. Use overlapping objects in world coordinates. Each ray starts CAGE meters above the receiver and travels twice that distance inward. A miss or outward-facing mismatch aborts. The low object receives a new material. Remove the source from a delivery copy to avoid exporting both meshes.
+
+```text
+box receiver 1 1 1
+box source 1 1 1 .01
+unwrap receiver 128 4
+bake receiver source 128 .05
+delete source
+require
+```
 
 ## Skeletons, skinning and animation packs
 
@@ -861,6 +909,22 @@ The viewport uses interpolated normals, two-sided shading, soft shadows and scre
 
 Navigation keeps the viewport dimensions within the pixel budget. A short pause restores the full shading sample count. Settled views of opaque geometry use 2 × 2 supersampling through 2,097,152 output pixels and one sample per pixel above that threshold. Very fine textures can alias and screen-space occlusion can miss hidden geometry. Preview cost grows with overlapping geometry, texture sampling and image area. No preview step changes mesh resolution or exported textures.
 
+### Saved views
+
+`camera ID ex ey ez tx ty tz lens sensor width height [EV]` stores a named Z-up perspective view. Eye and target are in world meters. Lens and horizontal sensor width are in millimeters. The horizontal field of view is twice atan(sensor / (2 × lens)). Set EV between −12 and 12. Use `cameras` to list IDs or `cameras ID` for JSON. The live viewport remains independently controllable.
+
+```sh
+./joltcad render examples/workshop.forge Close.png close
+./joltcad proof examples/workshop.forge Close.png --camera close --check
+./joltcad run examples/workshop.forge 'trace close Offline.png 16 17 .12'
+```
+
+Use `proof` with `--camera ID` to compare a full-resolution 8-bit RGB PNG against that camera. The dimensions must match. Omit `--check` to open the interactive comparison. Without a camera name, proof still reads the original Studio capture pose.
+
+The standalone session command `trace CAMERA NEW.png SAMPLES SEED [RADIUS]` writes a new sibling file. It uses a CPU triangle hierarchy, up to three surface interactions, a sky and sun from the scene clock and disk sampling of local lights. Radius is in meters, default .1. Use 1–256 samples per pixel and at most 64 million samples total. It renders meshes at time zero. Panels, animated effects and emitters are rejected. Expect noise at low sample counts. Shading and exposure response differ from Studio.
+
+In MCP request `"preview":"review:close"` with an edit, trial or query. The strip shows the accepted scene, proposed scene and four-times-amplified RGB differences. Each tile preserves framing up to 512 pixels on its longer side. Use `review:close:reference.png` for an opaque sibling reference with matching aspect ratio. Align the camera first. The report counts pixels differing by more than eight code values on any channel. It also lists up to 16 changed object IDs, mesh reuse, geometry checks and review time. Part changes cover object placement, geometry and materials. Lighting or animation can change pixels independently. The accepted image is cached per session and camera. Candidate images are rendered in full to cover changed shadows and reflections. The difference score measures change, not artistic quality.
+
 ## Lighting, signs and effects
 
 Open `./joltcad view examples/prism/Station.forge`. The painted cable cars move across a wall, a crystal floats above the pedestal and flames rise from the hearth alongside smoke and sparks. Press **1** for plain geometry, **2** for Studio lighting, **3** for Classic or **0** to resume the saved mode.
@@ -1067,7 +1131,7 @@ Use the plugin included with 0.10.0 or newer for beam and wave effects. Preview 
 
 The temporary model is marked `Archivable = false`. Its geometry and local image references are for visual inspection in this editing session. **Preview does not save assets for play or publishing.** Remove the model or undo the insert. For durable assets use [Studio's native importer](https://create.roblox.com/docs/studio/importer) and the [effects workflow](docs/bridge.md). Map permanent images before applying them. Test the motion player in Play mode.
 
-The preview decoder accepts the flat static GLB layout generated by JoltCAD. It reads triangle indices, normals, UVs, material tint, texture references and transforms. Local axes convert from Z-up meters to Y-up studs at 0.28 meters per stud. It recenters mesh vertices, corrects winding for mirrors, and preserves named instances. The temporary parts are anchored with collisions disabled. The preview creates [SurfaceAppearance](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) objects with an sRGB tint and shared linear, 8-bit metallic and roughness maps. A warning reports any parts that fall back to SmoothPlastic. Temporary signs and holograms animate in Edit mode. Permanent effects use the client script in Play mode. Check reflected light and materials in the destination place. The decoder limits input to 100 MiB and two million triangles. Use the native importer for skinned models or if Studio reaches its editable mesh memory limit.
+The preview decoder accepts the flat static GLB layout generated by JoltCAD. It reads triangle indices, normals, UVs, material tint, texture references and transforms. Local axes convert from Z-up meters to Y-up studs at 0.28 meters per stud. It recenters mesh vertices, corrects winding for mirrors, and preserves named instances. The temporary parts are anchored with collisions disabled. The preview creates [SurfaceAppearance](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) objects with an sRGB tint and linear, 8-bit normal, metallic and roughness maps where available. Include every Texture*.png, including the R and M files. A missing required file fails preview. A warning reports any parts that fall back to SmoothPlastic. Temporary signs and holograms animate in Edit mode. Permanent effects use the client script in Play mode. Check reflected light and materials in the destination place. The decoder limits input to 100 MiB and two million triangles. Use the native importer for skinned models or if Studio reaches its editable mesh memory limit.
 
 Studio's [EditableMesh](https://create.roblox.com/docs/reference/engine/classes/EditableMesh) and [local file handles](https://create.roblox.com/docs/reference/engine/classes/File) allow this preview without an asset upload. No external web service, browser or API key is required. Save each exported folder intact. Only install plugin code from a build you trust.
 
@@ -1213,3 +1277,7 @@ blender -b --factory-startup --python-exit-code 1 -P tests/blender_check.py -- "
 ```
 
 The Rust fixture checks binary layout, deterministic output, material factors and data reuse. The Blender test imports a textured triangle, a rotated and mirrored instance, and a material variant. It checks names, geometry, world coordinates, normals, UVs, image pixels and PBR factors before and after saving. These checks cover this exchange path only. They do not measure visual parity with arbitrary Blender projects.
+
+### Material channels
+
+Normal textures use glTF normalTexture. The metallicRoughnessTexture stores linear roughness in green and metallic in blue. Importers derive tangents from the mesh and TEXCOORD_0. The Studio manifest records the separate normalMap, roughnessMap and metalnessMap files. The latter two include their scalar factors. Check map slots after native import and verify them in Play. Studio preview uses temporary images and can report a fallback when the engine cannot allocate a surface.

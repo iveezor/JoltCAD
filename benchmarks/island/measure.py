@@ -33,6 +33,14 @@ def cpu():
 
 
 def prepare_binary(repo, folder):
+    # Use the manifest when the driver is a registered example. This keeps
+    # compile-time fonts, fixtures, shader sources and plugin files available.
+    manifest = tomllib.loads((repo / "Cargo.toml").read_text())
+    if any(e["name"] == "sunward" for e in manifest.get("example", [])):
+        target = repo / "target"
+        subprocess.run(["cargo", "build", "--release", "--locked", "--target-dir", target,
+                        "--bin", "joltcad", "--example", "sunward"], cwd=repo, check=True)
+        return target / "release"
     project = folder / "package"
     for file in ["Cargo.toml", "Cargo.lock", "docs/geometry.md",
                  "docs/studio-import.txt", "scripts/WeldStatic.luau"]:
@@ -61,6 +69,7 @@ def main(repo, blender, output):
                 documentation="README.md", blocks=[])
     if (repo/".git").exists():
         data["git_commit"] = capture("git", "-C", repo, "rev-parse", "HEAD")
+        data["uncommitted"] = bool(capture("git", "-C", repo, "status", "--porcelain"))
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         folder = Path(tmp)
         binary = prepare_binary(repo, folder)
@@ -97,7 +106,7 @@ def main(repo, blender, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repo", type=Path, help="JoltCAD 0.4.0 checkout")
+    parser.add_argument("repo", type=Path, help="JoltCAD checkout")
     parser.add_argument("--blender", default="blender", help="Standalone Blender executable")
     parser.add_argument("--out", type=Path, default=Path("rerun.json"))
     args = parser.parse_args()

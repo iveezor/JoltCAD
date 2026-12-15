@@ -2,10 +2,11 @@
 //! A kit reuses meshes only inside its own namespace and never addresses wildcards.
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const HELP: &str = "kit ID tower|portal|bridge [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB] [tiers=N|radius=R|spans=N]
+pub const HELP: &str = "kit ID tower|portal|bridge|plaque|clock|door [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB] [tiers=N|radius=R|spans=N]
 tower tiers=2 (1..4). Base center, radius 2.5. First floor at .6, each tier 2.4 high.
 portal radius=1.5 (1..5). Ground center, faces -Y. Opening width 2R, spring at 2, apex at 2+R.
 bridge spans=2 (1..6). Deck center, runs along X. Deck length 5 per span, width 2.6. Piers project .525 beyond each end and descend 2.4.
+plaque has editable ID.title and ID.subtitle, clock hands use hour=1..12, door includes closer, hinges and lever.
 Local meters. Scale .05..100 then yaw around Z then translate. Defaults at=0,0,0 yaw=0 palette=dawn.
 Use a fresh ID up to 32 characters. List parts with list ID. Linked parts share geometry.
 Materials are ID.stone, ID.shadow, ID.roof, ID.metal, ID.accent.
@@ -23,7 +24,9 @@ pub fn expand(args: &[&str]) -> Result<String, String> {
         "tower" => ("tiers", 2., 4.),
         "portal" => ("radius", 1.5, 5.),
         "bridge" => ("spans", 2., 6.),
-        _ => return Err("expected kit type tower, portal or bridge".into()),
+        "plaque" | "door" => ("detail", 1., 1.),
+        "clock" => ("hour", 10., 12.),
+        _ => return Err("expected kit type tower, portal, bridge, plaque, door or clock".into()),
     };
     let mut size = default;
     let mut at = [0.; 3];
@@ -91,6 +94,9 @@ pub fn expand(args: &[&str]) -> Result<String, String> {
         kit.commands.push(format!("mat {name}.{id} {rgb} {pbr}"));
     }
     match *kind {
+        "plaque" => kit.plaque(),
+        "clock" => kit.clock(size),
+        "door" => kit.door(),
         "tower" => kit.tower(size as usize),
         "portal" => kit.portal(size),
         "bridge" => kit.bridge(size as usize),
@@ -438,5 +444,124 @@ impl Kit<'_> {
                 );
             }
         }
+    }
+}
+
+impl Kit<'_> {
+    fn plaque(&mut self) {
+        self.part("plate","extrude .012 -.32,-.15 .32,-.15 .32,.15 .13,.15 .112,.205 .065,.245 0,.255 -.065,.245 -.112,.205 -.13,.15 -.32,.15","stone",[0.;3],[90.,0.,0.]);
+        for (id, word, z) in [("title", "EMPLOYEES", 0.055), ("subtitle", "ONLY", -0.054)] {
+            self.part(
+                id,
+                &format!("text .49 .073 .004 {word}"),
+                "shadow",
+                [0., -0.008, z],
+                [90., 0., 0.],
+            );
+        }
+        self.part(
+            "badge",
+            "cylinder .071 .003 48",
+            "roof",
+            [0., -0.0075, 0.162],
+            [90., 0., 0.],
+        );
+        for i in 0..4 {
+            self.part(
+                &format!("bolt{i}"),
+                "cylinder .011 .005 12",
+                "metal",
+                [
+                    if i % 2 == 0 { -0.291 } else { 0.291 },
+                    -0.008,
+                    if i < 2 { -0.12 } else { 0.12 },
+                ],
+                [90., 0., 0.],
+            );
+        }
+    }
+    fn door(&mut self) {
+        self.put("slab", "box 1 .055 2.1 .003", "roof", [0., 0., 1.05]);
+        self.put("kick", "box .965 .006 .28 .001", "metal", [0., -0.03, 0.16]);
+        self.put(
+            "left",
+            "box .065 .14 2.11 .005",
+            "shadow",
+            [-0.538, 0., 1.055],
+        );
+        self.put(
+            "right",
+            "box .065 .14 2.11 .005",
+            "shadow",
+            [0.538, 0., 1.055],
+        );
+        self.put("top", "box 1.141 .14 .065 .005", "shadow", [0., 0., 2.1425]);
+        self.put(
+            "closer",
+            "box .22 .06 .054 .006",
+            "metal",
+            [-0.29, -0.06, 2.03],
+        );
+        self.put(
+            "arm",
+            "tube .007 12 -.29,-.06,2.03 -.29,-.06,2.08 -.15,-.14,2.08 -.06,-.07,2.14",
+            "shadow",
+            [0.; 3],
+        );
+        self.put(
+            "handle",
+            "tube .013 16 .43,-.027,1 .43,-.1,1 .29,-.1,1",
+            "metal",
+            [0.; 3],
+        );
+        for i in 0..3 {
+            self.put(
+                &format!("pin{i}"),
+                "cylinder .013 .11 16",
+                "metal",
+                [-0.502, -0.036, 0.2 + 0.85 * i as f32],
+            );
+        }
+    }
+    fn clock(&mut self, hour: f32) {
+        self.put("case", "box .33 .14 .46 .018", "shadow", [0.; 3]);
+        self.part(
+            "dial",
+            "cylinder .135 .01 64",
+            "stone",
+            [0., -0.074, 0.044],
+            [90., 0., 0.],
+        );
+        for i in 0..12 {
+            let a = i as f32 * 30.;
+            let (s, c) = a.to_radians().sin_cos();
+            self.part(
+                &format!("tick{i}"),
+                "box .006 .002 .019",
+                "shadow",
+                [s * 0.115, -0.08, 0.044 + c * 0.115],
+                [0., a, 0.],
+            );
+        }
+        for (id, len, angle, y) in [
+            ("hour", 0.074, hour * 30., -0.083),
+            ("minute", 0.102, 0., -0.087),
+        ] {
+            let (s, c) = angle.to_radians().sin_cos();
+            self.part(
+                id,
+                &format!("box .009 .003 {len}"),
+                "roof",
+                [s * len / 2., y, 0.044 + c * len / 2.],
+                [0., angle, 0.],
+            );
+        }
+        self.put(
+            "slot",
+            "box .26 .033 .014 .003",
+            "metal",
+            [0., -0.08, -0.155],
+        );
+        self.put("card", "box .18 .002 .09", "stone", [0., -0.075, -0.112]);
     }
 }

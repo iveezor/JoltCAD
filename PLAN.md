@@ -1,6 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## Current build · 0.11.0
+## 1.0.0 · Combined release target
+
+The [release notes](RELEASE.md) list the implemented scope. Run `tests/release_smoke.py` with Pillow alongside the real SDK smoke test on every extracted desktop archive. Compare exports under matching cameras and score tool-blind before making productivity claims. The workshop is a regression fixture. It is separate from the external Sundown benchmark. Native Studio import, Play performance and matching quality against Blender still require independent evidence.
+
+## Historical build · 0.11.0
 
 Review the shape of a model, measure skin stretch, find a transition in an authored clip pack and compare the visual weight of effects in a fixed shot. These local tools give the AI concrete feedback. Runtime motion controllers, automatic foot locking and training a model remain outside this release.
 

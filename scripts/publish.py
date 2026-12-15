@@ -108,7 +108,7 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-Review silhouettes and materials in one PNG with `"preview":"model"`. Test skinned bends with `strain`. Find and bake a transition between your own clips with `match` and `joinclip`. Compare VFX layers with `fxcheck` and adjust supporting effects with `fxfocus`. Ask your AI for `help craft`. Try the exercises in [animation]({base}/blob/{tag}/docs/rig.md#review-and-join-authored-clips) and [effects]({base}/blob/{tag}/docs/effects.md#check-a-visual-cue).
+Open the [workshop]({base}/blob/{tag}/examples/workshop.forge) for fitted lettering, swept geometry, folded leaves and worn steel. Save cameras, compare trial edits, bake normals and export per-pixel material maps to Studio. See the [release notes]({base}/blob/{tag}/RELEASE.md) for offline tracing and compatibility.
 
 On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to use the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 

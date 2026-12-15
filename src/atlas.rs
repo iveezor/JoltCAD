@@ -695,3 +695,119 @@ The label key is in manifest.json.{summary}\n");
     files.push(("prompt.txt".into(), prompt.into_bytes()));
     Ok(files)
 }
+
+/// Transfer linear channels separately. A chart rotation changes the tangent frame,
+/// so transform normal samples via object space before padding each island.
+pub(crate) fn repack_maps(
+    items: &mut Items,
+    meshes: &[Mesh],
+    size: u32,
+    padding: u32,
+) -> Result<()> {
+    for is_normal in [false, true] {
+        let slot = if is_normal { 1 } else { 2 };
+        if !items.iter().any(|(_, d)| d.mat.images()[slot].is_some()) {
+            continue;
+        }
+        let mut dst = empty(size);
+        let px = pixels(&mut dst.rgb);
+        let mut mask = vec![0; px.len()];
+        raster(items, Some(meshes), size, &mut mask, |k, i, f, b, _| {
+            let d = &items[k].1;
+            let Some(tex) = d.mat.images()[slot] else {
+                px[i] = if is_normal {
+                    [128, 128, 255]
+                } else {
+                    [
+                        255,
+                        (d.mat.roughness * 255.).round() as u8,
+                        (d.mat.metallic * 255.).round() as u8,
+                    ]
+                };
+                return;
+            };
+            let ids = d.mesh.indices.as_chunks::<3>().0[f].map(|x| x as usize);
+            let [a0, a1, a2] = ids.map(|j| Vec2::from(d.mesh.uvs[j]));
+            let mut v = crate::view::sample_map(tex, a0 * b.x + a1 * b.y + a2 * b.z, false);
+            if !is_normal {
+                v.y *= d.mat.roughness;
+                v.z *= d.mat.metallic;
+            }
+            if is_normal {
+                let [n0, n1, n2] = ids.map(|j| Vec3::from(d.mesh.normals[j]));
+                let n = (n0 * b.x + n1 * b.y + n2 * b.z).normalize_or(Vec3::Z);
+                let from = crate::view::tangent_frame(&d.mesh, f, n, Mat3::IDENTITY);
+                let to = crate::view::tangent_frame(&meshes[k], f, n, Mat3::IDENTITY);
+                v = (to.transpose() * (from * (2. * v - 1.))).normalize_or(Vec3::Z) * 0.5 + 0.5;
+            }
+            px[i] = v.to_array().map(|s| (s * 255.).round() as u8);
+        })?;
+        bleed(&mut dst, mask, padding);
+        let shared = std::sync::Arc::new(dst);
+        for (_, d) in items.iter_mut() {
+            if is_normal {
+                d.mat.normal = Some(shared.clone());
+            } else {
+                d.mat.packed = Some(shared.clone());
+                d.mat.roughness = 1.;
+                d.mat.metallic = 1.;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Project detailed geometry onto the receiver's existing UV charts. Any miss
+/// aborts rather than silently baking missing coverage into a replacement asset.
+pub(crate) fn normals(
+    low: &Draw,
+    high: &Draw,
+    size: u32,
+    padding: u32,
+    cage: f32,
+) -> Result<Texture> {
+    let items = [("receiver".into(), low.clone())];
+    validate(&items, size, padding)?;
+    if !(0.000001..=1000.).contains(&cage) {
+        return Err("cage must be 1e-6..1000 meters".into());
+    }
+    let source = std::slice::from_ref(high);
+    let tree = crate::rays::Tree::new(source)?;
+    let mut texture = empty(size);
+    let px = pixels(&mut texture.rgb);
+    let mut mask = vec![0; px.len()];
+    let transform = Mat3::from_mat4(low.matrix);
+    let normals = transform.inverse().transpose();
+    let mut misses = 0;
+    raster(&items, None, size, &mut mask, |_, i, f, w, _| {
+        let ids = low.mesh.indices.as_chunks::<3>().0[f];
+        let interpolate = |v: &[[f32; 3]]| {
+            let [a, b, c] = ids.map(|k| Vec3::from(v[k as usize]));
+            a * w.x + b * w.y + c * w.z
+        };
+        let p = low
+            .matrix
+            .transform_point3(interpolate(&low.mesh.positions));
+        let n = (normals * interpolate(&low.mesh.normals)).normalize_or(Vec3::Z);
+        let Some(hit) = tree.cast(source, p + n * cage, -n, 2. * cage) else {
+            misses += 1;
+            return;
+        };
+        let basis = crate::view::tangent_frame(&low.mesh, f, n, transform);
+        let data = basis.transpose() * hit.normal;
+        if data.z < 0. {
+            misses += 1;
+            return;
+        }
+        px[i] = data
+            .to_array()
+            .map(|v| ((v * 0.5 + 0.5) * 255.).round() as u8);
+    })?;
+    if misses > 0 {
+        return Err(format!(
+            "normal bake missed {misses} texels, check overlap, orientation and cage"
+        ));
+    }
+    bleed(&mut texture, mask, padding);
+    Ok(texture)
+}

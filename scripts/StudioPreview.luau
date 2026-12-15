@@ -107,25 +107,32 @@ local function buildJoltPreview(model, raw, textures)
         return images[texture]
     end
     local function material(part, index)
-        local pbr = entry(doc.materials,index).pbrMetallicRoughness
+        local definition = entry(doc.materials,index)
+        local pbr = definition.pbrMetallicRoughness
         local color = pbr.baseColorFactor
         local metal, rough = number(pbr.metallicFactor), number(pbr.roughnessFactor)
         check(metal>=0 and metal<=1 and rough>=0 and rough<=1,"invalid material factors")
         part.Color = Color3.new(srgb(color[1]),srgb(color[2]),srgb(color[3]))
         part.Material = Enum.Material.SmoothPlastic
-        local texture
-        if pbr.baseColorTexture then
-            local image = entry(doc.textures,pbr.baseColorTexture.index).source
-            local name = string.format("Texture%03d.png",int(image,#doc.images-1)+1)
-            texture = check(textures[name],"include "..name.." when picking files")
+        local function map(slot, suffix)
+            if not slot then return nil end
+            local image = entry(doc.textures,slot.index).source
+            local name = string.format("Texture%03d%s.png",int(image,#doc.images-1)+1,suffix)
+            return check(textures[name],"include "..name.." when picking files")
         end
+        local texture = map(pbr.baseColorTexture,"")
+        local normal = map(definition.normalTexture,"")
+        local metallic = map(pbr.metallicRoughnessTexture,"M")
+        local roughness = map(pbr.metallicRoughnessTexture,"R")
         -- Cache failures as well as successes. A disabled API or exhausted
         -- image budget should preserve color and textures and be reported.
         local surface = surfaces[index]
         if surface == nil then
             local ok, result = pcall(function()
                 return assert(service:CreateSurfaceAppearanceAsync({
-                    ColorMap=albedo(texture), MetalnessMap=scalar(metal), RoughnessMap=scalar(rough),
+                    ColorMap=albedo(texture), NormalMap=if normal then albedo(normal) else nil,
+                    MetalnessMap=if metallic then albedo(metallic) else scalar(metal),
+                    RoughnessMap=if roughness then albedo(roughness) else scalar(rough),
                 }), "Studio could not create a SurfaceAppearance")
             end)
             if not ok then materials.reason = materials.reason or tostring(result):sub(1,160) end

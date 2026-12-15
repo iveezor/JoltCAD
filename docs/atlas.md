@@ -61,3 +61,20 @@ The baker reads original UVs at matching barycentric coordinates. It samples rep
 Finish subdivision, decimation, shape edits and boolean cuts before creating the kit. Changing the UVs or repeating the unwrap after painting may invalidate alignment. Save the original high-resolution scene separately. Repacking and resampling cannot preserve unlimited detail. Unwrap detailed parts separately if the shared atlas gives them too few pixels.
 
 Overlapping texel centers, UVs outside 0–1, collapsed UV faces and objects with no covered pixels cause an error. Subpixel overlaps can still escape a raster check. Review `unsampled_islands` and tiny island bounds in the manifest. Increase resolution for fine lettering. AI image editors can move or redraw details inside the mask. JoltCAD clips the background but cannot infer the correct position of a misaligned design. Check seams on the rendered model and again in the target engine.
+
+## Surface maps
+
+Use `maps MATERIAL normal.png rough.png metal.png` after defining a material. A dash omits that input. The command replaces all map slots except base color. Normal input is linear tangent-space RGB with positive green pointing up. Roughness and metalness use the red channel or a grayscale image and replace the corresponding factor with 1. Both scalar images must have matching dimensions. Absent channels use the current scalar factor. Redefine the material to reset its factors. The same sibling file and texture budget rules apply as for base color.
+
+`wear MATERIAL SEED SIZE AMOUNT` generates tileable-coordinate color, normal and metallic-roughness textures for a plain material. Use an unsigned 32-bit seed, power-of-two size 64–2048 and amount 0–1. UV scale controls the size of scratches and grime. The result is deterministic for fixed inputs. Repacking with unwrap transfers data channels in linear space, reorients tangent normals and pads islands.
+
+`bake LOW HIGH SIZE CAGE [PADDING]` projects the high mesh onto the low mesh's nonoverlapping UV islands in the rest pose. Use overlapping objects in world coordinates. Each ray starts CAGE meters above the receiver and travels twice that distance inward. A miss or outward-facing mismatch aborts. The low object receives a new material. Remove the source from a delivery copy to avoid exporting both meshes.
+
+```text
+box receiver 1 1 1
+box source 1 1 1 .01
+unwrap receiver 128 4
+bake receiver source 128 .05
+delete source
+require
+```

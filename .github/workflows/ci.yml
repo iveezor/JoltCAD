@@ -56,6 +56,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/mcp"
           "$RUNNER_TEMP/mcp/bin/pip" install 'mcp>=1.20,<2' Pillow
           "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py
+          "$RUNNER_TEMP/mcp/bin/python" tests/release_smoke.py
           "$RUNNER_TEMP/mcp/bin/python" tests/studio_agent.py
       - name: Verify the Linux archive locally
         id: package
@@ -81,6 +82,7 @@ jobs:
           python3 scripts/assemble_api.py --check
           python3 tests/launcher.py
           "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py
+          "$RUNNER_TEMP/mcp/bin/python" tests/release_smoke.py
       - name: Save the verified Linux bundle
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

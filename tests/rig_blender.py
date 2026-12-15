@@ -13,13 +13,16 @@ bpy.ops.import_scene.gltf(filepath=str(folder / "courier.glb"), merge_vertices=F
 scene = bpy.context.scene
 armature, = [obj for obj in scene.objects if obj.type == "ARMATURE"]
 assert len(armature.data.bones) == 17
-assert set(bpy.data.actions.keys()) == {"idle", "walk", "wave"}
+# Before slotted actions, the glTF importer names actions CLIP_ARMATURE.
+suffix = "_" + armature.name if bpy.app.version < (4, 4, 0) else ""
+actions = {clip: bpy.data.actions[clip + suffix] for clip in ("idle", "walk", "wave")}
+assert len(bpy.data.actions) == len(actions)
 anim = armature.animation_data
 anim.use_nla = False
 maximum = 0.
 count = 0
 for sample in samples:
-    action = bpy.data.actions[sample["clip"]]
+    action = actions[sample["clip"]]
     anim.action = action
     if hasattr(anim, "action_slot"):
         anim.action_slot = action.slots[0]

@@ -89,3 +89,18 @@ UV origin is the top-left of the image. U increases rightward, V downward. Norma
 - Sphere U follows longitude, V runs from the north pole to the south. Torus U runs around Z, V decreases through a complete tube turn starting at the outer equator.
 - Extrude, lathe, tube and loft reserve V from 0 to 0.25 for caps, with the lower or starting end on the left. Side walls use V from 1 to 0.25. Extrude U follows perimeter from the first vertex, counterclockwise. Lathe and tube U follow section angle, with V proportional to profile or path distance. Loft U advances equally per edge and V follows height.
 - These are deterministic starter charts with no padding for texture baking. Check seams and texel scale with a checker material. Use `uv` for tiling and offset. For authored textures that require a particular unwrap, inspect the exported model before relying on the mapping.
+
+## Shaped parts and fitted lettering
+
+Use the regular placement suffixes on each of these builders. All create closed meshes. Use `reshape` to replace geometry while keeping its placement and material.
+
+| Command | Behavior |
+|---|---|
+| `mesh ID x,y,z,u,v ... / i,j,k ...` | Indexed mesh with top-left UVs, outward triangles and zero-based indices. Split seams by repeating a position with another UV. Requires closed, consistently wound edges and nonzero UV and geometric areas. Starts flat shaded. |
+| `sweep ID rx ry twist sides x,y,z x,y,z ...` | Transport an elliptical section along an open polyline. The twist in degrees accumulates with distance. Use intermediate points around bends. |
+| `leaf ID length width fold arc [steps]` | Thin closed blade along Z. Positive fold raises the central ridge. Arc is the displacement along local Y. Steps range from 2 to 127, default 16. |
+| `deform ID bend⎮twist degrees` | Bend toward local X or twist about Z by up to ±360°. The lowest Z stays fixed. Subdivide first for smooth curvature. Repeated edits accumulate. |
+| `text ID width height depth STOCK_ROOM` | Centered XY lettering with extrusion along Z. Fit the bundled Inter outlines within both limits. Use underscores for spaces, up to 64 characters. Missing glyphs fail. For engraving, overlap a solid with this mesh and use `boolean solid difference ID`. |
+| `kit NAME plaque⎮door⎮clock` | Front faces −Y. Use at, yaw, scale, palette and accent as for architecture. The clock accepts hour=1..12. |
+
+Replace both lines on a copy of the workshop scene with `reshape sign.title text .49 .073 .004 STOCK;reshape sign.subtitle text .49 .073 .004 ROOM;require`. The screws, arch and lettering pivots remain fixed.

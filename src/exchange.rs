@@ -167,7 +167,7 @@ impl Buffer {
 struct Export {
     buffer: Buffer,
     geometry: HashMap<*const Mesh, Value>,
-    material_ids: HashMap<([u32; 5], Option<usize>), usize>,
+    material_ids: HashMap<([u32; 5], [Option<usize>; 3]), usize>,
     image_ids: HashMap<*const Texture, usize>,
     mesh_ids: HashMap<(*const Mesh, usize), usize>,
     nodes: Vec<Value>,
@@ -184,20 +184,24 @@ impl Export {
         if !factors.iter().all(|v| (0.0..=1.0).contains(v)) {
             return Err("invalid PBR factors, expected 0 to 1".into());
         }
-        let texture = if let Some(tex) = &material.texture {
-            let key = Arc::as_ptr(tex);
-            if let Some(&i) = self.image_ids.get(&key) {
-                Some(i)
+        let mut slots = [None; 3];
+        for (slot, image) in slots.iter_mut().zip(material.images()) {
+            *slot = if let Some(tex) = image {
+                let key = Arc::as_ptr(tex);
+                if let Some(&i) = self.image_ids.get(&key) {
+                    Some(i)
+                } else {
+                    let i = self.images.len();
+                    self.images.push(self.buffer.image(tex)?);
+                    self.image_ids.insert(key, i);
+                    Some(i)
+                }
             } else {
-                let i = self.images.len();
-                self.images.push(self.buffer.image(tex)?);
-                self.image_ids.insert(key, i);
-                Some(i)
-            }
-        } else {
-            None
-        };
-        let key = (factors.map(f32::to_bits), texture);
+                None
+            };
+        }
+        let [texture, normal, packed] = slots;
+        let key = (factors.map(f32::to_bits), slots);
         if let Some(&i) = self.material_ids.get(&key) {
             return Ok(i);
         }
@@ -206,7 +210,14 @@ impl Export {
             pbr["baseColorTexture"] = json!({"index":i});
         }
         let i = self.materials.len();
-        self.materials.push(json!({"pbrMetallicRoughness":pbr}));
+        if let Some(index) = packed {
+            pbr["metallicRoughnessTexture"] = json!({"index":index});
+        }
+        let mut entry = json!({"pbrMetallicRoughness":pbr});
+        if let Some(index) = normal {
+            entry["normalTexture"] = json!({"index":index});
+        }
+        self.materials.push(entry);
         self.material_ids.insert(key, i);
         Ok(i)
     }
@@ -338,6 +349,8 @@ mod tests {
                         metallic: 0.25,
                         roughness,
                         texture: Some(texture.clone()),
+                        normal: None,
+                        packed: None,
                     },
                 },
             )
