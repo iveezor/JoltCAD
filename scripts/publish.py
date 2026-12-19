@@ -108,8 +108,11 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-Open the [workshop]({base}/blob/{tag}/examples/workshop.forge) for fitted lettering, swept geometry, folded leaves and worn steel. Save cameras, compare trial edits, bake normals and export per-pixel material maps to Studio. See the [release notes]({base}/blob/{tag}/RELEASE.md) for offline tracing and compatibility.
-Explore [Mossbell Station]({base}/blob/{tag}/examples/mossbell.forge) at eye level. Build [linked rooms]({base}/blob/{tag}/docs/mapcraft.md), change the [bellhop]({base}/blob/{tag}/docs/mascot.md) on one rig, check [painted seams and trim]({base}/blob/{tag}/docs/paintcraft.md) and compare [surface maps]({base}/blob/{tag}/docs/pbr.md) in daylight and dusk. Connected AI clients get the short checklist with one tool. Ask for `help craft`.
+JoltCAD {version} ships **420 modeling, rigging, texturing, inspection and delivery commands across 20 capability groups**, four optional offline CLI workers (`designflow`, `precision`, `interchange`, `evaluation`), a slimmed **~11.5 MiB** stripped Linux distribution binary, comprehensive audit and performance fixes across the engine, and a complete [AI API reference]({base}/blob/{tag}/API.md) covering every tool.
+
+- **Modeling, organics & assemblies:** Editable polygon cages with selective `fillet` and live `cutlive` booleans, 3D NURBS/Bézier curves and ornament generators, SDF `fleshblend`, non-destructive `sculpt` layers, quad-flow retopology, `groom` hair/fur, and physical-unit Class-A `bodypatch` panels with `panelgap` and `sweepjoint` checks.
+- **Materials, rigging, FX & delivery:** Physical `tilemap`/`stripmap`, 10-channel `multibake`, signed `cavity`, 3D painting, Khronos-extended optical `finish` and `layer` stacks, IK/spline-IK/secondary/wheel/retarget rigging with `strainsweep` and `loopcheck`, locked `lookdev`/`examine` inspection, progressive CPU HDR `reference` path tracing, `motionlod`, and `deliver` profiles (`edit`, `playback`, `joint`, `gpu`).
+- **Examples & guides:** Open the [workshop]({base}/blob/{tag}/examples/workshop.forge) for fitted lettering, swept geometry, folded leaves and worn steel, or explore [Mossbell Station]({base}/blob/{tag}/examples/mossbell.forge) at eye level ([linked rooms]({base}/blob/{tag}/docs/mapcraft.md), [bellhop mascot]({base}/blob/{tag}/docs/mascot.md), [painted seams and trim]({base}/blob/{tag}/docs/paintcraft.md), [surface maps]({base}/blob/{tag}/docs/pbr.md)). Query `joltcad capabilities` or `help craft` from your AI client, and see the [release notes]({base}/blob/{tag}/RELEASE.md) for compatibility and details.
 
 On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to use the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 
@@ -122,7 +125,7 @@ On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the
 | Mac · Intel | [ZIP]({base}/releases/download/{tag}/JoltCAD-{version}-macos-x86_64.zip) |
 | Linux x86-64 | [tar.gz]({base}/releases/download/{tag}/JoltCAD-{version}-linux-x86_64.tar.gz) |
 
-[Setup]({base}/blob/{tag}/docs/BUILDING.md) · [Release notes]({base}/blob/{tag}/RELEASE.md) · [Changes]({base}/compare/{latest["tag_name"]}...{tag}) · [License]({base}/blob/{tag}/LICENSE)
+[Setup]({base}/blob/{tag}/docs/BUILDING.md) · [API Reference]({base}/blob/{tag}/API.md) · [Release notes]({base}/blob/{tag}/RELEASE.md) · [Changes]({base}/compare/{latest["tag_name"]}...{tag}) · [License]({base}/blob/{tag}/LICENSE)
 
 The update signature authenticates JoltCAD packages. Windows has no publisher certificate and Mac builds are ad hoc signed without notarization. System policy may block a first launch. Free for personal and commercial use under the included proprietary license.
 """)

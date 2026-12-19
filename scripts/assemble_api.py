@@ -6,7 +6,7 @@ import sys
 
 BASE = Path(__file__).resolve().parents[1]
 CHAPTERS = (
-    "contract", "sessions", "geometry", "topology", "paths", "organics", "assemblies",
+    "contract", "sessions", "tools-reference", "geometry", "topology", "paths", "organics", "assemblies",
     "mapcraft", "optimize", "atlas", "paintcraft", "texturing", "pbr", "finishes",
     "rig", "kinematics", "mascot", "studio", "view", "inspection", "rendering", "effects",
     "lighting", "bridge", "plugin", "agent-import", "exchange", "profiles",
