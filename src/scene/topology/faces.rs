@@ -81,12 +81,25 @@ impl Cage {
                         c.v = v;
                     }
                 }
-                self.sheet = true;
+                for (&(a, b), &mark) in &self.marks.clone() {
+                    if let (Some(&na), Some(&nb)) = (cut.get(&a), cut.get(&b)) {
+                        self.marks.insert(edge(na, nb), mark);
+                    }
+                }
+                for (&v, &w) in &self.corners.clone() {
+                    if let Some(&nv) = cut.get(&v) {
+                        self.corners.insert(nv, w);
+                    }
+                }
+                self.rebuild()?;
+                if self.has_open_edges() {
+                    self.sheet = true;
+                }
+                return self.check();
             }
             _ => return Err("invalid face operation or values, see help face_edit".into()),
         }
-        self.rebuild()?;
-        self.check()
+        self.finish_edit()
     }
     fn push(
         &mut self,
@@ -215,11 +228,13 @@ impl Cage {
                 .into();
                 f.source = self.faces[&k].source;
                 self.add(f);
-                let mark = self.marks.get(&edge(v, b)).copied().unwrap_or_default();
-                self.marks.insert(edge(x, y), mark);
+                let mut mark = self.marks.get(&edge(v, b)).copied().unwrap_or_default();
                 if depth != 0. {
-                    self.marks.entry(edge(x, y)).or_default().sharp = true;
+                    mark.sharp = true;
                     self.marks.entry(edge(v, b)).or_default().sharp = true;
+                }
+                if !mark.is_empty() {
+                    self.marks.insert(edge(x, y), mark);
                 }
             }
             for &k in &group {
@@ -233,6 +248,13 @@ impl Cage {
         Ok(())
     }
     fn poke(&mut self, fs: &FaceSet, depth: f32) -> Res<()> {
+        let added: usize = fs
+            .iter()
+            .map(|i| self.faces[i].corners().count().saturating_mul(2))
+            .sum();
+        if self.corner_count.saturating_add(added) > MAX_CORNERS {
+            return Err("poke exceeds corner budget".into());
+        }
         for &k in fs {
             let f = self.faces[&k].clone();
             if f.loops.len() != 1 {
@@ -243,10 +265,13 @@ impl Cage {
             let q = row.iter().map(|c| self.p[c.v]).sum::<Vec3>() / row.len() as f32 + n * depth;
             let mut center = Corner::average(row, self.vertex(q));
             center.normal = Vec3::ZERO;
+            center.custom = false;
             for (i, (mut a, mut b)) in pairs(row).enumerate() {
                 if depth != 0. {
                     a.normal = Vec3::ZERO;
+                    a.custom = false;
                     b.normal = Vec3::ZERO;
+                    b.custom = false;
                 }
                 let mut tri = Face::single(vec![a, b, center]);
                 tri.slot = f.slot.clone();

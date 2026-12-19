@@ -2,7 +2,6 @@
 //! All source distances are metres. UV differences represent physical travel
 //! divided by the repeat distance, independent of the number of rings.
 use super::*;
-use spade::{ConstrainedDelaunayTriangulation as Cdt, Point2, Triangulation};
 
 pub(super) const MAX_FACES: usize = 160_000;
 #[derive(Clone, Debug)]
@@ -91,9 +90,15 @@ impl Builder {
     }
     pub fn quad(&mut self, p: [Vec3; 4], uv: [Vec2; 4], tag: u8) -> Res<()> {
         let [a, b, c, d] = p;
-        let norm = |x: Vec3, y: Vec3, z: Vec3| (y - x).cross(z - x).normalize_or_zero();
-        let q1 = norm(a, b, d).dot(norm(b, c, d));
-        let q2 = norm(a, b, c).dot(norm(a, c, d));
+        let score = |u: [Vec3; 3], v: [Vec3; 3]| match (
+            (u[1] - u[0]).cross(u[2] - u[0]).try_normalize(),
+            (v[1] - v[0]).cross(v[2] - v[0]).try_normalize(),
+        ) {
+            (Some(n1), Some(n2)) => n1.dot(n2),
+            _ => -2.,
+        };
+        let q1 = score([a, b, d], [b, c, d]);
+        let q2 = score([a, b, c], [a, c, d]);
         if q1.max(q2) < -0.05 {
             return Err("folded band, reduce the profile or add a guide".into());
         }
@@ -213,7 +218,11 @@ impl Builder {
         for i in src.indices {
             let j = i as usize;
             let (p, n, uv) = (src.positions[j], src.normals[j], src.uvs[j]);
-            let k = (surface::key(p), surface::key(n), uv.map(f32::to_bits));
+            let k = (
+                surface::key(p),
+                surface::key(n),
+                uv.map(crate::parse::f32_key),
+            );
             let index = *table.entry(k).or_insert_with(|| {
                 let i = m.positions.len() as u32;
                 m.positions.push(p);
@@ -256,9 +265,6 @@ pub(super) fn ring_normal(r: &[Vec3]) -> Res<Vec3> {
         .ok_or_else(|| "collapsed section plane".into())
 }
 
-fn ordered([a, b]: [usize; 2]) -> [usize; 2] {
-    [a.min(b), a.max(b)]
-}
 /// Conserve every boundary vertex, including collinear support points from
 /// unequal-count sections. Constrained interior creases do not change parity.
 pub(super) fn triangulate(
@@ -266,52 +272,135 @@ pub(super) fn triangulate(
     border: &[[usize; 2]],
     creases: &[[usize; 2]],
 ) -> Res<Vec<[usize; 3]>> {
-    if uv.len() > MAX_FACES || uv.iter().any(|p| !p.is_finite()) {
-        return Err("invalid cap coordinates or excessive detail".into());
+    crate::surface::cdt_triangulate(uv, border, creases, MAX_FACES)
+}
+
+pub(super) fn seg_dist_sq_2d(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let d = b - a;
+    let len2 = d.length_squared();
+    if len2 == 0. {
+        return p.distance_squared(a);
     }
-    let points = uv
-        .iter()
-        .map(|p| Point2::new(p.x as f64, p.y as f64))
-        .collect();
-    let boundaries = border.iter().copied().map(ordered).collect::<BTreeSet<_>>();
-    let edges = border.iter().chain(creases).copied().collect::<Vec<_>>();
-    let mut conflict = false;
-    let cdt = Cdt::<Point2<f64>>::try_bulk_load_cdt(points, edges, |_| conflict = true)
-        .map_err(|_| "cap coordinates out of range")?;
-    if conflict
-        || cdt.num_vertices() != uv.len()
-        || cdt.num_constraints() != border.len() + creases.len()
-    {
-        return Err("crossing, touching or duplicate boundaries".into());
+    let t = ((p - a).dot(d) / len2).clamp(0., 1.);
+    p.distance_squared(a + d * t)
+}
+pub(super) fn seg_dist_2d(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    seg_dist_sq_2d(p, a, b).sqrt()
+}
+pub(super) fn seg_dist_sq_3d(p: Vec3, a: Vec3, b: Vec3) -> f32 {
+    let d = b - a;
+    let len2 = d.length_squared();
+    if len2 == 0. {
+        return p.distance_squared(a);
     }
-    let mut adj = vec![vec![]; cdt.num_all_faces()];
-    for e in cdt.undirected_edges() {
-        let d = e.as_directed();
-        let (a, b) = (d.face().index(), d.rev().face().index());
-        let cross = e.is_constraint_edge()
-            && boundaries.contains(&ordered([d.from().index(), d.to().index()]));
-        adj[a].push((b, cross));
-        adj[b].push((a, cross));
-    }
-    let mut seen = vec![None; adj.len()];
-    let mut stack = vec![(cdt.outer_face().index(), false)];
-    while let Some((i, inside)) = stack.pop() {
-        if let Some(v) = seen[i] {
-            if v != inside {
-                return Err("ambiguous cap boundary".into());
-            }
-            continue;
+    let t = ((p - a).dot(d) / len2).clamp(0., 1.);
+    p.distance_squared(a + d * t)
+}
+pub(super) fn point_in_edges(p: Vec2, edges: impl Iterator<Item = (Vec2, Vec2)>) -> bool {
+    let mut inside = false;
+    for (a, b) in edges {
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) {
+            inside = !inside;
         }
-        seen[i] = Some(inside);
-        stack.extend(adj[i].iter().map(|&(j, x)| (j, inside ^ x)));
     }
-    let out = cdt
-        .inner_faces()
-        .filter(|f| seen[f.index()] == Some(true))
-        .map(|f| f.vertices().map(|v| v.index()))
-        .collect::<Vec<_>>();
-    if out.is_empty() || out.len() > MAX_FACES {
-        return Err("invalid cap triangulation".into());
+    inside
+}
+pub(super) fn circle_points(n: usize, r: f32, phase: f32) -> impl Iterator<Item = Vec2> {
+    let step = std::f32::consts::TAU / n as f32;
+    (0..n).map(move |i| Vec2::from_angle(step * (i as f32 + phase)) * r)
+}
+
+struct BvhNode {
+    min: Vec3,
+    max: Vec3,
+    range: std::ops::Range<usize>,
+    children: Option<(usize, usize)>,
+}
+/// Median-split AABB BVH shared by detail baking and surface margin queries.
+pub(super) struct Bvh {
+    items: Vec<usize>,
+    nodes: Vec<BvhNode>,
+}
+impl Bvh {
+    pub fn build(count: usize, bounds: impl Fn(usize) -> (Vec3, Vec3)) -> Self {
+        let mut items: Vec<usize> = (0..count).collect();
+        let mut nodes = Vec::new();
+        if count > 0 {
+            let b: Vec<(Vec3, Vec3)> = (0..count).map(bounds).collect();
+            Self::split(&b, &mut items, &mut nodes, 0..count);
+        }
+        Self { items, nodes }
     }
-    Ok(out)
+    fn split(
+        bounds: &[(Vec3, Vec3)],
+        items: &mut [usize],
+        nodes: &mut Vec<BvhNode>,
+        range: std::ops::Range<usize>,
+    ) -> usize {
+        let idx = nodes.len();
+        let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        for &i in &items[range.clone()] {
+            min = min.min(bounds[i].0);
+            max = max.max(bounds[i].1);
+        }
+        nodes.push(BvhNode {
+            min,
+            max,
+            range: range.clone(),
+            children: None,
+        });
+        if range.len() > 8 {
+            let axis = (max - min).max_position();
+            let mid = range.len() / 2;
+            items[range.clone()].select_nth_unstable_by(mid, |&a, &b| {
+                (bounds[a].0[axis] + bounds[a].1[axis])
+                    .total_cmp(&(bounds[b].0[axis] + bounds[b].1[axis]))
+            });
+            let pivot = range.start + mid;
+            let (l, r) = (
+                Self::split(bounds, items, nodes, range.start..pivot),
+                Self::split(bounds, items, nodes, pivot..range.end),
+            );
+            nodes[idx].children = Some((l, r));
+        }
+        idx
+    }
+    pub fn visit_near(
+        &self,
+        p: Vec3,
+        mut limit_sq: f32,
+        mut visit_leaf: impl FnMut(&[usize], &mut f32) -> bool,
+    ) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack = Vec::with_capacity(32);
+        let d0 = p.distance_squared(p.clamp(self.nodes[0].min, self.nodes[0].max));
+        if d0 <= limit_sq {
+            stack.push((d0, 0usize));
+        }
+        while let Some((d, id)) = stack.pop() {
+            if d > limit_sq {
+                continue;
+            }
+            let node = &self.nodes[id];
+            if let Some((l, r)) = node.children {
+                let dl = p.distance_squared(p.clamp(self.nodes[l].min, self.nodes[l].max));
+                let dr = p.distance_squared(p.clamp(self.nodes[r].min, self.nodes[r].max));
+                let (near, far) = if dl <= dr {
+                    ((dl, l), (dr, r))
+                } else {
+                    ((dr, r), (dl, l))
+                };
+                if far.0 <= limit_sq {
+                    stack.push(far);
+                }
+                if near.0 <= limit_sq {
+                    stack.push(near);
+                }
+            } else if !visit_leaf(&self.items[node.range.clone()], &mut limit_sq) {
+                break;
+            }
+        }
+    }
 }

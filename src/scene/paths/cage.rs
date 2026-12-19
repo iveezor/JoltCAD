@@ -34,25 +34,32 @@ struct Bend {
     points: Vec<Vec3>,
 }
 impl Bend {
-    fn new(c: &Curve, x: Vec3) -> Res<Self> {
+    fn new(c: &Curve, up: Option<Vec3>, preferred: Vec3, fallback: Vec3) -> Res<Self> {
         if c.closed {
             return Err("bend needs an open path".into());
         }
         let samples = (0..=512).map(|i| i as f64 / 512.).collect::<Vec<_>>();
-        let tangents = samples
-            .iter()
-            .map(|&t| c.tangent(t))
-            .collect::<Res<Vec<_>>>()?;
-        let axes = frames(&tangents, &samples, Some(x), false)?;
+        let mut points = Vec::with_capacity(samples.len());
+        let mut tangents = Vec::with_capacity(samples.len());
+        for &t in &samples {
+            let (p, tan) = c.at_and_tangent(t)?;
+            points.push(p);
+            tangents.push(tan);
+        }
+        let up = up.or_else(|| {
+            Some(if tangents[0].dot(preferred).abs() < 0.99 {
+                preferred
+            } else {
+                fallback
+            })
+        });
+        let axes = frames(&tangents, &samples, up, false)?;
         let frames = tangents
             .iter()
             .zip(&axes)
             .map(|(&t, &x)| Quat::from_mat3(&Mat3::from_cols(x, t.cross(x), t)).normalize())
             .collect();
-        Ok(Self {
-            frames,
-            points: samples.iter().map(|&t| c.at(t)).collect(),
-        })
+        Ok(Self { frames, points })
     }
     fn at(&self, t: f32, p: Vec2) -> Vec3 {
         let s = t * (self.frames.len() - 1) as f32;
@@ -68,20 +75,28 @@ fn refit(m: &mut Mesh, source: &[[f32; 3]]) -> Res<()> {
     // differential. Merge contributions only across identical source normals.
     let mut normals = HashMap::new();
     let key = |i: usize| (surface::key(source[i]), surface::key(m.normals[i]));
+    let ref_old = Vec3::from(source.first().copied().unwrap_or([0.; 3])).as_dvec3();
+    let ref_new = Vec3::from(m.positions.first().copied().unwrap_or([0.; 3])).as_dvec3();
     let mut old_volume = 0_f64;
     let mut new_volume = 0_f64;
-    let corner = |p: [Vec3; 3], volume: &mut f64| -> Res<Mat3> {
+    let corner = |p: [Vec3; 3], origin: glam::DVec3, volume: &mut f64| -> Res<Mat3> {
         let [a, b, c] = p;
         let (x, y) = (b - a, c - a);
         let area = x.cross(y);
         let n = area.try_normalize().ok_or("cage collapses a triangle")?;
-        *volume += a.as_dvec3().dot(b.as_dvec3().cross(c.as_dvec3()));
+        let da = a.as_dvec3() - origin;
+        let db = b.as_dvec3() - origin;
+        let dc = c.as_dvec3() - origin;
+        *volume += da.dot(db.cross(dc));
         Ok(Mat3::from_cols(x, y, n * area.length().sqrt()))
     };
     for face in m.indices.as_chunks::<3>().0 {
         let old = face.map(|i| Vec3::from(source[i as usize]));
         let new = face.map(|i| Vec3::from(m.positions[i as usize]));
-        let (a, b) = (corner(old, &mut old_volume)?, corner(new, &mut new_volume)?);
+        let (a, b) = (
+            corner(old, ref_old, &mut old_volume)?,
+            corner(new, ref_new, &mut new_volume)?,
+        );
         let transform = b.inverse().transpose() * a.transpose();
         if !transform.is_finite() {
             return Err("singular deformation".into());
@@ -154,16 +169,7 @@ pub(super) fn apply(
     let symmetry = o.get("symmetry").map(|v| axis(v)).transpose()?;
     let strength = o.number("strength", 1., 0., 1.)?;
     let law = Law::read(o, "falloff", 1., 0., 1.)?;
-    let mut anchors = vec![];
-    if let Some(v) = o.get("anchors") {
-        for item in v.split('|') {
-            let (p, r) = item.rsplit_once(',').ok_or("anchors=x,y,z,r|...")?;
-            if anchors.len() >= 32 {
-                return Err("over 32 anchors".into());
-            }
-            anchors.push((point(p)?, between(r, 1e-8, 1e5)?));
-        }
-    }
+    let anchors = o.spheres("anchors", 32, 1e-8, 1e5)?;
     let mut frozen = vec![];
     if let Some(v) = o.get("freeze") {
         for token in v.split(',') {
@@ -193,11 +199,8 @@ pub(super) fn apply(
         let (a, c) = v.split_once('|').ok_or("bounds=minXYZ|maxXYZ")?;
         (point(a)?, point(c)?)
     } else {
-        m.positions
-            .iter()
-            .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), &p| {
-                (a.min(Vec3::from(p)), b.max(Vec3::from(p)))
-            })
+        m.bounds(None)
+            .unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY))
     };
     let span = hi - lo;
     if span.min_element() < 1e-8 {
@@ -227,7 +230,9 @@ pub(super) fn apply(
     let bend = if mode == "bend" {
         Some(Bend::new(
             refs.curve(s, &targets[0])?,
-            o.vector("up", Vec3::AXES[x])?,
+            o.opt_vec("up")?,
+            Vec3::AXES[x],
+            Vec3::AXES[y],
         )?)
     } else {
         None
@@ -237,11 +242,13 @@ pub(super) fn apply(
         if target.tris() > 250_000 || m.positions.len() > 125_000 {
             return Err("shrinkwrap sample or target limit".into());
         }
-        let mut d = target.draw(s);
-        let local = s.get(k)?.draw(s).matrix;
+        let local = object_matrix(s.get(k)?);
         refs.local_frame = Some(local);
-        d.matrix = local.inverse() * d.matrix;
-        let items = [d];
+        let items = [Draw {
+            mesh: target.mesh.clone(),
+            matrix: local.inverse() * object_matrix(target),
+            mat: Material::default(),
+        }];
         let tree = crate::rays::Tree::new(&items)?;
         Some((tree, items))
     } else {

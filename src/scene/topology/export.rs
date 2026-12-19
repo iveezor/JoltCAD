@@ -113,7 +113,7 @@ impl Scene {
                 continue;
             };
             let out = &m.output;
-            if out.slots.len() == 1 && out.slots[0].0.is_empty() && !out.sheet {
+            if out.slots.len() == 1 && out.slots[0].0.is_empty() {
                 continue;
             }
             let mut parts = out.slots.iter().enumerate().map(|(i, (slot, span))| {
@@ -167,6 +167,9 @@ impl Scene {
                 continue;
             };
             let out = m.export_surface();
+            if m.export.is_some() && !self.rig.pins_covered(id, &out.mesh) {
+                return Err(format!("would remove pinned coordinates on {id}"));
+            }
             tris += out.faces.len();
             if tris > MAX_TRIS {
                 return Err("export subdivision exceeds scene triangle budget".into());
@@ -219,65 +222,8 @@ impl Model {
     }
 }
 
-struct File {
-    root: Value,
-    bin: Vec<u8>,
-}
-impl File {
-    // This parser is private and only receives bytes from our own GLB writer.
-    fn unpack(mut bytes: Vec<u8>) -> Res<Self> {
-        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-        let root = serde_json::from_slice(&bytes[20..20 + len]).map_err(|e| e.to_string())?;
-        bytes.drain(..28 + len);
-        Ok(Self { root, bin: bytes })
-    }
-    fn pack(mut self) -> Res<Vec<u8>> {
-        self.root["buffers"][0]["byteLength"] = json!(self.bin.len());
-        let mut header = serde_json::to_vec(&self.root).map_err(|e| e.to_string())?;
-        header.resize(header.len().next_multiple_of(4), b' ');
-        let len =
-            u32::try_from(28 + header.len() + self.bin.len()).map_err(|_| "GLB exceeds 4 GiB")?;
-        let mut out = Vec::new();
-        out.try_reserve_exact(len as usize)
-            .map_err(|_| "insufficient GLB memory")?;
-        out.extend(b"glTF");
-        out.extend(2u32.to_le_bytes());
-        out.extend(len.to_le_bytes());
-        out.extend((header.len() as u32).to_le_bytes());
-        out.extend(b"JSON");
-        out.append(&mut header);
-        out.extend((self.bin.len() as u32).to_le_bytes());
-        out.extend(b"BIN\0");
-        out.append(&mut self.bin);
-        Ok(out)
-    }
-    fn attribute<const N: usize>(
-        &mut self,
-        data: &[Corner],
-        type_name: &str,
-        f: impl Fn(&Corner) -> [f32; N],
-    ) -> Value {
-        let start = self.bin.len();
-        for v in data {
-            for x in f(v) {
-                self.bin.extend(x.to_le_bytes());
-            }
-        }
-        let views = self.root["bufferViews"].as_array_mut().unwrap();
-        let view = views.len();
-        views.push(
-            json!({"buffer":0,"byteOffset":start,"byteLength":self.bin.len()-start,"target":34962}),
-        );
-        let accessors = self.root["accessors"].as_array_mut().unwrap();
-        let index = accessors.len();
-        accessors.push(
-            json!({"bufferView":view,"componentType":5126,"count":data.len(),"type":type_name}),
-        );
-        json!(index)
-    }
-}
 fn assemble(bytes: Vec<u8>, parts: &[Option<Part<'_>>]) -> Res<Vec<u8>> {
-    let mut file = File::unpack(bytes)?;
+    let mut file = crate::rig::Binary::from_static(bytes)?;
     let old_nodes = std::mem::take(file.root["nodes"].as_array_mut().unwrap());
     let old_meshes = std::mem::take(file.root["meshes"].as_array_mut().unwrap());
     let mut nodes: Vec<Value> = vec![];
@@ -320,16 +266,29 @@ fn assemble(bytes: Vec<u8>, parts: &[Option<Part<'_>>]) -> Res<Vec<u8>> {
                 if !part.tags.is_empty() {
                     let attrs = &mut primitive["attributes"];
                     if part.tags.iter().any(|c| c.color != Vec3::ONE) {
-                        attrs["COLOR_0"] = file.attribute(part.tags, "VEC3", |c| {
-                            c.color.clamp(Vec3::ZERO, Vec3::ONE).to_array()
-                        });
+                        attrs["COLOR_0"] = json!(
+                            file.floats(
+                                "VEC3",
+                                true,
+                                part.tags
+                                    .iter()
+                                    .map(|c| c.color.clamp(Vec3::ZERO, Vec3::ONE).to_array()),
+                            )?
+                        );
                     }
                     if part.tags.iter().any(|c| c.mask != 0.) {
-                        attrs["_JOLT_MASK"] = file.attribute(part.tags, "SCALAR", |c| [c.mask]);
+                        attrs["_JOLT_MASK"] = json!(file.floats(
+                            "SCALAR",
+                            true,
+                            part.tags.iter().map(|c| [c.mask]),
+                        )?);
                     }
                     if part.tags.iter().any(|c| c.weights != Vec4::X) {
-                        attrs["_JOLT_WEIGHTS"] =
-                            file.attribute(part.tags, "VEC4", |c| c.weights.to_array());
+                        attrs["_JOLT_WEIGHTS"] = json!(file.floats(
+                            "VEC4",
+                            true,
+                            part.tags.iter().map(|c| c.weights.to_array()),
+                        )?);
                     }
                 }
                 if i == part.first {
@@ -395,5 +354,5 @@ fn assemble(bytes: Vec<u8>, parts: &[Option<Part<'_>>]) -> Res<Vec<u8>> {
     }
     file.root["nodes"] = Value::Array(nodes);
     file.root["meshes"] = Value::Array(meshes);
-    file.pack()
+    file.finish()
 }

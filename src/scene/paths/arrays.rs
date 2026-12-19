@@ -36,19 +36,10 @@ pub(super) struct Group {
     surface: Option<(std::sync::Weak<Mesh>, Mat4)>,
 }
 
-fn mix(mut v: u32) -> u32 {
-    v = (v ^ (v >> 16)).wrapping_mul(0x7feb352d);
-    v = (v ^ (v >> 15)).wrapping_mul(0x846ca68b);
-    v ^ (v >> 16)
-}
+use crate::parse::{euler_xyz_deg, mix32};
+
 fn rotation(v: Vec3) -> Quat {
-    Quat::from_euler(
-        EulerRot::XYZEx,
-        v.x.to_radians(),
-        v.y.to_radians(),
-        v.z.to_radians(),
-    )
-    .normalize()
+    euler_xyz_deg(v).normalize()
 }
 struct Placement {
     i: usize,
@@ -128,18 +119,13 @@ impl Group {
                 skip.insert(integer(token, 0, 4095)?);
             }
         }
-        let mut avoid = vec![];
-        if let Some(v) = o.get("avoid") {
-            for token in v.split('|') {
-                if avoid.len() >= 64 {
-                    return Err("at most 64 exclusion spheres".into());
-                }
-                let (c, r) = token.rsplit_once(',').ok_or("avoid=x,y,z,r|...")?;
-                avoid.push((point(c)?, between(r, 1e-7, 1e6)?));
-            }
-        }
+        let avoid: Vec<(Vec3, f32)> = o
+            .spheres("avoid", 64, 1e-7, 1e6)?
+            .into_iter()
+            .map(|(p, r)| (p, (r + footprint).powi(2)))
+            .collect();
         let seed = o.count("seed", 0, 0, u32::MAX as usize)? as u32;
-        let up = o.get("up").map(|v| point(v)).transpose()?;
+        let up = o.opt_vec("up")?;
         let align = o.flag("align", true)?;
         let skip_hit = match o.value("onhit", "error") {
             "error" => false,
@@ -158,10 +144,22 @@ impl Group {
                 .collect()
         };
         let mut work = 0;
-        let mut seq = mix(seed) % 1_000_003 + 1;
+        let mut seq = mix32(seed) % 1_000_003 + 1;
         let mut outputs: Vec<Placement> = vec![];
         let mut omitted_ids = BTreeSet::new();
         let mut trials = 0;
+        let gap_thresh = min_gap * (1. - 1e-6);
+        let gap_sq = gap_thresh * gap_thresh;
+        let use_grid = min_gap > 1e-6;
+        let cell_size = min_gap.max(1e-6);
+        let cell_of = |p: Vec3| -> [i64; 3] {
+            [
+                (p.x / cell_size).floor() as i64,
+                (p.y / cell_size).floor() as i64,
+                (p.z / cell_size).floor() as i64,
+            ]
+        };
+        let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
         for (i, target) in poses.into_iter().enumerate() {
             let delta = self.overrides.get(&i).cloned().unwrap_or_default();
             let omitted = delta.flag("skip", skip.contains(&i))?;
@@ -192,24 +190,42 @@ impl Group {
                 }
                 pose.rotation = (pose.rotation * turn * rotate).normalize();
                 pose.p += offset + move_by;
-                if avoid
-                    .iter()
-                    .any(|&(p, r)| pose.p.distance(p) < r + footprint)
-                {
+                if avoid.iter().any(|&(p, r2)| pose.p.distance_squared(p) < r2) {
                     if domain.scatter() {
                         continue;
                     }
                     break;
                 }
                 if min_gap > 0. {
-                    work += outputs.len();
+                    let hit = if use_grid {
+                        let [cx, cy, cz] = cell_of(pose.p);
+                        let mut found: Option<usize> = None;
+                        for dx in -1..=1 {
+                            for dy in -1..=1 {
+                                for dz in -1..=1 {
+                                    if let Some(bucket) = grid.get(&[cx + dx, cy + dy, cz + dz]) {
+                                        work += bucket.len();
+                                        for &idx in bucket {
+                                            if outputs[idx].pose.p.distance_squared(pose.p) < gap_sq
+                                            {
+                                                found = Some(found.map_or(idx, |f| f.min(idx)));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        found
+                    } else {
+                        work += outputs.len();
+                        outputs
+                            .iter()
+                            .position(|m| m.pose.p.distance_squared(pose.p) < gap_sq)
+                    };
                     if work > 20_000_000 {
                         return Err("pattern collision work limit".into());
                     }
-                    if let Some(prev) = outputs
-                        .iter()
-                        .find(|m| m.pose.p.distance(pose.p) < min_gap * (1. - 1e-6))
-                    {
+                    if let Some(prev_idx) = hit {
                         if domain.scatter() {
                             continue;
                         }
@@ -218,7 +234,7 @@ impl Group {
                         }
                         return Err(format!(
                             "placements {} and {i} violate {min_gap} m spacing",
-                            prev.i
+                            outputs[prev_idx].i
                         ));
                     }
                 }
@@ -229,6 +245,9 @@ impl Group {
                 // ordinals keep exactly the same positions and collision tests.
                 if omitted {
                     omitted_ids.insert(i);
+                }
+                if use_grid {
+                    grid.entry(cell_of(pose.p)).or_default().push(outputs.len());
                 }
                 outputs.push(Placement { i, pose, delta });
                 break;
@@ -288,7 +307,7 @@ impl Group {
                 }
                 v.as_str()
             } else {
-                &choices[mix((i as u32) ^ seed) as usize % choices.len()]
+                &choices[mix32((i as u32) ^ seed) as usize % choices.len()]
             };
             let scale = delta.number("scale", 1., 0.0001, 1000.)?;
             if let Some(m) = delta.get("mat") {
@@ -390,8 +409,8 @@ impl Group {
         }
         self.members = members;
         if self.mode == "surface" {
-            let d = s.get(&self.target)?.draw(s);
-            self.surface = Some((Arc::downgrade(&d.mesh), d.matrix));
+            let target = s.get(&self.target)?;
+            self.surface = Some((Arc::downgrade(&target.mesh), object_matrix(target)));
         }
         s.audit.take();
         Ok(())
@@ -399,11 +418,7 @@ impl Group {
 }
 
 fn fetch<'a>(s: &'a Scene, k: &str) -> Res<&'a Group> {
-    s.paths
-        .groups
-        .get(k)
-        .map(Arc::as_ref)
-        .ok_or_else(|| format!("unknown patharray {k:.64}"))
+    lookup(&s.paths.groups, k, "patharray")
 }
 fn values(args: &[&str]) -> Res<Opts> {
     let (pos, o) = options(args)?;
@@ -411,18 +426,6 @@ fn values(args: &[&str]) -> Res<Opts> {
         return Err("expected key=value changes".into());
     }
     Ok(o)
-}
-fn merge(o: &mut Opts, changes: Opts) -> Res<()> {
-    for (key, value) in changes {
-        if value == "-" {
-            if o.remove(&key).is_none() {
-                return Err(format!("no explicit option {key} to clear"));
-            }
-        } else {
-            o.insert(key, value);
-        }
-    }
-    Ok(())
 }
 pub(super) fn edit(s: &mut Scene, op: &str, k: &str, args: &[&str]) -> Res<()> {
     id(k)?;
@@ -492,8 +495,9 @@ pub(super) fn edit(s: &mut Scene, op: &str, k: &str, args: &[&str]) -> Res<()> {
                     .ok_or("no override at that placement")?;
             } else {
                 let item = group.overrides.entry(i).or_default();
-                merge(item, values(opts)?)?;
+                item.apply_changes(values(opts)?)?;
                 item.check(&["skip", "variant", "offset", "rotate", "scale", "mat"])?;
+                item.flag("skip", false)?;
                 item.vector("offset", Vec3::ZERO)?;
                 item.vector("rotate", Vec3::ZERO)?;
                 item.number("scale", 1., 0.0001, 1000.)?;
@@ -513,7 +517,7 @@ pub(super) fn edit(s: &mut Scene, op: &str, k: &str, args: &[&str]) -> Res<()> {
         }
         ("arraytune", _) => {
             let mut group = fetch(s, k)?.clone();
-            merge(&mut group.opts, values(args)?)?;
+            group.opts.apply_changes(values(args)?)?;
             group
         }
         ("arrayrelease", []) => {
@@ -570,7 +574,7 @@ pub(super) fn refresh(s: &mut Scene, fields: &[&str]) -> Res<bool> {
         }
         if let Some((ref mesh, frame)) = g.surface {
             let target = s.get(&g.target)?;
-            rebuild |= mesh.as_ptr() != Arc::as_ptr(&target.mesh) || target.draw(s).matrix != frame;
+            rebuild |= mesh.as_ptr() != Arc::as_ptr(&target.mesh) || object_matrix(target) != frame;
         }
         if rebuild {
             let mut group = g.clone();
@@ -581,20 +585,7 @@ pub(super) fn refresh(s: &mut Scene, fields: &[&str]) -> Res<bool> {
                 .groups
                 .insert(k.clone(), Arc::new(group));
             changed.insert(k);
-        } else if !fields.is_empty()
-            && matches!(
-                fields[0],
-                "delete"
-                    | "unlink"
-                    | "at"
-                    | "move"
-                    | "paint"
-                    | "scale"
-                    | "rotate"
-                    | "snap"
-                    | "origin"
-            )
-        {
+        } else if !fields.is_empty() {
             g.check_current(s)?;
         }
     }

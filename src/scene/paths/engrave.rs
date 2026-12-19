@@ -2,17 +2,14 @@
 //! Both sides of a closed stroke are constrained, so the negative space
 //! remains part of the original face. No floating text or coplanar overlay.
 use super::*;
+use rayon::prelude::*;
+use std::collections::HashSet;
 
 type Key = [u32; 3];
 type Edge = (Key, Key);
 type Segment = [Vec2; 2];
 fn edge(a: Key, b: Key) -> Edge {
     (a.min(b), a.max(b))
-}
-fn dist(p: Vec2, [a, b]: Segment) -> f32 {
-    let d = b - a;
-    let t = ((p - a).dot(d) / d.length_squared()).clamp(0., 1.);
-    p.distance(a + d * t)
 }
 fn crosses([a, b]: Segment, [c, d]: Segment) -> bool {
     let orient = |p: Vec2, q: Vec2, r: Vec2| (q - p).as_dvec2().perp_dot((r - p).as_dvec2());
@@ -22,14 +19,7 @@ fn crosses([a, b]: Segment, [c, d]: Segment) -> bool {
         && orient(c, d, a) * orient(c, d, b) <= 0.
 }
 fn contains(p: Vec2, edges: &[Segment]) -> bool {
-    edges
-        .iter()
-        .filter(|&&[a, b]| {
-            (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)
-        })
-        .count()
-        % 2
-        == 1
+    point_in_edges(p, edges.iter().map(|&[a, b]| (a, b)))
 }
 
 struct Plane {
@@ -206,7 +196,7 @@ impl Contours {
                         || edge[0].distance(edge[1]) > span
                         || ring[i + 1..=j]
                             .iter()
-                            .any(|&k| dist(self.uv[k], edge) > tolerance)
+                            .any(|&k| seg_dist_2d(self.uv[k], edge[0], edge[1]) > tolerance)
                     {
                         break;
                     }
@@ -232,8 +222,8 @@ impl Contours {
     }
 
     fn sample(&mut self, segments: &[Segment], radius: f32, u_shape: bool, q: Quality) -> Res<()> {
-        // Rasterize distance only in sparse bands around the strokes. The
-        // cost limit is based on visited cells, not the blank bounding box.
+        // Rasterize distance only in sparse capsules around the strokes. Visit
+        // each grid cell at most once per segment, then sort keys for exact determinism.
         let cells = match q.level {
             0 => 4.,
             1 => 5.,
@@ -242,35 +232,49 @@ impl Contours {
         let step = radius / cells;
         let origin = segments[0][0] + Vec2::new(0.217, 0.413) * step;
         let point = |(x, y): Grid| origin + Vec2::new(x as f32, y as f32) * step;
-        let mut grid = BTreeMap::<Grid, f32>::new();
-        let band = cells as i32 + 3;
+        let mut grid = HashMap::<Grid, f32>::new();
+        let cutoff = 1. + 2.2 / cells;
+        let max_d_sq = (cutoff * radius).powi(2);
+        let r_grid = cutoff * cells + 1.;
+        let inv_r = radius.recip();
         let mut work = 0_usize;
-        for &seg in segments {
+        for (si, &seg) in segments.iter().enumerate() {
+            if si % 16 == 0 {
+                crate::operation::checkpoint()?;
+            }
             let [a, b] = seg.map(|p| (p - origin) / step);
             if a.abs().max(b.abs()).max_element() > 2_000_000. {
                 return Err("marks too far apart for the requested width".into());
             }
-            let n = (b - a).abs().max_element().ceil() as usize;
-            work = work.saturating_add((n + 1) * (band * 2 + 1).pow(2) as usize);
-            if work > 6_000_000 {
-                return Err(
-                    "engraving sample budget exceeded, use wider or shorter strokes".into(),
-                );
-            }
-            for i in 0..=n {
-                if i % 128 == 0 {
-                    crate::operation::checkpoint()?;
+            let y_lo = (a.y.min(b.y) - r_grid).floor() as i32;
+            let y_hi = (a.y.max(b.y) + r_grid).ceil() as i32;
+            let dy = b.y - a.y;
+            for y in y_lo..=y_hi {
+                let (x_min, x_max) = if dy.abs() < 1e-6 {
+                    (a.x.min(b.x), a.x.max(b.x))
+                } else {
+                    let t0 = (((y as f32 - r_grid) - a.y) / dy).clamp(0., 1.);
+                    let t1 = (((y as f32 + r_grid) - a.y) / dy).clamp(0., 1.);
+                    let x0 = a.x + (b.x - a.x) * t0;
+                    let x1 = a.x + (b.x - a.x) * t1;
+                    (x0.min(x1), x0.max(x1))
+                };
+                let x_lo = (x_min - r_grid).floor() as i32;
+                let x_hi = (x_max + r_grid).ceil() as i32;
+                work = work.saturating_add((x_hi - x_lo + 1).max(0) as usize);
+                if work > 6_000_000 {
+                    return Err(
+                        "engraving sample budget exceeded, use wider or shorter strokes".into(),
+                    );
                 }
-                let p = a.lerp(b, i as f32 / n.max(1) as f32).round().as_ivec2();
-                for x in p.x - band..=p.x + band {
-                    for y in p.y - band..=p.y + band {
-                        let key = (x, y);
-                        let d = dist(point(key), seg) / radius;
-                        if d <= 1. + 2.2 / cells {
-                            grid.entry(key)
-                                .and_modify(|old| *old = old.min(d))
-                                .or_insert(d);
-                        }
+                for x in x_lo..=x_hi {
+                    let key = (x, y);
+                    let d2 = seg_dist_sq_2d(point(key), seg[0], seg[1]);
+                    if d2 <= max_d_sq {
+                        let d = d2.sqrt() * inv_r;
+                        grid.entry(key)
+                            .and_modify(|old| *old = old.min(d))
+                            .or_insert(d);
                     }
                 }
             }
@@ -283,8 +287,11 @@ impl Contours {
         } else {
             &[1., 0.52, 0.24]
         };
+        let mut sorted: Vec<Grid> = grid.keys().copied().collect();
+        sorted.sort_unstable();
         let mut vertices = HashMap::new();
-        for (&(x, y), &d) in &grid {
+        for (x, y) in sorted {
+            let d = grid[&(x, y)];
             let keys = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)];
             let ds = [
                 d,
@@ -336,6 +343,72 @@ impl Contours {
     }
 }
 
+fn level_bit(lvl: f32) -> u8 {
+    [1., 0.88, 0.7, 0.52, 0.24]
+        .iter()
+        .position(|&x| x == lvl)
+        .map_or(0, |i| 1u8 << i)
+}
+
+// Track which iso-contours enclose each CDT face by walking dual edges from
+// the exterior patch rim. Prevents interior same-level ears from leaking
+// exterior material or forming flat roofs across groove corners.
+fn face_parity(
+    faces: &[[usize; 3]],
+    rim: &[[usize; 2]],
+    creases: &[[usize; 2]],
+    levels: &[f32],
+) -> Vec<u8> {
+    let ordered = |[a, b]: [usize; 2]| [a.min(b), a.max(b)];
+    let rim_set: HashSet<[usize; 2]> = rim.iter().copied().map(ordered).collect();
+    let mut crease_mask = HashMap::with_capacity(creases.len());
+    for &[a, b] in creases {
+        crease_mask.insert(ordered([a, b]), level_bit(levels[a]));
+    }
+    let mut edge_faces: HashMap<[usize; 2], [usize; 2]> =
+        HashMap::with_capacity(faces.len() * 3 / 2);
+    let mut seeds = Vec::new();
+    for (fi, &f) in faces.iter().enumerate() {
+        for e in [[f[0], f[1]], [f[1], f[2]], [f[2], f[0]]] {
+            let key = ordered(e);
+            if rim_set.contains(&key) {
+                seeds.push(fi);
+            }
+            edge_faces
+                .entry(key)
+                .and_modify(|pair| pair[1] = fi)
+                .or_insert([fi, usize::MAX]);
+        }
+    }
+    let mut parity = vec![u8::MAX; faces.len()];
+    let mut stack = Vec::with_capacity(faces.len());
+    for fi in seeds {
+        if parity[fi] == u8::MAX {
+            parity[fi] = 0;
+            stack.push(fi);
+        }
+    }
+    while let Some(fi) = stack.pop() {
+        let state = parity[fi];
+        let f = faces[fi];
+        for e in [[f[0], f[1]], [f[1], f[2]], [f[2], f[0]]] {
+            let key = ordered(e);
+            if rim_set.contains(&key) {
+                continue;
+            }
+            if let Some(&[a, b]) = edge_faces.get(&key) {
+                let nb = if a == fi { b } else { a };
+                if nb != usize::MAX && parity[nb] == u8::MAX {
+                    let flip = crease_mask.get(&key).copied().unwrap_or(0);
+                    parity[nb] = state ^ flip;
+                    stack.push(nb);
+                }
+            }
+        }
+    }
+    parity
+}
+
 struct Cut {
     radius: f32,
     depth: f32,
@@ -346,14 +419,7 @@ struct Cut {
     quality: Quality,
 }
 impl Cut {
-    fn cut(
-        &self,
-        s: &Scene,
-        k: &str,
-        product: &mut Built,
-        plane: Plane,
-        segments: &[Segment],
-    ) -> Res<f32> {
+    fn cut(&self, product: &mut Built, plane: Plane, segments: &[Segment]) -> Res<f32> {
         let m = &product.mesh;
         let eps = (m
             .positions
@@ -381,16 +447,30 @@ impl Cut {
         if boundary.len() * segments.len() > 4_000_000 {
             return Err("engraving boundary check limit".into());
         }
+        let pad = self.radius + self.margin + eps;
+        let pad_sq = pad * pad;
+        let bnd_boxes: Vec<(Vec2, Vec2)> = boundary
+            .iter()
+            .map(|&[a, b]| (a.min(b), a.max(b)))
+            .collect();
         for (i, &[p, r]) in segments.iter().enumerate() {
+            let s_lo = p.min(r) - Vec2::splat(pad);
+            let s_hi = p.max(r) + Vec2::splat(pad);
             if !contains(p, &boundary)
-                || boundary.iter().any(|&[a, b]| {
-                    crosses([a, b], [p, r])
-                        || dist(p, [a, b])
-                            .min(dist(r, [a, b]))
-                            .min(dist(a, [p, r]))
-                            .min(dist(b, [p, r]))
-                            <= self.radius + self.margin + eps
-                })
+                || boundary
+                    .iter()
+                    .zip(&bnd_boxes)
+                    .any(|(&[a, b], &(blo, bhi))| {
+                        if s_hi.x < blo.x || bhi.x < s_lo.x || s_hi.y < blo.y || bhi.y < s_lo.y {
+                            return false;
+                        }
+                        crosses([a, b], [p, r])
+                            || seg_dist_sq_2d(p, a, b)
+                                .min(seg_dist_sq_2d(r, a, b))
+                                .min(seg_dist_sq_2d(a, p, r))
+                                .min(seg_dist_sq_2d(b, p, r))
+                                <= pad_sq
+                    })
             {
                 return Err(format!(
                     "stroke segment {i} crosses patch or leaves insufficient margin"
@@ -403,35 +483,96 @@ impl Cut {
         let mut faces = triangulate(&reduced.uv, &patch.rim, &reduced.creases);
         // Very narrow counterforms can touch after simplification. Keep the
         // dense source for such contours and for the back-wall probes.
-        let samples = if faces.is_err() {
+        let mut chosen = if faces.is_err() {
             faces = triangulate(&contours.uv, &patch.rim, &contours.creases);
-            &contours
+            Contours {
+                uv: contours.uv.clone(),
+                levels: contours.levels.clone(),
+                creases: contours.creases.clone(),
+            }
         } else {
-            &reduced
+            reduced
         };
-        let faces = faces?;
+        let mut faces = faces?;
+        let mut parity = face_parity(&faces, &patch.rim, &chosen.creases, &chosen.levels);
+        // Insert interior Steiner points into any non-sliver triangle whose
+        // three vertices share one non-floor iso-level while lying inside it.
+        let mut steiners = Vec::new();
+        for (fi, &f) in faces.iter().enumerate() {
+            let lvl = chosen.levels[f[0]];
+            if lvl <= 0.24 || chosen.levels[f[1]] != lvl || chosen.levels[f[2]] != lvl {
+                continue;
+            }
+            let bit = level_bit(lvl);
+            if bit == 0 || parity[fi] == u8::MAX || (parity[fi] & bit) == 0 {
+                continue;
+            }
+            let [p0, p1, p2] = f.map(|i| chosen.uv[i]);
+            let area2 = (p1 - p0).perp_dot(p2 - p0).abs();
+            let max_e = p0.distance(p1).max(p1.distance(p2)).max(p2.distance(p0));
+            if max_e <= 1e-12 || area2 / max_e <= self.radius * 0.04 {
+                continue;
+            }
+            let mid = (p0 + p1 + p2) / 3.;
+            let d_m = segments
+                .iter()
+                .map(|&[a, b]| seg_dist_sq_2d(mid, a, b))
+                .fold(f32::INFINITY, f32::min)
+                .sqrt()
+                / self.radius;
+            if d_m < lvl - 0.02 {
+                steiners.push((mid, d_m.clamp(0.24, lvl - 0.01)));
+            }
+        }
+        if !steiners.is_empty() && chosen.uv.len() + steiners.len() < MAX_FACES / 2 {
+            let prev_len = chosen.uv.len();
+            for &(mid, lvl) in &steiners {
+                chosen.uv.push(mid);
+                chosen.levels.push(lvl);
+            }
+            if let Ok(new_faces) = triangulate(&chosen.uv, &patch.rim, &chosen.creases) {
+                faces = new_faces;
+                parity = face_parity(&faces, &patch.rim, &chosen.creases, &chosen.levels);
+            } else {
+                chosen.uv.truncate(prev_len);
+                chosen.levels.truncate(prev_len);
+            }
+        }
         if m.indices.len() / 3 - patch.remove.len() + faces.len() > MAX_FACES {
             return Err("runecut exceeds face budget".into());
         }
-        let mut draw = s.get(k)?.draw(s);
-        draw.mesh = Arc::new(m.clone());
-        draw.matrix = Mat4::IDENTITY;
-        let items = [draw];
+        let items = [Draw {
+            mesh: Arc::new(m.clone()),
+            matrix: Mat4::IDENTITY,
+            mat: Material::default(),
+        }];
         let tree = crate::rays::Tree::new(&items)?;
-        let mut min_wall = f32::INFINITY;
         let mut pts = patch.points;
-        let mut probe = |p: Vec3| -> Res<()> {
-            let n = plane.n;
-            let hit = [
-                Vec3::ZERO,
-                plane.x * eps,
-                -plane.x * eps,
-                plane.y * eps,
-                -plane.y * eps,
-            ]
-            .into_iter()
-            .find_map(|jitter| tree.cast(&items, p - n * eps + jitter, -n, 4e6))
-            .ok_or("could not verify engraving back wall")?;
+        let mut probe_pts = Vec::with_capacity(segments.len() * 3 + contours.uv.len());
+        for &[a, b] in segments {
+            for u in [a, (a + b) * 0.5, b] {
+                probe_pts.push(plane.at(u, patch.height));
+            }
+        }
+        for &uv in &contours.uv[pts.len()..] {
+            probe_pts.push(plane.at(uv, patch.height));
+        }
+        for &(uv, _) in &steiners {
+            probe_pts.push(plane.at(uv, patch.height));
+        }
+        let n = plane.n;
+        let jitters = [
+            Vec3::ZERO,
+            plane.x * eps,
+            -plane.x * eps,
+            plane.y * eps,
+            -plane.y * eps,
+        ];
+        let check_one = |p: Vec3| -> Res<f32> {
+            let hit = jitters
+                .into_iter()
+                .find_map(|jitter| tree.cast(&items, p - n * eps + jitter, -n, 4e6))
+                .ok_or("could not verify engraving back wall")?;
             let wall = hit.distance + eps - self.depth;
             if wall <= self.wall + eps {
                 return Err(format!(
@@ -439,21 +580,40 @@ impl Cut {
                     self.wall
                 ));
             }
-            min_wall = min_wall.min(wall);
-            Ok(())
+            Ok(wall)
         };
-        for &[a, b] in segments {
-            for u in [a, (a + b) * 0.5, b] {
-                probe(plane.at(u, patch.height))?;
+        let min_wall = if probe_pts.len() >= 256 && rayon::current_num_threads() > 1 {
+            let budget = crate::operation::token();
+            let results: Vec<Res<f32>> = probe_pts
+                .par_chunks(128)
+                .map(|chunk| {
+                    let mut best = f32::INFINITY;
+                    for &p in chunk {
+                        if budget.cancelled() {
+                            return Ok(best);
+                        }
+                        best = best.min(check_one(p)?);
+                    }
+                    Ok(best)
+                })
+                .collect();
+            budget.check()?;
+            let mut best = f32::INFINITY;
+            for r in results {
+                best = best.min(r?);
             }
-        }
-        for (i, &uv) in contours.uv[pts.len()..].iter().enumerate() {
-            if i % 512 == 0 {
-                crate::operation::checkpoint()?;
+            best
+        } else {
+            let mut best = f32::INFINITY;
+            for (i, &p) in probe_pts.iter().enumerate() {
+                if i % 512 == 0 {
+                    crate::operation::checkpoint()?;
+                }
+                best = best.min(check_one(p)?);
             }
-            probe(plane.at(uv, patch.height))?;
-        }
-        let contours = samples;
+            best
+        };
+        let contours = &chosen;
         for i in pts.len()..contours.uv.len() {
             let d = contours.levels[i];
             let factor = if self.rounded {
@@ -482,16 +642,18 @@ impl Cut {
         let mut builder = Builder::new(1.);
         let start_tag = product.tags[patch.seed];
         let mut used = [false; 3];
-        for face in faces {
+        for (fi, face) in faces.into_iter().enumerate() {
             let depths = face.map(|i| contours.levels[i]);
             let min = depths.into_iter().fold(1_f32, f32::min);
             let max = depths.into_iter().fold(0_f32, f32::max);
-            let tag = if min == 1. {
+            let p = parity[fi];
+            let inside_groove = p != u8::MAX && (p & 1) != 0;
+            let tag = if min == 1. && !inside_groove {
                 start_tag
             } else {
-                let j = if max <= 0.24 {
+                let j = if max <= 0.24 || (min == max && p != u8::MAX && (p & 16) != 0) {
                     2
-                } else if max <= 0.52 {
+                } else if max <= 0.52 || (min == max && p != u8::MAX && (p & 8) != 0) {
                     1
                 } else {
                     0
@@ -531,32 +693,17 @@ impl Cut {
 
 pub(super) fn apply(
     s: &Scene,
-    k: &str,
     spec: &Spec,
     q: Quality,
     inputs: &mut Inputs,
     mut product: Built,
 ) -> Res<Built> {
-    spec.opts.check(&[
-        "face",
-        "width",
-        "depth",
-        "wall",
-        "margin",
-        "kind",
-        "wallmat",
-        "enamel",
-        "core",
-        "copies",
+    let mut allowed = vec![
+        "face", "width", "depth", "wall", "margin", "kind", "wallmat", "enamel", "core", "copies",
         "offset",
-        "quality",
-        "chord",
-        "turn",
-        "importance",
-        "pixel",
-        "pixels",
-        "span",
-    ])?;
+    ];
+    allowed.extend_from_slice(QUALITY_KEYS);
+    spec.opts.check(&allowed)?;
     let [curves] = spec.args.as_slice() else {
         return Err("runecut id stroke[,stroke...] [key=value ...]".into());
     };
@@ -609,8 +756,8 @@ pub(super) fn apply(
         let c = inputs.curve(s, id)?;
         let mut quality = q;
         quality.chord = quality.chord.min(width * 0.05);
-        let samples = adaptive(c.stops.clone(), quality, |t| Ok(vec![c.at(t)]))?;
-        let points = samples.into_iter().map(|t| c.at(t)).collect::<Vec<_>>();
+        let (_, rows) = adaptive_eval(c.stops.clone(), quality, |t| Ok(vec![c.at(t)]))?;
+        let points = rows.into_iter().map(|row| row[0]).collect::<Vec<_>>();
         for pair in points.windows(2) {
             if strokes.len() + copies > 4096 {
                 return Err("over 4096 stroke segments".into());
@@ -630,7 +777,7 @@ pub(super) fn apply(
         if segments.iter().any(|e| e[0].distance(e[1]) < 1e-8) {
             return Err("zero-length stroke after projection".into());
         }
-        min_wall = min_wall.min(cut.cut(s, k, &mut product, plane, &segments)?);
+        min_wall = min_wall.min(cut.cut(&mut product, plane, &segments)?);
     }
     product.describe(tags[0], "groove_wall", width * 0.24, o.get("wallmat"));
     product.describe(tags[1], "enamel", width * 0.14, o.get("enamel"));

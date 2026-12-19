@@ -63,8 +63,6 @@ pub(super) fn preview(s: &Scene, name: &str, args: &[&str]) -> Res<String> {
         Selection::Faces(changed).ids(0),
         Selection::Vertices(vertices).ids(0)
     );
-    let mut copy = s.clone();
-    commit(&mut copy, name, draft)?;
-    refresh_cuts(&mut copy)?;
+    preview_commit(s, name, draft, &["edit_preview"])?;
     Ok(report)
 }

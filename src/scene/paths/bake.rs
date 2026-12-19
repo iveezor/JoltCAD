@@ -2,11 +2,9 @@
 //! charted level. A missed receiver texel aborts the entire scene batch.
 use super::*;
 use glam::Mat3;
+use rayon::prelude::*;
+use std::sync::OnceLock;
 
-fn interpolate_uv(m: &Mesh, face: usize, b: Vec3) -> Vec2 {
-    let [a, c, d] = m.indices.as_chunks::<3>().0[face].map(|i| Vec2::from(m.uvs[i as usize]));
-    a * b.x + c * b.y + d * b.z
-}
 fn channel(map: &Option<Arc<Texture>>, uv: Vec2, base: f32) -> f32 {
     map.as_ref()
         .map_or(base, |t| crate::view::sample_map(t, uv, false).x * base)
@@ -25,74 +23,85 @@ fn finish_map(mut tex: Texture, mask: &[u8], scalar: bool) -> Arc<Texture> {
     Arc::new(tex)
 }
 
-// A texel on a rounded silhouette can lie just outside the high mesh's
-// normal projection. Find the closest compatible point on a real triangle
-// in the same cage. Keep the fallback bounded even for an undersized cage.
-fn closest(
-    m: &Mesh,
-    p: Vec3,
-    n: Vec3,
-    cage: f32,
-    work: &mut usize,
-) -> Option<crate::rays::Contact> {
-    *work += m.indices.len() / 3;
-    if *work > 16_000_000 {
-        return None;
-    }
-    let mut best = cage * cage;
-    let mut hit = None;
-    for (i, face) in m.indices.as_chunks::<3>().0.iter().enumerate() {
-        let [a, b, c] = face.map(|j| Vec3::from(m.positions[j as usize]));
-        let lo = a.min(b).min(c);
-        let hi = a.max(b).max(c);
-        if p.distance_squared(p.clamp(lo, hi)) >= best {
-            continue;
-        }
-        let x = b - a;
-        let y = c - a;
-        let z = x.cross(y);
-        let det = z.length_squared();
-        if det == 0. {
-            continue;
-        }
-        let v = (p - a).cross(y).dot(z) / det;
-        let w = x.cross(p - a).dot(z) / det;
-        let mut weights = Vec3::new(1. - v - w, v, w);
-        if weights.min_element() < 0. {
-            let mut edge_dist = f32::INFINITY;
-            for (u, t, first, last) in [
-                (a, b, Vec3::X, Vec3::Y),
-                (b, c, Vec3::Y, Vec3::Z),
-                (c, a, Vec3::Z, Vec3::X),
-            ] {
-                let step = t - u;
-                let f = ((p - u).dot(step) / step.length_squared()).clamp(0., 1.);
-                let d = p.distance_squared(u.lerp(t, f));
-                if d < edge_dist {
-                    edge_dist = d;
-                    weights = first.lerp(last, f);
+fn build_closest_bvh(m: &Mesh) -> Bvh {
+    let tris = m.indices.as_chunks::<3>().0;
+    Bvh::build(tris.len(), |f| {
+        let [a, b, c] = tris[f].map(|j| Vec3::from(m.positions[j as usize]));
+        (a.min(b).min(c), a.max(b).max(c))
+    })
+}
+
+fn closest(bvh: &Bvh, m: &Mesh, p: Vec3, n: Vec3, cage: f32) -> Option<crate::rays::Contact> {
+    let tris = m.indices.as_chunks::<3>().0;
+    let mut hit: Option<crate::rays::Contact> = None;
+    bvh.visit_near(p, cage * cage, |faces, best| {
+        for &i in faces {
+            let face = tris[i];
+            let [a, b, c] = face.map(|j| Vec3::from(m.positions[j as usize]));
+            if p.distance_squared(p.clamp(a.min(b).min(c), a.max(b).max(c))) > *best {
+                continue;
+            }
+            let (x, y) = (b - a, c - a);
+            let z = x.cross(y);
+            let det = z.length_squared();
+            if det == 0. {
+                continue;
+            }
+            let (v, w) = ((p - a).cross(y).dot(z) / det, x.cross(p - a).dot(z) / det);
+            let mut weights = Vec3::new(1. - v - w, v, w);
+            if weights.min_element() < 0. {
+                let mut edge_dist = f32::INFINITY;
+                for (u, t, first, last) in [
+                    (a, b, Vec3::X, Vec3::Y),
+                    (b, c, Vec3::Y, Vec3::Z),
+                    (c, a, Vec3::Z, Vec3::X),
+                ] {
+                    let step = t - u;
+                    let len2 = step.length_squared();
+                    let f = if len2 > 0. {
+                        ((p - u).dot(step) / len2).clamp(0., 1.)
+                    } else {
+                        0.
+                    };
+                    let d = p.distance_squared(u.lerp(t, f));
+                    if d < edge_dist {
+                        edge_dist = d;
+                        weights = first.lerp(last, f);
+                    }
                 }
             }
+            let dist = p.distance_squared(a * weights.x + b * weights.y + c * weights.z);
+            if dist > *best || (dist == *best && hit.as_ref().is_none_or(|h| i >= h.face)) {
+                continue;
+            }
+            let [nx, ny, nz] = face.map(|j| Vec3::from(m.normals[j as usize]));
+            let normal = (nx * weights.x + ny * weights.y + nz * weights.z).normalize_or_zero();
+            if normal.dot(n) <= 0.0001 {
+                continue;
+            }
+            *best = dist;
+            hit = Some(crate::rays::Contact {
+                distance: dist.sqrt(),
+                object: 0,
+                face: i,
+                weights,
+                normal,
+            });
         }
-        let dist = p.distance_squared(a * weights.x + b * weights.y + c * weights.z);
-        if dist >= best {
-            continue;
-        }
-        let [x, y, z] = face.map(|j| Vec3::from(m.normals[j as usize]));
-        let normal = (x * weights.x + y * weights.y + z * weights.z).normalize_or_zero();
-        if normal.dot(n) <= 0.0001 {
-            continue;
-        }
-        best = dist;
-        hit = Some(crate::rays::Contact {
-            distance: dist.sqrt(),
-            object: 0,
-            face: i,
-            weights,
-            normal,
-        });
-    }
+        true
+    });
     hit
+}
+
+struct Sample {
+    tag: u8,
+    normal: [u8; 3],
+    color: [u8; 3],
+    rough: [u8; 3],
+    metal: [u8; 3],
+    emit: Option<[u8; 3]>,
+    retried: bool,
+    nearest: bool,
 }
 
 pub(super) fn transfer(
@@ -108,8 +117,15 @@ pub(super) fn transfer(
     for (tag, m) in high.finishes {
         palette[tag as usize] = s.materials.get(&m).ok_or("missing high level slot")?;
     }
+    let mut used = [false; 256];
+    for &tag in &high.tags {
+        used[tag as usize] = true;
+    }
     let mut glow = 0_f32;
-    for &mat in &palette {
+    for (tag, &mat) in palette.iter().enumerate() {
+        if !used[tag] {
+            continue;
+        }
         if let Some(f) = &mat.finish {
             if f.transparent()
                 || f.coat != 0.
@@ -133,7 +149,7 @@ pub(super) fn transfer(
     let draw = |mesh: Mesh| Draw {
         mesh: Arc::new(mesh),
         matrix: Mat4::IDENTITY,
-        mat: base.clone(),
+        mat: Material::default(),
     };
     let hi = [draw(high.mesh)];
     let result = atlas::unwrap(
@@ -148,8 +164,14 @@ pub(super) fn transfer(
     let low = [(src.into(), draw(chart))];
     let m = &low[0].1.mesh;
     let tree = crate::rays::Tree::new(&hi)?;
+    let fallback = OnceLock::<Bvh>::new();
     let mut mask = vec![0; size as usize * size as usize];
     let mut normal = atlas::empty(size);
+    // Initialize uncovered normal texels to flat tangent-space +Z (0, 0, 1)
+    // so mipmaps and bilinear fetches past the bleed gutter never read (-1,-1,-1).
+    for px in normal.rgb.as_chunks_mut::<3>().0 {
+        *px = [128, 128, 255];
+    }
     let mut color = atlas::empty(size);
     let mut rough = atlas::empty(size);
     let mut metal = atlas::empty(size);
@@ -158,13 +180,9 @@ pub(super) fn transfer(
     let mut misses = 0;
     let mut retries = 0;
     let mut nearest = 0;
-    let mut work = 0;
     let mut feature_pixels = BTreeMap::<u8, usize>::new();
     let budget = crate::operation::token();
-    atlas::raster(&low, None, size, &mut mask, |_, i, face, b, _| {
-        if budget.cancelled() {
-            return;
-        }
+    let project = |face: usize, b: Vec3| -> Option<Sample> {
         let tri = m.indices.as_chunks::<3>().0[face];
         let sample = |v: &[[f32; 3]]| {
             let [a, c, d] = tri.map(|idx| Vec3::from(v[idx as usize]));
@@ -178,6 +196,7 @@ pub(super) fn transfer(
             (v - u).cross(w - u).normalize_or(n)
         };
         let mut hit = None;
+        let mut retried = false;
         // In hard corners the shading normal can point away from the source.
         // Try the geometric normal and narrow, deterministic cone samples too.
         for (j, ray) in [
@@ -196,26 +215,26 @@ pub(super) fn transfer(
                 && h.normal.dot(n) > 0.0001
             {
                 hit = Some(h);
-                if j > 0 {
-                    retries += 1;
-                }
+                retried = j > 0;
                 break;
             }
         }
-        let Some(hit) = hit.or_else(|| {
-            let sample = closest(&hi[0].mesh, p, n, cage, &mut work);
-            if sample.is_some() {
-                nearest += 1;
-            }
-            sample
-        }) else {
-            misses += 1;
-            return;
-        };
+        let mut used_nearest = false;
+        let hit = hit.or_else(|| {
+            let s = closest(
+                fallback.get_or_init(|| build_closest_bvh(&hi[0].mesh)),
+                &hi[0].mesh,
+                p,
+                n,
+                cage,
+            );
+            used_nearest = s.is_some();
+            s
+        })?;
         let tag = high.tags[hit.face];
-        *feature_pixels.entry(tag).or_default() += 1;
         let mat = palette[tag as usize];
-        let uv = interpolate_uv(&hi[0].mesh, hit.face, hit.weights);
+        let [ua, uc, ud] = hi[0].tri_uvs(hit.face);
+        let uv = ua * hit.weights.x + uc * hit.weights.y + ud * hit.weights.z;
         let texture = |t: &Option<Arc<Texture>>| {
             t.as_ref()
                 .map_or(Vec3::ONE, |t| crate::view::texture(t, uv))
@@ -230,26 +249,87 @@ pub(super) fn transfer(
         }
         let normal_texel =
             (basis.transpose() * surface_n).normalize_or(Vec3::Z) * 0.5 + Vec3::splat(0.5);
-        write(&mut normal, i, normal_texel.to_array().map(byte));
-        write(&mut color, i, atlas::srgb(albedo));
-        write(
-            &mut rough,
-            i,
-            [byte(channel(&mat.maps.roughness, uv, mat.roughness)); 3],
-        );
-        write(
-            &mut metal,
-            i,
-            [byte(channel(&mat.maps.metallic, uv, mat.metallic)); 3],
-        );
-        if let Some(dst) = emitter.as_mut()
+        let emit = if glow > 0.
             && let Some(f) = &mat.finish
         {
-            let emission = Vec3::from(f.emission) * texture(&f.emitter) * (f.strength / glow);
-            write(dst, i, atlas::srgb(emission));
+            Some(atlas::srgb(
+                Vec3::from(f.emission) * texture(&f.emitter) * (f.strength / glow),
+            ))
+        } else {
+            None
+        };
+        Some(Sample {
+            tag,
+            normal: normal_texel.to_array().map(byte),
+            color: atlas::srgb(albedo),
+            rough: [byte(channel(&mat.maps.roughness, uv, mat.roughness)); 3],
+            metal: [byte(channel(&mat.maps.metallic, uv, mat.metallic)); 3],
+            emit,
+            retried,
+            nearest: used_nearest,
+        })
+    };
+    let parallel = size >= 256 && rayon::current_num_threads() > 1;
+    let mut queue: Vec<(usize, usize, Vec3, Option<Sample>)> =
+        Vec::with_capacity(if parallel { 32768 } else { 0 });
+    let mut record = |i: usize, sample: Option<Sample>| {
+        let Some(s) = sample else {
+            misses += 1;
+            return;
+        };
+        if s.retried {
+            retries += 1;
+        }
+        if s.nearest {
+            nearest += 1;
+        }
+        *feature_pixels.entry(s.tag).or_default() += 1;
+        write(&mut normal, i, s.normal);
+        write(&mut color, i, s.color);
+        write(&mut rough, i, s.rough);
+        write(&mut metal, i, s.metal);
+        if let (Some(dst), Some(rgb)) = (emitter.as_mut(), s.emit) {
+            write(dst, i, rgb);
         }
         hits += 1;
+    };
+    let flush = |queue: &mut Vec<(usize, usize, Vec3, Option<Sample>)>,
+                 record: &mut dyn FnMut(usize, Option<Sample>)| {
+        if queue.is_empty() {
+            return;
+        }
+        queue
+            .par_chunks_mut(1024)
+            .with_min_len(2)
+            .for_each(|slice| {
+                if !budget.cancelled() {
+                    for (_, face, b, out) in slice {
+                        *out = project(*face, *b);
+                    }
+                }
+            });
+        if budget.cancelled() {
+            queue.clear();
+            return;
+        }
+        for (i, _, _, out) in queue.drain(..) {
+            record(i, out);
+        }
+    };
+    atlas::raster(&low, None, size, &mut mask, |_, i, face, b, _| {
+        if budget.cancelled() {
+            return;
+        }
+        if parallel {
+            queue.push((i, face, b, None));
+            if queue.len() == 32768 {
+                flush(&mut queue, &mut record);
+            }
+        } else {
+            record(i, project(face, b));
+        }
     })?;
+    flush(&mut queue, &mut record);
     budget.check()?;
     if misses > 0 || hits == 0 {
         return Err(format!(

@@ -71,7 +71,9 @@ pub(super) fn insert(s: &mut Scene, name: &str, c: Cage, suffix: &[&str]) -> Res
         return Err(format!("loose vertex v{v}"));
     }
     if c.sheet {
-        c.boundaries()?;
+        if c.boundaries()?.is_empty() {
+            return Err("sheet requires at least one open boundary".into());
+        }
     } else {
         repair::volume_check(&c)?;
     }

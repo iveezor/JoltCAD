@@ -108,9 +108,9 @@ impl Selection {
                 .map(|&e| label(e))
                 .collect(),
             Self::Vertices(s) => {
-                let valid = c.incident();
+                let valid = c.live_mask();
                 s.iter()
-                    .filter(|x| !valid.contains_key(x) && !c.loose.contains(*x))
+                    .filter(|&&x| !valid.get(x).copied().unwrap_or(false))
                     .take(12)
                     .map(|v| format!("v{v}"))
                     .collect()
@@ -126,13 +126,12 @@ impl Selection {
 
 impl Cage {
     pub fn plane(&self, ax: usize, value: &str) -> Res<f32> {
-        let pos = self
-            .adj
-            .keys()
-            .flat_map(|&(a, b)| [self.p[a][ax], self.p[b][ax]]);
+        let (lo, hi) = self
+            .bounds()
+            .unwrap_or((Vec3::INFINITY, Vec3::NEG_INFINITY));
         match value {
-            "min" => Ok(pos.fold(f32::INFINITY, f32::min)),
-            "max" => Ok(pos.fold(f32::NEG_INFINITY, f32::max)),
+            "min" => Ok(lo[ax]),
+            "max" => Ok(hi[ax]),
             n => scalar(n),
         }
     }
@@ -169,9 +168,10 @@ impl Cage {
                             if sides.len() == 1 {
                                 self.adj[e].len() == 1
                             } else {
-                                self.adj[e]
-                                    .iter()
-                                    .all(|face| sides.iter().all(|h| face.f != h.f))
+                                self.adj[e].len() == 2
+                                    && self.adj[e]
+                                        .iter()
+                                        .all(|face| sides.iter().all(|h| face.f != h.f))
                             }
                         })
                         .collect();
@@ -190,7 +190,7 @@ impl Cage {
         }
         Ok(found)
     }
-    fn island(&self, seed: usize) -> Res<FaceSet> {
+    pub(super) fn island(&self, seed: usize) -> Res<FaceSet> {
         if !self.faces.contains_key(&seed) {
             return Err(format!("missing f{seed}"));
         }
@@ -233,81 +233,63 @@ impl Cage {
             }
             return Ok(s.clone());
         }
+        let faces_where = |p: &dyn Fn(&Face) -> bool| -> Selection {
+            Faces(
+                self.faces
+                    .iter()
+                    .filter(|(_, f)| p(f))
+                    .map(|(&i, _)| i)
+                    .collect(),
+            )
+        };
+        let edges_where = |p: &dyn Fn(Edge, &[Half]) -> bool| -> Selection {
+            Edges(
+                self.adj
+                    .iter()
+                    .filter(|(e, h)| p(**e, h))
+                    .map(|(&e, _)| e)
+                    .collect(),
+            )
+        };
         let result = match (kind, tokens.as_slice()) {
             ("face", ["all"]) => Faces(self.faces.keys().copied().collect()),
             ("edge", ["all"]) => Edges(self.adj.keys().copied().collect()),
-            ("vertex", ["all"]) => Vertices(
-                self.incident()
-                    .into_keys()
-                    .chain(self.loose.iter().copied())
-                    .collect(),
-            ),
+            ("vertex", ["all"]) => Vertices(self.live_vertices()),
             (k, [ax @ ("x" | "y" | "z"), level]) => {
                 let i = axis(ax)?;
                 let t = self.plane(i, level)?;
                 let test = |v: usize| (self.p[v][i] - t).abs() <= (1e-6f32).max(t.abs() * 1e-6);
                 match k {
-                    "face" => Faces(
-                        self.faces
-                            .iter()
-                            .filter(|(_, f)| f.corners().all(|c| test(c.v)))
-                            .map(|(&i, _)| i)
+                    "face" => faces_where(&|f| f.corners().all(|c| test(c.v))),
+                    "edge" => edges_where(&|(a, b), _| test(a) && test(b)),
+                    "vertex" => Vertices(
+                        self.live_mask()
+                            .into_iter()
+                            .enumerate()
+                            .filter(|&(x, ok)| ok && !self.loose.contains(&x) && test(x))
+                            .map(|(x, _)| x)
                             .collect(),
                     ),
-                    "edge" => Edges(
-                        self.adj
-                            .keys()
-                            .copied()
-                            .filter(|&(a, b)| test(a) && test(b))
-                            .collect(),
-                    ),
-                    "vertex" => {
-                        Vertices(self.incident().into_keys().filter(|&x| test(x)).collect())
-                    }
                     _ => return Err("selection kind must be face, edge or vertex".into()),
                 }
             }
-            ("face", ["material", slot]) => Faces(
-                self.faces
-                    .iter()
-                    .filter(|(_, f)| {
-                        if f.slot.is_empty() {
-                            base == *slot
-                        } else {
-                            f.slot == *slot
-                        }
-                    })
-                    .map(|(&i, _)| i)
-                    .collect(),
-            ),
-            ("face", ["owner", owner]) => Faces(
-                self.faces
-                    .iter()
-                    .filter(|(_, f)| f.owner == *owner)
-                    .map(|(&i, _)| i)
-                    .collect(),
-            ),
+            ("face", ["material", slot]) => faces_where(&|f| {
+                if f.slot.is_empty() {
+                    base == *slot
+                } else {
+                    f.slot == *slot
+                }
+            }),
+            ("face", ["owner", owner]) => faces_where(&|f| f.owner == *owner),
             ("face", ["source", id]) => {
                 let k = face_id(id)?;
-                Faces(
-                    self.faces
-                        .iter()
-                        .filter(|(_, f)| f.source == Some(k))
-                        .map(|(&i, _)| i)
-                        .collect(),
-                )
+                faces_where(&|f| f.source == Some(k))
             }
             ("face", ["island", id]) => Faces(self.island(face_id(id)?)?),
             ("face", ["normal", dir]) => {
                 let i = axis(dir.trim_start_matches(['-', '+']))?;
                 let sign = if dir.starts_with('-') { -1. } else { 1. };
-                Faces(
-                    self.faces
-                        .iter()
-                        .filter(|(_, f)| f.n(&self.p)[i] * sign > 0.99999)
-                        .map(|(&k, _)| k)
-                        .collect(),
-                )
+                faces_where(&|f| f.n(&self.p)[i] * sign > 0.99999)
             }
             ("face", ["incident", name]) => {
                 let Edges(selected) = named(name)? else {
@@ -324,33 +306,15 @@ impl Cage {
                 let Faces(selected) = named(name)? else {
                     return Err("boundary expects named faces".into());
                 };
-                Edges(
-                    self.adj
-                        .iter()
-                        .filter(|(_, h)| h.iter().filter(|x| selected.contains(&x.f)).count() == 1)
-                        .map(|(&e, _)| e)
-                        .collect(),
-                )
+                edges_where(&|_, h| h.iter().filter(|x| selected.contains(&x.f)).count() == 1)
             }
-            ("edge", ["rim", owner]) => Edges(
-                self.adj
-                    .iter()
-                    .filter(|(_, h)| {
-                        h.iter()
-                            .filter(|x| self.faces[&x.f].owner == *owner)
-                            .count()
-                            == 1
-                    })
-                    .map(|(&e, _)| e)
-                    .collect(),
-            ),
-            ("edge", ["open"]) => Edges(
-                self.adj
-                    .iter()
-                    .filter(|(_, h)| h.len() == 1)
-                    .map(|(&e, _)| e)
-                    .collect(),
-            ),
+            ("edge", ["rim", owner]) => edges_where(&|_, h| {
+                h.iter()
+                    .filter(|x| self.faces[&x.f].owner == *owner)
+                    .count()
+                    == 1
+            }),
+            ("edge", ["open"]) => edges_where(&|_, h| h.len() == 1),
             ("edge", ["sharp"]) => Edges(
                 self.marks
                     .iter()
@@ -373,24 +337,14 @@ impl Cage {
                     return Err("angle 0..180 or signed curvature -180..180".into());
                 }
                 let ns = self.normals();
-                Edges(
-                    self.adj
-                        .iter()
-                        .filter(|(_, h)| {
-                            let [x, y] = h[..] else {
-                                return false;
-                            };
-                            let (m, n) = (ns[&x.f], ns[&y.f]);
-                            let d = (self.p[x.b] - self.p[x.a]).normalize_or_zero();
-                            let mut angle = m.cross(n).dot(d).atan2(m.dot(n)).to_degrees();
-                            if *k == "angle" {
-                                angle = angle.abs();
-                            }
-                            angle >= lo && angle <= hi
-                        })
-                        .map(|(&e, _)| e)
-                        .collect(),
-                )
+                edges_where(&|_, h| {
+                    let [x, y] = h[..] else { return false };
+                    let mut angle = self.dihedral(x, y, &ns).to_degrees();
+                    if *k == "angle" {
+                        angle = angle.abs();
+                    }
+                    angle >= lo && angle <= hi
+                })
             }
             ("vertex", ["of", name]) => match named(name)? {
                 Faces(fs) => Vertices(

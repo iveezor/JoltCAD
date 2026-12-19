@@ -3,7 +3,6 @@
 //! Vertex/face IDs are monotone. An undirected edge is its ordered vertex pair.
 use super::*;
 use glam::DVec2;
-use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 
 pub(super) type Edge = (usize, usize);
 pub(super) type Loop = Vec<Corner>;
@@ -155,6 +154,14 @@ impl Face {
             *c = map(*c);
         }
     }
+    pub fn flip(&mut self) {
+        for r in &mut self.loops {
+            r.reverse();
+            for c in r {
+                c.normal = -c.normal;
+            }
+        }
+    }
     pub fn triangulate(&self, p: &[Vec3]) -> Res<Vec<[usize; 3]>> {
         if self.loops.is_empty() || self.loops.iter().any(|r| r.len() < 3) {
             return Err("each boundary needs three corners".into());
@@ -173,17 +180,17 @@ impl Face {
         // Dropping the dominant component preserves collinearity on axis-aligned
         // faces. For quads, keep the original diagonal when it is admissible.
         let axis = n.abs().max_position();
-        let uv: Vec<DVec2> = self
+        let uv: Vec<Vec2> = self
             .corners()
             .map(|c| {
                 let v = p[c.v];
-                DVec2::new(
-                    v[(axis + 1) % 3] as f64,
-                    (v[(axis + 2) % 3] * n[axis].signum()) as f64,
-                )
+                Vec2::new(v[(axis + 1) % 3], v[(axis + 2) % 3] * n[axis].signum())
             })
             .collect();
-        let orient = |a: usize, b: usize, c: usize| (uv[b] - uv[a]).perp_dot(uv[c] - uv[a]);
+        let orient = |a: usize, b: usize, c: usize| {
+            let (p, q, r): (DVec2, DVec2, DVec2) = (uv[a].into(), uv[b].into(), uv[c].into());
+            (q - p).perp_dot(r - p)
+        };
         if len == 4 {
             for tr in [[[0, 1, 2], [0, 2, 3]], [[1, 2, 3], [1, 3, 0]]] {
                 if tr.iter().all(|&[a, b, c]| orient(a, b, c) > 0.) {
@@ -203,49 +210,7 @@ impl Face {
             borders.extend((start..end).map(|i| [i, if i + 1 == end { start } else { i + 1 }]));
             start = end;
         }
-        let points = uv.iter().map(|q| Point2::new(q.x, q.y)).collect();
-        let mut crossed = false;
-        let cdt = ConstrainedDelaunayTriangulation::<_>::try_bulk_load_cdt(points, borders, |_| {
-            crossed = true
-        })
-        .map_err(|_| "invalid polygon coordinates")?;
-        if crossed || cdt.num_vertices() != len || cdt.num_constraints() != len {
-            return Err("crossed or touching polygon boundaries".into());
-        }
-        // Traverse the dual graph once. Each constrained edge flips
-        // containment, including the boundary of every hole. This avoids
-        // testing each triangle centroid against every boundary segment.
-        let mut links = vec![Vec::new(); cdt.num_all_faces()];
-        for e in cdt.undirected_edges() {
-            let d = e.as_directed();
-            let (a, b) = (d.face().fix().index(), d.rev().face().fix().index());
-            let boundary = e.is_constraint_edge();
-            links[a].push((b, boundary));
-            links[b].push((a, boundary));
-        }
-        let outer = cdt.outer_face().fix().index();
-        let mut inside = vec![None; links.len()];
-        inside[outer] = Some(false);
-        let mut work = vec![outer];
-        while let Some(i) = work.pop() {
-            for &(j, cross) in &links[i] {
-                let value = inside[i].unwrap() ^ cross;
-                if let Some(old) = inside[j] {
-                    if old != value {
-                        return Err("inconsistent polygon boundary".into());
-                    }
-                } else {
-                    inside[j] = Some(value);
-                    work.push(j);
-                }
-            }
-        }
-        let mut triangles = Vec::new();
-        for tri in cdt.inner_faces() {
-            if inside[tri.fix().index()] == Some(true) {
-                triangles.push(tri.vertices().map(|v| v.fix().index()));
-            }
-        }
+        let triangles = crate::surface::cdt_triangulate(&uv, &borders, &[], MAX_LOOP * 2)?;
         if triangles.len() != len + 2 * (self.loops.len() - 1) - 2 {
             return Err("uncontained hole or incomplete polygon".into());
         }
@@ -258,6 +223,11 @@ pub(super) struct Mark {
     pub crease: f32,
     pub sharp: bool,
     pub weight: f32,
+}
+impl Mark {
+    pub fn is_empty(self) -> bool {
+        !self.sharp && self.crease == 0. && self.weight == 0.
+    }
 }
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Half {
@@ -358,8 +328,72 @@ impl Cage {
                 }
             }
         }
-        self.marks.retain(|k, _| self.adj.contains_key(k));
+        self.marks
+            .retain(|k, m| !m.is_empty() && self.adj.contains_key(k));
+        self.corners.retain(|_, w| *w > 0.);
         Ok(())
+    }
+    pub fn live_mask(&self) -> Vec<bool> {
+        let mut live = vec![false; self.p.len()];
+        for &(a, b) in self.adj.keys() {
+            live[a] = true;
+            live[b] = true;
+        }
+        for &v in &self.loose {
+            if v < live.len() {
+                live[v] = true;
+            }
+        }
+        live
+    }
+    pub fn live_vertex_count(&self) -> usize {
+        self.live_mask().into_iter().filter(|&x| x).count()
+    }
+    pub fn live_vertices(&self) -> FaceSet {
+        self.live_mask()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(v, ok)| ok.then_some(v))
+            .collect()
+    }
+    pub fn vertex_lookup(&self) -> HashMap<[u32; 3], usize> {
+        let live = self.live_mask();
+        let mut map = HashMap::with_capacity(live.len());
+        for (v, &ok) in live.iter().enumerate() {
+            if ok {
+                map.insert(surface::key(self.p[v].into()), v);
+            }
+        }
+        map
+    }
+    pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        let mut lo = Vec3::INFINITY;
+        let mut hi = Vec3::NEG_INFINITY;
+        let mut any = false;
+        for (v, &ok) in self.live_mask().iter().enumerate() {
+            if ok {
+                lo = lo.min(self.p[v]);
+                hi = hi.max(self.p[v]);
+                any = true;
+            }
+        }
+        any.then_some((lo, hi))
+    }
+    pub fn dihedral(&self, x: Half, y: Half, ns: &BTreeMap<usize, Vec3>) -> f32 {
+        let axis = (self.p[x.b] - self.p[x.a]).normalize_or_zero();
+        let (a, b) = (ns[&x.f], ns[&y.f]);
+        a.cross(b).dot(axis).atan2(a.dot(b))
+    }
+    pub fn has_open_edges(&self) -> bool {
+        self.adj.values().any(|h| h.len() == 1)
+    }
+    pub fn finish_edit(&mut self) -> Res<()> {
+        self.rebuild()?;
+        if self.sheet && !self.has_open_edges() {
+            self.sheet = false;
+            repair::volume_check(self)?;
+        }
+        self.check()
     }
     // Each oriented manifold vertex has one fan. Starting on its outgoing
     // boundary edge (if any) and crossing predecessor edges visits every face
@@ -367,9 +401,12 @@ impl Cage {
     pub fn disconnected_fans(&self) -> Vec<usize> {
         let mut starts = vec![usize::MAX; self.p.len()];
         let mut counts = vec![0usize; self.p.len()];
-        for sides in self.adj.values() {
-            if sides.len() > 2 || matches!(sides.as_slice(),[a,b] if a.a!=b.b) {
-                return Vec::new();
+        let mut skip = vec![false; self.p.len()];
+        for (&(a, b), sides) in &self.adj {
+            if sides.len() > 2 || matches!(sides.as_slice(), [x, y] if x.a != y.b) {
+                skip[a] = true;
+                skip[b] = true;
+                continue;
             }
             for h in sides {
                 if starts[h.a] == usize::MAX || sides.len() == 1 {
@@ -380,7 +417,7 @@ impl Cage {
         }
         let mut bad = Vec::new();
         for (v, &start) in starts.iter().enumerate() {
-            if start == usize::MAX {
+            if start == usize::MAX || skip[v] {
                 continue;
             }
             let mut dest = start;
@@ -421,12 +458,17 @@ impl Cage {
                 "nonmanifold_vertex v{v} has disconnected face fans"
             ));
         }
-        let mut positions = HashMap::new();
-        for h in self.adj.values().flatten() {
-            let v = h.a;
-            if let Some(old) = positions.insert(surface::key(self.p[v].into()), v)
-                && old != v
-            {
+        let mut seen = vec![false; self.p.len()];
+        for &(a, b) in self.adj.keys() {
+            seen[a] = true;
+            seen[b] = true;
+        }
+        let mut positions = HashMap::with_capacity(self.p.len());
+        for (v, &ok) in seen.iter().enumerate() {
+            if !ok {
+                continue;
+            }
+            if let Some(old) = positions.insert(surface::key(self.p[v].into()), v) {
                 return Err(format!(
                     "coincident v{old} v{v}, use a shared vertex with independent corners"
                 ));
@@ -453,14 +495,20 @@ impl Cage {
         result
     }
     pub fn render(&self) -> Res<Output> {
-        let mut m = Mesh::default();
-        let mut faces = Vec::new();
-        let mut slots: Vec<(String, std::ops::Range<usize>)> = vec![];
-        let mut tags = Vec::new();
+        let cap = self.corner_count;
         let tagged = self.faces.values().any(|f| {
             f.corners()
                 .any(|c| c.color != Vec3::ONE || c.mask != 0. || c.weights != Vec4::X)
         });
+        let mut m = Mesh {
+            positions: Vec::with_capacity(cap),
+            normals: Vec::with_capacity(cap),
+            uvs: Vec::with_capacity(cap),
+            indices: Vec::with_capacity(cap * 3),
+        };
+        let mut faces = Vec::with_capacity(cap);
+        let mut slots: Vec<(String, std::ops::Range<usize>)> = vec![];
+        let mut tags = Vec::with_capacity(if tagged { cap } else { 0 });
         let mut order: Vec<_> = self.faces.iter().collect();
         order.sort_by(|(_, a), (_, b)| a.slot.cmp(&b.slot));
         for (&k, f) in order {
@@ -563,7 +611,7 @@ impl Cage {
                 || x.a != y.b
                 || fa.slot != fb.slot
                 || fa.owner != fb.owner
-                || self.marks.contains_key(&(a, b))
+                || self.marks.get(&(a, b)).is_some_and(|m| !m.is_empty())
             {
                 continue;
             }
@@ -587,6 +635,7 @@ impl Cage {
         }
         let mut seen = FaceSet::new();
         let mut result = BTreeMap::new();
+        let mut changed = false;
         for &k in self.faces.keys() {
             if seen.contains(&k) {
                 continue;
@@ -619,6 +668,7 @@ impl Cage {
                 None
             };
             if let Some(face) = merged {
+                changed = true;
                 result.insert(k, face);
             } else {
                 for j in group {
@@ -636,6 +686,8 @@ impl Cage {
                     (k, f)
                 })
                 .collect();
+        } else if !changed {
+            return Ok(());
         }
         self.faces = result;
         self.rebuild()
@@ -661,12 +713,17 @@ impl Cage {
             return Err("interior or excess vertices".into());
         }
         face.loops = trace(arcs)?;
-        let n = self.faces[group.first().unwrap()].n(&self.p);
+        let n = self.faces[group.first().unwrap()].n(&self.p).as_dvec3();
         face.loops.sort_by(|a, b| {
             let area = |r: &Loop| {
+                let o = self.p[r[0].v].as_dvec3();
                 pairs(r)
-                    .map(|(a, b)| self.p[a.v].cross(self.p[b.v]).dot(n))
-                    .sum::<f32>()
+                    .map(|(a, b)| {
+                        (self.p[a.v].as_dvec3() - o)
+                            .cross(self.p[b.v].as_dvec3() - o)
+                            .dot(n)
+                    })
+                    .sum::<f64>()
             };
             area(b).total_cmp(&area(a))
         });

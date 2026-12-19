@@ -124,7 +124,10 @@ impl Cage {
                         label(e)
                     ));
                 }
-                if faces.contains_key(&h.f) {
+                if let Some(&(e0, e1)) = faces.get(&h.f) {
+                    if e != e0 && e != e1 {
+                        return Err(format!("self-crossing loopcut at f{}", h.f));
+                    }
                     continue;
                 }
                 let mut other = (r[(h.i + 3) % 4].v, r[(h.i + 2) % 4].v);
@@ -158,6 +161,11 @@ impl Cage {
     fn bisect(&mut self, fs: &FaceSet, i: usize, value: f32) -> Res<()> {
         let mut splits = BTreeMap::new();
         let mut lines = vec![];
+        let eps = self
+            .bounds()
+            .map_or(1., |(lo, hi)| (hi - lo).max_element())
+            .mul_add(1e-7, 0.)
+            .max(1e-9) as f64;
         for &k in fs {
             let mut hits = FaceSet::new();
             let mut above = false;
@@ -167,25 +175,35 @@ impl Cage {
                 return Err(format!("bisect expects simple polygon f{k}"));
             }
             for (a, b) in f.edges() {
-                let (x, y) = (self.p[a][i] - value, self.p[b][i] - value);
-                above |= x > 0. || y > 0.;
-                below |= x < 0. || y < 0.;
-                if x == 0. {
+                let (x, y) = (
+                    self.p[a][i] as f64 - value as f64,
+                    self.p[b][i] as f64 - value as f64,
+                );
+                let (xa, yb) = (x.abs() <= eps, y.abs() <= eps);
+                above |= x > eps || y > eps;
+                below |= x < -eps || y < -eps;
+                if xa {
                     hits.insert(a);
                 }
-                if y == 0. {
+                if yb {
                     hits.insert(b);
                 }
-                if x * y < 0. {
-                    let (v, _) = *splits.entry((a, b)).or_insert_with(|| {
-                        let t = x / (x - y);
-                        let mut p = self.p[a].lerp(self.p[b], t);
-                        p[i] = value;
-                        let v = self.p.len();
-                        self.p.push(p);
-                        (v, t)
-                    });
-                    hits.insert(v);
+                if !xa && !yb && x * y < 0. {
+                    let t = (x / (x - y)) as f32;
+                    let mut p = self.p[a].lerp(self.p[b], t);
+                    p[i] = value;
+                    if t <= 0. || surface::key(p.into()) == surface::key(self.p[a].into()) {
+                        hits.insert(a);
+                    } else if t >= 1. || surface::key(p.into()) == surface::key(self.p[b].into()) {
+                        hits.insert(b);
+                    } else {
+                        let (v, _) = *splits.entry((a, b)).or_insert_with(|| {
+                            let v = self.p.len();
+                            self.p.push(p);
+                            (v, t)
+                        });
+                        hits.insert(v);
+                    }
                 }
             }
             if above && below {
@@ -245,10 +263,7 @@ impl Cage {
             || x.strength != y.strength
             || p != r
             || q != s
-            || self
-                .marks
-                .get(&e)
-                .is_some_and(|m| m.sharp || m.crease > 0. || m.weight > 0.)
+            || self.marks.get(&e).is_some_and(|m| !m.is_empty())
         {
             return Err(format!("{} crosses a protected seam or crease", label(e)));
         }
@@ -292,6 +307,17 @@ impl Cage {
                 for j in links.remove(&f).unwrap_or_default() {
                     if group.insert(j) {
                         q.push(j);
+                    }
+                }
+            }
+            for &k in &group {
+                for e in self.faces[&k].edges() {
+                    let h = &self.adj[&e];
+                    if h.len() == 2 && h.iter().all(|x| group.contains(&x.f)) && !fs.contains(&e) {
+                        return Err(format!(
+                            "dissolve would also remove unselected {}",
+                            label(e)
+                        ));
                     }
                 }
             }
@@ -344,10 +370,9 @@ impl Cage {
             ("dissolve", [expr]) => self.dissolve(&edges(expr)?)?,
             _ => return Err("invalid edge operation or values, see help edge_edit".into()),
         }
-        self.rebuild()?;
-        self.check()
+        self.finish_edit()
     }
-    pub fn merge(&mut self, points: &FaceSet, distance: f32) -> Res<()> {
+    pub fn merge(&mut self, points: &FaceSet, distance: f32) -> Res<FaceSet> {
         if points.len() > 4096 {
             return Err("limit merge selection to 4096 points".into());
         }
@@ -355,11 +380,48 @@ impl Cage {
             return Err("negative merge distance".into());
         }
         let mut map = BTreeMap::new();
-        for &v in points {
-            for &other in points.range(..v) {
-                if !map.contains_key(&other) && self.p[v].distance(self.p[other]) <= distance {
+        if distance == 0. {
+            let mut seen = HashMap::with_capacity(points.len());
+            for &v in points {
+                if let Some(&other) = seen.get(&surface::key(self.p[v].into())) {
                     map.insert(v, other);
-                    break;
+                } else {
+                    seen.insert(surface::key(self.p[v].into()), v);
+                }
+            }
+        } else {
+            let inv = 1. / distance as f64;
+            let dist2 = (distance as f64) * (distance as f64);
+            let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::with_capacity(points.len());
+            for &v in points {
+                let p = self.p[v].as_dvec3();
+                let cell = [
+                    (p.x * inv).floor() as i64,
+                    (p.y * inv).floor() as i64,
+                    (p.z * inv).floor() as i64,
+                ];
+                let mut best = usize::MAX;
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        for dz in -1..=1 {
+                            if let Some(bucket) =
+                                grid.get(&[cell[0] + dx, cell[1] + dy, cell[2] + dz])
+                            {
+                                for &other in bucket {
+                                    if other < best
+                                        && p.distance_squared(self.p[other].as_dvec3()) <= dist2
+                                    {
+                                        best = other;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if best != usize::MAX {
+                    map.insert(v, best);
+                } else {
+                    grid.entry(cell).or_default().push(v);
                 }
             }
         }
@@ -391,7 +453,7 @@ impl Cage {
         let remap = |v| map.get(&v).copied().unwrap_or(v);
         for ((a, b), mark) in std::mem::take(&mut self.marks) {
             let e = edge(remap(a), remap(b));
-            if e.0 == e.1 {
+            if e.0 == e.1 || mark.is_empty() {
                 continue;
             }
             let dest = self.marks.entry(e).or_default();
@@ -400,13 +462,17 @@ impl Cage {
             dest.weight = dest.weight.max(mark.weight);
         }
         for (v, weight) in std::mem::take(&mut self.corners) {
-            let dest = self.corners.entry(remap(v)).or_default();
-            *dest = dest.max(weight);
+            if weight > 0. {
+                let dest = self.corners.entry(remap(v)).or_default();
+                *dest = dest.max(weight);
+            }
         }
-        Ok(())
+        Ok(map.into_values().collect())
     }
     pub fn vertex_op(&mut self, op: &str, vs: &FaceSet, args: &[&str]) -> Res<()> {
         let mut changes = BTreeMap::new();
+        let before = self.normals();
+        let mut merged = FaceSet::new();
         match (op, args) {
             ("move", [x, y, z]) => {
                 let d = vec3(&[x, y, z])?;
@@ -462,16 +528,16 @@ impl Cage {
                     changes.insert(v, q);
                 }
             }
-            ("merge", [distance]) => self.merge(vs, scalar(distance)?)?,
+            ("merge", [distance]) => merged = self.merge(vs, scalar(distance)?)?,
             _ => return Err("invalid vertex operation or values, see help vertex_edit".into()),
         }
-        if !changes.is_empty() {
-            let before = self.normals();
+        if !changes.is_empty() || !merged.is_empty() {
             for (v, p) in changes {
                 self.p[v] = p;
             }
+            let affected = if merged.is_empty() { vs } else { &merged };
             for (&k, f) in &mut self.faces {
-                if !f.corners().any(|c| vs.contains(&c.v)) {
+                if !f.corners().any(|c| affected.contains(&c.v)) {
                     continue;
                 }
                 let n = f.n(&self.p);
@@ -487,7 +553,6 @@ impl Cage {
                 }
             }
         }
-        self.rebuild()?;
-        self.check()
+        self.finish_edit()
     }
 }

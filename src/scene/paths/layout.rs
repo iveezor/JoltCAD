@@ -22,6 +22,7 @@ pub(super) enum Domain<'a> {
     Area {
         triangles: Vec<(f64, [Vec3; 3], Vec3)>,
         edges: Vec<[Vec3; 2]>,
+        edge_bvh: Bvh,
     },
 }
 fn basis(x: Vec3, z: Vec3) -> Quat {
@@ -39,10 +40,6 @@ fn van_der_corput(mut i: u32, base: u32) -> f64 {
 }
 fn contour_edges(r: &[Vec3]) -> impl Iterator<Item = [Vec3; 2]> + '_ {
     (0..r.len()).map(|i| [r[i], r[(i + 1) % r.len()]])
-}
-pub(super) fn distance(p: Vec3, [a, b]: [Vec3; 2]) -> f32 {
-    let delta = b - a;
-    p.distance(a + delta * ((p - a).dot(delta) / delta.length_squared()).clamp(0., 1.))
 }
 impl<'a> Domain<'a> {
     pub fn read(s: &'a Scene, mode: &str, target: &str, o: &Opts) -> Res<Self> {
@@ -93,26 +90,26 @@ impl<'a> Domain<'a> {
                 Self::area(section.panel()?, edges)
             }
             "surface" => {
-                let draw = s.get(target)?.draw(s);
-                if draw.mesh.indices.len() / 3 > 100_000 {
+                let obj = s.get(target)?;
+                if obj.tris() > 100_000 {
                     return Err("surface exceeds 100000 faces".into());
                 }
-                let filter = if let Some(v) = o.get("normal") {
-                    Some(point(v)?.try_normalize().ok_or("zero surface direction")?)
-                } else {
-                    None
-                };
+                let matrix = object_matrix(obj);
+                let flip = matrix.determinant() < 0.;
+                let filter = o
+                    .opt_vec("normal")?
+                    .map(|v| v.try_normalize().ok_or("zero surface direction"))
+                    .transpose()?;
                 let dot = o.number("cone", 75., 0., 180.)?.to_radians().cos();
                 let mut edges = HashMap::new();
                 let mut triangles = vec![];
                 let avoid =
                     o.number("margin", 0., 0., 1e6)? + o.number("footprint", 0., 0., 1e6)? > 0.;
-                for face in draw.mesh.indices.as_chunks::<3>().0 {
+                for face in obj.mesh.indices.as_chunks::<3>().0 {
                     let mut xyz = face.map(|i| {
-                        draw.matrix
-                            .transform_point3(Vec3::from(draw.mesh.positions[i as usize]))
+                        matrix.transform_point3(Vec3::from(obj.mesh.positions[i as usize]))
                     });
-                    if draw.matrix.determinant() < 0. {
+                    if flip {
                         xyz.swap(1, 2);
                     }
                     let [a, b, c] = xyz;
@@ -157,7 +154,14 @@ impl<'a> Domain<'a> {
         if area <= 0. || !area.is_finite() {
             return Err("selection has no usable surface area".into());
         }
-        Ok(Self::Area { triangles, edges })
+        let edge_bvh = Bvh::build(edges.len(), |i| {
+            (edges[i][0].min(edges[i][1]), edges[i][0].max(edges[i][1]))
+        });
+        Ok(Self::Area {
+            triangles,
+            edges,
+            edge_bvh,
+        })
     }
     pub fn extent(&self) -> (f64, bool) {
         match self {
@@ -204,14 +208,20 @@ impl<'a> Domain<'a> {
                 all.extend_from_slice(&stops);
                 all.sort_by(f64::total_cmp);
                 all.dedup();
-                let tangents = all.iter().map(|&t| c.tangent(t)).collect::<Res<Vec<_>>>()?;
+                let mut points = Vec::with_capacity(all.len());
+                let mut tangents = Vec::with_capacity(all.len());
+                for &t in &all {
+                    let (p, tan) = c.at_and_tangent(t)?;
+                    points.push(p);
+                    tangents.push(tan);
+                }
                 let normals = frames(&tangents, &all, up, closed)?;
                 Ok(stops
                     .iter()
                     .map(|&t| {
                         let i = all.partition_point(|&x| x < t);
                         Pose {
-                            p: c.at(t),
+                            p: points[i],
                             rotation: basis(tangents[i], normals[i]),
                         }
                     })
@@ -257,7 +267,12 @@ impl<'a> Domain<'a> {
         padding: f32,
         work: &mut usize,
     ) -> Res<Option<Pose>> {
-        let Self::Area { triangles, edges } = self else {
+        let Self::Area {
+            triangles,
+            edges,
+            edge_bvh,
+        } = self
+        else {
             return Err("expected surface or panel".into());
         };
         let distance = van_der_corput(i, 2) * triangles.last().unwrap().0;
@@ -269,11 +284,23 @@ impl<'a> Domain<'a> {
         let v = van_der_corput(i, 5) as f32;
         let p = a * (1. - u) + b * (u * (1. - v)) + c * (u * v);
         if padding > 0. {
-            *work += edges.len();
             if *work > 12_000_000 {
                 return Err("surface margin work limit, narrow the face selection".into());
             }
-            if edges.iter().any(|&e| self::distance(p, e) < padding) {
+            let r_sq = padding * padding;
+            let mut hit = false;
+            edge_bvh.visit_near(p, r_sq, |leaf, _| {
+                *work += leaf.len() + 1;
+                if leaf
+                    .iter()
+                    .any(|&ei| seg_dist_sq_3d(p, edges[ei][0], edges[ei][1]) < r_sq)
+                {
+                    hit = true;
+                    return false;
+                }
+                true
+            });
+            if hit {
                 return Ok(None);
             }
         }

@@ -30,42 +30,36 @@ impl Cut {
         if !matches!(*op, "union" | "difference" | "intersect") {
             return Err("expected union, difference or intersect".into());
         }
-        let mut slot = None;
-        let mut mapping = None;
-        for v in opts {
-            match v.split_once('=') {
-                Some(("slot", mat)) if slot.is_none() => {
-                    s.mat(mat)?;
-                    slot = Some(mat.into());
-                }
-                Some(("map", p)) if mapping.is_none() => {
-                    mapping = Some(match p {
-                        "planar" => true,
-                        "source" => false,
-                        _ => return Err("map=source or planar".into()),
-                    })
-                }
-                _ => return Err(format!("invalid or repeated cut option {v:.50}")),
-            }
-        }
+        let mut parsed = crate::parse::Options::parse(opts, &["slot", "map"])?;
+        let slot = parsed
+            .take("slot")
+            .map(|mat| -> Res<String> {
+                s.mat(mat)?;
+                Ok(mat.into())
+            })
+            .transpose()?;
+        let planar = match parsed.take("map") {
+            None | Some("source") => false,
+            Some("planar") => true,
+            Some(_) => return Err("map=source or planar".into()),
+        };
         Ok(Self {
             feature: (*feature).into(),
             op: (*op).into(),
             tool: (*tool).into(),
             slot,
-            planar: mapping.unwrap_or(false),
+            planar,
             relative: Mat4::ZERO,
             mesh: Weak::new(),
             material: String::new(),
         })
     }
     fn frame(&self, s: &Scene, target: &str) -> Res<Mat4> {
-        let a = s.get(target)?.draw(s).matrix;
-        let b = s
-            .get(&self.tool)
-            .map_err(|_| format!("{} still needs cutter {}", self.feature, self.tool))?
-            .draw(s)
-            .matrix;
+        let a = object_matrix(s.get(target)?);
+        let b = object_matrix(
+            s.get(&self.tool)
+                .map_err(|_| format!("{} still needs cutter {}", self.feature, self.tool))?,
+        );
         let rel = a.inverse() * b;
         if !rel.is_finite() || rel.determinant() == 0. {
             return Err(format!("singular cutter {}", self.feature));
@@ -76,7 +70,10 @@ impl Cut {
         let relative = self.frame(s, target)?;
         let o = s.get(&self.tool)?;
         Ok(relative != self.relative
-            || self.mesh.as_ptr() != Arc::as_ptr(&o.mesh)
+            || self
+                .mesh
+                .upgrade()
+                .is_none_or(|m| !Arc::ptr_eq(&m, &o.mesh))
             || self.material != o.mat)
     }
     fn apply(&mut self, s: &Scene, target: &str, input: &Cage) -> Res<Cage> {
@@ -84,8 +81,9 @@ impl Cut {
         let o = s.get(&self.tool)?;
         self.mesh = Arc::downgrade(&o.mesh);
         self.material = o.mat.clone();
+        let tool_slot = authored_slot(s, &self.tool)?;
         let mut tool = if let Some(m) = model(s, &self.tool) {
-            (*m.surface(authored_slot(s, &self.tool)?)?.0).clone()
+            (*m.surface(tool_slot)?.0).clone()
         } else {
             Cage::from_mesh(&o.mesh, "planes")?
         };
@@ -106,7 +104,7 @@ impl Cut {
             if let Some(slot) = &self.slot {
                 f.slot = slot.clone();
             } else if f.slot.is_empty() {
-                f.slot = o.mat.clone();
+                f.slot = tool_slot.into();
             }
             for c in f.loops.iter_mut().flatten() {
                 c.normal = (normal * c.normal).normalize_or_zero();
@@ -120,15 +118,8 @@ impl Cut {
         }
         tool.rebuild()?;
         tool.check()?;
-        let bounds = |c: &Cage| {
-            c.adj
-                .keys()
-                .flat_map(|&(a, b)| [c.p[a], c.p[b]])
-                .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
-                    (lo.min(p), hi.max(p))
-                })
-        };
-        let ((lo, hi), (min, max)) = (bounds(input), bounds(&tool));
+        let (lo, hi) = input.bounds().ok_or("empty target cage")?;
+        let (min, max) = tool.bounds().ok_or("empty cutter cage")?;
         let tolerance = ((hi - lo).max_element().max((max - min).max_element()) * 1e-6).max(1e-8);
         let overlap = hi.min(max) - lo.max(min);
         if overlap.min_element() >= -tolerance && overlap.min_element() <= tolerance {
@@ -155,16 +146,9 @@ impl Cut {
         }
         let mut out = Cage {
             p: input.p.clone(),
-            marks: input.marks.clone(),
-            corners: input.corners.clone(),
             ..Cage::default()
         };
-        let mut vertices: HashMap<_, _> = input
-            .p
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (surface::key((*p).into()), i))
-            .collect();
+        let mut vertices = input.vertex_lookup();
         let mut ids = vec![0; result.ps.len()];
         let mut order: Vec<_> = (0..ids.len()).collect();
         order.sort_by(|&a, &b| {
@@ -230,11 +214,6 @@ impl Cut {
         for (i, mut f) in out.faces {
             let origin = original[&i];
             let k = origin.unsigned_abs() as usize - 1;
-            f.source = if origin > 0 {
-                input.faces[&k].source
-            } else {
-                tool.faces[&k].source
-            };
             let id = if origin > 0 && !faces.contains_key(&k) {
                 k
             } else {
@@ -242,11 +221,33 @@ impl Cut {
                 next += 1;
                 j
             };
+            f.source = if origin > 0 {
+                input.faces[&k].source
+            } else {
+                Some(id)
+            };
             faces.insert(id, f);
         }
         out.faces = faces;
         out.next = next;
         out.rebuild()?;
+        let live = out.live_mask();
+        for (&v, &w) in &input.corners {
+            if w > 0. && live.get(v).copied().unwrap_or(false) {
+                out.corners.insert(v, w);
+            }
+        }
+        for (&v, &w) in &tool.corners {
+            if w > 0.
+                && let Some(&nv) = vertices.get(&surface::key(tool.p[v].into()))
+                && live.get(nv).copied().unwrap_or(false)
+            {
+                out.corners
+                    .entry(nv)
+                    .and_modify(|cur| *cur = cur.max(w))
+                    .or_insert(w);
+            }
+        }
         out.check()?;
         let short = out
             .adj
@@ -300,8 +301,15 @@ fn preserve_marks(
             if comparisons > 4_000_000 {
                 return Err("too many overlapping marked supports in a cut".into());
             }
+            if comparisons.trailing_zeros() >= 12 {
+                crate::operation::checkpoint()?;
+            }
+            let len2 = (b - a).length_squared();
+            if len2 <= 0. {
+                continue;
+            }
             let on_support = |v: usize| {
-                let t = (out.p[v] - a).dot(b - a) / (b - a).length_squared();
+                let t = (out.p[v] - a).dot(b - a) / len2;
                 out.p[v].distance(a.lerp(b, t.clamp(0., 1.))) <= tolerance
             };
             if on_support(e.0) && on_support(e.1) {

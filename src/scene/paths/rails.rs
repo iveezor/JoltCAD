@@ -3,9 +3,21 @@
 use super::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+const RIBBON: [[f32; 2]; 4] = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+const CHISEL: [[f32; 2]; 6] = [
+    [-0.5, -0.5],
+    [0.5, -0.5],
+    [0.5, -0.1],
+    [0.17, 0.5],
+    [-0.3, 0.5],
+    [-0.5, 0.1],
+];
+
 #[derive(Clone, Copy)]
 struct Station {
     center: Vec3,
+    guide_pos: Vec3,
+    contact: Vec3,
     normal: Option<Vec3>,
     x: Option<Vec3>,
     rail_span: Option<f32>,
@@ -59,26 +71,13 @@ impl Profile {
                 } else {
                     q.arc(r, TAU, 8, 256)?.next_multiple_of(4)
                 };
-                (0..sides)
-                    .map(|i| Vec2::from_angle(TAU * i as f32 / sides as f32) * 0.5)
-                    .collect()
+                circle_points(sides, 0.5, 0.).collect()
             }
             "ribbon" | "chisel" if o.contains_key("sides") => {
                 return Err("sides is for oval profiles".into());
             }
-            "ribbon" => [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]
-                .map(Vec2::from)
-                .to_vec(),
-            "chisel" => [
-                [-0.5, -0.5],
-                [0.5, -0.5],
-                [0.5, -0.1],
-                [0.17, 0.5],
-                [-0.3, 0.5],
-                [-0.5, 0.1],
-            ]
-            .map(Vec2::from)
-            .to_vec(),
+            "ribbon" => RIBBON.map(Vec2::from).to_vec(),
+            "chisel" => CHISEL.map(Vec2::from).to_vec(),
             _ => return Err("expected oval, ribbon, chisel or profiles=...".into()),
         };
         Ok(Self::Basic(points))
@@ -89,18 +88,17 @@ impl Profile {
             Self::Custom { rows, .. } => rows[0].len(),
         }
     }
-    fn at(&self, t: f64, width: Option<f32>, height: Option<f32>, scale: f32) -> Vec<Vec2> {
+    fn at(&self, t: f64, width: Option<f32>, height: Option<f32>, scale: f32) -> Res<Vec<Vec2>> {
         let points = match self {
             Self::Basic(p) => {
-                return p
+                return Ok(p
                     .iter()
                     .map(|v| *v * Vec2::new(width.unwrap(), height.unwrap()) * scale)
-                    .collect();
+                    .collect());
             }
             Self::Custom { stops, rows } => {
-                let b = stops.partition_point(|&s| s < t).clamp(1, stops.len() - 1);
-                let a = b - 1;
-                let u = ((t - stops[a]) / (stops[b] - stops[a])) as f32;
+                let (a, b, u) = bracket_by(stops, t, |&s| s);
+                let u = u as f32;
                 rows[a]
                     .iter()
                     .zip(&rows[b])
@@ -112,10 +110,22 @@ impl Profile {
         let hi = points.iter().copied().fold(Vec2::NEG_INFINITY, Vec2::max);
         let size = hi - lo;
         let mul = Vec2::new(
-            width.map_or(1., |w| w / size.x),
-            height.map_or(1., |h| h / size.y),
+            match width {
+                Some(_) if size.x <= 1e-12 => {
+                    return Err("interpolated profile collapses in width".into());
+                }
+                Some(w) => w / size.x,
+                None => 1.,
+            },
+            match height {
+                Some(_) if size.y <= 1e-12 => {
+                    return Err("interpolated profile collapses in height".into());
+                }
+                Some(h) => h / size.y,
+                None => 1.,
+            },
         );
-        points.iter().map(|p| *p * mul * scale).collect()
+        Ok(points.iter().map(|p| *p * mul * scale).collect())
     }
 }
 
@@ -212,14 +222,14 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
     let start = o.value("start", "flat");
     let end = o.value("end", "flat");
     let steps = o.count("steps", 1, 1, 2048)?;
-    let up = o.get("up").map(|v| point(v)).transpose()?;
+    let up = o.opt_vec("up")?;
     let radius = width.max().max(height.max()) * taper.max() * 0.5;
     let profile = Profile::read(s, o, q, refs, radius)?;
     let custom = matches!(profile, Profile::Custom { .. });
     if custom && mounted {
         return Err("mounted trim needs a centered oval, ribbon or chisel".into());
     }
-    let surface = host.map(|obj| mount::Patch::new(s, obj, o)).transpose()?;
+    let surface = host.map(|obj| mount::Patch::new(obj, o)).transpose()?;
     let mut build = Builder::new(spec.repeat()?);
     let mut total_stations = 0;
     let mut total_length = 0.;
@@ -300,13 +310,14 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
             (width.at(t) * scale, height.at(t) * scale)
         };
         let cap = |t: f64| cap_scale(t, extent, start) * cap_scale(1. - t, extent, end);
-        let guide = |t: f64| -> Res<Station> {
-            let p = c.at(t);
+        let station_at = |t: f64, p: Vec3| -> Res<Station> {
             if let Some(patch) = &surface {
                 let (w, h) = dims(t);
-                let (center, n) = patch.project(p, w, h, cap(t))?;
+                let (center, contact, n) = patch.project(p, w, h, cap(t))?;
                 return Ok(Station {
                     center,
+                    guide_pos: p,
+                    contact,
                     normal: Some(n),
                     x: None,
                     rail_span: None,
@@ -322,13 +333,15 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
             };
             Ok(Station {
                 center: p,
+                guide_pos: p,
+                contact: p,
                 normal: None,
                 x,
                 rail_span,
             })
         };
         let mut stops = adaptive(initial, q, |t| {
-            let station = guide(t)?;
+            let station = station_at(t, c.at(t))?;
             let mut row = vec![station.center];
             for rail in &rails {
                 row.push(rail.at(t));
@@ -338,7 +351,7 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
             }
             Ok(row)
         })?;
-        let section_at = |t: f64, rail_span: Option<f32>, k: f32| {
+        let section_at = |t: f64, rail_span: Option<f32>, k: f32| -> Res<Vec<Vec2>> {
             let w = if o.contains_key("width") {
                 Some(width.at(t))
             } else if rail_span.is_some() {
@@ -374,7 +387,7 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
                 let rot = Quat::from_rotation_z(angle(t))
                     * Quat::from_rotation_x(bank.at(t).to_radians());
                 let origin = Vec3::Z * (c.length * t) as f32;
-                Ok(section_at(t, rail_span, cap(t))
+                Ok(section_at(t, rail_span, cap(t))?
                     .into_iter()
                     .map(|v| origin + rot * v.extend(0.))
                     .collect())
@@ -383,20 +396,19 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
         if stops.len() * profile.count() * 2 + build.count() > MAX_FACES {
             return Err("sweep exceeds triangle budget".into());
         }
-        let stations = stops.iter().map(|&t| guide(t)).collect::<Res<Vec<_>>>()?;
-        let mut tangents = vec![];
-        let mut distances = vec![];
+        let mut stations = Vec::with_capacity(stops.len());
+        let mut tangents = Vec::with_capacity(stops.len());
+        let mut distances = Vec::with_capacity(stops.len());
         let mut d = 0.;
-        for (j, st) in stations.iter().enumerate() {
-            if j > 0 {
-                d += st.center.distance(stations[j - 1].center);
+        if surface.is_some() {
+            for &t in &stops {
+                stations.push(station_at(t, c.at(t))?);
             }
-            distances.push(if mounted {
-                d
-            } else {
-                (stops[j] * c.length) as f32
-            });
-            let t = if let Some(n) = st.normal {
+            for (j, st) in stations.iter().enumerate() {
+                if j > 0 {
+                    d += st.center.distance(stations[j - 1].center);
+                }
+                distances.push(d);
                 let last = stations.len() - 1;
                 let a = if j == 0 && c.closed {
                     last - 1
@@ -410,14 +422,23 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
                 };
                 let diff = (st.center - stations[a].center).normalize_or_zero()
                     + (stations[b].center - st.center).normalize_or_zero();
-                project_axis(diff, n)?
-            } else {
-                c.tangent(stops[j])?
-            };
-            tangents.push(t);
+                tangents.push(project_axis(diff, st.normal.unwrap())?);
+            }
+        } else {
+            for &t in &stops {
+                let (p, tan) = c.at_and_tangent(t)?;
+                stations.push(station_at(t, p)?);
+                tangents.push(tan);
+                distances.push((t * c.length) as f32);
+            }
         }
-        let axes = frames(&tangents, &stops, up, c.closed)?;
+        let axes = if surface.is_none() && rails.is_empty() {
+            frames(&tangents, &stops, up, c.closed)?
+        } else {
+            vec![]
+        };
         let mut rows: Vec<Ring> = Vec::with_capacity(stops.len());
+        let mut prev_ring_n = Vec3::ZERO;
         for (j, &t) in stops.iter().enumerate() {
             let st = stations[j];
             let dir = tangents[j];
@@ -430,29 +451,42 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
             };
             let x = Quat::from_axis_angle(dir, angle(t)) * base;
             let y = Quat::from_axis_angle(x, bank.at(t).to_radians()) * dir.cross(x);
-            let k = cap_scale(t, extent, start) * cap_scale(1. - t, extent, end);
+            let ring_n = x.cross(y);
+            let k = cap(t);
             let p = if k == 0. {
                 vec![st.center]
             } else {
-                section_at(t, st.rail_span, k)
+                section_at(t, st.rail_span, k)?
                     .into_iter()
                     .map(|uv| st.center + x * uv.x + y * uv.y)
                     .collect::<Vec<_>>()
             };
             if let Some(patch) = &surface {
                 let (w, h) = dims(t);
-                min_relief =
-                    min_relief.min(patch.verify(c.at(t), st.center, x, dir, w, h, &p, k)?);
+                min_relief = min_relief.min(patch.verify(
+                    st.guide_pos,
+                    st.contact,
+                    st.normal.unwrap(),
+                    st.center,
+                    x,
+                    dir,
+                    w,
+                    h,
+                    &p,
+                    k,
+                )?);
             }
             if j > 0 && rows[j - 1].p.len() == p.len() && p.len() > 1 {
+                let forward = ring_n + prev_ring_n;
                 for (&a, &b) in rows[j - 1].p.iter().zip(&p) {
-                    if (b - a).dot(dir + tangents[j - 1]) <= 0. && !o.contains_key("bank") {
+                    if (b - a).dot(forward) <= 0. {
                         return Err(format!(
                             "profile folds at station {j}; reduce radius or split the cusp"
                         ));
                     }
                 }
             }
+            prev_ring_n = ring_n;
             if c.closed && j + 1 == stops.len() {
                 if p.iter()
                     .zip(&rows[0].p)
@@ -467,11 +501,10 @@ pub(super) fn build(s: &Scene, spec: &Spec, q: Quality, refs: &mut Inputs) -> Re
         }
         if let Some(patch) = &surface {
             for j in 1..stops.len() {
-                patch.exclusions(
-                    stations[j - 1].center,
-                    stations[j].center,
-                    width.max().max(height.max()) * taper.max() * branch_scale * 0.5,
-                )?;
+                let (w0, h0) = dims(stops[j - 1]);
+                let (w1, h1) = dims(stops[j]);
+                let seg_r = (w0.max(h0) * cap(stops[j - 1])).max(w1.max(h1) * cap(stops[j])) * 0.5;
+                patch.exclusions(stations[j - 1].center, stations[j].center, seg_r)?;
                 let t = (stops[j] + stops[j - 1]) * 0.5;
                 let center = stations[j].center.lerp(stations[j - 1].center, 0.5);
                 let (w, h) = dims(t);

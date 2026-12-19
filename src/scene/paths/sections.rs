@@ -22,14 +22,7 @@ fn local_uv(s: &str) -> Res<Vec2> {
     Ok(Vec2::new(scalar(x)?, scalar(y)?))
 }
 fn inside(p: Vec2, r: &[Corner]) -> bool {
-    let mut yes = false;
-    for i in 0..r.len() {
-        let (a, b) = (r[i].uv, r[(i + 1) % r.len()].uv);
-        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) {
-            yes = !yes;
-        }
-    }
-    yes
+    point_in_edges(p, (0..r.len()).map(|i| (r[i].uv, r[(i + 1) % r.len()].uv)))
 }
 impl Section {
     fn parse(args: &[&str]) -> Res<Self> {
@@ -170,11 +163,7 @@ impl Section {
     }
 }
 pub(super) fn section<'a>(s: &'a Scene, k: &str) -> Res<&'a Section> {
-    s.paths
-        .sections
-        .get(k)
-        .map(Arc::as_ref)
-        .ok_or_else(|| format!("unknown section {k:.64}"))
+    lookup(&s.paths.sections, k, "section")
 }
 pub(super) fn change(s: &mut Scene, fields: &[&str]) -> Res<()> {
     let [op, k, rest @ ..] = fields else {
@@ -336,6 +325,9 @@ pub(super) fn matched(sections: &[&Section], l: usize, reverse: &[bool]) -> Res<
         let exact = distances.iter().all(|d| d.len() == distances[0].len());
         merged.sort_by(f64::total_cmp);
         merged.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        // Drop entries within dedup tolerance of the interval end so they cannot
+        // snap onto the next landmark vertex.
+        merged.retain(|&t| 1. - t >= 1e-6);
         let n = if exact {
             distances[0].len() - 1
         } else {
@@ -353,14 +345,15 @@ pub(super) fn matched(sections: &[&Section], l: usize, reverse: &[bool]) -> Res<
             }
             let d = &distances[i];
             for &t in &merged {
-                let b = d.partition_point(|&u| u < t).clamp(1, d.len() - 1);
-                let a = b - 1;
-                let v = if (t - d[a]).abs() < 1e-6 {
+                let (a, b, u) = bracket_by(d, t, |&x| x);
+                // Snap tolerance < 0.5 * dedup tolerance guarantees at most one
+                // merged entry can snap to any corner.
+                let v = if (t - d[a]).abs() < 4e-7 {
                     p(a)
-                } else if (t - d[b]).abs() < 1e-6 {
+                } else if (t - d[b]).abs() < 4e-7 {
                     p(b)
                 } else {
-                    p(a).lerp(p(b), ((t - d[a]) / (d[b] - d[a])) as f32)
+                    p(a).lerp(p(b), u as f32)
                 };
                 result.rows[i].push(v);
             }
@@ -468,7 +461,7 @@ pub(super) fn loft(s: &Scene, spec: &Spec, q: Quality, inputs: &mut Inputs) -> R
     }
     let rail_weights = (0..bounds[1])
         .map(|j| {
-            if rails.is_empty() {
+            if rails.len() <= 1 {
                 return (0, 0, 0.);
             }
             let b = rails.partition_point(|&(i, _)| i <= j) % rails.len();
@@ -478,11 +471,16 @@ pub(super) fn loft(s: &Scene, spec: &Spec, q: Quality, inputs: &mut Inputs) -> R
             (a, b, d as f32 / width.max(1) as f32)
         })
         .collect::<Vec<_>>();
+    // Hoist fixed guide/rail station endpoints outside the adaptive probe loop.
+    let guide_stops = guide.map(|g| stops.iter().map(|&s| g.at(s)).collect::<Vec<_>>());
+    let rail_stops: Vec<Vec<Vec3>> = rails
+        .iter()
+        .map(|(_, g)| stops.iter().map(|&s| g.at(s)).collect())
+        .collect();
     let eval = |t: f64| -> Res<Vec<Vec3>> {
-        let b = stops.partition_point(|&x| x < t).clamp(1, n - 1);
-        let a = b - 1;
+        let (a, b, f64_u) = bracket_by(&stops, t, |&x| x);
         let dt = stops[b] - stops[a];
-        let f = ((t - stops[a]) / dt).clamp(0., 1.) as f32;
+        let f = f64_u as f32;
         if f == 0. {
             return Ok(all[a].clone());
         }
@@ -501,9 +499,22 @@ pub(super) fn loft(s: &Scene, spec: &Spec, q: Quality, inputs: &mut Inputs) -> R
         } else {
             1.
         });
-        let delta = |g: &Curve| (g.at(t) - g.at(stops[a]).lerp(g.at(stops[b]), f)) * fade;
-        let offset = guide.map_or(Vec3::ZERO, delta);
-        let corrections = rails.iter().map(|(_, g)| delta(g)).collect::<Vec<_>>();
+        let offset = match (guide, guide_stops.as_deref()) {
+            (Some(g), Some(gs)) => (g.at(t) - gs[a].lerp(gs[b], f)) * fade,
+            _ => Vec3::ZERO,
+        };
+        let corrections: Vec<Vec3> = rails
+            .iter()
+            .zip(&rail_stops)
+            .map(|((_, g), rs)| (g.at(t) - rs[a].lerp(rs[b], f)) * fade)
+            .collect();
+        // Carry inner hole contours with the mean rail correction so hollow
+        // lofts follow curved rails instead of shearing through the outer wall.
+        let hole_correction = if corrections.is_empty() {
+            Vec3::ZERO
+        } else {
+            corrections.iter().copied().sum::<Vec3>() / corrections.len() as f32
+        };
         let tangent = |i: usize, j: usize| {
             if i == 0
                 && let Some(dir) = start
@@ -536,9 +547,13 @@ pub(super) fn loft(s: &Scene, spec: &Spec, q: Quality, inputs: &mut Inputs) -> R
             let mut pt = p.lerp(r, h) + incoming * (f * (1. - f).powi(2))
                 - outgoing * (f * f * (1. - f))
                 + offset;
-            if !corrections.is_empty() && j < bounds[1] {
-                let (u, v, w) = rail_weights[j];
-                pt += corrections[u].lerp(corrections[v], w);
+            if !corrections.is_empty() {
+                pt += if j < bounds[1] {
+                    let (u, v, w) = rail_weights[j];
+                    corrections[u].lerp(corrections[v], w)
+                } else {
+                    hole_correction
+                };
             }
             row.push(pt);
         }
@@ -553,7 +568,7 @@ pub(super) fn loft(s: &Scene, spec: &Spec, q: Quality, inputs: &mut Inputs) -> R
     for g in guide.into_iter().chain(rails.iter().map(|(_, g)| *g)) {
         initial.extend_from_slice(&g.stops);
     }
-    let samples = adaptive(initial, q, eval)?;
+    let (samples, evaluated) = adaptive_eval(initial, q, eval)?;
     if columns * samples.len() > MAX_FACES / 2 {
         return Err("adaptive loft exceeds triangle budget".into());
     }
@@ -568,8 +583,7 @@ pub(super) fn loft(s: &Scene, spec: &Spec, q: Quality, inputs: &mut Inputs) -> R
     let mut previous: Option<Vec<Ring>> = None;
     let mut prev_center = None;
     let mut dist = 0.;
-    for &t in &samples {
-        let pts = eval(t)?;
+    for pts in &evaluated {
         let center = pts[..bounds[1]].iter().copied().sum::<Vec3>() / bounds[1] as f32;
         if let Some(p) = prev_center {
             dist += center.distance(p);

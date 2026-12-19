@@ -27,15 +27,9 @@ fn store(s: &mut Scene, name: &str, report: String) -> Res<()> {
 }
 fn span(o: &Object) -> f32 {
     let matrix = Mat4::from_scale_rotation_translation(o.scale, o.rotation, Vec3::ZERO);
-    let (lo, hi) =
-        o.mesh
-            .positions
-            .iter()
-            .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), &p| {
-                let q = matrix.transform_point3(Vec3::from(p));
-                (a.min(q), b.max(q))
-            });
-    (hi - lo).max_element()
+    o.mesh
+        .bounds(Some(matrix))
+        .map_or(0., |(lo, hi)| (hi - lo).max_element())
 }
 fn classify(px: f32) -> usize {
     if px < 1. {
@@ -79,8 +73,33 @@ pub(super) fn detail(s: &Scene, k: &str, args: &[&str]) -> Res<String> {
     }
     Ok(report)
 }
-fn material(s: &mut Scene, mut value: Material) -> Res<String> {
-    let k = (1..=512)
+fn same_material(a: &Material, b: &Material) -> bool {
+    a.color == b.color
+        && a.metallic == b.metallic
+        && a.roughness == b.roughness
+        && a.subsurface == b.subsurface
+        && a.maps.fixed_uv == b.maps.fixed_uv
+        && a.channels().map(|t| t.map(Arc::as_ptr)) == b.channels().map(|t| t.map(Arc::as_ptr))
+        && a.finish.as_ref().map(Arc::as_ptr) == b.finish.as_ref().map(Arc::as_ptr)
+}
+fn material(s: &mut Scene, mut value: Material, reuse_static: bool) -> Res<String> {
+    // Reuse identical static mask materials instead of leaking 3 new slots per call.
+    if reuse_static
+        && let Some((k, _)) = s.materials.iter().find(|(k, m)| {
+            k.starts_with("path_generated_")
+                && !s.atlas_mats.contains(*k)
+                && same_material(m, &value)
+        })
+    {
+        return Ok(k.clone());
+    }
+    if s.materials.len() >= MAX_MATERIALS {
+        s.prune_generated()?;
+        if s.materials.len() >= MAX_MATERIALS {
+            return Err("material limit".into());
+        }
+    }
+    let k = (1..=MAX_MATERIALS)
         .map(|i| format!("path_generated_{i}"))
         .find(|k| !s.materials.contains_key(k))
         .ok_or("material limit")?;
@@ -90,13 +109,7 @@ fn material(s: &mut Scene, mut value: Material) -> Res<String> {
     Ok(k)
 }
 fn new_object(s: &Scene, src: &str, dest: &str) -> Res<Object> {
-    id(dest)?;
-    if s.objects.contains_key(dest)
-        || s.paths.curves.contains_key(dest)
-        || s.paths.sections.contains_key(dest)
-    {
-        return Err(format!("{dest} already exists"));
-    }
+    ensure_fresh_id(s, dest)?;
     if s.rig.is_bound(src) {
         return Err("make static detail copies before binding".into());
     }
@@ -147,6 +160,7 @@ pub(super) fn mask(s: &mut Scene, k: &str, args: &[&str]) -> Res<()> {
                 roughness: 0.8,
                 ..Material::default()
             },
+            true,
         )?);
     }
     b.finishes.clear();
@@ -162,16 +176,7 @@ pub(super) fn mask(s: &mut Scene, k: &str, args: &[&str]) -> Res<()> {
         format!("source={k} overlay={pixels} span_m={extent} red=lost amber=fine green=clear"),
     )
 }
-const QUALITY_KEYS: &[&str] = &[
-    "quality",
-    "chord",
-    "turn",
-    "importance",
-    "pixel",
-    "pixels",
-    "span",
-];
-fn quality(s: &Scene, src: &str, level: &str, options: &Opts) -> Res<Opts> {
+fn quality(s: &Scene, src: &str, level: &str, options: &Opts) -> Res<Quality> {
     let mut out = Opts::new();
     out.insert("quality".into(), level.into());
     for (&key, v) in QUALITY_KEYS[1..]
@@ -180,7 +185,9 @@ fn quality(s: &Scene, src: &str, level: &str, options: &Opts) -> Res<Opts> {
     {
         out.insert(key.into(), v.clone());
     }
-    if let Some(camera) = options.get("camera") {
+    let obj = s.get(src)?;
+    let scale = obj.scale.abs().max_element();
+    let pixel_span = if let Some(camera) = options.get("camera") {
         if out.contains_key("pixels") || out.contains_key("span") {
             return Err("use camera or pixels with span".into());
         }
@@ -194,29 +201,28 @@ fn quality(s: &Scene, src: &str, level: &str, options: &Opts) -> Res<Opts> {
         };
         let eye = vector("eye")?;
         let forward = (vector("target")? - eye).normalize();
-        let d = s.get(src)?.draw(s);
-        let near = d
+        let mat = object_matrix(obj);
+        let near = obj
             .mesh
             .positions
             .iter()
-            .map(|&p| (d.matrix.transform_point3(Vec3::from(p)) - eye).dot(forward))
+            .map(|&p| (mat.transform_point3(Vec3::from(p)) - eye).dot(forward))
             .fold(f32::INFINITY, f32::min);
         if near <= 0. || !near.is_finite() {
             return Err("object crosses or is behind the camera plane".into());
         }
         let number = |k: &str| data[k].as_f64().ok_or("invalid camera data");
         let width = number("width")? as usize;
-        let meters = near as f64 * number("sensor")? / number("lens")?;
-        out.insert("pixels".into(), width.to_string());
-        out.insert("span".into(), meters.to_string());
-    }
-    if out.contains_key("pixels") {
-        let obj = s.get(src)?;
-        let meters = out.number("span", span(obj), 1e-6, 1e6)? / obj.scale.abs().max_element();
-        out.insert("span".into(), meters.to_string());
-    }
-    Quality::read(&out)?;
-    Ok(out)
+        let meters = (near as f64 * number("sensor")? / number("lens")?) as f32;
+        Some((width, meters))
+    } else if out.contains_key("pixels") {
+        let px = out.count("pixels", 0, 1, 32768)?;
+        let meters = out.number("span", span(obj), 1e-6, 1e6)?;
+        Some((px, meters))
+    } else {
+        None
+    };
+    Quality::read_scaled(&out, scale, pixel_span)
 }
 pub(super) fn copy(s: &mut Scene, src: &str, args: &[&str], bevel: bool) -> Res<()> {
     let [target, rest @ ..] = args else {
@@ -245,8 +251,7 @@ pub(super) fn copy(s: &mut Scene, src: &str, args: &[&str], bevel: bool) -> Res<
         keys.extend(["bake", "cage", "grooves", "opaque"]);
     }
     options.check(&keys)?;
-    let quality = quality(s, src, level, &options)?;
-    let q = Quality::read(&quality)?;
+    let q = quality(s, src, level, &options)?;
     let mut report = format!(
         "source={src} level={level} source_tris={} chord_m={:.8} turn_deg={:.5} pixels_per_m={:.3}",
         obj.tris(),
@@ -292,28 +297,30 @@ pub(super) fn copy(s: &mut Scene, src: &str, args: &[&str], bevel: bool) -> Res<
         }
         r.stack.retain(|spec| spec.op != "runecut");
     }
-    if options.contains_key("opaque") && !r.stack.iter().any(|spec| spec.op == "gemcut") {
-        return Err("opaque applies to gemcut".into());
-    }
-    for spec in &mut r.stack {
-        if spec.op != "cagewarp" {
-            spec.opts.retain(|k, _| !QUALITY_KEYS.contains(&k.as_str()));
-            spec.opts.extend(quality.clone());
+    if let Some(opaque) = options.get("opaque") {
+        if !r.stack.iter().any(|spec| spec.op == "gemcut") {
+            return Err("opaque applies to gemcut".into());
         }
-        match spec.op.as_str() {
-            "quillwing" if bake.is_some() => {
-                spec.opts.insert("marks".into(), "0".into());
+        for stack in [&mut r.stack, &mut original.stack] {
+            for spec in stack.iter_mut().filter(|spec| spec.op == "gemcut") {
+                spec.opts.insert("opaque".into(), opaque.clone());
             }
-            "gripwrap" if bake.is_some() => {
-                spec.opts.insert("stitch".into(), "0".into());
-            }
-            "gemcut" if options.contains_key("opaque") => {
-                spec.opts.insert("opaque".into(), options["opaque"].clone());
-            }
-            _ => (),
         }
     }
-    let mut built = r.evaluate(s, src)?;
+    if bake.is_some() {
+        for spec in &mut r.stack {
+            match spec.op.as_str() {
+                "quillwing" => {
+                    spec.opts.insert("marks".into(), "0".into());
+                }
+                "gripwrap" => {
+                    spec.opts.insert("stitch".into(), "0".into());
+                }
+                _ => (),
+            }
+        }
+    }
+    let mut built = r.evaluate_with(s, src, Some(q))?;
     report.push_str(&format!(" {}", built.report));
     if let Some(size) = bake {
         let high = original.evaluate(s, src)?;
@@ -324,7 +331,7 @@ pub(super) fn copy(s: &mut Scene, src: &str, args: &[&str], bevel: bool) -> Res<
             1e4,
         )?;
         let (mat, stats) = bake::transfer(s, src, high, &mut built, size as u32, cage)?;
-        obj.mat = material(s, mat)?;
+        obj.mat = material(s, mat, false)?;
         s.atlas_mats.insert(obj.mat.clone());
         report.push_str(&format!(" {stats}"));
     }

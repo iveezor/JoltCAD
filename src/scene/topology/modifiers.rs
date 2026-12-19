@@ -52,13 +52,8 @@ impl Cage {
         }
         for (&i, f) in &self.faces {
             let mut bottom = f.clone();
-            for row in &mut bottom.loops {
-                row.reverse();
-                for c in row {
-                    c.v += count;
-                    c.normal = -c.normal;
-                }
-            }
+            bottom.flip();
+            bottom.remap(|c| c.at(c.v + count));
             if out.faces[&i].n(&out.p).dot(ns[&i]) <= 0. || bottom.n(&out.p).dot(ns[&i]) >= 0. {
                 return Err(format!("thickness inverts f{i}, reduce membrane depth"));
             }
@@ -67,6 +62,9 @@ impl Cage {
         }
         for (&(a, b), &mark) in &self.marks {
             out.marks.insert(edge(a + count, b + count), mark);
+        }
+        for (&v, &w) in &self.corners {
+            out.corners.insert(v + count, w);
         }
         for (&e, h) in &self.adj {
             if let [x] = h[..] {
@@ -79,6 +77,7 @@ impl Cage {
                 {
                     c.uv = uv.into();
                     c.normal = Vec3::ZERO;
+                    c.custom = false;
                 }
                 let mut face = Face::single(row);
                 face.owner = "rim".into();
@@ -147,9 +146,6 @@ impl Cage {
         for (&k, f) in &self.faces {
             if selected(&k) {
                 let row = &f.loops[0];
-                if f.loops.len() > 1 {
-                    return Err(format!("split holes on f{k} before local refinement"));
-                }
                 let mid = row.iter().map(|c| self.p[c.v]).sum::<Vec3>() / (row.len() as f32);
                 centers.insert(k, out.vertex(mid));
             }
@@ -240,9 +236,8 @@ impl Cage {
                 ];
                 if smooth {
                     for x in &mut r {
-                        if !x.custom {
-                            x.normal = Vec3::ZERO;
-                        }
+                        x.normal = Vec3::ZERO;
+                        x.custom = false;
                     }
                 }
                 let mut face = f.clone();
@@ -262,7 +257,7 @@ impl Cage {
     // the fan even if positions and UVs happen to coincide on its two sides.
     pub fn weighted(&mut self, spec: &Weighting) -> Res<()> {
         let ns = self.normals();
-        let mut links = BTreeMap::<(usize, usize), Vec<usize>>::new();
+        let mut links = HashMap::<(usize, usize), Vec<usize>>::new();
         let limit = spec.limit.to_radians().cos();
         for (&e, h) in &self.adj {
             let [x, y] = h[..] else {
@@ -276,20 +271,30 @@ impl Cage {
                 links.entry((v, y.f)).or_default().push(x.f);
             }
         }
-        let mut weighted = BTreeMap::new();
+        let mut weighted = HashMap::with_capacity(self.corner_count);
+        let mut order = Vec::with_capacity(self.corner_count);
         for (&k, f) in &self.faces {
             let scale = f.area(&self.p).length().powf(spec.area) * f.strength;
+            let fn_ = ns[&k];
             for r in &f.loops {
                 for (i, c) in r.iter().enumerate() {
                     let a = self.p[r[(i + r.len() - 1) % r.len()].v] - self.p[c.v];
                     let b = self.p[r[(i + 1) % r.len()].v] - self.p[c.v];
-                    let angle = a.cross(b).length().atan2(a.dot(b));
-                    weighted.insert((c.v, k), ns[&k] * scale * angle.powf(spec.angle));
+                    let mut angle = a.cross(b).length().atan2(a.dot(b));
+                    if b.cross(a).dot(fn_) < 0. {
+                        angle = std::f32::consts::TAU - angle;
+                    }
+                    if weighted
+                        .insert((c.v, k), fn_ * scale * angle.powf(spec.angle))
+                        .is_none()
+                    {
+                        order.push((c.v, k));
+                    }
                 }
             }
         }
-        let mut assigned = BTreeMap::new();
-        for &(v, k) in weighted.keys() {
+        let mut assigned = HashMap::with_capacity(order.len());
+        for (v, k) in order {
             if assigned.contains_key(&(v, k)) {
                 continue;
             }
@@ -335,6 +340,7 @@ impl Model {
             stats = result;
         }
         for _ in 0..level {
+            crate::operation::checkpoint()?;
             c = Arc::new(c.refine(None)?);
         }
         if let Some(spec) = &self.weighting {
@@ -412,7 +418,11 @@ impl Model {
                 let x = fraction(value)?;
                 let c = Arc::make_mut(&mut self.base);
                 for v in vs {
-                    c.corners.insert(v, x);
+                    if x == 0. {
+                        c.corners.remove(&v);
+                    } else {
+                        c.corners.insert(v, x);
+                    }
                 }
             }
             ("normals_weighted", ["off"]) => self.weighting = None,

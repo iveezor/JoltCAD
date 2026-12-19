@@ -12,6 +12,9 @@ pub(super) struct Quality {
 }
 impl Quality {
     pub fn read(o: &Opts) -> Res<Self> {
+        Self::read_scaled(o, 1., None)
+    }
+    pub fn read_scaled(o: &Opts, scale: f32, pixel_span: Option<(usize, f32)>) -> Res<Self> {
         let (level, err, angle) = match o.value("quality", "edit") {
             "edit" => (1, 0.00025, 12.),
             "render" => (2, 0.000045, 6.),
@@ -21,18 +24,31 @@ impl Quality {
         let importance = o.number("importance", 1., 0.1, 10.)?;
         let mut chord = o.number("chord", err, 1e-7, 1e5)?;
         let mut turn = o.number("turn", angle, 0.5, 90.)?.to_radians();
-        let ppm = if o.contains_key("pixels") {
-            let ppm = o.count("pixels", 0, 1, 32768)? as f32 / o.number("span", 1., 1e-5, 1e6)?;
-            let pixel = o.number("pixel", 0.5, 0.01, 8.)?;
-            let projected = pixel / ppm;
+        let pixel_span = match pixel_span {
+            Some(v) => Some(v),
+            None if o.contains_key("pixels") => Some((
+                o.count("pixels", 0, 1, 32768)?,
+                o.number("span", 1., 1e-5, 1e6)?,
+            )),
+            None => {
+                if o.contains_key("span") || o.contains_key("pixel") {
+                    return Err("span and pixel need pixels".into());
+                }
+                None
+            }
+        };
+        let ppm = if let Some((pixels, world_span)) = pixel_span {
+            let local_span = world_span / scale;
+            if !local_span.is_finite() || local_span <= 0. {
+                return Err("span must be positive and finite".into());
+            }
+            let ppm = pixels as f32 / local_span;
+            let projected = o.number("pixel", 0.5, 0.01, 8.)? / ppm;
             // Distant curves can spend less of the normal-change budget too.
             turn *= ((projected / chord).max(1.)).sqrt().min(3.);
             chord = chord.max(projected);
             ppm
         } else {
-            if o.contains_key("span") || o.contains_key("pixel") {
-                return Err("span and pixel need pixels".into());
-            }
             0.
         };
         Ok(Self {
@@ -76,12 +92,13 @@ pub(super) fn normalize_stops(stops: &mut Vec<f64>) -> Res<()> {
 /// Test quarter stations as well as the midpoint: a cubic inflection can
 /// cross the chord exactly at the midpoint. Each lane is a rail or a patch
 /// column, so a straight centreline cannot hide a curling silhouette.
-pub(super) fn adaptive(
+pub(super) fn adaptive_eval(
     mut stops: Vec<f64>,
     q: Quality,
     mut eval: impl FnMut(f64) -> Res<Vec<Vec3>>,
-) -> Res<Vec<f64>> {
+) -> Res<(Vec<f64>, Vec<Vec<Vec3>>)> {
     normalize_stops(&mut stops)?;
+    let cos_angle = q.angle.cos();
     let mut visits = 0;
     let mut sample = |s: f64| -> Res<Vec<Vec3>> {
         crate::operation::checkpoint()?;
@@ -98,9 +115,10 @@ pub(super) fn adaptive(
         Ok(pts)
     };
     let mut out = vec![0.];
-    let mut left = sample(0.)?;
+    let first_sample = sample(0.)?;
+    let mut values = vec![first_sample];
     for s in stops.windows(2) {
-        let mut stack = vec![(s[0], s[1], left.clone(), sample(s[1])?, 0)];
+        let mut stack = vec![(s[0], s[1], values.last().unwrap().clone(), sample(s[1])?, 0)];
         while let Some((a, b, p, r, depth)) = stack.pop() {
             let mid = (a + b) * 0.5;
             let probes = [
@@ -117,7 +135,7 @@ pub(super) fn adaptive(
                 let e0 = p[i] - p[i - 1];
                 let e1 = r[i] - r[i - 1];
                 e0.length().min(e1.length()) > q.chord * 0.25
-                    && e0.normalize_or_zero().dot(e1.normalize_or_zero()) < q.angle.cos()
+                    && e0.normalize_or_zero().dot(e1.normalize_or_zero()) < cos_angle
             });
             let split = twists
                 || (0..p.len()).any(|i| {
@@ -127,6 +145,7 @@ pub(super) fn adaptive(
                     let mut first = None;
                     let mut last = p[i];
                     let mut bend = false;
+                    let mut travel = 0_f32;
                     let noise =
                         (p[i].abs().max(r[i].abs()).max_element() * f32::EPSILON * 4.).max(1e-10);
                     for pt in [probes[0][i], probes[1][i], probes[2][i], r[i]] {
@@ -140,15 +159,17 @@ pub(super) fn adaptive(
                             return true;
                         }
                         let seg = pt - last;
-                        if seg.length() > noise * 2. {
-                            let tangent = seg.normalize();
+                        let seg_len = seg.length();
+                        travel += seg_len;
+                        if seg_len > noise * 2. {
+                            let tangent = seg / seg_len;
                             if let Some(v) = prev
-                                && tangent.dot(v) < q.angle.cos()
+                                && tangent.dot(v) < cos_angle
                             {
                                 bend = true;
                             }
                             if let Some(v) = first
-                                && tangent.dot(v) < q.angle.cos()
+                                && tangent.dot(v) < cos_angle
                             {
                                 bend = true;
                             }
@@ -157,7 +178,7 @@ pub(super) fn adaptive(
                         }
                         last = pt;
                     }
-                    bend && chord.length() > noise * 8.
+                    bend && travel > noise * 8.
                 });
             if split {
                 if depth >= 20 || stack.len() + out.len() >= MAX_STATIONS {
@@ -173,11 +194,18 @@ pub(super) fn adaptive(
                 if out.len() > MAX_STATIONS {
                     return Err("more than 4096 samples on one guide".into());
                 }
-                left = r;
+                values.push(r);
             }
         }
     }
-    Ok(out)
+    Ok((out, values))
+}
+pub(super) fn adaptive(
+    stops: Vec<f64>,
+    q: Quality,
+    eval: impl FnMut(f64) -> Res<Vec<Vec3>>,
+) -> Res<Vec<f64>> {
+    Ok(adaptive_eval(stops, q, eval)?.0)
 }
 
 #[derive(Clone, Debug)]
@@ -208,12 +236,8 @@ impl Law {
         Ok(Self(pairs))
     }
     pub fn at(&self, t: f64) -> f32 {
-        let hi = self
-            .0
-            .partition_point(|p| p.0 < t)
-            .clamp(1, self.0.len() - 1);
-        let ((a, p), (b, q)) = (self.0[hi - 1], self.0[hi]);
-        p + (q - p) * ((t - a) / (b - a)).clamp(0., 1.) as f32
+        let (lo, hi, u) = bracket_by(&self.0, t, |p| p.0);
+        self.0[lo].1 + (self.0[hi].1 - self.0[lo].1) * u as f32
     }
     pub fn min(&self) -> f32 {
         self.0.iter().map(|p| p.1).fold(f32::INFINITY, f32::min)

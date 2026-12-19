@@ -18,12 +18,15 @@ pub(super) struct Patch {
 }
 
 impl Patch {
-    pub fn new(s: &Scene, o: &Object, options: &Opts) -> Res<Self> {
+    pub fn new(o: &Object, options: &Opts) -> Res<Self> {
         if !(1..=250_000).contains(&o.tris()) || surface::audit(&o.mesh)[..2] != [0, 0] {
             return Err("mounted trim needs a sealed host of at most 250000 triangles".into());
         }
-        let mut d = o.draw(s);
-        d.matrix = Mat4::IDENTITY;
+        let d = Draw {
+            mesh: o.mesh.clone(),
+            matrix: Mat4::IDENTITY,
+            mat: Material::default(),
+        };
         let scale = d
             .mesh
             .positions
@@ -37,16 +40,7 @@ impl Patch {
             .vector("axis", -Vec3::Z)?
             .try_normalize()
             .ok_or("zero projection axis")?;
-        let mut keepouts = vec![];
-        if let Some(v) = options.get("keepout") {
-            for token in v.split('|') {
-                let (c, r) = token.rsplit_once(',').ok_or("keepout=x,y,z,r|...")?;
-                if keepouts.len() >= 64 {
-                    return Err("at most 64 keep-out spheres".into());
-                }
-                keepouts.push((point(c)?, between(r, 1e-7, 1e6)?));
-            }
-        }
+        let keepouts = options.spheres("keepout", 64, 1e-7, 1e6)?;
         let mut allowed = vec![true; o.tris()];
         if let Some(v) = options.get("faces") {
             allowed.fill(false);
@@ -112,7 +106,7 @@ impl Patch {
         let hit = self
             .ray(p - n * self.eps, -n, 4e6, true)
             .ok_or("could not verify a closed back wall")?;
-        if hit.distance + self.eps <= depth + self.wall + self.eps {
+        if hit.distance <= depth + self.wall {
             return Err(format!(
                 "embed leaves insufficient wall, available {:.8} m",
                 hit.distance + self.eps
@@ -120,26 +114,30 @@ impl Patch {
         }
         Ok(())
     }
-    pub fn project(&self, p: Vec3, width: f32, height: f32, cap: f32) -> Res<(Vec3, Vec3)> {
+    pub fn project(&self, p: Vec3, width: f32, height: f32, cap: f32) -> Res<(Vec3, Vec3, Vec3)> {
         if self.embed >= height - self.eps {
             return Err("embed would bury the relief".into());
         }
         let (contact, hit) = self.cast(p)?;
         let n = hit.normal;
-        if self
-            .keepouts
-            .iter()
-            .any(|&(c, r)| contact.distance(c) <= r + width.max(height) * 0.5 + self.margin)
-        {
+        if self.keepouts.iter().any(|&(c, r)| {
+            contact.distance_squared(c) <= (r + width.max(height) * 0.5 + self.margin).powi(2)
+        }) {
             return Err("wire intersects a keep-out zone".into());
         }
         self.back(contact, n, self.embed * cap)?;
-        Ok((contact + n * ((height * 0.5 - self.embed) * cap), n))
+        Ok((
+            contact + n * ((height * 0.5 - self.embed) * cap),
+            contact,
+            n,
+        ))
     }
     #[allow(clippy::too_many_arguments)]
     pub fn verify(
         &self,
         p: Vec3,
+        base: Vec3,
+        n: Vec3,
         center: Vec3,
         x: Vec3,
         t: Vec3,
@@ -148,8 +146,6 @@ impl Patch {
         points: &[Vec3],
         cap: f32,
     ) -> Res<f32> {
-        let (base, hit) = self.cast(p)?;
-        let n = hit.normal;
         let lateral = n.cross(t).normalize_or(x);
         let radius = w.max(h) * 0.5 * cap;
         for dir in [
@@ -162,7 +158,9 @@ impl Patch {
             (-lateral + t) * 0.70710677,
             (-lateral - t) * 0.70710677,
         ] {
-            let (edge, end) = self.cast(p + dir * (radius + self.margin))?;
+            let step = dir * (radius + self.margin);
+            let step = step - self.axis * step.dot(self.axis);
+            let (edge, end) = self.cast(p + step)?;
             if n.dot(end.normal) < 0.5
                 || edge.distance(base) > (radius + self.margin) * 2.5 + self.eps * 3.
             {
@@ -174,7 +172,11 @@ impl Patch {
         }
         let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
         for &v in points {
-            let (q, contact) = self.cast(p + v - center)?;
+            // Strip the projection-axis offset so vertices embedded beneath the
+            // host surface still cast from the authored guide's outside plane.
+            let off = v - center;
+            let shift = off - self.axis * off.dot(self.axis);
+            let (q, contact) = self.cast(p + shift)?;
             let d = (v - q).dot(contact.normal);
             if d < 0. {
                 self.back(q, contact.normal, -d)?;
@@ -193,14 +195,14 @@ impl Patch {
         if self
             .keepouts
             .iter()
-            .any(|&(p, r)| layout::distance(p, [a, b]) <= r + radius + self.margin)
+            .any(|&(p, r)| seg_dist_sq_3d(p, a, b) <= (r + radius + self.margin).powi(2))
         {
             return Err("wire segment crosses a keep-out zone".into());
         }
         Ok(())
     }
     pub fn check_span(&self, p: Vec3, center: Vec3, w: f32, h: f32, cap: f32) -> Res<()> {
-        let (target, n) = self.project(p, w, h, cap)?;
+        let (target, _, n) = self.project(p, w, h, cap)?;
         let error = (center - target).dot(n);
         if error > self.embed * cap + self.eps || error < -(h - self.embed) * cap - self.eps {
             return Err(

@@ -106,12 +106,17 @@ impl Model {
             // Report only sizes which pass the complete modifier sequence.
             let mut trial = self.clone();
             for _ in 0..6 {
+                if crate::operation::checkpoint().is_err() {
+                    return err;
+                }
                 let radius = {
                     let f = trial.fillet.as_mut().unwrap();
                     f.radius *= 0.5;
                     f.radius
                 };
-                if trial.render_level(base, level).is_ok() {
+                if (level == 0 || trial.render_level(base, 0).is_ok())
+                    && trial.render_level(base, level).is_ok()
+                {
                     return format!("{err}. Tested safe bevel size limit_m={radius:.8}");
                 }
             }
@@ -155,6 +160,22 @@ fn authored_slot<'a>(s: &'a Scene, name: &str) -> Res<&'a str> {
     }
     Ok(host)
 }
+fn object_matrix(o: &Object) -> Mat4 {
+    Mat4::from_scale_rotation_translation(o.scale, o.rotation, o.position)
+}
+fn paginate(items: impl IntoIterator<Item = String>, skip: usize) -> String {
+    items
+        .into_iter()
+        .skip(skip)
+        .take(32)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+fn preview_commit(s: &Scene, name: &str, m: Model, fields: &[&str]) -> Res<()> {
+    let mut draft = s.clone();
+    commit(&mut draft, name, m)?;
+    refresh(&mut draft, fields)
+}
 fn commit(s: &mut Scene, name: &str, mut m: Model) -> Res<()> {
     m.base_name = authored_slot(s, name)?.into();
     s.independent(name)?;
@@ -166,7 +187,12 @@ fn commit(s: &mut Scene, name: &str, mut m: Model) -> Res<()> {
         m.skin = transfer::SkinBase::capture(s, name)?;
     }
     for k in std::iter::once(name).chain(s.instances(name)) {
-        if (m.skin.is_none() || k != name) && !s.rig.pins_covered(k, &m.output.mesh) {
+        let preview_ok = (m.skin.is_some() && k == name) || s.rig.pins_covered(k, &m.output.mesh);
+        let export_ok = m
+            .export
+            .as_ref()
+            .is_none_or(|e| s.rig.pins_covered(k, &e.mesh));
+        if !preview_ok || !export_ok {
             return Err(format!("would remove pinned coordinates on {k}"));
         }
     }
@@ -175,6 +201,11 @@ fn commit(s: &mut Scene, name: &str, mut m: Model) -> Res<()> {
         let d = s.get(name)?.draw(s);
         let weights = base.transfer(&d.mesh)?;
         s.rig.set_surface_weights(name, &d, &weights)?;
+        if let Some(e) = &m.export
+            && !s.rig.pins_covered(name, &e.mesh)
+        {
+            return Err(format!("would remove pinned coordinates on {name}"));
+        }
         if m.cuts.is_empty() {
             m.skin = None;
         }
@@ -329,9 +360,7 @@ pub(super) fn query(s: &Scene, fields: &[&str]) -> Res<Option<String>> {
             m.output.faces.len(),
             m.output.slots.len()
         );
-        let mut draft = s.clone();
-        commit(&mut draft, name, m)?;
-        refresh(&mut draft, fields)?;
+        preview_commit(s, name, m, fields)?;
         return Ok(Some(report));
     }
     if !matches!(
@@ -351,21 +380,16 @@ pub(super) fn query(s: &Scene, fields: &[&str]) -> Res<Option<String>> {
     let c = &m.base;
     let mat = authored_slot(s, name)?;
     let info = match (*op, args) {
-        ("boundaries", off) => c
-            .boundaries()?
-            .iter()
-            .enumerate()
-            .skip(offset(off)?)
-            .take(32)
-            .map(|(k, r)| {
+        ("boundaries", off) => paginate(
+            c.boundaries()?.iter().enumerate().map(|(k, r)| {
                 format!(
                     "loop={k} edges={} seed={}",
                     r.len(),
                     label(edge(r[0].v, r[1].v))
                 )
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
+            }),
+            offset(off)?,
+        ),
         ("subsurf_info", []) => format!(
             "preview={} sculpt={} export={} active={} triangles={} export_triangles={}",
             m.levels[0],
@@ -393,7 +417,7 @@ pub(super) fn query(s: &Scene, fields: &[&str]) -> Res<Option<String>> {
         ("cage_info", []) => format!(
             "{} vertices={} edges={} faces={} holes={} slots={} triangles={} sheet={}",
             name,
-            c.incident().len() + c.loose.len(),
+            c.live_vertex_count(),
             c.adj.len(),
             c.faces.len(),
             c.faces.values().map(|f| f.loops.len() - 1).sum::<usize>(),
@@ -401,12 +425,8 @@ pub(super) fn query(s: &Scene, fields: &[&str]) -> Res<Option<String>> {
             m.output.faces.len(),
             c.sheet
         ),
-        ("cage_info", ["faces", off @ ..]) => c
-            .faces
-            .iter()
-            .skip(offset(off)?)
-            .take(32)
-            .map(|(&k, f)| {
+        ("cage_info", ["faces", off @ ..]) => paginate(
+            c.faces.iter().map(|(&k, f)| {
                 format!(
                     "f{k} loops={} corners={} :{} owner={} normal={:?}",
                     f.loops.len(),
@@ -415,15 +435,11 @@ pub(super) fn query(s: &Scene, fields: &[&str]) -> Res<Option<String>> {
                     f.owner,
                     f.n(&c.p).to_array()
                 )
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        ("cage_info", ["edges", off @ ..]) => c
-            .adj
-            .iter()
-            .skip(offset(off)?)
-            .take(32)
-            .map(|(&e, h)| {
+            }),
+            offset(off)?,
+        ),
+        ("cage_info", ["edges", off @ ..]) => paginate(
+            c.adj.iter().map(|(&e, h)| {
                 let x = c.marks.get(&e).copied().unwrap_or_default();
                 format!(
                     "{} faces={:?} crease={} sharp={} weight={}",
@@ -433,47 +449,46 @@ pub(super) fn query(s: &Scene, fields: &[&str]) -> Res<Option<String>> {
                     x.sharp,
                     x.weight
                 )
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-        ("cage_info", ["vertices", off @ ..]) => c
-            .incident()
-            .into_keys()
-            .chain(c.loose.iter().copied())
-            .skip(offset(off)?)
-            .take(32)
-            .map(|v| format!("v{v} {:?}", c.p[v].to_array()))
-            .collect::<Vec<_>>()
-            .join("\n"),
+            }),
+            offset(off)?,
+        ),
+        ("cage_info", ["vertices", off @ ..]) => paginate(
+            c.live_vertices()
+                .into_iter()
+                .map(|v| format!("v{v} {:?}", c.p[v].to_array())),
+            offset(off)?,
+        ),
         ("cage_face", [face, off @ ..]) => {
             let k = face_id(face)?;
             let f = c.faces.get(&k).ok_or_else(|| format!("missing f{k}"))?;
-            let mut lines = vec![format!(
+            let header = format!(
                 "f{k} source={:?} owner={} :{} strength={}",
                 f.source,
                 f.owner,
                 if f.slot.is_empty() { mat } else { &f.slot },
                 f.strength
-            )];
-            for (l, x) in f
-                .loops
-                .iter()
-                .enumerate()
-                .flat_map(|(l, r)| r.iter().map(move |c| (l, c)))
-                .skip(offset(off)?)
-                .take(32)
-            {
-                lines.push(format!(
-                    "loop={l} v{} uv={:?} normal={:?} color={:?} mask={} weights={:?}",
-                    x.v,
-                    x.uv.to_array(),
-                    x.normal.to_array(),
-                    x.color.to_array(),
-                    x.mask,
-                    x.weights.to_array()
-                ));
+            );
+            let rows = paginate(
+                f.loops.iter().enumerate().flat_map(|(l, r)| {
+                    r.iter().map(move |x| {
+                        format!(
+                            "loop={l} v{} uv={:?} normal={:?} color={:?} mask={} weights={:?}",
+                            x.v,
+                            x.uv.to_array(),
+                            x.normal.to_array(),
+                            x.color.to_array(),
+                            x.mask,
+                            x.weights.to_array()
+                        )
+                    })
+                }),
+                offset(off)?,
+            );
+            if rows.is_empty() {
+                header
+            } else {
+                format!("{header}\n{rows}")
             }
-            lines.join("\n")
         }
         ("picked", [key, off @ ..]) => {
             let x = m.selections.get(*key).ok_or("unknown selection")?;
@@ -686,6 +701,9 @@ pub(super) fn edit(s: &mut Scene, fields: &[&str], _dir: &Path) -> Res<bool> {
                     "crease" => mark.crease = fraction(value)?,
                     _ => mark.weight = fraction(value)?,
                 }
+                if mark.is_empty() {
+                    c.marks.remove(&e);
+                }
             }
         }
         ("fillet_edit", opts) if !opts.is_empty() => {
@@ -728,6 +746,16 @@ fn output_cost(o: &Output) -> usize {
             .get()
             .map_or(0, |runs| runs.iter().map(|(m, _)| m.storage()).sum())
 }
+fn arc_cost<T>(a: &Arc<T>, b: Option<&Arc<T>>, f: impl FnOnce(&T) -> usize) -> usize {
+    if b.is_some_and(|n| Arc::ptr_eq(a, n)) {
+        0
+    } else {
+        f(a)
+    }
+}
+fn opt_arc_cost<T>(a: Option<&Arc<T>>, b: Option<&Arc<T>>, f: impl FnOnce(&T) -> usize) -> usize {
+    a.map_or(0, |x| arc_cost(x, b, f))
+}
 pub(super) fn history_cost(old: &Scene, new: &Scene) -> usize {
     let (a, b) = (&old.topology, &new.topology);
     if Arc::ptr_eq(a, b) {
@@ -739,47 +767,178 @@ pub(super) fn history_cost(old: &Scene, new: &Scene) -> usize {
         if next.is_some_and(|other| Arc::ptr_eq(other, m)) {
             continue;
         }
-        bytes += 1024 + m.cuts.len() * 384;
-        if !next.is_some_and(|n| Arc::ptr_eq(&m.base, &n.base)) {
-            bytes += cage_cost(&m.base);
-        }
-        if let Some(c) = &m.input
-            && !next
-                .and_then(|n| n.input.as_ref())
-                .is_some_and(|n| Arc::ptr_eq(c, n))
-        {
-            bytes += cage_cost(c);
-        }
-        if !next.is_some_and(|n| Arc::ptr_eq(&m.output, &n.output)) {
-            bytes += output_cost(&m.output);
-        }
-        if let Some(o) = &m.export
-            && !next
-                .and_then(|n| n.export.as_ref())
-                .is_some_and(|n| Arc::ptr_eq(o, n))
-        {
-            bytes += output_cost(o);
-        }
-        if let Some(t) = &m.skin
-            && !next
-                .and_then(|n| n.skin.as_ref())
-                .is_some_and(|n| Arc::ptr_eq(t, n))
-        {
-            bytes += t.history_cost();
-        }
-        if !next.is_some_and(|n| Arc::ptr_eq(&m.selections, &n.selections)) {
-            bytes += m
-                .selections
-                .values()
-                .map(|sel| {
-                    128 + 40
-                        * match sel {
-                            Selection::Edges(e) => e.len(),
-                            Selection::Faces(f) | Selection::Vertices(f) => f.len(),
-                        }
-                })
-                .sum::<usize>();
-        }
+        bytes += 1024
+            + m.cuts.len() * 384
+            + arc_cost(&m.base, next.map(|n| &n.base), cage_cost)
+            + opt_arc_cost(
+                m.input.as_ref(),
+                next.and_then(|n| n.input.as_ref()),
+                cage_cost,
+            )
+            + arc_cost(&m.output, next.map(|n| &n.output), output_cost)
+            + opt_arc_cost(
+                m.export.as_ref(),
+                next.and_then(|n| n.export.as_ref()),
+                output_cost,
+            )
+            + opt_arc_cost(
+                m.skin.as_ref(),
+                next.and_then(|n| n.skin.as_ref()),
+                transfer::SkinBase::history_cost,
+            )
+            + arc_cost(&m.selections, next.map(|n| &n.selections), |sels| {
+                sels.values().map(|sel| 128 + 40 * sel.len()).sum()
+            });
     }
-    bytes + a.drafts.values().map(|d| d.history_cost()).sum::<usize>()
+    bytes
+        + crate::parse::map_history_cost(
+            &a.drafts,
+            &b.drafts,
+            |x, y| Arc::ptr_eq(&x.cage, &y.cage),
+            repair::Draft::history_cost,
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn run(s: &Scene, code: &str) -> Scene {
+        s.batch(code, Path::new("."))
+            .unwrap_or_else(|e| panic!("{code}: {e}"))
+            .0
+            .unwrap()
+    }
+    fn ask(s: &Scene, code: &str) -> String {
+        s.batch(code, Path::new("."))
+            .unwrap_or_else(|e| panic!("{code}: {e}"))
+            .2
+    }
+    fn fail(s: &Scene, code: &str) -> String {
+        s.batch(code, Path::new("."))
+            .expect_err(&format!("expected failure: {code}"))
+    }
+
+    #[test]
+    fn regression_critical_and_high_topology_fixes() {
+        let z = Scene::default();
+        // B1: legacy deform/cagewarp split=true with moved coords must not panic and keeps marks
+        let s = run(
+            &z,
+            "box b 2 2 2;cage b;crease b e0-1 .5;deform b twist 45;require",
+        );
+        assert!(ask(&s, "cage_info b edges").contains("crease=0.5"));
+
+        // B2: tilted coplanar faces must not trigger false self-intersection
+        let tilted = run(
+            &z,
+            "polycage p sheet 0,0,0 3,1,2 1,4,3 -2,3,1 / 0,1,2,3;face_edit p inset f0 .2;require",
+        );
+        assert!(ask(&tilted, "intersections p").contains("intersections=0"));
+
+        // B3: dead append-only vertex at live coord must not break legacy sync or cutlive
+        let welded = run(
+            &z,
+            "repair_stage w solid 0,0,0 1,0,0 0,1,0 0,0,1 1,0,0 / 0,2,1 0,4,3 4,2,3 2,0,3;repair w weld v1 v4;repair_apply w;uvflip w u;box c .4 .4 .4 @.3,.3,.3;cutlive w pocket difference c",
+        );
+        assert!(ask(&welded, "intersections w").contains("intersections=0"));
+
+        // B4: export-only subsurf must not bypass pinned skin weights
+        let skinned = run(
+            &z,
+            "box g 2 2 2;cage g;joint root - 0 0 0;joint hi root 0 0 1;skin g 1 hi;region top g z max;pin top hi=1",
+        );
+        assert!(fail(&skinned, "subsurf g 0 0 2").contains("pinned"));
+        let sub_first = run(
+            &z,
+            "box g 2 2 2;cage g;subsurf g 0 0 2;joint root - 0 0 0;joint hi root 0 0 1;skin g 1 hi;region top g z max;pin top hi=1",
+        );
+        assert!(sub_first.export_glb(&[]).unwrap_err().contains("pinned"));
+        assert!(sub_first.studio_sources().unwrap_err().contains("pinned"));
+
+        // B5: closing a sheet clears sheet=true; rip all stays solid; closed sheet polycage fails
+        assert!(
+            fail(
+                &z,
+                "polycage bad sheet 0,0,0 1,0,0 0,1,0 0,0,1 / 0,2,1 0,1,3 1,2,3 2,0,3"
+            )
+            .contains("open")
+        );
+        let filled = run(
+            &z,
+            "polycage t sheet 0,0,0 1,0,0 0,1,0 0,0,1 / 0,2,1 0,1,3 1,2,3;edge_edit t fill open;cage_release t",
+        );
+        assert!(filled.objects.contains_key("t"));
+        let ripped_all = run(&z, "box r 2 2 2;cage r;face_edit r rip all 0 0 1");
+        assert!(ask(&ripped_all, "cage_info r").contains("sheet=false"));
+
+        // B6: diagnose works on linked objects, non-orientable drafts, and extreme slivers
+        let linked = run(&z, "box a 1 1 1;link a b @3,0,0");
+        assert!(ask(&linked, "diagnose b").contains("issues=0"));
+        let staged = run(&linked, "repair_stage d from b");
+        assert!(ask(&staged, "diagnose d").contains("issues=0"));
+        let bad_sliver = run(
+            &z,
+            "repair_stage sl sheet 0,0,0 2,0,0 0,2,0 3,0,0 5,0,0 3,0,0 / 0,1,2 3,4,5",
+        );
+        assert!(ask(&bad_sliver, "diagnose sl").contains("sliver f1"));
+
+        // B7: dissolve rejects silently removing unselected interior edges
+        let grid = run(
+            &z,
+            "polycage q sheet 0,0,0 1,0,0 2,0,0 0,1,0 1,1,0 2,1,0 0,2,0 1,2,0 2,2,0 / 0:0:0,1:1:0,4:1:1,3:0:1 1:1:0,2:2:0,5:2:1,4:1:1 3:0:1,4:1:1,7:1:2,6:0:2 4:1:1,5:2:1,8:2:2,7:1:2",
+        );
+        let msg = fail(&grid, "edge_edit q dissolve e1-4,e3-4,e4-5");
+        assert!(msg.contains("unselected"), "{msg}");
+
+        // B9: join_group with hole far from origin (500m) avoids f32 area cancellation
+        let far = run(
+            &z,
+            "polycage far sheet 500,500,0 500.06,500,0 500.06,500.06,0 500,500.06,0 500.02,500.02,0 500.02,500.04,0 500.04,500.04,0 500.04,500.02,0 / 0,1,2,3|4,5,6,7",
+        );
+        assert!(ask(&far, "cage_info far").contains("holes=1"));
+
+        // B12: bisect near vertex within float epsilon snaps cleanly instead of t=0/1 or coincident
+        assert!(
+            fail(
+                &z,
+                "box bx 2 2 2;cage bx;edge_edit bx bisect all z 0.99999999"
+            )
+            .contains("misses")
+        );
+        let bis = run(
+            &z,
+            "polycage dm sheet 0,0,-1 1,0,0.000000001 0,0,1 -1,0,0 / 0,1,2,3;edge_edit dm bisect all z 0",
+        );
+        assert!(ask(&bis, "cage_info dm").contains("faces=2"));
+
+        // B13: disconnected_fans reports pinched vertex even alongside a nonmanifold edge
+        let mixed = run(
+            &z,
+            "repair_stage mx sheet 0,0,0 1,0,0 0,1,0 -1,0,0 0,-1,0 10,0,0 11,0,0 10,1,0 10,-1,0 10,0,1 / 0,1,2 0,3,4 5,6,7 5,6,8 5,6,9",
+        );
+        let rep = ask(&mixed, "diagnose mx");
+        assert!(
+            rep.contains("nonmanifold e5-6") && rep.contains("nonmanifold_vertex v0"),
+            "{rep}"
+        );
+
+        // B14 + B15 + B17: poke clears custom normal; phantom mark pruned; membrane keeps back corners
+        let m = run(
+            &z,
+            "box pk 2 2 2;cage pk;sharp pk e0-1 on;sharp pk e0-1 off;corner_attr pk f0 v0 normal 0 0 1;face_edit pk poke f0 .1;normals_weighted pk 1 1",
+        );
+        assert!(!m.topology.models["pk"].base.marks.contains_key(&(0, 1)));
+        assert!(
+            m.topology.models["pk"].base.faces[&0]
+                .corners()
+                .all(|c| !c.custom)
+        );
+        let sh = run(
+            &z,
+            "polycage s sheet 0,0,0 2,0,0 2,2,0 0,2,0 / 0,1,2,3;corner_crease s v0 1;membrane s .2 outside;subsurf s 1 1 1",
+        );
+        assert!(ask(&sh, "intersections s").contains("intersections=0"));
+    }
 }

@@ -70,12 +70,8 @@ impl Oval {
     }
     fn relief(&self, u: f32, s: f32) -> f32 {
         let t = self.phase(u, s);
-        let i = self
-            .profile
-            .partition_point(|p| p.0 < t)
-            .clamp(1, self.profile.len() - 1);
-        let ((a, y), (b, z)) = (self.profile[i - 1], self.profile[i]);
-        y + (z - y) * (t - a) / (b - a)
+        let (a, b, f) = bracket_by(&self.profile, t as f64, |p| p.0 as f64);
+        self.profile[a].1 + (self.profile[b].1 - self.profile[a].1) * f as f32
     }
     fn at(&self, uv: Vec2, depth: f32) -> (Vec3, Vec3) {
         let f = if uv.x >= self.perimeter {
@@ -83,12 +79,8 @@ impl Oval {
         } else {
             uv.x / self.perimeter
         };
-        let i = self
-            .table
-            .partition_point(|&u| u < f)
-            .clamp(1, self.table.len() - 1);
-        let t = (f - self.table[i - 1]) / (self.table[i] - self.table[i - 1]);
-        let angle = self.seam + TAU * (i as f32 - 1. + t) / 1024.;
+        let (lo, _, t) = bracket_by(&self.table, f as f64, |&x| x as f64);
+        let angle = self.seam + TAU * (lo as f32 + t as f32) / 1024.;
         let d = Vec2::from_angle(angle);
         let n = (d / self.radius).normalize();
         let u = uv.y / self.slant;
@@ -113,7 +105,7 @@ impl Strip {
         if self.uv.len() >= MAX_FACES / 2 {
             return Err("wrap exceeds triangulation limit".into());
         }
-        let key = p.to_array().map(|x| if x == 0. { 0 } else { x.to_bits() });
+        let key = p.to_array().map(crate::parse::f32_key);
         if let Some(&i) = self.by_uv.get(&key) {
             if self.depth[i] != depth {
                 return Err("overlapping needle holes".into());
@@ -130,9 +122,8 @@ impl Strip {
         let u_scale = (1. + (oval.taper - 1.) * center.y / oval.slant).recip();
         for (size, z) in [(r, 0.), (r * 0.54, depth)] {
             let mut ring = vec![];
-            for i in 0..8 {
-                let delta = Vec2::from_angle(TAU * i as f32 / 8.) * Vec2::new(u_scale, 1.) * size;
-                let p = center + delta;
+            for delta in circle_points(8, size, 0.) {
+                let p = center + delta * Vec2::new(u_scale, 1.);
                 if p.min_element() <= 0. || p.x >= oval.perimeter || p.y >= oval.slant {
                     return Err(
                         "needle hole meets an end or seam; reduce hole or increase stitch".into(),
@@ -178,11 +169,8 @@ fn thread(b: &mut Builder, oval: &Oval, a: Vec2, c: Vec2, r: f32, depth: f32) ->
             dist += p.distance(last);
         }
         prev = Some(p);
-        let pts = (0..6)
-            .map(|j| {
-                let angle = TAU * j as f32 / 6.;
-                p + (x * angle.cos() + y * angle.sin()) * r
-            })
+        let pts = circle_points(6, r, 0.)
+            .map(|d| p + x * d.x + y * d.y)
             .collect();
         rows.push(Ring::new(pts, dist));
     }
@@ -307,7 +295,9 @@ pub(super) fn grip(spec: &Spec, q: Quality) -> Res<Built> {
                     && last != index
                 {
                     let p = strip.uv[last];
-                    if p.x != u && p.y != sval {
+                    let on_border = (p.y == sval && (sval == 0. || sval == oval.slant))
+                        || (p.x == u && (u == 0. || u == oval.perimeter));
+                    if !on_border {
                         strip.creases.push([last, index]);
                     }
                 }
@@ -347,9 +337,8 @@ pub(super) fn grip(spec: &Spec, q: Quality) -> Res<Built> {
                 return Err("over 1024 stitches, increase spacing".into());
             }
             let at = |d: f32| {
-                let j = line.partition_point(|p| p.0 < d).clamp(1, line.len() - 1);
-                let ((a, u), (c, v)) = (line[j - 1], line[j]);
-                uv(u + (v - u) * (d - a) / (c - a))
+                let (a, b, f) = bracket_by(&line, d as f64, |p| p.0 as f64);
+                uv(line[a].1 + (line[b].1 - line[a].1) * f as f32)
             };
             let step = dist / count as f32;
             minstep = minstep.min(step);

@@ -224,6 +224,9 @@ impl Curve {
         Ok(())
     }
     fn eval(&self, t: f64) -> (DVec3, DVec3) {
+        self.eval_side(t, false)
+    }
+    fn eval_side(&self, t: f64, left: bool) -> (DVec3, DVec3) {
         let t = t.clamp(0., 1.);
         let pos = |i: usize| self.controls[i].truncate();
         match &self.kind {
@@ -242,8 +245,13 @@ impl Curve {
             }
             Kind::Line | Kind::Bezier => {
                 let m = self.spans.len() - 1;
-                let k = ((t * m as f64).floor() as usize).min(m - 1);
-                let u = t * m as f64 - k as f64;
+                let scaled = t * m as f64;
+                let k = if left {
+                    (scaled.ceil() as usize).saturating_sub(1).min(m - 1)
+                } else {
+                    (scaled.floor() as usize).min(m - 1)
+                };
+                let u = (scaled - k as f64).clamp(0., 1.);
                 if matches!(self.kind, Kind::Line) {
                     return (pos(k).lerp(pos(k + 1), u), (pos(k + 1) - pos(k)) * m as f64);
                 }
@@ -257,10 +265,17 @@ impl Curve {
                 let n = self.controls.len();
                 let span = knots[n] - knots[d];
                 let u = (t * span + knots[d]).clamp(knots[d], knots[n]);
-                let k = knots
-                    .partition_point(|&v| v <= u)
-                    .saturating_sub(1)
-                    .clamp(d, n - 1);
+                let k = if left {
+                    knots
+                        .partition_point(|&v| v < u)
+                        .saturating_sub(1)
+                        .clamp(d, n - 1)
+                } else {
+                    knots
+                        .partition_point(|&v| v <= u)
+                        .saturating_sub(1)
+                        .clamp(d, n - 1)
+                };
                 let mut p = [DVec4::ZERO; 8];
                 let mut deriv = p;
                 for (j, out) in p.iter_mut().enumerate().take(d + 1) {
@@ -348,33 +363,126 @@ impl Curve {
         }
         t
     }
-    pub(super) fn at(&self, s: f64) -> Vec3 {
-        self.eval(self.parameter(s)).0.as_vec3()
+    fn side_tangent(&self, t: f64, left: bool) -> DVec3 {
+        let (q, deriv) = self.eval_side(t, left);
+        let d_len = deriv.length();
+        // Analytic first derivative handles large coordinates and short spans
+        // without cancellation; only fall back when the speed vanishes.
+        let scale = self.length.max(1e-12);
+        if d_len > scale * 1e-12 {
+            return deriv / d_len;
+        }
+        if matches!(self.kind, Kind::Bezier) {
+            let m = self.spans.len() - 1;
+            let scaled = t * m as f64;
+            let k = if left {
+                (scaled.ceil() as usize).saturating_sub(1).min(m - 1)
+            } else {
+                (scaled.floor() as usize).min(m - 1)
+            };
+            let u = (scaled - k as f64).clamp(0., 1.);
+            let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.controls[3 * k + i].truncate());
+            let candidates = if !left && u <= 1e-12 {
+                [b - a, c - a, d - a]
+            } else if left && u >= 1. - 1e-12 {
+                [d - c, d - b, d - a]
+            } else {
+                // Interior zero-velocity point: C''(u) reverses sign across a
+                // cusp while C'''(u) keeps the same direction across an inflection.
+                let d2 = (1. - u) * (c - 2. * b + a) + u * (d - 2. * c + b);
+                let d3 = d - 3. * c + 3. * b - a;
+                [if left { -d2 } else { d2 }, d3, DVec3::ZERO]
+            };
+            for v in candidates {
+                if let Some(unit) = v.try_normalize() {
+                    return unit;
+                }
+            }
+        }
+        // Fallback for degenerate spline controls: stay inside the adjacent span.
+        let span = if left {
+            self.spans
+                .partition_point(|&u| u < t)
+                .saturating_sub(1)
+                .min(self.spans.len() - 2)
+        } else {
+            self.spans
+                .partition_point(|&u| u <= t)
+                .saturating_sub(1)
+                .min(self.spans.len() - 2)
+        };
+        let target = if left {
+            self.spans[span]
+        } else {
+            self.spans[span + 1]
+        };
+        let reach = (target - t).abs();
+        for frac in [1e-4, 1e-2, 0.25] {
+            let dt = reach * frac;
+            if dt <= 0. {
+                break;
+            }
+            let delta = if left {
+                q - self.eval_side(t - dt, true).0
+            } else {
+                self.eval_side(t + dt, false).0 - q
+            };
+            if let Some(unit) = delta.try_normalize() {
+                return unit;
+            }
+        }
+        deriv.normalize_or_zero()
     }
-    pub(super) fn tangent(&self, s: f64) -> Res<Vec3> {
-        // Averaging the two unit tangents gives a consistent frame at a
-        // polyline corner without weighting by neighbouring segment lengths.
-        let t = self.parameter(s);
-        let q = self.eval(t).0;
-        let ahead = if self.closed && t >= 1. {
-            1e-7
+    fn tangent_at(&self, t: f64) -> Res<Vec3> {
+        // Snap within tiny parameter tolerance of a span boundary so corners
+        // average the left and right unit tangents consistently.
+        let mut t = t.clamp(0., 1.);
+        let idx = self.spans.partition_point(|&u| u < t);
+        for candidate in [idx.saturating_sub(1), idx.min(self.spans.len() - 1)] {
+            let s = self.spans[candidate];
+            let lo = if candidate > 0 {
+                s - self.spans[candidate - 1]
+            } else {
+                1.
+            };
+            let hi = if candidate + 1 < self.spans.len() {
+                self.spans[candidate + 1] - s
+            } else {
+                1.
+            };
+            if (t - s).abs() <= 1e-12_f64.min(lo.min(hi) * 0.25) {
+                t = s;
+                break;
+            }
+        }
+        let a = if t < 1. {
+            self.side_tangent(t, false)
+        } else if self.closed {
+            self.side_tangent(0., false)
         } else {
-            (t + 1e-7).min(1.)
+            DVec3::ZERO
         };
-        let behind = if self.closed && t <= 0. {
-            1. - 1e-7
+        let b = if t > 0. {
+            self.side_tangent(t, true)
+        } else if self.closed {
+            self.side_tangent(1., true)
         } else {
-            (t - 1e-7).max(0.)
+            DVec3::ZERO
         };
-        let a = (self.eval(ahead).0 - q).normalize_or_zero();
-        let b = (q - self.eval(behind).0).normalize_or_zero();
-        if a.dot(b) < -0.9999 {
+        if a != DVec3::ZERO && b != DVec3::ZERO && a.dot(b) < -0.9999 {
             return Err("path cusp, split the guide into separate branches".into());
         }
         (a + b)
             .as_vec3()
             .try_normalize()
             .ok_or_else(|| "undefined path tangent".into())
+    }
+    pub(super) fn at(&self, s: f64) -> Vec3 {
+        self.eval(self.parameter(s)).0.as_vec3()
+    }
+    pub(super) fn at_and_tangent(&self, s: f64) -> Res<(Vec3, Vec3)> {
+        let t = self.parameter(s);
+        Ok((self.eval(t).0.as_vec3(), self.tangent_at(t)?))
     }
     fn endpoint(&self, end: bool) -> Res<(DVec3, DVec3)> {
         if self.closed {
@@ -469,11 +577,7 @@ impl Curve {
 }
 
 pub(super) fn source<'a>(s: &'a Scene, k: &str) -> Res<&'a Curve> {
-    s.paths
-        .curves
-        .get(k)
-        .map(Arc::as_ref)
-        .ok_or_else(|| format!("unknown curve {k:.64}"))
+    lookup(&s.paths.curves, k, "curve")
 }
 pub(super) fn change(s: &mut Scene, fields: &[&str]) -> Res<()> {
     let [op, k, rest @ ..] = fields else {
@@ -492,7 +596,7 @@ pub(super) fn change(s: &mut Scene, fields: &[&str]) -> Res<()> {
         };
         match (*op, rest) {
             ("curvept", [i, p, tail @ ..]) if matches!(tail, [] | ["smooth"]) => {
-                let index = integer(i, 0, 511)?;
+                let index = integer(i, 0, c.controls.len() - 1)?;
                 c.edit_point(index, p, !tail.is_empty())?;
             }
             ("curveknot", [i, v]) => {
@@ -564,7 +668,14 @@ pub(super) fn info(s: &Scene, k: &str, rest: &[&str]) -> Res<String> {
             ))
         }
         [how, v] if matches!(*how, "distance" | "fraction" | "parameter") => {
-            let x = knot(v)?;
+            let x = if *how == "distance" {
+                v.parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite())
+                    .ok_or("expected finite distance")?
+            } else {
+                knot(v)?
+            };
             if !(0.0..=if *how == "distance" { c.length } else { 1. }).contains(&x) {
                 return Err("position outside curve".into());
             }

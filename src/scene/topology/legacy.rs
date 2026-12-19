@@ -15,6 +15,16 @@ fn snapshot(s: &mut Scene, src: &str, dest: &str) {
     }
 }
 
+fn copy_corner_meta(dst: &mut Corner, src: &Corner, copy_custom_normal: bool) {
+    dst.mask = src.mask;
+    dst.color = src.color;
+    dst.weights = src.weights;
+    dst.custom = src.custom;
+    if copy_custom_normal && src.custom {
+        dst.normal = src.normal;
+    }
+}
+
 pub(super) fn sync(s: &mut Scene, fields: &[&str]) -> Res<()> {
     // A live cut stores a reference surface for subsequent transfers. When
     // the artist edits a binding, the new weights become authoritative.
@@ -153,17 +163,14 @@ pub(super) fn sync(s: &mut Scene, fields: &[&str]) -> Res<()> {
                 g.strength = f.strength;
                 for c in g.loops.iter_mut().flatten() {
                     if let Some(a) = f.corners().find(|a| a.v == c.v) {
-                        c.mask = a.mask;
-                        c.color = a.color;
-                        c.weights = a.weights;
-                        c.custom = a.custom;
-                        if a.custom {
-                            c.normal = a.normal;
-                        }
+                        copy_corner_meta(c, a, true);
                     }
                 }
             }
             for (&e, &x) in &old.marks {
+                if x.is_empty() {
+                    continue;
+                }
                 if c.adj.contains_key(&e) {
                     c.marks.insert(e, x);
                 } else if x.crease > 0. || x.weight > 0. {
@@ -171,6 +178,9 @@ pub(super) fn sync(s: &mut Scene, fields: &[&str]) -> Res<()> {
                 }
             }
             for (&v, &weight) in &old.corners {
+                if weight <= 0. {
+                    continue;
+                }
                 if v >= c.p.len() {
                     return Err(format!("reshape invalidates v{v}"));
                 }
@@ -223,12 +233,10 @@ pub(super) fn sync(s: &mut Scene, fields: &[&str]) -> Res<()> {
                 ));
             }
             let c = Arc::make_mut(&mut m.base);
-            let mut positions = HashMap::new();
-            for (v, p) in c.p.iter().enumerate() {
-                positions.insert(surface::key((*p).into()), v);
-            }
+            let positions = c.vertex_lookup();
             let mut updated = HashMap::new();
             let mut coords = HashMap::new();
+            let mut tri_verts = Vec::with_capacity(old.indices.len());
             let mut split = false;
             for (i, (&prev, &next)) in old.indices.iter().zip(&mesh.indices).enumerate() {
                 let (a, b) = (prev as usize, next as usize);
@@ -242,6 +250,7 @@ pub(super) fn sync(s: &mut Scene, fields: &[&str]) -> Res<()> {
                 let v = *positions
                     .get(&surface::key(source))
                     .ok_or_else(|| format!("lost vertex on {id}"))?;
+                tri_verts.push(v);
                 if coords.insert(v, point).is_some_and(|p| p != point) {
                     return Err(format!("would tear v{v} on {id}"));
                 }
@@ -257,35 +266,41 @@ pub(super) fn sync(s: &mut Scene, fields: &[&str]) -> Res<()> {
                 }
                 let mut replacement = Cage::from_mesh(&mesh, "triangles")?;
                 replacement.sheet = c.sheet;
-                for (f, &k) in replacement.faces.values_mut().zip(&m.output.faces) {
+                for ((f, &k), verts) in replacement
+                    .faces
+                    .values_mut()
+                    .zip(&m.output.faces)
+                    .zip(tri_verts.as_chunks::<3>().0)
+                {
                     let src = &c.faces[&k];
                     f.slot = src.slot.clone();
                     f.owner = src.owner.clone();
                     f.source = src.source;
                     f.strength = src.strength;
-                    for p in f.loops.iter_mut().flatten() {
-                        let v = positions[&surface::key(replacement.p[p.v].into())];
-                        if let Some(c) = src.corners().find(|c| c.v == v) {
-                            p.mask = c.mask;
-                            p.color = c.color;
-                            p.weights = c.weights;
+                    for (p, &v) in f.loops[0].iter_mut().zip(verts) {
+                        if let Some(src_c) = src.corners().find(|c| c.v == v) {
+                            copy_corner_meta(p, src_c, false);
                         }
                     }
                 }
-                let reverse: HashMap<_, _> = replacement
-                    .p
-                    .iter()
-                    .enumerate()
-                    .map(|(v, p)| (surface::key((*p).into()), v))
-                    .collect();
-                let remap = |i: usize| reverse.get(&surface::key(c.p[i].into())).copied();
+                let reverse = replacement.vertex_lookup();
+                let remap = |i: usize| {
+                    coords
+                        .get(&i)
+                        .and_then(|&pt| reverse.get(&surface::key(pt)).copied())
+                };
                 for (&(a, b), &mark) in &c.marks {
-                    if let (Some(x), Some(y)) = (remap(a), remap(b)) {
+                    if !mark.is_empty()
+                        && let (Some(x), Some(y)) = (remap(a), remap(b))
+                        && x != y
+                    {
                         replacement.marks.insert(edge(x, y), mark);
                     }
                 }
                 for (&v, &w) in &c.corners {
-                    if let Some(i) = remap(v) {
+                    if w > 0.
+                        && let Some(i) = remap(v)
+                    {
                         replacement.corners.insert(i, w);
                     }
                 }

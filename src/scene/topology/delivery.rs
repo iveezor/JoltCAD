@@ -23,14 +23,6 @@ pub(super) fn edit_bake(scene: &mut Scene, id: &str, opts: &[&str]) -> Res<()> {
     Ok(())
 }
 
-fn scalar_texture(value: f32) -> Arc<Texture> {
-    Arc::new(Texture {
-        width: 1,
-        height: 1,
-        rgb: vec![(value * 255.).round() as u8],
-    })
-}
-
 fn bake(
     s: &Scene,
     id: &str,
@@ -84,25 +76,12 @@ fn bake(
         atlas::bake(&runs, &meshes, size, pad)?
     };
     // Existing map repacking also rotates tangent normals into the new chart
-    // basis. Seed varying scalar-only channels so they are repacked too.
+    // basis and encodes varying scalar-only channels when slots differ.
     let (rough, metal) = (runs[0].1.mat.roughness, runs[0].1.mat.metallic);
-    if runs.iter().any(|(_, d)| d.mat.roughness != rough) {
-        runs[0]
-            .1
-            .mat
-            .maps
-            .roughness
-            .get_or_insert_with(|| scalar_texture(rough));
-    }
-    if runs.iter().any(|(_, d)| d.mat.metallic != metal) {
-        runs[0]
-            .1
-            .mat
-            .maps
-            .metallic
-            .get_or_insert_with(|| scalar_texture(metal));
-    }
-    atlas::repack_maps(&mut runs, &meshes, size, pad)?;
+    let varying = runs
+        .iter()
+        .any(|(_, d)| d.mat.roughness != rough || d.mat.metallic != metal);
+    atlas::repack_page(&mut runs, &meshes, size, pad, varying)?;
     let mut mesh = Mesh::default();
     for mut run in meshes {
         let offset = mesh.positions.len() as u32;
@@ -146,6 +125,9 @@ impl Scene {
             let mut d = o.draw(self);
             if let Some(m) = model(self, id) {
                 let out = m.export_surface();
+                if m.export.is_some() && !self.rig.pins_covered(id, &out.mesh) {
+                    return Err(format!("would remove pinned coordinates on {id}"));
+                }
                 if out.sheet {
                     return Err(format!(
                         "{id} is a sheet, use membrane to give it thickness before Studio export"

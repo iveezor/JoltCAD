@@ -321,7 +321,8 @@ pub(super) fn feathers(spec: &Spec, q: Quality) -> Res<Built> {
         "left" => -1.,
         _ => return Err("hand expects left or right".into()),
     };
-    if mw * (marks as f32 + 1.) >= length * 0.55 || w > length * 2. || h >= w * 0.8 {
+    let min_len = if count > 1 { length * 0.81 } else { length };
+    if mw * (marks as f32 + 1.) >= min_len * 0.55 || w > length * 2. || h >= w * 0.8 {
         return Err("feather proportions or mark spacing invalid".into());
     }
     let steps = o.count("steps", [9, 17, 28][q.level as usize], 4, 256)?;
@@ -364,7 +365,7 @@ pub(super) fn feathers(spec: &Spec, q: Quality) -> Res<Built> {
         })?;
         let mut previous = None;
         // Traversal is CCW viewed from +Z. The crown faces the -Y camera.
-        let tags = [0, 0, 0, 0, 0, 0, 2, 2, 1, 1, 1, 2, 2, 0, 0, 0];
+        const TAGS: [u8; 16] = [0, 0, 0, 0, 0, 0, 2, 2, 1, 1, 1, 2, 2, 0, 0, 0];
         let mut last_chased = false;
         for &t in &samples {
             let u = t as f32;
@@ -412,9 +413,9 @@ pub(super) fn feathers(spec: &Spec, q: Quality) -> Res<Built> {
                     .collect::<Vec<_>>()
             };
             let mut p = pts.into_iter().map(|v| shift + rot * v).collect::<Vec<_>>();
-            let mut ids = tags;
+            let mut ids = TAGS;
             if notch > 0.0001 || last_chased {
-                for j in [5, 6, 12, 13, 14] {
+                for j in [5, 6, 7, 12, 13, 14] {
                     ids[j] = 3;
                 }
             }
@@ -480,9 +481,7 @@ pub(super) fn gem(spec: &Spec, q: Quality) -> Res<Built> {
     }
     let mut b = Builder::new(spec.repeat()?);
     let circle = |radius: f32, z: f32| -> Vec<Vec3> {
-        (0..n)
-            .map(|j| (Vec2::from_angle(TAU * (j as f32 + 0.5) / n as f32) * radius).extend(z))
-            .collect()
+        circle_points(n, radius, 0.5).map(|v| v.extend(z)).collect()
     };
     let top = g * 0.5 + crown_h;
     let bottom = -g * 0.5 - pavilion_h;
@@ -561,12 +560,9 @@ pub(super) fn gem(spec: &Spec, q: Quality) -> Res<Built> {
             let points = if radius == 0. {
                 vec![center]
             } else {
-                (0..sides)
-                    .map(|i| {
-                        let angle = TAU * i as f32 / sides as f32;
-                        center + (x * angle.cos() + y * angle.sin()) * radius
-                    })
-                    .collect::<Vec<_>>()
+                circle_points(sides, radius, 0.)
+                    .map(|d| center + x * d.x + y * d.y)
+                    .collect()
             };
             if z == 0. || z == g * 0.5 + reach {
                 let inner = points[sides / 2].dot(x);

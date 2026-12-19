@@ -11,19 +11,12 @@ pub(super) struct Spec {
 }
 impl Spec {
     pub fn check(&self, specific: &[&str]) -> Res<()> {
-        const SHARED: &[&str] = &[
-            "quality",
-            "chord",
-            "turn",
-            "importance",
-            "pixels",
-            "span",
-            "pixel",
-            "repeat",
-            "crease",
-        ];
         for k in self.opts.keys() {
-            if !specific.contains(&k.as_str()) && !SHARED.contains(&k.as_str()) {
+            let k = k.as_str();
+            if !specific.contains(&k)
+                && !QUALITY_KEYS.contains(&k)
+                && !matches!(k, "repeat" | "crease")
+            {
                 return Err(format!("unknown {} option {k}", self.op));
             }
         }
@@ -121,6 +114,14 @@ impl Recipe {
         Ok(())
     }
     pub fn evaluate(&mut self, s: &Scene, k: &str) -> Res<Built> {
+        self.evaluate_with(s, k, None)
+    }
+    pub fn evaluate_with(
+        &mut self,
+        s: &Scene,
+        k: &str,
+        quality_override: Option<Quality>,
+    ) -> Res<Built> {
         let mut refs = Inputs::default();
         let mut product = self.base.as_ref().map(|m| Built {
             mesh: (**m).clone(),
@@ -141,7 +142,10 @@ impl Recipe {
                     return Err("gem fallback must be an opaque material".into());
                 }
             }
-            let q = Quality::read(&spec.opts)?;
+            let q = match quality_override {
+                Some(q) => q,
+                None => Quality::read(&spec.opts)?,
+            };
             let built = match spec.op.as_str() {
                 "railform" | "inlaywire" => rails::build(s, spec, q, &mut refs)?,
                 "bladegrind" => ornament::blade(spec, q)?,
@@ -150,7 +154,6 @@ impl Recipe {
                 "gripwrap" => grip::grip(spec, q)?,
                 "runecut" => engrave::apply(
                     s,
-                    k,
                     spec,
                     q,
                     &mut refs,
@@ -205,12 +208,8 @@ pub(super) fn install(s: &mut Scene, k: &str, mut r: Recipe, create: Option<&[&s
     if let Some(old) = s.paths.recipes.get(k) {
         old.pristine(s, k)?;
     }
-    if create.is_some()
-        && (s.objects.contains_key(k)
-            || s.paths.curves.contains_key(k)
-            || s.paths.sections.contains_key(k))
-    {
-        return Err(format!("{k} already exists"));
+    if create.is_some() {
+        ensure_fresh_id(s, k)?;
     }
     let mut b = r.evaluate(s, k)?;
     acyclic(s, k, &r.inputs)?;
@@ -344,15 +343,7 @@ pub(super) fn edit(s: &mut Scene, op: &str, k: &str, args: &[&str]) -> Res<()> {
                 [i] => integer(i, 0, r.stack.len() - 1)?,
                 _ => return Err("pathset id [layer] key=value ...".into()),
             };
-            for (key, v) in changes {
-                if v == "-" {
-                    if r.stack[i].opts.remove(&key).is_none() {
-                        return Err(format!("no explicit option {key} to clear"));
-                    }
-                } else {
-                    r.stack[i].opts.insert(key, v);
-                }
-            }
+            r.stack[i].opts.apply_changes(changes)?;
         }
         _ => return Err("see help pathset or pathdetach".into()),
     }
@@ -398,7 +389,7 @@ pub(super) fn refresh(s: &mut Scene, fields: &[&str]) -> Res<()> {
     loop {
         for (id, r) in &s.paths.recipes {
             if let Some(matrix) = r.inputs.local_frame
-                && s.get(id)?.draw(s).matrix != matrix
+                && object_matrix(s.get(id)?) != matrix
             {
                 pending.insert(id.clone());
             }

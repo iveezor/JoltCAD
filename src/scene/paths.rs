@@ -70,6 +70,38 @@ quillwing id [count=1 length=.21 width=.043 height=.007 hand=right|left spread=2
 railform id path[,branch...] [shape=oval|ribbon|chisel profiles=0:ring,...,1:ring width=.01 height=.01 roll=0 bank=0 taper=1 twist=0 rails=left,right up=x,y,z branch=.65 start=flat|round|tip end=flat|round|tip caplen=m sides=n steps=1 repeat=1] [:mat]
 inlaywire id path[,branch...] host [axis=0,0,-1 faces=i,j-k embed=.0005 wall=.0001 clearance=0 keepout=x,y,z,r|... reach=m width=.01 height=.01 shape=oval start=flat end=flat] [:mat]";
 
+pub(super) const QUALITY_KEYS: &[&str] = &[
+    "quality",
+    "chord",
+    "turn",
+    "importance",
+    "pixel",
+    "pixels",
+    "span",
+];
+
+pub(super) fn object_matrix(o: &Object) -> Mat4 {
+    Mat4::from_scale_rotation_translation(o.scale, o.rotation, o.position)
+}
+pub(super) fn lookup<'a, T>(map: &'a BTreeMap<String, Arc<T>>, k: &str, kind: &str) -> Res<&'a T> {
+    map.get(k)
+        .map(Arc::as_ref)
+        .ok_or_else(|| format!("unknown {kind} {k:.64}"))
+}
+pub(super) fn bracket_by<T>(items: &[T], t: f64, key: impl Fn(&T) -> f64) -> (usize, usize, f64) {
+    let hi = items
+        .partition_point(|x| key(x) < t)
+        .clamp(1, items.len() - 1);
+    let lo = hi - 1;
+    let (a, b) = (key(&items[lo]), key(&items[hi]));
+    let u = if b > a {
+        ((t - a) / (b - a)).clamp(0., 1.)
+    } else {
+        0.
+    };
+    (lo, hi, u)
+}
+
 type Opts = BTreeMap<String, String>;
 fn options<'a>(fields: &'a [&'a str]) -> Res<(&'a [&'a str], Opts)> {
     let n = fields
@@ -120,6 +152,9 @@ trait ReadOptions {
     fn count(&self, key: &str, default: usize, lo: usize, hi: usize) -> Res<usize>;
     fn flag(&self, key: &str, default: bool) -> Res<bool>;
     fn vector(&self, key: &str, default: Vec3) -> Res<Vec3>;
+    fn opt_vec(&self, key: &str) -> Res<Option<Vec3>>;
+    fn spheres(&self, key: &str, max: usize, lo: f32, hi: f32) -> Res<Vec<(Vec3, f32)>>;
+    fn apply_changes(&mut self, changes: Opts) -> Res<()>;
 }
 impl ReadOptions for Opts {
     fn check(&self, allowed: &[&str]) -> Res<()> {
@@ -152,18 +187,53 @@ impl ReadOptions for Opts {
     fn vector(&self, key: &str, default: Vec3) -> Res<Vec3> {
         self.get(key).map_or(Ok(default), |v| point(v))
     }
+    fn opt_vec(&self, key: &str) -> Res<Option<Vec3>> {
+        self.get(key).map(|v| point(v)).transpose()
+    }
+    fn spheres(&self, key: &str, max: usize, lo: f32, hi: f32) -> Res<Vec<(Vec3, f32)>> {
+        let mut out = vec![];
+        if let Some(v) = self.get(key) {
+            for token in v.split('|') {
+                if out.len() >= max {
+                    return Err(format!("at most {max} {key} spheres"));
+                }
+                let (c, r) = token
+                    .rsplit_once(',')
+                    .ok_or_else(|| format!("{key}=x,y,z,r|..."))?;
+                out.push((point(c)?, between(r, lo, hi)?));
+            }
+        }
+        Ok(out)
+    }
+    fn apply_changes(&mut self, changes: Opts) -> Res<()> {
+        for (key, value) in changes {
+            if value == "-" {
+                if self.remove(&key).is_none() {
+                    return Err(format!("no explicit option {key} to clear"));
+                }
+            } else {
+                self.insert(key, value);
+            }
+        }
+        Ok(())
+    }
 }
 
-fn fresh_source(s: &Scene, k: &str) -> Res<()> {
+fn ensure_fresh_id(s: &Scene, k: &str) -> Res<()> {
     id(k)?;
-    if s.paths.curves.len() + s.paths.sections.len() >= 4096 {
-        return Err("4096 path source limit".into());
-    }
-    if s.paths.curves.contains_key(k)
+    if s.objects.contains_key(k)
+        || s.paths.curves.contains_key(k)
         || s.paths.sections.contains_key(k)
-        || s.objects.contains_key(k)
+        || s.paths.groups.contains_key(k)
     {
         return Err(format!("{k} is already in use"));
+    }
+    Ok(())
+}
+fn fresh_source(s: &Scene, k: &str) -> Res<()> {
+    ensure_fresh_id(s, k)?;
+    if s.paths.curves.len() + s.paths.sections.len() >= 4096 {
+        return Err("4096 path source limit".into());
     }
     Ok(())
 }
@@ -248,22 +318,101 @@ pub(super) fn history_cost(old: &Scene, new: &Scene) -> usize {
     if Arc::ptr_eq(a, b) {
         return 0;
     }
-    let mut bytes =
-        (a.levels.len() + a.rules.len() + a.sections.len() + a.curves.len() + a.recipes.len())
-            * 256
-            + a.lut_count * 24
-            + a.section_points * 128;
-    for (id, g) in &a.groups {
-        if !b.groups.get(id).is_some_and(|n| Arc::ptr_eq(n, g)) {
-            bytes += g.history_cost();
-        }
+    (a.levels.len() + a.rules.len() + a.sections.len() + a.curves.len() + a.recipes.len()) * 256
+        + a.lut_count * 24
+        + a.section_points * 128
+        + crate::parse::map_history_cost(&a.groups, &b.groups, Arc::ptr_eq, |g| g.history_cost())
+        + crate::parse::map_history_cost(&a.recipes, &b.recipes, Arc::ptr_eq, |r| {
+            r.base.as_ref().map_or(0, |m| m.storage()) + r.report.capacity() + r.stack.len() * 1024
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(code: &str) -> Scene {
+        Scene::default()
+            .batch(code, Path::new("."))
+            .unwrap_or_else(|e| panic!("{code}: {e}"))
+            .0
+            .expect("expected edit")
     }
-    for (id, r) in &a.recipes {
-        if !b.recipes.get(id).is_some_and(|n| Arc::ptr_eq(n, r)) {
-            bytes += r.base.as_ref().map_or(0, |m| m.storage())
-                + r.report.capacity()
-                + r.stack.len() * 1024;
-        }
+
+    #[test]
+    fn regression_bugs_b1_through_b19() {
+        // B1: closed loop smaller than delivery chord does not collapse.
+        run(
+            "curve3d tiny arc 0,0,0 .0004,0,0 0,0,1 angle=360;railform ring tiny width=.0001 height=.0001 quality=delivery;require",
+        );
+        // B2 + B3: transparent gem with opaque=on bakes cleanly and neutral normal gutter is [128,128,255].
+        let gem = run(
+            "mat crystal 88CCFF 0 .05;finish crystal opacity=.25 ior=1.5;mat jewel 2266CC 0 .1;mat gold D4AF37 1 .2;gemcut g fallback=jewel metal=gold :crystal;pathlod g g_low delivery opaque=on bake=128;require",
+        );
+        let nrm = gem.materials[&gem.get("g_low").unwrap().mat]
+            .maps
+            .normal
+            .as_ref()
+            .unwrap();
+        assert!(!nrm.rgb.as_chunks::<3>().0.contains(&[0, 0, 0]));
+        // B5: inlaywire close to host surface projects cleanly without casting from inside solid.
+        run(
+            "box plate .4 .4 .04;curve3d g line -.1,0,.021 .1,0,.021;inlaywire trim g plate width=.01 height=.01 embed=.002;require",
+        );
+        // B6: off-origin triple-coincident cubic Bezier computes analytic tangent.
+        run(
+            "curve3d spine bezier 1,1,1 1,1,1 1,1,1 1,1,9;railform w spine width=.05 height=.05;require",
+        );
+        // B8: hollow skinloft with curved rail carries inner hole cleanly.
+        run(
+            "section3d s0 -1,-1:A 1,-1:B 1,1:C -1,1:D / -.2,-.2 -.2,.2 .2,.2 .2,-.2;section3d s1 -1,-1:A 1,-1:B 1,1:C -1,1:D / -.2,-.2 -.2,.2 .2,.2 .2,-.2 origin=0,0,2;curve3d r bezier -1,-1,0 -1,1,1 -1,1,1 -1,-1,2;skinloft hollow s0 s1 rails=A:r;require",
+        );
+        // B10: bank=0 still enforces fold detection on tight arcs.
+        assert!(
+            Scene::default()
+                .batch(
+                    "curve3d tight arc 0,0,0 .05,0,0 0,0,1 angle=180;railform bad tight width=.2 height=.02 bank=0",
+                    Path::new(".")
+                )
+                .is_err()
+        );
+        // B11: repeated detailmask reuses generated materials instead of leaking.
+        let dm = run(
+            "quillwing q length=.12 width=.036 height=.005 marks=4;detailmask q m1 64;detailmask q m2 64;detailmask q m3 64",
+        );
+        let gen_count = dm
+            .materials
+            .keys()
+            .filter(|k| k.starts_with("path_generated_"))
+            .count();
+        assert_eq!(gen_count, 3);
+        // B12: scaled object pathlod with pixels+span succeeds.
+        run("bladegrind b;scale b 10 10 10;pathlod b b_low delivery pixels=64 span=.00005;require");
+        // B13: zero-length segment distance is finite, never NaN.
+        assert_eq!(seg_dist_2d(Vec2::X, Vec2::ZERO, Vec2::ZERO), 1.);
+        assert_eq!(seg_dist_sq_3d(Vec3::X, Vec3::ZERO, Vec3::ZERO), 1.);
+        // B14: overlapping marks on multi-feather wing rejected.
+        assert!(
+            Scene::default()
+                .batch("quillwing w count=2 marks=6 markwidth=.016", Path::new("."))
+                .is_err()
+        );
+        // B18: cagewarp bend along +X auto-picks fallback up axis.
+        run(
+            "box rod .1 .1 1;subdivide rod 2 0;curve3d bx bezier 0,0,0 .3,0,0 .6,.2,0 1,.3,0;cagewarp rod bend bx;require",
+        );
+        // B19: Builder::quad picks valid diagonal over collinear degenerate diagonal.
+        let mut b = Builder::new(1.);
+        b.quad(
+            [
+                Vec3::new(0., 0., 0.),
+                Vec3::new(1., 0., 0.),
+                Vec3::new(2., 0., 0.),
+                Vec3::new(1., 1., 0.1),
+            ],
+            [Vec2::ZERO, Vec2::X, Vec2::new(2., 0.), Vec2::ONE],
+            0,
+        )
+        .unwrap();
     }
-    bytes
 }

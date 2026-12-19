@@ -66,66 +66,67 @@ impl Fillet {
         self.options(s, opts, true)
     }
     fn options(&mut self, s: &Scene, opts: &[&str], edit: bool) -> Res<()> {
-        let p = self;
-        let mut seen = BTreeSet::new();
-        for token in opts {
-            let (k, v) = token.split_once('=').ok_or("expected fillet key=value")?;
-            if !seen.insert(if matches!(k, "radius" | "width" | "measure") {
-                "measure"
-            } else {
-                k
-            }) {
-                return Err(format!("duplicate fillet option {k:.40}"));
-            }
-            let style = || match v {
-                "arc" => Ok(true),
-                "flat" => Ok(false),
-                _ => Err("expected arc or flat"),
-            };
+        let base = [
+            "edges", "measure", "profile", "harden", "end", "inner", "outer", "slot",
+        ];
+        let full = [
+            "segments", "radius", "width", "edges", "measure", "profile", "harden", "end", "inner",
+            "outer", "slot",
+        ];
+        let parsed = crate::parse::Options::parse(opts, if edit { &full } else { &base })?;
+        if ["radius", "width", "measure"]
+            .into_iter()
+            .filter(|k| parsed.get(k).is_some())
+            .count()
+            > 1
+        {
+            return Err("duplicate fillet option measure".into());
+        }
+        let style = |v: &str| match v {
+            "arc" => Ok(true),
+            "flat" => Ok(false),
+            _ => Err("expected arc or flat".to_string()),
+        };
+        for (k, v) in parsed.0 {
             match k {
-                "segments" if edit => {
-                    p.segments = index(v)?;
-                    if !(1..=32).contains(&p.segments) {
+                "segments" => {
+                    self.segments = index(v)?;
+                    if !(1..=32).contains(&self.segments) {
                         return Err("segments must be 1..32".into());
                     }
                 }
-                "radius" | "width" if edit => {
-                    p.radius = scalar(v)?;
-                    if p.radius <= 0. {
+                "radius" | "width" => {
+                    self.radius = scalar(v)?;
+                    if self.radius <= 0. {
                         return Err("expected positive bevel size".into());
                     }
-                    p.width = k == "width";
+                    self.width = k == "width";
                 }
-                "slot" if edit && v == "-" => p.slot = None,
-                "edges" if v.len() <= 8192 => p.edges = v.into(),
+                "edges" if v.len() <= 8192 => self.edges = v.into(),
                 "measure" => {
-                    p.width = match v {
+                    self.width = match v {
                         "radius" => false,
                         "width" => true,
                         _ => return Err("measure=width or radius".into()),
                     }
                 }
-                "profile" => {
-                    p.profile = scalar(v)?;
-                    if !(0.05..=0.95).contains(&p.profile) {
-                        return Err("profile requires .05.. .95".into());
-                    }
-                }
+                "profile" => self.profile = crate::parse::bounded(v, 0.05, 0.95, "profile")?,
                 "harden" => {
-                    p.harden = match v {
+                    self.harden = match v {
                         "on" => true,
                         "off" => false,
                         _ => return Err("harden=on or off".into()),
                     }
                 }
-                "end" => p.end = style()?,
-                "inner" => p.inner = style()?,
-                "outer" => p.outer = style()?,
+                "end" => self.end = style(v)?,
+                "inner" => self.inner = style(v)?,
+                "outer" => self.outer = style(v)?,
+                "slot" if edit && v == "-" => self.slot = None,
                 "slot" => {
                     s.mat(v)?;
-                    p.slot = Some(v.into());
+                    self.slot = Some(v.into());
                 }
-                _ => return Err(format!("unsupported fillet option {token:.40}")),
+                _ => return Err(format!("unsupported fillet option {k:.40}")),
             }
         }
         Ok(())
@@ -160,9 +161,7 @@ impl Fillet {
         for e in selected {
             let h = &src.adj[&e];
             let (x, y) = (h[0], h[1]);
-            let axis = (src.p[x.b] - src.p[x.a]).normalize_or_zero();
-            let (a, b) = (ns[&x.f], ns[&y.f]);
-            let angle = a.cross(b).dot(axis).atan2(a.dot(b));
+            let angle = src.dihedral(x, y, &ns);
             if angle.abs() < 0.0001 {
                 continue;
             }
@@ -209,13 +208,18 @@ impl Fillet {
                         continue;
                     }
                     let (a, b) = (r[(i + r.len() - 1) % r.len()].v, r[(i + 1) % r.len()].v);
-                    let l = (src.p[a] - src.p[v]).normalize();
-                    let h = (src.p[b] - src.p[v]).normalize();
-                    let (x, y) = (l.cross(ns[&f]).normalize(), ns[&f].cross(h).normalize());
+                    let unit = |u: Vec3, kind: &str| {
+                        u.try_normalize()
+                            .ok_or_else(|| format!("{kind} at v{v} on f{f}"))
+                    };
+                    let l = unit(src.p[a] - src.p[v], "collapsed edge")?;
+                    let h = unit(src.p[b] - src.p[v], "collapsed edge")?;
+                    let x = unit(l.cross(ns[&f]), "degenerate face")?;
+                    let y = unit(ns[&f].cross(h), "degenerate face")?;
                     let ea = offsets.get(&edge(a, v));
                     let eb = offsets.get(&edge(v, b));
                     let mut slide = |q: usize, w: f32, d: f32| -> Res<()> {
-                        if d <= 1e-5 {
+                        if !d.is_finite() || d <= 1e-5 {
                             return Err(format!(
                                 "ambiguous fillet termination at v{v} on f{f}, select its adjacent edge"
                             ));
@@ -235,7 +239,11 @@ impl Fillet {
                                         "weight discontinuity on straight corner v{v}"
                                     ));
                                 }
-                                (x + y).normalize() * (e.width + g.width) * 0.5
+                                (x + y)
+                                    .try_normalize()
+                                    .ok_or_else(|| format!("collapsed miter at v{v}"))?
+                                    * (e.width + g.width)
+                                    * 0.5
                             } else if dot < -0.99999 {
                                 return Err(format!("collapsed miter at v{v}"));
                             } else {
@@ -264,7 +272,7 @@ impl Fillet {
                 || fallback.get(&v).copied().unwrap_or(0.),
                 |(sum, n)| *sum / *n as f32,
             );
-            (src.p[q] - src.p[v]).normalize() * d
+            (src.p[q] - src.p[v]).normalize_or_zero() * d
         };
         let mut limiting = (0, 0);
         for (&e, hs) in &src.adj {
@@ -282,7 +290,13 @@ impl Fillet {
                     (slide(a, b), slide(b, a))
                 };
                 let delta = src.p[b] - src.p[a];
-                let shrink = delta.normalize().dot(pa - pb);
+                let dir = delta
+                    .try_normalize()
+                    .ok_or_else(|| format!("collapsed {}", label(e)))?;
+                let shrink = dir.dot(pa - pb);
+                if !shrink.is_finite() {
+                    return Err(format!("invalid bevel offset on {}", label(e)));
+                }
                 if shrink > 0. {
                     let limit = delta.length() / shrink;
                     if limit < stats.limit {
@@ -374,7 +388,9 @@ impl Fillet {
             let hs = &src.adj[&e];
             let (x, y) = (hs[0], hs[1]);
             let (a, b) = (x.a, x.b);
-            let axis = (src.p[b] - src.p[a]).normalize();
+            let axis = (src.p[b] - src.p[a])
+                .try_normalize()
+                .ok_or_else(|| format!("collapsed {}", label(e)))?;
             let length = src.p[a].distance(src.p[b]);
             let mut profile = |v| -> Res<Vec<usize>> {
                 let i = ends[&(x.f, v)];
@@ -453,7 +469,9 @@ impl Fillet {
             if let [x] = h[..] {
                 let (mut a, mut b) = out.directed(x);
                 a.normal = Vec3::ZERO;
+                a.custom = false;
                 b.normal = Vec3::ZERO;
+                b.custom = false;
                 if boundaries.insert(b.v, (b, a.v)).is_some() {
                     return Err(format!("branching bevel patch v{}", b.v));
                 }
@@ -542,12 +560,15 @@ impl Fillet {
                 let mut a = DMat3::ZERO;
                 let mut b = DVec3::ZERO;
                 let mut signs = BTreeSet::new();
+                let mut seen_faces = FaceSet::new();
                 for (e, o) in incident {
                     signs.insert(o.sign > 0.);
                     for h in &src.adj[e] {
-                        let n = ns[&h.f].as_dvec3();
-                        a += DMat3::from_cols(n * n.x, n * n.y, n * n.z);
-                        b -= n * ((self.radius * o.sign) as f64);
+                        if seen_faces.insert(h.f) {
+                            let n = ns[&h.f].as_dvec3();
+                            a += DMat3::from_cols(n * n.x, n * n.y, n * n.z);
+                            b -= n * ((self.radius * o.sign) as f64);
+                        }
                     }
                 }
                 if a.determinant().abs() > 1e-10 && signs.len() == 1 {
