@@ -94,9 +94,17 @@ def package(tmp, host):
         flags += ["-C", "target-feature=+crt-static"]
     env = {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags), "MACOSX_DEPLOYMENT_TARGET": "13.0"}
 
+    # Both Windows executables carry Vulkan and Direct3D. Reduce host dispatch
+    # and shader compiler code without changing geometry, image or shader math.
+    compact_gpu = []
+    if os.name == "nt":
+        for dep in ("wgpu", "wgpu-core", "wgpu-types", "wgpu-hal", "wgpu-naga-bridge",
+                    "naga", "naga-types", "ash", "gpu-allocator", "windows", "windows-core"):
+            compact_gpu.extend(("--config", f'profile.distribution.package.{dep}.opt-level="z"'))
+
     def cargo(action, *args):
         profile = ("--release",) if action == "test" else DISTRIBUTION
-        run("cargo", action, *profile, "--locked", "--target-dir", target, "--target", host,
+        run("cargo", *compact_gpu, action, *profile, "--locked", "--target-dir", target, "--target", host,
             *args, cwd=source, env=env)
 
     cargo("test")

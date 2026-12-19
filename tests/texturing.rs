@@ -1129,6 +1129,84 @@ fn cavity_off_reuses_unchanged_material_or_original_snapshot() {
 }
 
 #[test]
+fn cavity_and_stroke_restore_generated_material_ids_across_replay() {
+    let source = "mat iron 777777 .7 .4 brushed;box plate 1 .5 .1 :iron;unwrap plate 128 5";
+    let bake = "cavity plate 128 50 ridge=.6 padding=4";
+    let base = make(source);
+    let baked = make(&format!("{source};{bake}"));
+    let name = |s: &Scene| s.items()[0].mat.name.clone();
+    let same = |a: &Scene, b: &Scene| {
+        assert_eq!(name(a), name(b));
+        assert!(a.glb(None).unwrap() == b.glb(None).unwrap());
+    };
+    let step = |s: &Scene, code: &str| s.batch(code, Path::new(".")).unwrap().0.unwrap();
+    same(&baked, &step(&baked, bake));
+    let clean = step(&baked, "cavity plate off");
+    same(&base, &clean);
+    same(&baked, &step(&clean, bake));
+    let painted = step(&base, "stroke plate stamp fill 112233");
+    same(&base, &step(&painted, "stroke plate stamp remove"));
+    let hidden = step(&painted, "stroke plate stamp hide");
+    assert_eq!(name(&painted), name(&hidden));
+    same(&painted, &step(&hidden, "stroke plate stamp show"));
+    let split = step(&painted, "copy plate other;stroke plate stamp hide");
+    let copy = &split.selected("other").unwrap()[0].1.mat;
+    assert_eq!(copy.name, name(&painted));
+    assert_ne!(copy.name, split.selected("plate").unwrap()[0].1.mat.name);
+    assert!(Arc::ptr_eq(
+        copy.texture.as_ref().unwrap(),
+        painted.items()[0].mat.texture.as_ref().unwrap()
+    ));
+    same(
+        &painted,
+        &step(&painted, &format!("{bake};cavity plate off")),
+    );
+    same(
+        &baked,
+        &make(&format!("{source};{bake};cavity plate off;{bake}")),
+    );
+}
+
+#[test]
+fn restoring_a_bake_keeps_other_generated_bindings_intact() {
+    let source = "box panel 1 .5 .1;unwrap panel 64;cavity panel 64 10;copy panel twin";
+    let mut s = make(source);
+    let item = |s: &Scene, id: &str| s.selected(id).unwrap().remove(0).1.mat;
+    let twin = item(&s, "twin");
+    s = s
+        .batch("cavity panel 64 5 ridge=.95", Path::new("."))
+        .unwrap()
+        .0
+        .unwrap();
+    assert_ne!(item(&s, "panel").name, twin.name);
+    let kept = item(&s, "twin");
+    assert_eq!(kept.name, twin.name);
+    assert!(Arc::ptr_eq(
+        kept.texture.as_ref().unwrap(),
+        twin.texture.as_ref().unwrap()
+    ));
+
+    // A different object can claim a pruned atlas ID between bake and restoration.
+    let s = make(
+        "box panel 1 .5 .1;unwrap panel 64;cavity panel 64 10;box other .2 .3 .4;unwrap other 64",
+    );
+    let other = item(&s, "other");
+    assert_eq!(other.name.as_deref(), Some("atlas_1"));
+    let restored = s
+        .batch("cavity panel off", Path::new("."))
+        .unwrap()
+        .0
+        .unwrap();
+    let kept = item(&restored, "other");
+    assert_eq!(kept.name, other.name);
+    assert_ne!(kept.name, item(&restored, "panel").name);
+    assert!(Arc::ptr_eq(
+        kept.texture.as_ref().unwrap(),
+        other.texture.as_ref().unwrap()
+    ));
+}
+
+#[test]
 fn changed_stacked_material_never_silently_overlaps_another_page() {
     let root = Temp::new();
     let mut session = Session::open(&root.0.join("stacked.forge")).unwrap();

@@ -383,10 +383,21 @@ fn same_material(a: &Material, b: &Material) -> bool {
         && a.channels().map(|t| t.map(Arc::as_ptr)) == b.channels().map(|t| t.map(Arc::as_ptr))
         && a.finish.as_ref().map(Arc::as_ptr) == b.finish.as_ref().map(Arc::as_ptr)
 }
+fn restore_material(s: &mut Scene, name: &str, material: Material) -> Res<()> {
+    // Only generated entries can be pruned while their source pixels are retained.
+    // Reclaim a free ID on restoration, never when installing a modified texture.
+    if let Some(key) = material.name.as_deref()
+        && !s.materials.contains_key(key)
+    {
+        s.atlas_mats.insert(key.to_owned());
+        Arc::make_mut(&mut s.materials).insert(key.to_owned(), material.clone());
+    }
+    set_material(s, name, material)
+}
 fn set_material(s: &mut Scene, name: &str, material: Material) -> Res<()> {
     single_material(s, name)?;
     // Restoring an untouched source must restore its named material binding
-    // too. A replaced or deleted source instead gets a private snapshot.
+    // too. A replaced source instead gets a private snapshot.
     let saved = material.name.as_deref().filter(|key| {
         s.materials
             .get(*key)

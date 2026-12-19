@@ -143,6 +143,8 @@ The optional measurement script uses `tiktoken`. Install it into the same enviro
 
 For Windows and Mac, use a native Git checkout and Python 3.12 with `mcp>=1.20,<2` and `Pillow` installed. Stage the intended contents and run `python scripts/desktop.py` from the repository root. It uses the Git index, packages the executable and resources, and tests an extracted copy under a path containing spaces. It starts a native viewer on Windows and on Macs with a Metal device. Results appear in `dist/`. The script performs no upload.
 
+Windows ships a console binary and a windowed binary. Each includes Vulkan and Direct3D 12. The packaging script uses Cargo's size optimization level `z` for the Windows bindings, graphics API and shader compiler crates in the distribution profile. The modeling engine, image processing, numeric libraries and shader programs keep their usual settings. Measure adapter startup and frame times on the intended hardware. A software-only CI runner can verify CPU fallback.
+
 For Linux, use a Linux x86-64 Git checkout with Python 3.11+, Rust, Git and GNU binutils. The archive uses **the Git index** for both the build and the copy of the sources. In a clean checkout this is the checked-out commit. For a local candidate, stage only the changes you intend to release and review `git diff --cached`. The package excludes unstaged changes, untracked modules, working scenes and local build outputs.
 
 ```sh

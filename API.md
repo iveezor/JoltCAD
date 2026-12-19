@@ -1832,6 +1832,8 @@ The kit writes sRGB `base.png`, linear grayscale `recess.png` and `ridge.png`, o
 
 `cavity` installs the composite. Repeating the command on that result starts from the retained original. `cavity S off` restores it while the composite is still active. Copies and mirrored instances retain the original even when the composite is visible. Turn cavity off before painting or repairing the source. Original data counts toward the scene texture budget.
 
+Rebaking the same selection keeps its generated material ID when every user of the composite is selected. A partial edit leaves other copies on the old image. Removing the bake or the last paint layer restores the original ID if it is still free or still names the original finish. If another object has claimed that ID for a different finish, the restored image gets its own binding. This protects the other object's material.
+
 Normal-mapped GLB geometry includes a unit tangent and handedness. Positive tangent-space Y points toward decreasing image V. Mirrored instance transforms stay on nodes. `tangentcheck` counts mixed-handed vertices, negative world frames and collapsed triangles. `strict` rejects mixed handedness or collapsed UVs. `tangentfix` splits the mixed vertices. Repair collapsed charts separately. `normaly S flip` inverts the green channel once on selected normal maps and leaves the source material of unselected objects untouched.
 
 ### Project high detail onto a proxy

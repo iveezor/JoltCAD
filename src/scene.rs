@@ -624,6 +624,14 @@ impl Scene {
         Ok(())
     }
     fn apply_atlas(&mut self, items: &[(String, Draw)], texture: Texture) -> Res<()> {
+        self.apply_atlas_reusing(items, texture, Default::default())
+    }
+    fn apply_atlas_reusing(
+        &mut self,
+        items: &[(String, Draw)],
+        texture: Texture,
+        mut reusable: std::collections::BTreeSet<String>,
+    ) -> Res<()> {
         let tex = Arc::new(texture);
         let mut names = HashMap::new();
         for (id, d) in items {
@@ -636,11 +644,18 @@ impl Scene {
                 d.mat.finish.as_ref().map(Arc::as_ptr),
             );
             let mat = names.entry(key).or_insert_with(|| {
-                let mut i = 1;
-                while self.materials.contains_key(&format!("atlas_{i}")) {
-                    i += 1;
-                }
-                let name = format!("atlas_{i}");
+                let old = if reusable.is_empty() {
+                    None
+                } else {
+                    reusable.take(&self.objects[id].mat)
+                };
+                let name = old.unwrap_or_else(|| {
+                    let mut i = 1;
+                    while self.materials.contains_key(&format!("atlas_{i}")) {
+                        i += 1;
+                    }
+                    format!("atlas_{i}")
+                });
                 Arc::make_mut(&mut self.materials).insert(
                     name.clone(),
                     Material {

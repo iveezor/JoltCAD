@@ -88,12 +88,40 @@ fn albedo(items: &[(String, Draw)], cfg: &Settings) -> Res<Texture> {
     Ok(tex)
 }
 
+// A rebake can keep its output ID only if it replaces every user of the composite.
+// A copy, a partial selection or a reassigned material must retain its own image.
+fn reusable(s: &Scene, items: &[(String, Draw)]) -> BTreeSet<String> {
+    if s.texturing.recessed.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut ids = BTreeSet::new();
+    let mut rebaking = HashSet::new();
+    for (name, _) in items {
+        let key = &s.objects[name].mat;
+        if let Some(source) = s.texturing.recessed.get(name)
+            && s.atlas_mats.contains(key)
+            && source.matches(&s.materials[key])
+        {
+            ids.insert(key.as_str());
+            rebaking.insert(name);
+        }
+    }
+    if !ids.is_empty() {
+        for (name, object) in s.objects.iter() {
+            if !rebaking.contains(name) {
+                ids.remove(object.mat.as_str());
+            }
+        }
+    }
+    ids.into_iter().map(str::to_owned).collect()
+}
+
 pub(super) fn apply(s: &mut Scene, selector: &str, args: &[&str]) -> Res<()> {
     if args == ["off"] {
         let items = inputs(s, selector, true)?;
         for (name, d) in items {
             Arc::make_mut(&mut s.texturing).recessed.remove(&name);
-            set_material(s, &name, d.mat)?;
+            restore_material(s, &name, d.mat)?;
         }
         return s.prune_generated();
     }
@@ -102,7 +130,7 @@ pub(super) fn apply(s: &mut Scene, selector: &str, args: &[&str]) -> Res<()> {
     let mask = cfg.masks(&items)?;
     let mut result = albedo(&items, &cfg)?;
     cfg.composite(&mut result, &mask);
-    s.apply_atlas(&items, result)?;
+    s.apply_atlas_reusing(&items, result, reusable(s, &items))?;
     for (name, draw) in items {
         let mut source = Original::capture(&draw.mat);
         source.rendered =

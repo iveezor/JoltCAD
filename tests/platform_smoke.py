@@ -99,6 +99,16 @@ def main(binary, compact=False):
         orphan.write_bytes(b"invalid incomplete batch")
         run("export After.glb")
         assert (project / "After.glb").read_bytes() == raw
+        # Use separate processes so a warm cache cannot mask lost material IDs.
+        plate = project / "Baked plate.forge"
+        call("run", plate, "box plate 1 .5 .1;unwrap plate 64")
+        bake = "cavity plate 64 50 ridge=.6"
+        call("run", plate, bake)
+        call("run", plate, "export Baked.glb")
+        call("run", plate, "cavity plate off")
+        call("run", plate, bake)
+        call("run", plate, "export Rebaked.glb")
+        assert (project / "Rebaked.glb").read_bytes() == (project / "Baked.glb").read_bytes()
         assert "exist" in run("export After.glb", fail=True).lower()
         assert (project / "After.glb").read_bytes() == raw and orphan.is_file()
 

@@ -407,7 +407,8 @@ pub(super) fn apply(s: &mut Scene, name: &str, label: &str, args: &[&str], dir: 
     stack.base.restore(&mut mat);
     if stack.layers.is_empty() {
         Arc::make_mut(&mut s.texturing).strokes.remove(name);
-        return assign(s, name, mat);
+        restore_material(s, name, mat)?;
+        return s.prune_generated();
     }
     atlas::preflight(&[(name.into(), d.clone())], size, 0)?;
     let mut image = if let Some(tex) = &mat.texture {
@@ -430,8 +431,21 @@ pub(super) fn apply(s: &mut Scene, name: &str, label: &str, args: &[&str], dir: 
     let result = Arc::new(image);
     stack.base.rendered = Arc::downgrade(&result);
     mat.texture = Some(result);
-    Arc::make_mut(&mut s.texturing)
+    let replaced = Arc::make_mut(&mut s.texturing)
         .strokes
-        .insert(name.to_owned(), stack);
+        .insert(name.to_owned(), stack)
+        .is_some();
+    if replaced {
+        // Editing an existing stack need not allocate a new finish. A copy that
+        // still displays the old composite must keep that binding and its pixels.
+        let key = &s.objects[name].mat;
+        if s.atlas_mats.contains(key) && s.objects.iter().all(|(id, o)| id == name || &o.mat != key)
+        {
+            single_material(s, name)?;
+            mat.name = d.mat.name;
+            Arc::make_mut(&mut s.materials).insert(key.clone(), mat);
+            return s.texture_budget();
+        }
+    }
     assign(s, name, mat)
 }
