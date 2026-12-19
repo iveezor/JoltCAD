@@ -7,7 +7,11 @@ use joltcad::{
     session::{self, Request, Session},
     view,
 };
-use std::{env, io::Read, path::Path};
+use std::{
+    env,
+    io::{Read, Write},
+    path::Path,
+};
 
 const USAGE: &str = "joltcad                         open a fresh blank project
 joltcad gpu                     probe GPU visibility and shadow rendering
@@ -44,6 +48,18 @@ fn watch(path: &Path) -> Result<(), String> {
         Ok(Some(scene))
     })
 }
+// A client can finish reading early, e.g. when filtering a long help reply.
+fn output(message: impl std::fmt::Display) -> Result<(), String> {
+    match writeln!(std::io::stdout().lock(), "{message}") {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        // A disconnected Windows pipe can also return ERROR_NO_DATA.
+        #[cfg(windows)]
+        Err(e) if e.raw_os_error() == Some(232) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 fn main() -> std::process::ExitCode {
     if let Some(code) = joltcad::update::forward() {
         std::process::exit(code)
@@ -60,12 +76,10 @@ fn run() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
     let a: Vec<_> = args.iter().map(String::as_str).collect();
     if matches!(a.as_slice(), ["update"] | ["update", "--check"]) {
-        println!("{}", joltcad::update::check(a.len() == 2)?);
-        return Ok(());
+        return output(joltcad::update::check(a.len() == 2)?);
     }
     if matches!(a.as_slice(), ["workspace"]) {
-        println!("{}", projects::current()?.display());
-        return Ok(());
+        return output(projects::current()?.display());
     }
     #[cfg(target_os = "macos")]
     let a = if matches!(a.as_slice(), [s] if s.starts_with("-psn_")) {
@@ -92,14 +106,8 @@ fn run() -> Result<(), String> {
         Path::new(a.get(1).copied().unwrap_or(""))
     };
     match a.as_slice() {
-        ["gpu"] => {
-            println!("{}", view::gpu_info()?);
-            Ok(())
-        }
-        ["-V" | "--version"] => {
-            println!("joltcad {}", env!("CARGO_PKG_VERSION"));
-            Ok(())
-        }
+        ["gpu"] => output(view::gpu_info()?),
+        ["-V" | "--version"] => output(format_args!("joltcad {}", env!("CARGO_PKG_VERSION"))),
         [] | ["view"] | ["view", _] => watch(path),
         ["proof", _, image, options @ ..] => {
             let (options, check) = options
@@ -134,49 +142,43 @@ fn run() -> Result<(), String> {
                 replace,
                 preview: None,
             })?;
-            println!("{}", response.text);
-            Ok(())
+            output(response.text)
         }
-        ["studio", _, folder, opts @ ..] => {
-            println!(
-                "{}",
-                delivery::studio_bundle(Session::open(path)?.scene(), Path::new(folder), opts)?
-            );
-            Ok(())
-        }
-        ["uvkit", _, id, folder, opts @ ..] => {
-            println!(
-                "{}",
-                delivery::uvkit(Session::open(path)?.scene(), id, Path::new(folder), opts)?
-            );
-            Ok(())
-        }
+        ["studio", _, folder, opts @ ..] => output(delivery::studio_bundle(
+            Session::open(path)?.scene(),
+            Path::new(folder),
+            opts,
+        )?),
+        ["uvkit", _, id, folder, opts @ ..] => output(delivery::uvkit(
+            Session::open(path)?.scene(),
+            id,
+            Path::new(folder),
+            opts,
+        )?),
         ["build", _, source] => {
             let report = if *source == "-" {
                 session::build(path, std::io::stdin().lock())?
             } else {
                 session::build_file(path, Path::new(source))?
             };
-            println!("{report}");
-            Ok(())
+            output(report)
         }
         ["shots", _, folder, opts @ ..] => {
             if !path.is_file() {
                 return Err("input scene missing".into());
             }
-            println!(
-                "{}",
-                delivery::shots(Session::open(path)?.scene(), Path::new(folder), opts)?
-            );
-            Ok(())
+            output(delivery::shots(
+                Session::open(path)?.scene(),
+                Path::new(folder),
+                opts,
+            )?)
         }
-        ["frames", _, clip, folder, opts @ ..] => {
-            println!(
-                "{}",
-                delivery::frames(Session::open(path)?.scene(), clip, Path::new(folder), opts)?
-            );
-            Ok(())
-        }
+        ["frames", _, clip, folder, opts @ ..] => output(delivery::frames(
+            Session::open(path)?.scene(),
+            clip,
+            Path::new(folder),
+            opts,
+        )?),
         ["export", _, out, opts @ ..] if out.ends_with(".glb") => {
             let session = Session::open(path)?;
             session::write_atomic(Path::new(out), &session.scene().export_glb(opts)?, false)
@@ -216,14 +218,8 @@ fn run() -> Result<(), String> {
             };
             session::write_atomic(Path::new(out), &bytes, false)
         }
-        ["help", op] => {
-            println!("{}", help(Some(op))?);
-            Ok(())
-        }
-        ["help" | "--help" | "-h"] => {
-            println!("{USAGE}\n\n{}", help(None)?);
-            Ok(())
-        }
+        ["help", op] => output(help(Some(op))?),
+        ["help" | "--help" | "-h"] => output(format_args!("{USAGE}\n\n{}", help(None)?)),
         _ => Err(USAGE.into()),
     }
 }

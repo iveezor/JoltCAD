@@ -92,10 +92,9 @@ pub fn run(
         .zip(&local.rgb)
         .map(|(a, b)| u64::from(a.abs_diff(*b)))
         .sum();
-    println!(
-        "{}",
-        json!({"pixels":[w,h],"view":pose,"meanAbsoluteRgbError":error as f64/captured.rgb.len() as f64})
-    );
+    crate::output(
+        json!({"pixels":[w,h],"view":pose,"meanAbsoluteRgbError":error as f64/captured.rgb.len() as f64}),
+    )?;
     if check {
         return Ok(());
     }

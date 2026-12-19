@@ -69,7 +69,7 @@ Ask your AI to **check the silhouette, test how a joint bends or blend two anima
 | Mac · Intel | `JoltCAD-1.1.0-macos-x86_64.zip` | `JoltCAD.app` |
 | Linux · x86-64 | `JoltCAD-1.1.0-linux-x86_64.tar.gz` | `./joltcad` |
 
-[Setup and verification](docs/BUILDING.md) · [Stable downloads](https://github.com/iveezor/JoltCAD/releases/latest) · [License](LICENSE)
+[Setup and verification](docs/BUILDING.md) · [Compact installation](docs/BUILDING.md#compact-installation) · [Stable downloads](https://github.com/iveezor/JoltCAD/releases/latest) · [License](LICENSE)
 
 **Free to use for personal and commercial projects.** [Your creations are yours.](LICENSE) The bundled artwork and code remain proprietary.
 

@@ -1,4 +1,4 @@
-"""Headless 1.0 acceptance checks for an extracted archive or local build."""
+"""Headless release acceptance checks for an extracted archive or local build."""
 import io
 import json
 import os
@@ -21,6 +21,15 @@ def call(*args, fails=False):
         return result.stderr
     assert result.returncode == 0, result.stderr
     return result.stdout
+
+
+def check_pipe():
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb") as sink:
+        result = subprocess.run([BIN, "--help"], stdout=sink, stderr=subprocess.PIPE, timeout=30)
+        assert result.returncode == 0 and not result.stderr, result.stderr
+    print("Closed CLI output pipe passed")
 
 
 def check_plate(folder):
@@ -108,6 +117,7 @@ def check_workshop(folder):
 
 
 if __name__=="__main__":
+    check_pipe()
     with tempfile.TemporaryDirectory(prefix="JoltCAD release ") as tmp:
         check_plate(Path(tmp))
         check_workshop(Path(tmp))

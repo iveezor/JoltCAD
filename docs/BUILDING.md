@@ -66,6 +66,10 @@ Install 0.7.0 or later once. Version 0.6.1 and earlier cannot discover updates. 
 - Downloads use system curl with HTTPS, then tar on Linux and Windows or ditto on Mac. On Linux the package cache lives in `$XDG_DATA_HOME/JoltCAD/updates` or `~/.local/share/JoltCAD/updates`. On Mac it is in `~/Library/Application Support/JoltCAD/updates`. On Windows it is in `%LOCALAPPDATA%\JoltCAD\updates`. Treat the cache as replaceable. Keep projects outside it.
 - Set `JOLTCAD_NO_UPDATE=1` before launching for offline operation with the original installed version. If an update cannot launch, close the app and MCP servers, move the affected numbered cache folder aside and retry. Old cached builds can also be removed after closing those processes.
 
+## Compact installation
+
+From an extracted full desktop bundle, run `python3 scripts/runtime.py . ../JoltCAD-runtime` (on Windows use `python`). Use a new destination with an existing parent. This optional step copies the same desktop app, CLI, embedded artwork, Studio plugin, API and notices. It leaves the original installation and projects intact. Keep the full bundle for the examples, auxiliary scripts, source and build tools. No Python installation is needed to run the resulting folder.
+
 ## Build from source
 
 Install Rust stable with Cargo via [rustup](https://rustup.rs/). The example build used Rust 1.100.1. Keep the checked-in `Cargo.lock`. On Windows use the MSVC Rust toolchain and Visual Studio Build Tools with Desktop development with C++ and a Windows SDK. Run `cargo build --locked --release` and start `.\target\release\joltcad.exe`. On macOS install Xcode command line tools and use `cargo build --locked --release` followed by `./target/release/joltcad`. On Ubuntu or Debian install the native build tools and X11 headers.
