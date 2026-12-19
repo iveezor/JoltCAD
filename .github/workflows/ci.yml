@@ -47,7 +47,6 @@ jobs:
           python3 tests/operation.py
           python3 -I tests/designflow.py --engine target/release/joltcad
           python3 -I tests/evaluation.py --joltcad target/release/joltcad
-          python3 -I tests/interchange.py --engine target/release/joltcad --modern
           python3 tests/viewport.py
           for name in racer arcade; do
             (cd "$RUNNER_TEMP" && python3 "$GITHUB_WORKSPACE/examples/builders/$name.py")
@@ -60,10 +59,11 @@ jobs:
           cmp examples/sunward/SunwardReach.forge "$RUNNER_TEMP/world.forge"
           ./joltcad run "$RUNNER_TEMP/world.forge" 'require;studio_check'
           ./joltcad export "$RUNNER_TEMP/world.forge" "$RUNNER_TEMP/SunwardReach.glb"
-      - name: Exercise MCP over stdio
+      - name: Check interchange and exercise MCP over stdio
         run: |
           python3 -m venv "$RUNNER_TEMP/mcp"
           "$RUNNER_TEMP/mcp/bin/pip" install 'mcp>=1.20,<2' Pillow
+          "$RUNNER_TEMP/mcp/bin/python" -I tests/interchange.py --engine target/release/joltcad --modern
           "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py
           "$RUNNER_TEMP/mcp/bin/python" tests/release_smoke.py
           "$RUNNER_TEMP/mcp/bin/python" tests/studio_agent.py

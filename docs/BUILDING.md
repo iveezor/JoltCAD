@@ -128,6 +128,7 @@ python3 tests/launcher.py
 python3 tests/packaging.py
 python3 -m venv .venv
 .venv/bin/pip install 'mcp>=1.20,<2' Pillow
+.venv/bin/python -I tests/interchange.py --engine target/release/joltcad --modern
 .venv/bin/python tests/mcp_smoke.py
 .venv/bin/python tests/operation.py
 .venv/bin/python tests/platform_smoke.py target/release/joltcad
