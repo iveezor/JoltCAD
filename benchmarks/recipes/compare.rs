@@ -61,5 +61,6 @@ fn main() -> Result<(), String> {
         .collect();
     assert_eq!(kits.len(), 3);
     compare("Observatory kits", &kits.join(";"))?;
+    compare("Hall", "kit lobby hall bays=3 wear=2 theme=play palette=jade;lighting studio 20")?;
     compare("Gate + effects", GATE)
 }

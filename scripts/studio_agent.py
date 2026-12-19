@@ -93,12 +93,20 @@ def packet(bundle, view=None):
         require(total < LIMIT, TOO_LARGE)
         result["images"][name] = item
 
-    packed = {doc["textures"][pbr["metallicRoughnessTexture"]["index"]]["source"]
-              for mat in doc.get("materials", [])
-              if "metallicRoughnessTexture" in (pbr := mat.get("pbrMetallicRoughness", {}))}
-    for i in range(len(doc.get("images", []))):
-        for suffix in (("R", "M") if i in packed else ("",)):
-            add(f"Texture{i + 1:03}{suffix}.png")
+    extras = doc.get("extras", {})
+    require(isinstance(extras, dict), "Invalid texture metadata")
+    count = extras.get("joltTextureCount", len(doc.get("images", [])))
+    require(type(count) is int and 0 <= count <= 2048, "Invalid texture count")
+    if "joltTextureCount" in extras:
+        for i in range(count):
+            add(f"Texture{i + 1:03}.png")
+    else:
+        packed = {doc["textures"][pbr["metallicRoughnessTexture"]["index"]]["source"]
+                  for mat in doc.get("materials", [])
+                  if "metallicRoughnessTexture" in (pbr := mat.get("pbrMetallicRoughness", {}))}
+        for i in range(len(doc.get("images", []))):
+            for suffix in (("R", "M") if i in packed else ("",)):
+                add(f"Texture{i + 1:03}{suffix}.png")
     path = bundle / "Effects.json"
     if path.exists() or path.is_symlink():
         fx = json.loads(read(path, 4 * 1024 * 1024))

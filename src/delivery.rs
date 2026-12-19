@@ -105,36 +105,27 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
             let mut data = Vec::new();
             {
                 let mut encoder = png::Encoder::new(&mut data, tex.width, tex.height);
-                encoder.set_color(png::ColorType::Rgb);
+                let gray;
+                let scalar = plan.is_scalar_channel(tex);
+                encoder.set_color(if scalar {
+                    png::ColorType::Grayscale
+                } else {
+                    png::ColorType::Rgb
+                });
                 encoder.set_depth(png::BitDepth::Eight);
                 encoder.set_compression(png::Compression::Fast);
                 let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
                 writer
-                    .write_image_data(&tex.rgb)
+                    .write_image_data(if scalar {
+                        gray = tex.rgb.iter().step_by(3).copied().collect::<Vec<u8>>();
+                        &gray
+                    } else {
+                        &tex.rgb
+                    })
                     .map_err(|e| e.to_string())?;
                 writer.finish().map_err(|e| e.to_string())?;
             }
             out.put(&format!("Texture{:03}.png", i + 1), &data)?;
-            if let Some((rough, metal)) = plan.packed(tex) {
-                for (suffix, channel, factor) in [("R", 1, rough), ("M", 2, metal)] {
-                    let gray: Vec<_> = tex
-                        .rgb
-                        .as_chunks::<3>()
-                        .0
-                        .iter()
-                        .map(|c| (c[channel] as f32 * factor).round() as u8)
-                        .collect();
-                    let mut bytes = Vec::new();
-                    {
-                        let mut enc = png::Encoder::new(&mut bytes, tex.width, tex.height);
-                        enc.set_color(png::ColorType::Grayscale);
-                        let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-                        writer.write_image_data(&gray).map_err(|e| e.to_string())?;
-                        writer.finish().map_err(|e| e.to_string())?;
-                    }
-                    out.put(&format!("Texture{:03}{suffix}.png", i + 1), &bytes)?;
-                }
-            }
         }
         out.put("manifest.json", &plan.manifest(&files)?)?;
         let extras = crate::studio_bridge::files(scene, &plan)?;

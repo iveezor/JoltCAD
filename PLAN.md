@@ -1,8 +1,10 @@
 # JoltCAD · engineering and production plan
 
-## 1.0.0 · Combined release target
+## 1.1.0 · Combined release target
 
 The [release notes](RELEASE.md) list the implemented scope. Run `tests/release_smoke.py` with Pillow alongside the real SDK smoke test on every extracted desktop archive. Compare exports under matching cameras and score tool-blind before making productivity claims. The workshop is a regression fixture. It is separate from the external Sundown benchmark. Native Studio import, Play performance and matching quality against Blender still require independent evidence.
+
+MCP includes design cues for visual navigation, linked architecture, character variants, registered image editing, trim sheets and surface response. The [Mossbell example](examples/mossbell.forge) combines editable geometry, embedded image artwork and reusable motion. Your AI client handles external image generation. See the [command measurements](benchmarks/recipes/README.md).
 
 ## Historical build · 0.11.0
 

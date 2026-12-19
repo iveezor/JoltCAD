@@ -10,7 +10,7 @@ def chapter(name):
         return doc.rstrip()
     return "\n".join("#"+line if line.startswith("#") else line for line in doc.rstrip().splitlines())
 
-content = "\n\n".join(map(chapter, ["contract", "geometry", "optimize", "atlas", "rig", "studio", "view", "effects", "bridge", "plugin", "agent-import", "exchange"]))+"\n"
+content = "\n\n".join(map(chapter, ["contract", "geometry", "mapcraft", "optimize", "atlas", "paintcraft", "pbr", "rig", "mascot", "studio", "view", "effects", "bridge", "plugin", "agent-import", "exchange"]))+"\n"
 output = base/"API.md"
 if "--check" in sys.argv:
     if output.read_text()!=content:

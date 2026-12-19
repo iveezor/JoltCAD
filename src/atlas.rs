@@ -297,7 +297,7 @@ fn raster(
     Ok(())
 }
 
-fn srgb(c: Vec3) -> [u8; 3] {
+pub(crate) fn srgb(c: Vec3) -> [u8; 3] {
     c.to_array().map(|x| {
         let x = x.clamp(0., 1.);
         let v = if x <= 0.0031308 {
@@ -704,9 +704,9 @@ pub(crate) fn repack_maps(
     size: u32,
     padding: u32,
 ) -> Result<()> {
-    for is_normal in [false, true] {
-        let slot = if is_normal { 1 } else { 2 };
-        if !items.iter().any(|(_, d)| d.mat.images()[slot].is_some()) {
+    for slot in 1..=3 {
+        let is_normal = slot == 3;
+        if !items.iter().any(|(_, d)| d.mat.channels()[slot].is_some()) {
             continue;
         }
         let mut dst = empty(size);
@@ -714,25 +714,22 @@ pub(crate) fn repack_maps(
         let mut mask = vec![0; px.len()];
         raster(items, Some(meshes), size, &mut mask, |k, i, f, b, _| {
             let d = &items[k].1;
-            let Some(tex) = d.mat.images()[slot] else {
+            let Some(tex) = d.mat.channels()[slot] else {
                 px[i] = if is_normal {
                     [128, 128, 255]
                 } else {
-                    [
-                        255,
-                        (d.mat.roughness * 255.).round() as u8,
-                        (d.mat.metallic * 255.).round() as u8,
-                    ]
+                    [((if slot == 1 {
+                        d.mat.roughness
+                    } else {
+                        d.mat.metallic
+                    }) * 255.)
+                        .round() as u8; 3]
                 };
                 return;
             };
             let ids = d.mesh.indices.as_chunks::<3>().0[f].map(|x| x as usize);
             let [a0, a1, a2] = ids.map(|j| Vec2::from(d.mesh.uvs[j]));
             let mut v = crate::view::sample_map(tex, a0 * b.x + a1 * b.y + a2 * b.z, false);
-            if !is_normal {
-                v.y *= d.mat.roughness;
-                v.z *= d.mat.metallic;
-            }
             if is_normal {
                 let [n0, n1, n2] = ids.map(|j| Vec3::from(d.mesh.normals[j]));
                 let n = (n0 * b.x + n1 * b.y + n2 * b.z).normalize_or(Vec3::Z);
@@ -745,13 +742,12 @@ pub(crate) fn repack_maps(
         bleed(&mut dst, mask, padding);
         let shared = std::sync::Arc::new(dst);
         for (_, d) in items.iter_mut() {
-            if is_normal {
-                d.mat.normal = Some(shared.clone());
-            } else {
-                d.mat.packed = Some(shared.clone());
-                d.mat.roughness = 1.;
-                d.mat.metallic = 1.;
-            }
+            let channel = match slot {
+                1 => &mut d.mat.maps.roughness,
+                2 => &mut d.mat.maps.metallic,
+                _ => &mut d.mat.maps.normal,
+            };
+            *channel = Some(shared.clone());
         }
     }
     Ok(())

@@ -35,6 +35,7 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
     let roughness = scalar(1, 0.48)?;
     let texture = match rest.get(2) {
         None => None,
+        Some(&name) if name.starts_with("moss") && !name.ends_with(".png") => Some(mossbell(name)?),
         Some(&name) => Some(Arc::new(match name {
             "oak" | "linen" | "checker" | "brushed" => pattern(name),
             _ => read_texture(dir, name)?,
@@ -45,8 +46,7 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
         metallic,
         roughness,
         texture,
-        normal: None,
-        packed: None,
+        maps: Default::default(),
     })
 }
 
@@ -69,9 +69,44 @@ pub(crate) fn read_texture(dir: &Path, name: &str) -> Res<Texture> {
     if !meta.is_file() || meta.len() > 64 << 20 {
         return Err("expected regular PNG <=64 MiB".into());
     }
-    let mut d = png::Decoder::new(std::io::BufReader::new(
+    decode_texture(std::io::BufReader::new(
         std::fs::File::open(path).map_err(|e| e.to_string())?,
-    ));
+    ))
+}
+
+// Share the same decoded artwork across linked rooms, costume variants and
+// documents. Only decode the maps a project actually uses.
+fn mossbell(name: &str) -> Res<Arc<Texture>> {
+    macro_rules! map {
+        ($id:literal) => {{
+            static SHARED: std::sync::OnceLock<Res<Arc<Texture>>> = std::sync::OnceLock::new();
+            SHARED
+                .get_or_init(|| {
+                    let png = include_bytes!(concat!("../assets/mossbell/", $id, ".png"));
+                    decode_texture(std::io::Cursor::new(png)).map(Arc::new)
+                })
+                .clone()
+        }};
+    }
+    match name {
+        "mossBrass" => map!("Brass"),
+        "mossCarpet" => map!("Carpet"),
+        "mossIvory" => map!("Ivory"),
+        "mossKnit" => map!("Knit"),
+        "mossPile" => map!("Pile"),
+        "mossPoster" => map!("Poster"),
+        "mossShoe" => map!("Shoe"),
+        "mossSign" => map!("Sign"),
+        "mossValley" => map!("Valley"),
+        "mossTeal" => map!("Teal"),
+        "mossTicket" => map!("Ticket"),
+        "mossWood" => map!("Wood"),
+        _ => Err("unknown Mossbell texture. See help mossbell".into()),
+    }
+}
+
+fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture> {
+    let mut d = png::Decoder::new(reader);
     d.set_transformations(png::Transformations::EXPAND);
     let mut r = d.read_info().map_err(|e| e.to_string())?;
     if r.info().width > 4096
@@ -287,51 +322,13 @@ pub fn audit(m: &Mesh) -> [usize; 3] {
     ]
 }
 
-/// Input maps are linear. Use white for an absent multiplier so the scalar survives.
-pub(crate) fn maps(mat: &mut Material, dir: &Path, files: [&str; 3]) -> Res<()> {
-    let load = |name: &str| {
-        if name == "-" {
-            Ok(None)
-        } else {
-            read_texture(dir, name).map(Some)
-        }
-    };
-    let [n, r, m] = files;
-    mat.normal = load(n)?.map(Arc::new);
-    let rough = load(r)?;
-    let metal = load(m)?;
-    mat.packed = if let Some(t) = rough.as_ref().or(metal.as_ref()) {
-        if let Some(other) = metal.as_ref()
-            && (other.width, other.height) != (t.width, t.height)
-        {
-            return Err("roughness and metalness maps must have matching dimensions".into());
-        }
-        let mut out = Texture {
-            width: t.width,
-            height: t.height,
-            rgb: vec![255; t.rgb.len()],
-        };
-        for (channel, src) in [(1, rough), (2, metal)] {
-            if let Some(src) = src {
-                for (dst, pixel) in out
-                    .rgb
-                    .as_chunks_mut::<3>()
-                    .0
-                    .iter_mut()
-                    .zip(src.rgb.as_chunks::<3>().0)
-                {
-                    dst[channel] = pixel[0];
-                }
-            }
-        }
-        Some(Arc::new(out))
-    } else {
-        None
-    };
-    if r != "-" {
+/// The original maps command takes normal first and samples red for scalar maps.
+pub(crate) fn maps(mat: &mut Material, dir: &Path, [normal, rough, metal]: [&str; 3]) -> Res<()> {
+    mat.maps = crate::scene::load_maps(dir, rough, metal, normal, false)?;
+    if rough != "-" {
         mat.roughness = 1.;
     }
-    if m != "-" {
+    if metal != "-" {
         mat.metallic = 1.;
     }
     Ok(())
@@ -341,7 +338,7 @@ pub(crate) fn wear(mat: &mut Material, seed: u32, size: u32, amount: f32) -> Res
     if !(64..=2048).contains(&size) || !size.is_power_of_two() || !(0.0..=1.).contains(&amount) {
         return Err("wear needs size 64..2048 power of two and amount 0..1".into());
     }
-    if mat.images().iter().any(Option::is_some) {
+    if mat.channels().iter().any(Option::is_some) {
         return Err("wear needs a plain material, redefine mat first".into());
     }
     let noise = |x: u32, y: u32| {
@@ -356,7 +353,7 @@ pub(crate) fn wear(mat: &mut Material, seed: u32, size: u32, amount: f32) -> Res
         height: size,
         rgb: Vec::with_capacity((size * size * 3) as usize),
     };
-    let (mut base, mut mr, mut normal) = (tex(), tex(), tex());
+    let (mut base, mut rough, mut metal, mut normal) = (tex(), tex(), tex(), tex());
     for y in 0..size {
         for x in 0..size {
             let grain = noise(x, y) - 0.5;
@@ -371,11 +368,10 @@ pub(crate) fn wear(mat: &mut Material, seed: u32, size: u32, amount: f32) -> Res
             let dirt =
                 amount * (v.powi(4) * 0.6 + noise(x / 9, y / 9) * 0.16 + grain * 0.12).max(0.);
             base.rgb.extend([byte(1. - dirt * 0.6 + scratch * 0.15); 3]);
-            mr.rgb.extend([
-                255,
-                byte(mat.roughness + dirt * 0.65 - scratch * 0.35 + grain * amount * 0.1),
-                byte(mat.metallic * (1. - dirt)),
-            ]);
+            rough.rgb.extend(
+                [byte(mat.roughness + dirt * 0.65 - scratch * 0.35 + grain * amount * 0.1); 3],
+            );
+            metal.rgb.extend([byte(mat.metallic * (1. - dirt)); 3]);
             let n = Vec3::new(
                 grain * amount * 0.12,
                 (noise(x / 10, y) - 0.5) * (amount * 0.14 + scratch),
@@ -386,9 +382,8 @@ pub(crate) fn wear(mat: &mut Material, seed: u32, size: u32, amount: f32) -> Res
         }
     }
     mat.texture = Some(Arc::new(base));
-    mat.normal = Some(Arc::new(normal));
-    mat.packed = Some(Arc::new(mr));
-    mat.roughness = 1.;
-    mat.metallic = 1.;
+    mat.maps.normal = Some(Arc::new(normal));
+    mat.maps.roughness = Some(Arc::new(rough));
+    mat.maps.metallic = Some(Arc::new(metal));
     Ok(())
 }

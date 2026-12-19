@@ -1,6 +1,6 @@
-# JoltCAD 1.0.0 · Materials, modeling and production review
+# JoltCAD 1.1.0 · Materials, modeling and production review
 
-One release combines six areas of work. Run the [workshop example](README.md#joltcad-100) from a source build or a matching archive.
+One release combines six areas of work. Run the [workshop example](README.md#joltcad-110) from a source build or a matching archive.
 
 - **Materials.** Apply linear normal, roughness and metalness maps. Inspect the embedded GLB data and separate Studio channels. Refresh the Studio plugin from the same build.
 - **Texturing.** Generate reproducible wear, transfer data maps during UV packing and project high-detail normals onto lower-detail meshes.
@@ -9,11 +9,17 @@ One release combines six areas of work. Run the [workshop example](README.md#jol
 - **AI review.** Save named cameras and compare staged changes to the accepted scene or a local reference. Review changed parts, triangle issues and image differences before accepting. Material-only edits reuse the object table.
 - **Lighting.** Use an optional seeded CPU path tracer with soft shadows, glossy reflection and indirect light. Interactive preview stays on the raster renderer.
 
-Replay earlier command documents directly. New commands need the matching viewer and MCP binary. Rust callers constructing Material literals must initialize normal and packed to None for legacy materials. The new renderer is for inspection. Always verify final materials and performance in Studio Play.
+Replay earlier command documents directly. New commands need the matching viewer and MCP binary. Rust callers constructing Material literals must use `maps: Default::default()` for legacy materials. The new renderer is for inspection. Always verify final materials and performance in Studio Play.
 
-## Previous releases
 
 JoltCAD is a local mesh editor for AI-assisted game assets. Start with the [build guide](docs/BUILDING.md), then try the [client walkthrough](docs/ai-clients.md). Use `./joltcad --version` to check which binary is running.
+
+## Mossbell tools included in 1.1.0
+
+- Open [Mossbell Station](examples/mossbell.forge) to see a hand-built modular hall and its animated bellhop. Reuse the [layout tools](docs/mapcraft.md) or change the [mascot](docs/mascot.md) while keeping its motions.
+- Connected assistants receive six short design cues through the existing MCP tool. Ask for `help craft` or one topic. Use `help camera` to look through the entrance at eye level.
+- Check an [AI-painted texture](docs/paintcraft.md) against a fixed UV layout, inspect seams, apply one band to a whole family of panels and [compare the finish](docs/pbr.md) in day and dusk lighting. Export color, metalness, roughness and normal textures.
+- Reopen the app and restart your MCP server after updating. Keep PNG originals beside your own project. The Mossbell artwork is embedded and works offline.
 
 ## New in 0.11.0
 

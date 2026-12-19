@@ -131,3 +131,95 @@ pub(crate) fn fx_check(scene: &Scene, focus: &str, args: &[&str]) -> Result<Stri
         "focus={focus} t={t} primary_px={main} support_px={other} primary_delta={m} support_delta={o} {note}"
     ))
 }
+
+/// The four views keep the same camera and pose. The top row isolates sky
+/// lighting from scene effects. The lower row is raw data, never gamma-corrected.
+pub(crate) fn material_sheet(scene: &Scene) -> Result<Vec<u8>, String> {
+    let items = scene.display(0.)?;
+    if items.is_empty() {
+        return Err("material preview needs geometry".into());
+    }
+    let (w, h) = (320, 256);
+    let mut pixels = vec![];
+    let center = Camera {
+        azimuth: 32.,
+        elevation: 22.,
+        ..Camera::default()
+    };
+    let mut out = vec![0; 4 * w * h];
+    let mut environment = Scene::default();
+    environment.effects.mode = Mode::Studio;
+    for (i, hour) in [13., 18.5].into_iter().enumerate() {
+        environment.effects.clock = hour;
+        frame(
+            &items,
+            (w, h),
+            center,
+            None,
+            &[],
+            Some(&environment),
+            Mode::Studio,
+        )
+        .compose(0., &mut pixels);
+        for (y, row) in pixels.chunks_exact(w).enumerate() {
+            let offset = (2 * y + i) * w;
+            out[offset..offset + w].copy_from_slice(row);
+        }
+    }
+    let f = Frame::fit(
+        &items,
+        w * 2,
+        h * 2,
+        center,
+        Some(&environment.effects),
+        Mode::Studio,
+    );
+    let mut surface = vec![(f32::NEG_INFINITY, 0x202331, 0x202331); 4 * w * h];
+    raster(
+        &items,
+        w * 2,
+        &mut surface,
+        f.inv_focal(),
+        |v| f.project(v),
+        |pixel, id, first, z, b, c| {
+            if z <= pixel.0 {
+                return;
+            }
+            let draw = &items[id];
+            let mat = &draw.mat;
+            let uv =
+                |i: usize| glam::Vec2::from(draw.mesh.uvs[draw.mesh.indices[first + i] as usize]);
+            let pos = uv(0) * (1. - b - c) + uv(1) * b + uv(2) * c;
+            let gray = |t: &Option<std::sync::Arc<crate::Texture>>, fallback: f32| {
+                let value = t
+                    .as_ref()
+                    .map_or(fallback, |t| super::linear_data(t, pos).x);
+                (value * 255.).round() as u32 * 0x010101
+            };
+            *pixel = (
+                z,
+                gray(&mat.maps.roughness, mat.roughness),
+                gray(&mat.maps.metallic, mat.metallic),
+            );
+        },
+    );
+    for y in 0..h {
+        for x in 0..w {
+            let k = 4 * w * y + 2 * x;
+            let samples = [
+                surface[k],
+                surface[k + 1],
+                surface[k + 2 * w],
+                surface[k + 2 * w + 1],
+            ];
+            let average = |colors: [u32; 4]| {
+                let sum =
+                    |shift: u32| (colors.map(|c| (c >> shift) & 255).iter().sum::<u32>() + 2) / 4;
+                (sum(16) << 16) | (sum(8) << 8) | sum(0)
+            };
+            out[(y + h) * 2 * w + x] = average(samples.map(|p| p.1));
+            out[(y + h) * 2 * w + x + w] = average(samples.map(|p| p.2));
+        }
+    }
+    encode_png(out, (w * 2) as u32, (h * 2) as u32)
+}

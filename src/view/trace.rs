@@ -41,18 +41,23 @@ impl World<'_> {
             let uv = u * b.x + v * b.y + w * b.z;
             let base =
                 Vec3::from(mat.color) * mat.texture.as_ref().map_or(Vec3::ONE, |t| texture(t, uv));
-            let mr = mat
-                .packed
+            let rough = mat
+                .maps
+                .roughness
                 .as_ref()
-                .map_or(Vec3::ONE, |t| sample_map(t, uv, false));
-            let (metal, rough) = (mat.metallic * mr.z, mat.roughness * mr.y);
+                .map_or(mat.roughness, |t| linear_data(t, uv).x);
+            let metal = mat
+                .maps
+                .metallic
+                .as_ref()
+                .map_or(mat.metallic, |t| linear_data(t, uv).x);
             let geometric = if hit.normal.dot(d) > 0. {
                 -hit.normal
             } else {
                 hit.normal
             };
             let mut n = geometric;
-            if let Some(t) = &mat.normal {
+            if let Some(t) = &mat.maps.normal {
                 let frame = tangent_frame(m, hit.face, n, Mat3::from_mat4(obj.matrix));
                 n = (frame * (sample_map(t, uv, false) * 2. - 1.)).normalize_or(n);
             }

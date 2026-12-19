@@ -11,6 +11,7 @@ When a local MCP client connects to this file, **Connect your AI** changes to **
 | Wheel or Ctrl + middle drag | Zoom, 0.05× to 40× |
 | Numpad 1, 3, 7 | Front, right and top in orthographic view. Hold Ctrl for the opposite side. |
 | Numpad 5 or P | Switch between perspective and orthographic projection |
+| V | Recall the saved viewpoint |
 | Tab | Hide or restore the controls |
 | Space | Pause or resume the rig, flipbooks and particles together in this window |
 | 1 | Solid · neutral clay to inspect shapes without paint or effects |
@@ -63,7 +64,17 @@ The CLI equivalent starts with `joltcad shots model.forge Tour` followed by the 
 
 ## Headless previews
 
-`joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` writes a new opaque RGB PNG. The defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only. Seconds must be finite and nonnegative. For example, `./joltcad render room.forge still.png 960 720 12 20 1.5` captures the viewport at 1.5 seconds.
+### Place a camera inside a room
+
+```json
+{"code":"viewpoint 0,-3.45,1.5 0,2,1.9 55","preview":"view"}
+```
+
+`viewpoint eyeX,Y,Z targetX,Y,Z fovDegrees` saves the eye and a point to look at in world meters. The vertical field of view is 5–150°. Use a different target off the vertical axis. The window starts at this viewpoint. Orbit, pan, zoom or press Home to leave it. Press V to recall it. `viewpoint off` removes it. The camera does not enter GLB or Studio exports.
+
+MCP `"preview":"view"` uses the saved camera or reports an error if absent. For a single preview without changing the document use `"preview":{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}`. Both use Studio lighting at time zero. Use `pose` to choose a moment. The placed camera clips at 3 cm and uses CPU rendering, including an approximate soft shadow over the dominant floor. Named views and angle arrays keep their own framing.
+
+`joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` writes a new opaque RGB PNG. With no explicit angles it uses the saved viewpoint in Studio lighting when present. Otherwise the defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only. Seconds must be finite and nonnegative. For example, `./joltcad render room.forge still.png 960 720 12 20 1.5` captures the viewport at 1.5 seconds.
 
 MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the text response. Supply `"preview":[32,25,1.5]` to inspect motion at 1.5 seconds. Omit it for text alone. Use `"code":"stats"` with a preview to inspect the current model without edits.
 

@@ -578,6 +578,56 @@ fn accepting_a_draft_rejects_changed_panel_or_texture() {
 }
 
 #[test]
+fn accepting_rechecks_existing_images_even_for_a_geometry_only_draft() {
+    let d = Scratch::new();
+    let path = d.0.join("existing.forge");
+    let mut session = Session::open(&path).unwrap();
+    let map = |byte| d.png("rough.png", 1, 1, png::ColorType::Rgb, &[byte; 3]);
+    let call = |s: &mut Session, code: &str| {
+        s.apply_mcp(
+            Request {
+                code,
+                ..Default::default()
+            },
+            0.,
+            true,
+            None,
+        )
+    };
+    let trial = |s: &mut Session| {
+        let reply = call(s, "trial move wall 1 0 0;pbrcheck wall").unwrap();
+        let (_, tail) = reply.text.split_once(" accept ").unwrap();
+        format!("accept {}", tail.split_whitespace().next().unwrap())
+    };
+    map(100);
+    call(&mut session, "start box wall 1 2 3;pbr @wall rough.png - -").unwrap();
+    let original = fs::read(&path).unwrap();
+    let revision = session.revision().to_owned();
+    for missing in [false, true] {
+        let accept = trial(&mut session);
+        if missing {
+            fs::remove_file(d.0.join("rough.png")).unwrap();
+        } else {
+            map(255);
+        }
+        let err = call(&mut session, &accept).err().unwrap();
+        assert!(err.contains("artwork changed"), "{err}");
+        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(session.revision(), revision);
+        map(255);
+        assert!(call(&mut session, &accept).is_err(), "stale token survived");
+    }
+    let accept = trial(&mut session);
+    let reply = call(&mut session, &accept).unwrap();
+    assert!(reply.saved && reply.text.contains("rough8=255..255"));
+    let reopened = Session::open(&path).unwrap();
+    assert_eq!(
+        session.scene().glb(None).unwrap(),
+        reopened.scene().glb(None).unwrap()
+    );
+}
+
+#[test]
 fn timing_sheet_keeps_fast_motion_in_frame() {
     let d = Scratch::new();
     let mut s = Session::open(&d.0.join("play.forge")).unwrap();

@@ -2,6 +2,9 @@
 //! offload visibility and shadows to the GPU. Stills default to CPU rendering.
 #[cfg(test)]
 mod bench;
+mod camera;
+mod contact;
+pub use camera::render_camera;
 #[cfg(target_os = "linux")]
 mod desktop;
 mod fx;
@@ -13,7 +16,7 @@ mod lighting;
 mod review;
 mod saved;
 pub(crate) mod trace;
-pub(crate) use review::{fx_check, model_sheet};
+pub(crate) use review::{fx_check, material_sheet, model_sheet};
 pub use saved::render_saved;
 pub(crate) use saved::{Saved, comparison};
 mod overlay;
@@ -107,6 +110,7 @@ struct Frame {
     // units, even when the image plane uses perspective.
     scale: f32,
     inv_distance: f32, // zero for orthographic views
+    near: f32,         // minimum accepted perspective divisor for a placed camera
     extent: f32,
     floor: f32,
 }
@@ -197,6 +201,7 @@ impl Frame {
                 scale: scale * camera.zoom,
                 inv_distance: if perspective { distance.recip() } else { 0. },
                 extent,
+                near: 0.,
                 floor: lo.z,
             };
         }
@@ -226,6 +231,7 @@ impl Frame {
                 scale: viewport.y * camera.zoom / (2. * tangent * distance),
                 inv_distance: distance.recip(),
                 extent: (hi - lo).length().max(1e-7),
+                near: 0.,
                 floor: lo.z,
             };
         }
@@ -283,6 +289,7 @@ impl Frame {
             origin: origin + offset,
             scale,
             inv_distance: 0.,
+            near: 0.,
             extent,
         }
     }
@@ -603,6 +610,33 @@ pub(crate) fn sample_map(tex: &Texture, uv: Vec2, srgb: bool) -> Vec3 {
         .lerp(sample(x, ny).lerp(sample(nx, ny), d.x), d.y)
 }
 
+// Compute a face tangent in the posed world mesh. Project it onto the
+// interpolated normal and recover handedness, including mirrored UV islands.
+fn linear_data(t: &Texture, uv: Vec2) -> Vec3 {
+    sample_map(t, uv, false)
+}
+fn perturb(obj: &Draw, idx: [usize; 3], n: Vec3, sample: Vec3) -> Vec3 {
+    let [a, b, c] = idx.map(|j| Vec3::from(obj.mesh.positions[j]));
+    let [u, v, w] = idx.map(|j| Vec2::from(obj.mesh.uvs[j]));
+    let (x, y) = (v - u, w - u);
+    let det = x.perp_dot(y);
+    if !det.is_finite() || det.abs() <= 1e-12 {
+        return n;
+    }
+    let a1 = obj.matrix.transform_vector3(b - a);
+    let a2 = obj.matrix.transform_vector3(c - a);
+    let tangent = (a1 * y.y - a2 * x.y) * det.signum();
+    let Some(t) = (tangent - n * n.dot(tangent)).try_normalize() else {
+        return n;
+    };
+    let cross = n.cross(t);
+    let bitangent = cross * cross.dot((a2 * x.x - a1 * y.x) * det.signum()).signum();
+    let local = sample * 2. - Vec3::ONE;
+    (t * local.x + bitangent * local.y + n * local.z.max(0.))
+        .try_normalize()
+        .unwrap_or(n)
+}
+
 // Low-discrepancy spiral. Neighbors outside the local sphere or below the
 // tangent plane do not occlude this sample. Screen space distances are in pixels.
 fn occlusion(
@@ -861,6 +895,11 @@ fn cpu_samples(
     (w, h): (usize, usize),
     shadows: &KeyShadow,
 ) -> (Vec<Hit>, Vec<f32>) {
+    let depth = shadow_depth(items, f.center, shadows);
+    (visibility(items, f, (w, h)), depth)
+}
+
+fn shadow_depth(items: &[Draw], center: Vec3, shadows: &KeyShadow) -> Vec<f32> {
     let KeyShadow {
         side, basis, scale, ..
     } = *shadows;
@@ -870,10 +909,14 @@ fn cpu_samples(
         side,
         &mut depth,
         0.,
-        |p| basis * (p - f.center) * scale + vec3(0.5, 0.5, 0.) * (side as f32),
+        |p| basis * (p - center) * scale + vec3(0.5, 0.5, 0.) * (side as f32),
         |d, _, _, z, _, _| *d = d.max(z),
     );
 
+    depth
+}
+
+fn visibility(items: &[Draw], f: &Frame, (w, h): (usize, usize)) -> Vec<Hit> {
     let mut hits: Vec<_> = (0..w * h).into_par_iter().map(|_| EMPTY).collect();
     raster(
         items,
@@ -893,7 +936,18 @@ fn cpu_samples(
             }
         },
     );
-    (hits, depth)
+    hits
+}
+
+enum Pass<'a> {
+    Orbit {
+        interactive: bool,
+        saved: Option<Saved>,
+    },
+    Interior {
+        clipped: &'a [Draw],
+        shadow_center: Vec3,
+    },
 }
 
 fn frame(
@@ -925,9 +979,7 @@ fn frame_with_bounds(
     scene: Option<&Scene>,
     mode: Mode,
 ) -> Backdrop {
-    let fast = motion.is_some();
-    let visible = scene.filter(|_| mode != Mode::Solid);
-    let ss = if !fast && width * height <= MAX_AREA / 4 {
+    let ss = if motion.is_none() && width * height <= MAX_AREA / 4 {
         2
     } else {
         1
@@ -945,11 +997,37 @@ fn frame_with_bounds(
         bounds.filter(|_| mode != Mode::Solid),
         mode,
     );
+    shade_frame(
+        items,
+        (width, height, ss),
+        f,
+        motion,
+        Pass::Orbit {
+            interactive: !reference.is_empty(),
+            saved: camera.saved,
+        },
+        scene,
+        mode,
+    )
+}
+
+fn shade_frame(
+    original: &[Draw],
+    (width, height, ss): (usize, usize, usize),
+    f: Frame,
+    motion: Option<&mut SkyCache>,
+    pass: Pass<'_>,
+    scene: Option<&Scene>,
+    mode: Mode,
+) -> Backdrop {
+    let fast = motion.is_some();
+    let visible = scene.filter(|_| mode != Mode::Solid);
+    let (w, h) = (width * ss, height * ss);
     let lights = Lights::new(&f, mode, scene.map(|s| &s.effects));
     let sky = motion
         .filter(|_| mode == Mode::Studio)
         .and_then(|cache| cache.get((w, h), &f, &lights, scene.map_or(14., |s| s.effects.clock)));
-    let ground = (mode != Mode::Studio).then(|| Shade::new(items, &f));
+    let ground = (mode != Mode::Studio && f.near == 0.).then(|| Shade::new(original, &f));
     let lighting = Lighting::new(&f);
     let key = if mode == Mode::Studio {
         lights.key
@@ -957,35 +1035,63 @@ fn frame_with_bounds(
         lighting.key
     };
     let mut shadows = KeyShadow::setup(&f, key, fast);
-    let (mut hits, depth) = gpu::sample(items, &f, (w, h), &shadows, fast || !reference.is_empty())
-        .unwrap_or_else(|| cpu_samples(items, &f, (w, h), &shadows));
-    // An interior camera can straddle large triangles (e.g. the floor).
-    // The fast rasterizer assumes positive W. Resolve primary hits with rays
-    // in this case, keeping shadow geometry and original triangle indices.
-    if camera.saved.is_some()
-        && items.iter().any(|o| {
-            o.mesh.positions.iter().any(|p| {
-                (o.matrix.transform_point3((*p).into()) - f.center).dot(f.eye) * f.inv_distance
-                    >= 0.9999
-            })
-        })
-        && let Ok(tree) = crate::rays::Tree::new(items)
-    {
-        let eye = f.center + f.eye / f.inv_distance;
-        hits.par_iter_mut().enumerate().for_each(|(i, h)| {
-            let d = -f.toward_eye(f.image_plane(vec2((i % w) as f32, (i / w) as f32)));
-            *h = tree
-                .cast(items, eye, d, f32::INFINITY)
-                .map_or(EMPTY, |hit| Hit {
-                    z: (eye + d * hit.distance - f.center).dot(f.eye) * f.scale,
-                    id: hit.object as u32,
-                    first: (3 * hit.face) as u32,
-                    b: (hit.weights.y * 65535.).round() as u16,
-                    c: (hit.weights.z * 65535.).round() as u16,
+    let exposure = match &pass {
+        Pass::Orbit { saved: Some(c), .. } => c.ev.exp2(),
+        _ => 1.,
+    };
+    let (items, hits, depth, offset) = match pass {
+        Pass::Orbit { interactive, saved } => {
+            let items = original;
+            let (mut hits, depth) = gpu::sample(items, &f, (w, h), &shadows, fast || interactive)
+                .unwrap_or_else(|| cpu_samples(items, &f, (w, h), &shadows));
+            // An interior camera can straddle large triangles (e.g. the floor).
+            // The fast rasterizer assumes positive W. Resolve primary hits with rays
+            // in this case, keeping shadow geometry and original triangle indices.
+            if saved.is_some()
+                && items.iter().any(|o| {
+                    o.mesh.positions.iter().any(|p| {
+                        (o.matrix.transform_point3((*p).into()) - f.center).dot(f.eye)
+                            * f.inv_distance
+                            >= 0.9999
+                    })
                 })
-        });
-    }
+                && let Ok(tree) = crate::rays::Tree::new(items)
+            {
+                let eye = f.center + f.eye / f.inv_distance;
+                hits.par_iter_mut().enumerate().for_each(|(i, h)| {
+                    let d = -f.toward_eye(f.image_plane(vec2((i % w) as f32, (i / w) as f32)));
+                    *h = tree
+                        .cast(items, eye, d, f32::INFINITY)
+                        .map_or(EMPTY, |hit| Hit {
+                            z: (eye + d * hit.distance - f.center).dot(f.eye) * f.scale,
+                            id: hit.object as u32,
+                            first: (3 * hit.face) as u32,
+                            b: (hit.weights.y * 65535.).round() as u16,
+                            c: (hit.weights.z * 65535.).round() as u16,
+                        })
+                });
+            }
+
+            (original, hits, depth, Vec3::ZERO)
+        }
+        // Shadows must include off-camera casters. Panel anchors likewise use
+        // the original geometry, even when a wall crosses the near plane.
+        Pass::Interior {
+            clipped,
+            shadow_center,
+        } => (
+            clipped,
+            visibility(clipped, &f, (w, h)),
+            shadow_depth(original, shadow_center, &shadows),
+            f.center - shadow_center,
+        ),
+    };
     shadows.depth = depth;
+    let contacts = if mode == Mode::Studio && f.near > 0. {
+        contact::Contact::new(original, &f, &hits, w, h, f.center - offset)
+    } else {
+        None
+    };
     let nm = items
         .iter()
         .map(|obj| Mat3::from_mat4(obj.matrix).inverse().transpose())
@@ -1020,7 +1126,7 @@ fn frame_with_bounds(
                         + Vec3::splat(0.018 * uv.y)
                 }
             };
-            if f.eye.z < 0.001 {
+            if f.eye.z < 0.001 || ground.is_none() {
                 return back;
             }
             let p = f.center + plane / f.scale;
@@ -1049,28 +1155,27 @@ fn frame_with_bounds(
         }
         let mut base = Vec3::from(mat.color);
         let (mut metal, mut rough) = (mat.metallic, mat.roughness);
-        if mode != Mode::Solid && mat.images().iter().any(Option::is_some) {
-            let uv = |j: usize| Vec2::from(mesh.uvs[j]);
-            let coord = uv(a) * wa + uv(b) * wb + uv(c) * wc;
+        if mode != Mode::Solid && (mat.texture.is_some() || mat.maps.active()) {
+            let at = |j: usize| Vec2::from(mesh.uvs[j]);
+            let uv = at(a) * wa + at(b) * wb + at(c) * wc;
             if let Some(tex) = &mat.texture {
-                base *= texture(tex, coord);
+                base *= texture(tex, uv);
             }
-            if let Some(tex) = &mat.packed {
-                let mr = sample_map(tex, coord, false);
-                metal *= mr.z;
-                rough *= mr.y;
+            if let Some(tex) = &mat.maps.roughness {
+                rough = linear_data(tex, uv).x;
             }
-            if let Some(tex) = &mat.normal {
-                let map = sample_map(tex, coord, false) * 2. - 1.;
-                let basis = tangent_frame(mesh, index / 3, n, Mat3::from_mat4(obj.matrix));
-                n = (basis * map).normalize_or(n);
+            if let Some(tex) = &mat.maps.metallic {
+                metal = linear_data(tex, uv).x;
+            }
+            if let Some(tex) = &mat.maps.normal {
+                n = perturb(obj, [a, b, c], n, linear_data(tex, uv));
             }
         }
         let local = vec3(n.dot(f.right), -n.dot(f.up), n.dot(f.eye));
         let phase = (x * 3 + y * 5 + x * y * 4) % 16;
         let ao = occlusion(&hits, (w, h), (x, y), local, &f, &taps[phase], radius);
         let relative = f.relative(plane, hit.z);
-        let visibility = shadows.visibility(relative, n, phase);
+        let visibility = shadows.visibility(relative + offset, n, phase);
         let shaded = match mode {
             Mode::Studio => lights.studio(eye, n, base, metal, rough, visibility),
             Mode::Classic => lighting.shade(f.eye, n, base, metal, rough, visibility),
@@ -1083,9 +1188,16 @@ fn frame_with_bounds(
         };
         let direct = lights.local(relative, n, mode == Mode::Studio);
         if mode == Mode::Studio {
-            // Keep local illumination visible inside contact shadows. A
-            // continuous toe and shoulder preserve saturated highlights.
-            let c = shaded * (0.76 + 0.24 * ao) + base * direct;
+            // Inside rooms the ceiling often blocks the sun. Local light
+            // should still reveal seams, contact and the weight of props.
+            let c = if f.near > 0. {
+                let v = contacts
+                    .as_ref()
+                    .map_or(1., |c| c.visibility(relative + f.center, n.z));
+                (shaded + base * direct) * ((0.12 + 0.88 * ao) * v)
+            } else {
+                shaded * (0.76 + 0.24 * ao) + base * direct
+            };
             return c * (c * 1.65 + 0.22) / (c * (c * 1.62 + 0.60) + 0.26);
         }
         let color = (shaded + base * direct) * ao;
@@ -1093,7 +1205,7 @@ fn frame_with_bounds(
         color.min(Vec3::splat(0.65))
             + (color - 0.65).max(Vec3::ZERO) / (1. + (color - 0.65).max(Vec3::ZERO) / 0.35)
     };
-    let exposure = camera.saved.map_or(1., |c| c.ev.exp2());
+
     let mut pixels = vec![0; width * height];
     pixels
         .par_chunks_mut(width)
@@ -1131,7 +1243,7 @@ fn frame_with_bounds(
     if fast {
         pixels = smooth_steps(&pixels, width);
     }
-    Backdrop::new(visible, items, f, pixels, hits, (width, height), ss)
+    Backdrop::new(visible, original, f, pixels, hits, (width, height), ss)
 }
 
 /// Snapshot of the live viewport, including timed layers. Time is in seconds.
@@ -1279,6 +1391,16 @@ pub(crate) fn render_with_bounds(
     )
 }
 
+fn check_size(width: u32, height: u32) -> Result<(), String> {
+    if !(1..=4096).contains(&width)
+        || !(1..=4096).contains(&height)
+        || width * height > MAX_AREA as u32
+    {
+        return Err("PNG requires 1..4096 per side, at most 8388608 pixels".into());
+    }
+    Ok(())
+}
+
 fn preview(
     items: &[Draw],
     (width, height): (u32, u32),
@@ -1287,12 +1409,7 @@ fn preview(
     scene: Option<&Scene>,
     time: f32,
 ) -> Result<Vec<u8>, String> {
-    if !(1..=4096).contains(&width)
-        || !(1..=4096).contains(&height)
-        || width * height > MAX_AREA as u32
-    {
-        return Err("PNG requires 1..4096 per side, at most 8388608 pixels".into());
-    }
+    check_size(width, height)?;
     if !azimuth.is_finite() || !elevation.is_finite() || !(-90.0..=90.0).contains(&elevation) {
         return Err("finite azimuth and elevation -90..90 required".into());
     }
@@ -1421,6 +1538,7 @@ fn open_window(
             None
         })
         .unwrap_or_default();
+    let mut viewpoint = active.as_ref().and_then(|s| s.viewpoint);
     let mut composed = Vec::new();
     let mut start = Instant::now();
     let mut paused = None;
@@ -1471,10 +1589,16 @@ fn open_window(
                 }
             };
             if let Some(scene) = scene {
+                // Ordinary model edits must not drag an orbiting user back
+                // into an unchanged saved camera.
+                let saved = scene.1.as_ref().and_then(|s| s.viewpoint);
+                if request.is_some() || saved != active.as_ref().and_then(|s| s.viewpoint) {
+                    viewpoint = saved;
+                    camera = Camera::viewport();
+                }
                 if let (Some(next), Some(u)) = (request, ui.as_mut()) {
                     window.set_title(&title(&next));
                     u.opened(next);
-                    camera = Camera::viewport();
                     override_mode = None;
                     last_mouse = None;
                 }
@@ -1493,7 +1617,16 @@ fn open_window(
         let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
         for key in window.get_keys_pressed(KeyRepeat::No) {
-            redraw |= camera.key(key, ctrl);
+            if key == Key::V
+                && !captured
+                && let Some(saved) = active.as_ref().and_then(|s| s.viewpoint)
+            {
+                viewpoint = Some(saved);
+                redraw = true;
+            } else if camera.key(key, ctrl) {
+                viewpoint = None;
+                redraw = true;
+            }
         }
         for (key, mode) in [
             (Key::Key1, Some(Mode::Solid)),
@@ -1524,7 +1657,8 @@ fn open_window(
         // Sample bones and sprites at one time even on a slow frame.
         let time = paused.unwrap_or_else(|| start.elapsed()).as_secs_f32();
         let animated = effects && paused.is_none();
-        let mut moving = (w, h) != last_size && last_size != (0, 0);
+        let resized = (w, h) != last_size && last_size != (0, 0);
+        let mut moving = false;
         last_size = (w, h);
         let mouse = window
             .get_unscaled_mouse_pos(MouseMode::Pass)
@@ -1557,6 +1691,10 @@ fn open_window(
             camera.zoom = (camera.zoom * 1.12f32.powf(dy)).clamp(0.05, 40.);
             moving = true;
         }
+        if moving {
+            viewpoint = None;
+        }
+        moving |= resized;
         if playing
             && (paused.is_none() || redraw)
             && let Some(scene) = active.as_ref()
@@ -1579,15 +1717,27 @@ fn open_window(
         if redraw {
             let (x, y) = viewport_size(w, h);
             cache = None;
-            let base = frame(
-                &items,
-                (x, y),
-                camera,
-                draft.then_some(&mut sky),
-                &reference,
-                active.as_ref(),
-                mode,
-            );
+            let base = if let (Some(saved), Some(scene)) = (viewpoint, active.as_ref()) {
+                camera::interior(
+                    scene,
+                    &items,
+                    &reference,
+                    (x, y),
+                    saved,
+                    draft.then_some(&mut sky),
+                    mode,
+                )?
+            } else {
+                frame(
+                    &items,
+                    (x, y),
+                    camera,
+                    draft.then_some(&mut sky),
+                    &reference,
+                    active.as_ref(),
+                    mode,
+                )
+            };
             if animated && !playing {
                 cache = Some(base);
                 presented.1 = x;
@@ -1864,8 +2014,7 @@ mod tests {
                 metallic: 0.,
                 roughness: 0.45,
                 texture: None,
-                normal: None,
-                packed: None,
+                maps: Default::default(),
             },
         };
         let objects = [obj(-2., [1., 0., 0.]), obj(2., [0., 1., 0.])];

@@ -61,14 +61,16 @@ fn packed_channels_survive_atlas_reprojection() {
     let code = "mat steel 514234 .96 .28;wear steel 17 128 .8;box plate 1 .3 .01 :steel;unwrap plate 128 4;require";
     let scene = build(code);
     let mat = &scene.items()[0].mat;
-    assert!(mat.normal.is_some());
-    let map = mat.packed.as_ref().unwrap();
+    assert!(mat.maps.normal.is_some());
+    let map = mat.maps.roughness.as_ref().unwrap();
+    let metal = mat.maps.metallic.as_ref().unwrap();
     assert!(
         map.rgb
             .as_chunks::<3>()
             .0
             .iter()
-            .any(|p| p[2] > 150 && p[1] < 120)
+            .zip(metal.rgb.as_chunks::<3>().0)
+            .any(|(r, m)| m[0] > 150 && r[0] < 120)
     );
     assert_eq!(scene.glb(None).unwrap(), build(code).glb(None).unwrap());
     assert_ne!(

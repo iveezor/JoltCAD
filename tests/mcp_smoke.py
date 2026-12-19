@@ -1,6 +1,7 @@
 """Exercise the real stdio transport through the Python MCP SDK."""
 import asyncio, base64, json, os, tempfile
 from pathlib import Path
+from PIL import Image
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -16,7 +17,9 @@ async def main():
             tools = (await s.list_tools()).tools
             assert [t.name for t in tools] == ["joltcad"]
             for guidance in (server.instructions, tools[0].description):
-                assert "help craft" in guidance
+                for marker in ("help craft", "landmark", "wear", "rig", "mascot", "seamcheck", "trim", "pbrcheck"):
+                    assert marker in guidance.lower(), marker
+                assert len(guidance.encode()) < 850
                 assert "code='done'" in guidance and "code='cancel'" in guidance
             async def request(code, fail=False, **opts):
                 reply = await s.call_tool("joltcad", dict(code=code,**opts))
@@ -192,6 +195,54 @@ async def main():
             await request("accept "+sheet[0].text.split("accept ")[1].split()[0])
             assert path.read_bytes()!=original
             await request("trial move reviewPart .3 0 0",True,preview="review:missing")
+        path = Path(tmp)/"hall.forge"
+        params = StdioServerParameters(command=str(binary), args=["mcp",str(path)])
+        async with stdio_client(params) as (r,w), ClientSession(r,w) as s:
+            await s.initialize()
+            help_text=(await request("help map;help mascot;help texture;help trim;help pbr"))[0].text
+            for command in ("hall", "restyle", "uvkit", "trim", "pbrcheck"):
+                assert command in help_text
+            batch="start kit lobby hall theme=play wear=2;lighting studio 19;mascot Pip;play Pip.idle"
+            built=await request(batch,preview="model")
+            assert "flagged=0" in built[0].text and built[1].mimeType=="image/png"
+            lens={"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}
+            inside=await request("viewpoint 0,-3.45,1.5 0,2,1.9 55",preview=lens)
+            assert inside[1].mimeType=="image/png" and inside[1].data != built[1].data
+            assert (await request("stats",preview="view"))[1].data==inside[1].data
+            await request("viewpoint off",True,preview="view")
+            current=path.read_bytes()
+            for invalid in ({"fov":0},{"target":lens["eye"]},{"eye":[1,2]},{"x":0}):
+                await request("viewpoint off", True, preview={**lens, **invalid})
+            await request("viewpoint 0,0,1 0,0,2 55",True)
+            assert path.read_bytes()==current and b"viewpoint " in current
+            draft=await request("trial mascot Pip restyle look=eerie;play Pip.reach;require",preview="model")
+            assert draft[1].data != built[1].data and path.read_bytes()==current
+            Image.new("RGB",(32,32),(130,95,120)).save(Path(tmp)/"trim.png")
+            await request("mat painted FFFFFF 0 .6 trim.png;trim @lobby.b0.left.panel painted 1 2;require")
+            await request("done")
+        path = Path(tmp)/"paint.forge"
+        params = StdioServerParameters(command=str(binary), args=["mcp",str(path)])
+        async with stdio_client(params) as (r,w), ClientSession(r,w) as s:
+            await s.initialize()
+            await request("start box tile 1 1 .25;unwrap tile 256 4")
+            await request("uvkit tile Kit 256 4")
+            (Path(tmp)/"skin.png").write_bytes((Path(tmp)/"Kit"/"base.png").read_bytes())
+            await request("paintmap tile skin.png 4 512",True)
+            seam=await request("paintmap tile skin.png 4 256;seamcheck tile")
+            assert "seams=" in seam[0].text
+            gray=Path(tmp)/"rough.png"
+            Image.new("L",(8,8),100).save(gray)
+            Image.new("RGB",(8,8),(128,128,255)).save(Path(tmp)/"normal.png")
+            saved=path.read_bytes()
+            cmd="trial pbr @tile rough.png - normal.png;pbrcheck tile strict"
+            draft=await request(cmd,preview="material")
+            assert "bad_normal_texels=0/" in draft[0].text and draft[1].mimeType=="image/png"
+            accept="accept "+draft[0].text.split(" accept ")[1].split()[0]
+            Image.new("L",(8,8),150).save(gray)
+            await request(accept,True)
+            assert path.read_bytes()==saved
+            r=await request("mat wall EECCAA;pbr wall rough.png - normal.png;materials wall")
+            assert "roughMap=8x8 normalMap=8x8" in r[0].text
             await request("done")
             print("MCP",server.protocolVersion, "SDK smoke passed")
 if __name__=="__main__":

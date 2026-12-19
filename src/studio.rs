@@ -393,32 +393,31 @@ impl Prepared {
         let mut seen = HashSet::new();
         self.draws
             .iter()
-            .flat_map(|(_, d)| d.mat.images().into_iter().flatten())
+            .flat_map(|(_, d)| d.mat.channels().into_iter().flatten())
             .filter(|t| seen.insert(Arc::as_ptr(t)))
             .map(Arc::as_ref)
             .collect()
     }
-    pub(crate) fn packed(&self, t: &crate::Texture) -> Option<(f32, f32)> {
-        self.draws.iter().find_map(|(_, d)| {
-            d.mat
-                .packed
-                .as_ref()
-                .filter(|p| std::ptr::eq(p.as_ref(), t))
-                .map(|_| (d.mat.roughness, d.mat.metallic))
+    pub(crate) fn is_scalar_channel(&self, t: &crate::Texture) -> bool {
+        self.draws.iter().any(|(_, d)| {
+            [&d.mat.maps.roughness, &d.mat.maps.metallic]
+                .into_iter()
+                .flatten()
+                .any(|p| std::ptr::eq(t, p.as_ref()))
         })
     }
     pub fn manifest(&self, files: &[String]) -> Res<Vec<u8>> {
         let textures = self.textures();
         let parts:Vec<_>=self.draws.iter().zip(&self.sources).map(|((id,d),source)|{
-            let file=|tex:&Arc<crate::Texture>,suffix:&str|textures.iter().position(|v|std::ptr::eq(*v,tex.as_ref())).map(|i|format!("Texture{:03}{suffix}.png",i+1));
-            let texture=d.mat.texture.as_ref().and_then(|t|file(t,""));
-            let normal=d.mat.normal.as_ref().and_then(|t|file(t,""));
-            let rough=d.mat.packed.as_ref().and_then(|t|file(t,"R"));
-            let metal=d.mat.packed.as_ref().and_then(|t|file(t,"M"));
-            json!({
+            let [texture,roughness,metalness,normal]=d.mat.channels().map(|arc|arc.and_then(|tex|textures.iter().position(|v|std::ptr::eq(*v,tex.as_ref()))).map(|i|format!("Texture{:03}.png",i+1)));
+            let mut info=json!({
                 "node":id, "source":source, "triangles":d.mesh.indices.len()/3, "vertices":d.mesh.positions.len(),
-                "normalMap":normal,"roughnessMap":rough,"metalnessMap":metal,"baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
-            })
+                "normalMap":normal,"roughnessMap":roughness,"metalnessMap":metalness,"baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
+            });
+            if d.mat.maps.active(){
+                info["maps"]=json!({"roughness":roughness,"metalness":metalness,"normal":normal});
+            }
+            info
         }).collect();
         serde_json::to_vec_pretty(&json!({"generator":"JoltCAD","unit":"meter","mergeMeshes":false,"files":files,"maxTriangles":self.limit,
             "sourceTriangles":self.before,"trianglesIncludingCuts":self.after,"parts":parts})).map_err(|e|e.to_string())

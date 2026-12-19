@@ -15,16 +15,44 @@ pub struct Texture {
     pub rgb: Vec<u8>,
 }
 
+/// Linear data channels, independent of the sRGB albedo. A map replaces
+/// the corresponding scalar. Normal maps are tangent-space, +Y up.
+#[derive(Clone, Debug, Default)]
+pub struct SurfaceMaps {
+    /// Preserve the artist-authored UV contract of the pbr command.
+    pub fixed_uv: bool,
+    pub roughness: Option<Arc<Texture>>,
+    pub metallic: Option<Arc<Texture>>,
+    pub normal: Option<Arc<Texture>>,
+}
+
+impl SurfaceMaps {
+    pub(crate) fn keys(&self) -> [Option<*const Texture>; 3] {
+        [&self.roughness, &self.metallic, &self.normal].map(|x| x.as_ref().map(Arc::as_ptr))
+    }
+    pub(crate) fn active(&self) -> bool {
+        self.roughness.is_some() || self.metallic.is_some() || self.normal.is_some()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Material {
     pub color: [f32; 3],
     pub metallic: f32,
     pub roughness: f32,
     pub texture: Option<Arc<Texture>>,
-    /// Linear RGB, tangent space, glTF +Y.
-    pub normal: Option<Arc<Texture>>,
-    /// Linear G roughness, B metallic. Factors multiply the corresponding channel.
-    pub packed: Option<Arc<Texture>>,
+    pub maps: SurfaceMaps,
+}
+
+impl Material {
+    pub(crate) fn channels(&self) -> [Option<&Arc<Texture>>; 4] {
+        [
+            self.texture.as_ref(),
+            self.maps.roughness.as_ref(),
+            self.maps.metallic.as_ref(),
+            self.maps.normal.as_ref(),
+        ]
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -34,15 +62,6 @@ pub struct Draw {
     pub mat: Material,
 }
 
-impl Material {
-    pub(crate) fn images(&self) -> [Option<&Arc<Texture>>; 3] {
-        [
-            self.texture.as_ref(),
-            self.normal.as_ref(),
-            self.packed.as_ref(),
-        ]
-    }
-}
 pub mod exchange;
 pub mod geometry;
 pub mod kits;

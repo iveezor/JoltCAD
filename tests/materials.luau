@@ -5,7 +5,7 @@ local luau = require("@lune/luau")
 local fs = require("@lune/fs")
 local serde = require("@lune/serde")
 local Instance = roblox.Instance
-local function fixture(roughness,withMaps)
+local function fixture(roughness, configure)
     local doc = {
         asset={generator="JoltCAD"}, textures={{source=0}}, images={{}},
         meshes={}, nodes={}, materials={}, accessors={}, bufferViews={},
@@ -36,14 +36,14 @@ local function fixture(roughness,withMaps)
             baseColorTexture=if i==2 then {index=0} else nil,
         }}
     end
-    if withMaps then
+    if configure==true then
         doc.images[2]={}
         doc.images[3]={}
         doc.textures[2]={source=1}
         doc.textures[3]={source=2}
         doc.materials[2].normalTexture={index=1}
         doc.materials[2].pbrMetallicRoughness.metallicRoughnessTexture={index=2}
-    end
+    elseif configure then configure(doc) end
     local meta=serde.encode("json",doc)
     meta ..= string.rep(" ",(-#meta)%4)
     return string.pack("<c4I4I4I4c4","glTF",2,28+#meta+#bytes,#meta,"JSON") .. meta
@@ -129,4 +129,71 @@ for _,case in {{-0.1,"invalid material factors"},{1.1,"invalid material factors"
     local ok,reason=pcall(build,Instance.new("Model"),fixture(case[1]),{})
     assert(not ok and tostring(reason):find(case[2],1,true))
 end
-print("Verified sRGB tint, shared PBR maps, part cloning, both image routes and fallback")
+-- GLB packs roughness and metalness together. Studio needs separate images,
+-- and the later material's base color is file 4 even though its GLB index is 2.
+local function mapped(normal,count)
+    return fixture(1,function(doc)
+        doc.images={{},{},{}}
+        doc.textures={{source=0},{source=1},{source=2}}
+        doc.extras={joltTextureCount=if count==nil then 4 else count}
+        for i,mat in doc.materials do
+            local pbr=mat.pbrMetallicRoughness
+            pbr.metallicFactor=1
+            pbr.metallicRoughnessTexture={index=0}
+            if i==2 then pbr.baseColorTexture.index=2 end
+            mat.normalTexture={index=1}
+            mat.extras={joltMaps={rough=1,metal=2,normal=normal,color=if i==2 then 4 else nil}}
+        end
+    end)
+end
+local files={
+    ["Texture001.png"]="rbxtemp://rough",
+    ["Texture002.png"]="rbxtemp://metal",
+    ["Texture003.png"]="rbxtemp://normal",
+    ["Texture004.png"]="rbxtemp://color",
+}
+local raw=mapped(3)
+for _,asContent in {false,true} do
+    if asContent then
+        for name,path in files do files[name]=roblox.Content.fromUri(path) end
+    end
+    service.disabled=false
+    table.clear(calls)
+    texels=0
+    local _,_,stats=build(Instance.new("Model"),raw,files)
+    assert(stats.pbr==4 and stats.fallback==0 and #calls==2 and texels==1)
+    assert(calls[1].ColorMap.pixel==string.char(255,255,255,255))
+    local function channel(value)
+        return if asContent then value.Uri else value.uri
+    end
+    assert(channel(calls[2].ColorMap)=="rbxtemp://color")
+    for _,maps in calls do
+        assert(channel(maps.RoughnessMap)=="rbxtemp://rough")
+        assert(channel(maps.MetalnessMap)=="rbxtemp://metal")
+        assert(channel(maps.NormalMap)=="rbxtemp://normal")
+        assert(maps.NormalMap==calls[1].NormalMap)
+    end
+    service.disabled=true
+    local model=Instance.new("Model")
+    local _,_,fallback=build(model,raw,files)
+    assert(fallback.pbr==0 and fallback.fallback==4)
+    if asContent then
+        assert(model.part4.TextureContent==files["Texture004.png"])
+    else
+        assert(model.part4.TextureID==files["Texture004.png"])
+    end
+end
+service.disabled=false
+for _,id in {0,1.5,5,2049,"3"} do
+    local ok,reason=pcall(build,Instance.new("Model"),mapped(id),files)
+    local expected=if id==0 then "invalid texture index" else "invalid index or count"
+    assert(not ok and tostring(reason):find(expected,1,true))
+end
+for _,count in {false,-1,1.5,3,2049,"4"} do
+    local ok,reason=pcall(build,Instance.new("Model"),mapped(3,count),files)
+    assert(not ok and tostring(reason):find("invalid index or count",1,true))
+end
+files["Texture003.png"]=nil
+local ok,reason=pcall(build,Instance.new("Model"),raw,files)
+assert(not ok and tostring(reason):find("include Texture003.png",1,true))
+print("Verified sRGB tint, scalar and four-channel PBR maps, both image routes, cloning and fallback")

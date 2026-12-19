@@ -68,6 +68,7 @@ impl Saved {
             scale: w as f32 / extent,
             inv_distance: distance.recip(),
             extent,
+            near: 0.,
             floor: 0.,
         }
     }

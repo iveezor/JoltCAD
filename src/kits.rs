@@ -1,8 +1,15 @@
 //! Procedural architecture lowered to native scene edits. No special runtime objects.
 //! A kit reuses meshes only inside its own namespace and never addresses wildcards.
+mod hall;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const HELP: &str = "kit ID tower|portal|bridge|plaque|clock|door [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB] [tiers=N|radius=R|spans=N]
+pub(crate) const MAP_GUIDE: &str = r#"Link bays. Keep props off the playable route. Light one landmark against dark recesses.
+kit ID hall [bays=3] [wear=0|1|2] [theme=plain|play] [lights=on|off] + kit options. 6m wide, 1..8 bays of 2.4m along +Y. play adds Mossbell station and 2.4m of platform.
+kit lobby hall theme=play wear=2;lighting studio 19
+preview={"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}. Clean a bay with delete lobby.b0.left.wear.*"#;
+
+pub const HELP: &str = "kit ID tower|portal|bridge|plaque|door|clock|hall [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB] [tiers=N|radius=R|spans=N|bays=N]
+hall bays=3 (1..8) wear=0|1|2 theme=plain|play lights=on|off. See help map. Play includes Mossbell textures and a platform at +Y.
 tower tiers=2 (1..4). Base center, radius 2.5. First floor at .6, each tier 2.4 high.
 portal radius=1.5 (1..5). Ground center, faces -Y. Opening width 2R, spring at 2, apex at 2+R.
 bridge spans=2 (1..6). Deck center, runs along X. Deck length 5 per span, width 2.6. Piers project .525 beyond each end and descend 2.4.
@@ -24,9 +31,14 @@ pub fn expand(args: &[&str]) -> Result<String, String> {
         "tower" => ("tiers", 2., 4.),
         "portal" => ("radius", 1.5, 5.),
         "bridge" => ("spans", 2., 6.),
+        "hall" => ("bays", 3., 8.),
         "plaque" | "door" => ("detail", 1., 1.),
         "clock" => ("hour", 10., 12.),
-        _ => return Err("expected kit type tower, portal, bridge, plaque, door or clock".into()),
+        _ => {
+            return Err(
+                "expected kit type tower, portal, bridge, plaque, door, clock or hall".into(),
+            );
+        }
     };
     let mut size = default;
     let mut at = [0.; 3];
@@ -34,6 +46,9 @@ pub fn expand(args: &[&str]) -> Result<String, String> {
     let mut scale = 1.;
     let mut palette = "dawn";
     let mut accent = None;
+    let mut wear = 0;
+    let mut play = false;
+    let mut lights = true;
     let mut seen = BTreeSet::new();
     for opt in opts {
         let (k, v) = opt.split_once('=').ok_or("kit expects key=value")?;
@@ -57,11 +72,36 @@ pub fn expand(args: &[&str]) -> Result<String, String> {
                 accent = Some(v)
             }
             "accent" => return Err("expected accent=RRGGBB".into()),
+            "wear" if *kind == "hall" => {
+                wear = match v {
+                    "0" => 0,
+                    "1" => 1,
+                    "2" => 2,
+                    _ => return Err("expected wear=0|1|2".into()),
+                }
+            }
+            "theme" if *kind == "hall" => {
+                play = match v {
+                    "plain" => false,
+                    "play" => true,
+                    _ => return Err("expected theme=plain|play".into()),
+                }
+            }
+            "lights" if *kind == "hall" => {
+                lights = match v {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err("expected lights=on|off".into()),
+                }
+            }
             _ if k == key => {
                 size = number(k, v, 1., max)?;
                 if key != "radius" && size.fract() != 0. {
                     return Err(format!("expected integer {key}"));
                 }
+            }
+            _ if *kind == "hall" => {
+                return Err(format!("unknown hall option {k:.32}, use help map"));
             }
             _ => {
                 return Err(format!(
@@ -97,6 +137,7 @@ pub fn expand(args: &[&str]) -> Result<String, String> {
         "plaque" => kit.plaque(),
         "clock" => kit.clock(size),
         "door" => kit.door(),
+        "hall" => kit.hall(size as usize, wear, play, lights, accent.unwrap_or(jewel)),
         "tower" => kit.tower(size as usize),
         "portal" => kit.portal(size),
         "bridge" => kit.bridge(size as usize),
@@ -128,6 +169,13 @@ fn radial(degrees: f32, radius: f32, z: f32) -> [f32; 3] {
 }
 
 impl Kit<'_> {
+    fn world(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        let (s, c) = self.yaw.to_radians().sin_cos();
+        let k = self.scale;
+        let [a, b, h] = self.at;
+        [a + k * (x * c - y * s), b + k * (x * s + y * c), h + k * z]
+    }
+
     fn put(&mut self, id: &str, shape: &str, mat: &str, pos: [f32; 3]) {
         self.part(id, shape, mat, pos, [0.; 3]);
     }
@@ -142,13 +190,12 @@ impl Kit<'_> {
     ) {
         let name = self.name;
         let dest = format!("{name}.{id}");
-        let (s, c) = self.yaw.to_radians().sin_cos();
         let k = self.scale;
-        let [a, b, h] = self.at;
-        let (x, y, z) = (a + k * (x * c - y * s), b + k * (x * s + y * c), h + k * z);
+        let [x, y, z] = self.world([x, y, z]);
         let rz = rz + self.yaw;
         let key = format!("{mat} {shape}");
-        let source = self.meshes.get(&key);
+        // Window panes share an image but sample different areas of it.
+        let source = self.meshes.get(&key).filter(|_| mat != "valley");
         let cmd = if let Some(src) = source {
             format!("link {src} {dest}")
         } else {
@@ -159,6 +206,11 @@ impl Kit<'_> {
             .push(format!("{cmd} @{x},{y},{z} ^{rx},{ry},{rz} :{name}.{mat}"));
         if source.is_none() {
             self.meshes.insert(key, dest.clone());
+            if shape.starts_with("box ") && matches!(mat, "sign" | "poster" | "ticket" | "carpet") {
+                // A sharp box uses a 3 × 2 atlas. Map one illustration onto
+                // each face before linking subsequent bays to the source.
+                self.commands.push(format!("uv {dest} 3 2"));
+            }
             if k != 1. {
                 self.commands.push(format!("scale {dest} {k} {k} {k}"));
             }

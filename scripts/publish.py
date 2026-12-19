@@ -109,6 +109,7 @@ def publish():
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
 Open the [workshop]({base}/blob/{tag}/examples/workshop.forge) for fitted lettering, swept geometry, folded leaves and worn steel. Save cameras, compare trial edits, bake normals and export per-pixel material maps to Studio. See the [release notes]({base}/blob/{tag}/RELEASE.md) for offline tracing and compatibility.
+Explore [Mossbell Station]({base}/blob/{tag}/examples/mossbell.forge) at eye level. Build [linked rooms]({base}/blob/{tag}/docs/mapcraft.md), change the [bellhop]({base}/blob/{tag}/docs/mascot.md) on one rig, check [painted seams and trim]({base}/blob/{tag}/docs/paintcraft.md) and compare [surface maps]({base}/blob/{tag}/docs/pbr.md) in daylight and dusk. Connected AI clients get the short checklist with one tool. Ask for `help craft`.
 
 On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to use the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 

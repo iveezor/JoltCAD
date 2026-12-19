@@ -27,6 +27,8 @@ local function buildJoltPreview(model, raw, textures)
         check(type(n) == "number" and n % 1 == 0 and n >= 0 and n <= limit, "invalid index or count")
         return n
     end
+    local declared = if doc.extras then doc.extras.joltTextureCount else nil
+    local textureLimit = if declared == nil then 2048 else int(declared,2048)
     local function entry(list, index)
         return list[int(index, #list-1)+1]
     end
@@ -109,6 +111,7 @@ local function buildJoltPreview(model, raw, textures)
     local function material(part, index)
         local definition = entry(doc.materials,index)
         local pbr = definition.pbrMetallicRoughness
+        local maps = definition.extras and definition.extras.joltMaps
         local color = pbr.baseColorFactor
         local metal, rough = number(pbr.metallicFactor), number(pbr.roughnessFactor)
         check(metal>=0 and metal<=1 and rough>=0 and rough<=1,"invalid material factors")
@@ -120,19 +123,31 @@ local function buildJoltPreview(model, raw, textures)
             local name = string.format("Texture%03d%s.png",int(image,#doc.images-1)+1,suffix)
             return check(textures[name],"include "..name.." when picking files")
         end
-        local texture = map(pbr.baseColorTexture,"")
-        local normal = map(definition.normalTexture,"")
-        local metallic = map(pbr.metallicRoughnessTexture,"M")
-        local roughness = map(pbr.metallicRoughnessTexture,"R")
+        local function sidecar(id)
+            if id==nil then return nil end
+            check(int(id,textureLimit)>=1, "invalid texture index")
+            local name = string.format("Texture%03d.png",id)
+            return check(textures[name],"include "..name.." when picking files")
+        end
+        local texture, roughMap, metalMap, normalMap
+        if maps then
+            texture,roughMap,metalMap,normalMap=sidecar(maps.color),sidecar(maps.rough),sidecar(maps.metal),sidecar(maps.normal)
+        else
+            texture = map(pbr.baseColorTexture,"")
+            normalMap = map(definition.normalTexture,"")
+            metalMap = map(pbr.metallicRoughnessTexture,"M")
+            roughMap = map(pbr.metallicRoughnessTexture,"R")
+        end
         -- Cache failures as well as successes. A disabled API or exhausted
         -- image budget should preserve color and textures and be reported.
         local surface = surfaces[index]
         if surface == nil then
             local ok, result = pcall(function()
                 return assert(service:CreateSurfaceAppearanceAsync({
-                    ColorMap=albedo(texture), NormalMap=if normal then albedo(normal) else nil,
-                    MetalnessMap=if metallic then albedo(metallic) else scalar(metal),
-                    RoughnessMap=if roughness then albedo(roughness) else scalar(rough),
+                    ColorMap=albedo(texture),
+                    MetalnessMap=if metalMap then albedo(metalMap) else scalar(metal),
+                    RoughnessMap=if roughMap then albedo(roughMap) else scalar(rough),
+                    NormalMap=if normalMap then albedo(normalMap) else nil,
                 }), "Studio could not create a SurfaceAppearance")
             end)
             if not ok then materials.reason = materials.reason or tostring(result):sub(1,160) end

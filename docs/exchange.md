@@ -12,6 +12,7 @@ Keep the JoltCAD source and texture inputs for editable parameters. A GLB stores
 | Indexed triangles, split normals and UV seams | Float32 position, unit normal and TEXCOORD_0. Unsigned 16-bit indices up to 65,535 vertices, 32-bit beyond. | Keep Merge Vertices disabled to preserve splits. |
 | UV origin top left, repeat | Same UVs and repeat wrapping | Blender converts V to `1-v` on import. |
 | Linear RGB tint, metallic and roughness in [0,1] | Opaque metallic-roughness material with scalar factors | Principled BSDF. The active lighting and view transform affect appearance. |
+| Linear data maps | Optional packed roughness (G) and metalness (B), plus a separate +Y normal texture | Check as non-color data with the same UVs as base color. |
 | Optional RGB texture | Embedded lossless 8-bit sRGB PNG, multiplied by linear tint after decoding | Packed image texture. Verify with Material Preview or Rendered shading. |
 | Face panel | Outward UV quad named `panel:ID` with an embedded RGBA PNG, alpha and `KHR_materials_unlit` | A separate static surface that leaves the original mesh and material unchanged. Check orientation and opacity in Material Preview. |
 

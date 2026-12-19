@@ -28,7 +28,7 @@ struct Point {
 
 pub(super) struct Beam {
     pub depth: f32,
-    points: Vec<Point>,
+    segments: Vec<[Point; 2]>,
     color: Vec3,
     end_color: Vec3,
     opacity: f32,
@@ -72,25 +72,47 @@ impl Beam {
             .sqrt()
             .ceil()
             .clamp(1., 128.) as usize;
-        let mut points = Vec::with_capacity(steps + 1);
-        for i in 0..=steps {
-            let t = i as f32 / steps as f32;
-            let p = f.project(path(t));
+        let project = |position, t| {
+            let p = f.project(position);
             let w = 1. - p.z * f.inv_focal();
-            if w <= 0. || !p.is_finite() {
-                return None;
-            }
-            points.push(Point {
+            (w > 0. && p.is_finite()).then(|| Point {
                 xy: p.truncate(),
                 depth: p.z,
                 inv_w: w.recip(),
                 radius: (width + (end_width - width) * t) * 0.5 * f.scale / w,
                 t,
-            });
+            })
+        };
+        let mut segments = Vec::with_capacity(steps);
+        let mut a = (from, 0.);
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let b = (path(t), t);
+            let mut chord = [a, b];
+            a = b;
+            if f.near > 0. {
+                // Cut each chord before projection. A curved beam can pass
+                // behind the eye and re-enter without a connecting streak.
+                let [u, v] =
+                    chord.map(|(p, _)| 1. - (p - f.center).dot(f.eye) * f.inv_distance - f.near);
+                if u < 0. && v < 0. {
+                    continue;
+                }
+                if (u < 0.) != (v < 0.) {
+                    let k = u / (u - v);
+                    let [(x, tx), (y, ty)] = chord;
+                    chord[usize::from(v < 0.)] = (x.lerp(y, k), tx + (ty - tx) * k);
+                }
+            }
+            let [(x, tx), (y, ty)] = chord;
+            segments.push([project(x, tx)?, project(y, ty)?]);
+        }
+        if segments.is_empty() {
+            return None;
         }
         Some(Self {
             depth: mid.z,
-            points,
+            segments,
             color: linear(color),
             end_color: linear(end_color),
             opacity,
@@ -125,8 +147,7 @@ impl Beam {
             let y = (start + row) as f32;
             let depth = &base.depth[(start + row) * w..];
             let (mut left, mut right) = (w, 0);
-            for pair in self.points.windows(2) {
-                let (a, b) = (pair[0], pair[1]);
+            for &[a, b] in &self.segments {
                 let d = b.xy - a.xy;
                 let pad = a.radius.max(b.radius) * HALO + 0.5;
                 if y < a.xy.y.min(b.xy.y) - pad || y > a.xy.y.max(b.xy.y) + pad {
@@ -259,7 +280,7 @@ impl Wave {
             }
             let z = (self.center.z - plane.z) / ray.z;
             let factor = 1. - z * inv;
-            if factor <= 0. {
+            if factor <= f.near {
                 continue;
             }
             let dy = (plane + ray * z - self.center).dot(along);

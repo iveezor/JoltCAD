@@ -13,6 +13,9 @@ const NO_EOL: &str = "// forge:no-eol\n";
 enum Sheet {
     Review(String),
     Model,
+    Material,
+    Saved,
+    Camera([f32; 3], [f32; 3], f32),
     Timing(f32),
 }
 // Only the last successful draft lives in this connection. Keep the commands,
@@ -233,6 +236,28 @@ impl Session {
     pub fn apply_model(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
         self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Model))
     }
+    pub fn apply_material(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
+        self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Material))
+    }
+    pub fn apply_saved_view(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
+        self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Saved))
+    }
+    pub fn apply_camera(
+        &mut self,
+        req: Request<'_>,
+        allow_existing: bool,
+        eye: [f32; 3],
+        target: [f32; 3],
+        fov: f32,
+    ) -> Res<Response> {
+        self.apply_inner(
+            req,
+            0.,
+            allow_existing,
+            true,
+            Some(Sheet::Camera(eye, target, fov)),
+        )
+    }
     fn apply_inner(
         &mut self,
         req: Request<'_>,
@@ -272,15 +297,6 @@ impl Session {
         }
         let start = mcp && first == Some("start");
         let accepting = mcp && first == Some("accept");
-        if accepting && self.source.contains(".png") {
-            let fresh = compile(&self.path, &self.source)?;
-            if fresh.artwork_digest().as_ref() != self.scene.artwork_digest().as_ref() {
-                self.discard_draft();
-                self.baseline = None;
-                self.scene = fresh;
-                return Err("draft artwork changed. Retry trial to review the new images".into());
-            }
-        }
         let expanded;
         let code = if accepting {
             let token = raw[6..].trim();
@@ -348,6 +364,26 @@ impl Session {
                 "need current rev={} for this edit, inspect before retrying",
                 self.revision
             ));
+        }
+        // A geometry-only draft can reuse a cached panel, painted atlas or PBR
+        // map. Replay saved PNG dependencies before checking the draft digest.
+        // Keep the refreshed base for the next trial if the artwork changed.
+        if accepting && self.source.contains(".png") {
+            let fresh = match compile(&self.path, &self.source) {
+                Ok(scene) => scene,
+                Err(why) => {
+                    self.discard_draft();
+                    return Err(format!(
+                        "draft artwork changed or missing. Restore the images and retry trial. {why}"
+                    ));
+                }
+            };
+            if fresh.artwork_digest().as_ref() != self.scene.artwork_digest().as_ref() {
+                self.discard_draft();
+                self.baseline = None;
+                self.scene = fresh;
+                return Err("draft artwork changed. Retry trial to review the new images".into());
+            }
         }
         let dir = parent(&self.path);
         let mut text = String::new();
@@ -500,6 +536,16 @@ impl Session {
                     Ok(png)
                 }
                 Some(Sheet::Model) => view::model_sheet(scene),
+                Some(Sheet::Material) => view::material_sheet(scene),
+                Some(Sheet::Saved) => {
+                    let (eye, target, fov) = scene
+                        .viewpoint()
+                        .ok_or("set viewpoint first. See help camera")?;
+                    view::render_camera(scene, seconds, w, h, eye, target, fov)
+                }
+                Some(Sheet::Camera(eye, target, fov)) => {
+                    view::render_camera(scene, seconds, w, h, eye, target, fov)
+                }
                 Some(Sheet::Timing(end)) => view::timing_sheet(scene, seconds, end, az, el),
                 None => view::render_scene(scene, seconds, w, h, az, el),
             })

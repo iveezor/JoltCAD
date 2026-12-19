@@ -1,0 +1,7 @@
+kit lobby hall theme=play wear=1 palette=dawn
+lighting studio 19 1.1 304050
+mascot Moss at=-.08,.22,.018 scale=.99
+play Moss.reach
+light key -1.48 -1.68 2.44 FFE8CA 3.6 .63
+light rim .48 .83 1.54 FEB967 2.26 1.22
+viewpoint -.14,-3.53,1.15 0,2,1.69 56

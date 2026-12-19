@@ -85,12 +85,13 @@ struct Quad {
     right: Vec3,
     down: Vec3,
     slope: Vec2,
+    pivot: Vec2,
 }
 impl Quad {
     fn billboard(f: &Frame, position: Vec3, size: Vec2, angle: f32) -> Option<Self> {
         let center = f.project(position);
         let w = 1. - center.z * f.inv_focal();
-        if w <= 0. || !center.is_finite() {
+        if w <= f.near || !center.is_finite() {
             return None;
         }
         let size = size * (f.scale / w);
@@ -100,6 +101,7 @@ impl Quad {
             right: (axis * size.x).extend(0.),
             down: (axis.perp() * size.y).extend(0.),
             slope: Vec2::ZERO,
+            pivot: Vec2::splat(0.5),
         })
     }
 
@@ -113,9 +115,17 @@ impl Quad {
         if f.inv_distance != 0. {
             position += normal * (0.004 * 0.28);
         }
+        // A side wall can straddle the eye. Anchor its mapping at the
+        // farthest corner if the center is behind the clipping plane.
+        let mut pivot = Vec2::splat(0.5);
+        if f.near > 0. && 1. - (position - f.center).dot(f.eye) * f.inv_distance <= f.near {
+            let side = |axis: Vec3| if axis.dot(f.eye) < 0. { 1. } else { 0. };
+            pivot = vec2(side(u), side(-v));
+            position += u * (pivot.x - 0.5) - v * (pivot.y - 0.5);
+        }
         let center = f.project(position);
         let w = 1. - center.z * f.inv_focal();
-        if w <= 0. || !center.is_finite() {
+        if w <= f.near || !center.is_finite() {
             return None;
         }
         // A tilted sign is a homography. Store its center derivative and
@@ -133,6 +143,7 @@ impl Quad {
             right,
             down,
             slope: vec2(right.z, down.z) * (f.inv_focal() / w),
+            pivot,
         })
     }
 
@@ -143,8 +154,8 @@ impl Quad {
         }
         let mut lo = Vec2::splat(f32::INFINITY);
         let mut hi = -lo;
-        for x in [-0.5, 0.5] {
-            for y in [-0.5, 0.5] {
+        for x in [-self.pivot.x, 1. - self.pivot.x] {
+            for y in [-self.pivot.y, 1. - self.pivot.y] {
                 let w = 1. - self.slope.dot(vec2(x, y));
                 if w <= 0. {
                     // A loose panel on a rotated object can cross the eye.
@@ -161,7 +172,7 @@ impl Quad {
     fn uv(&self, inverse: Mat2, pixel: Vec2) -> Option<Vec2> {
         let delta = inverse * (pixel - self.center.truncate());
         let w = 1. + self.slope.dot(delta);
-        let uv = delta / w + 0.5;
+        let uv = delta / w + self.pivot;
         (w > 0. && uv.min_element() >= 0. && uv.max_element() <= 1.).then_some(uv)
     }
 }
@@ -314,11 +325,11 @@ impl Backdrop {
                 // Area sample receding artwork in premultiplied linear space.
                 // Reproject each subpixel and clamp within this animation cell.
                 let mut pixel = if minified {
-                    let rel = uv - 0.5;
+                    let rel = uv - q.pivot;
                     let w = 1. - rel.dot(q.slope);
                     let tap = |offset| {
                         let delta = rel + (inv * offset) * w;
-                        let coord = delta / (w + q.slope.dot(delta)) + 0.5;
+                        let coord = delta / (w + q.slope.dot(delta)) + q.pivot;
                         tile.sample(coord.clamp(Vec2::ZERO, Vec2::ONE))
                     };
                     (tap(vec2(-0.25, -0.25))
@@ -459,9 +470,10 @@ impl Backdrop {
                 let i = (y - start) * w + x;
                 let Hit { z, id, .. } = self.depth[y * w + x];
                 if let Some(wall) = wall {
-                    let depth = q.center.z + vec2(q.right.z, q.down.z).dot(uv - 0.5);
+                    let depth = q.center.z + vec2(q.right.z, q.down.z).dot(uv - q.pivot);
                     if self.frame.inv_distance == 0. && (!z.is_finite() || id != wall)
                         || id != wall && z > depth
+                        || 1. - depth * self.frame.inv_focal() <= self.frame.near
                     {
                         continue;
                     }

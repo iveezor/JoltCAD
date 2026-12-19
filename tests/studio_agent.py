@@ -233,6 +233,40 @@ class StudioAgent(unittest.TestCase):
         with patch.object(agent, "LIMIT", 180_000), self.assertRaisesRegex(ValueError, "30 MiB"):
             agent.source(self.bundle, False)
 
+    def test_studio_maps_use_separate_sidecars_for_packed_glb_channels(self):
+        from PIL import Image
+
+        maps = {"rough": 1, "metal": 2, "normal": 3, "color": 4}
+        glb(self.bundle, images=[{}, {}, {}], extras={"joltTextureCount": 4},
+            materials=[{"extras": {"joltMaps": maps}}])
+        pixels = {"rough": (64, 64, 64), "metal": (176, 176, 176),
+                  "normal": (128, 128, 255), "color": (27, 101, 206)}
+        for channel, index in maps.items():
+            Image.new("RGB", (1, 1), pixels[channel]).save(self.bundle / f"Texture{index:03}.png")
+        data = unpack(agent.source(self.bundle, False))
+        self.assertEqual(base64.b64decode(data["glb"]), (self.bundle / "Model.glb").read_bytes())
+        self.assertEqual(len(data["images"]), 4)
+        for channel, index in maps.items():
+            tex = data["images"][f"Texture{index:03}.png"]
+            self.assertEqual(base64.b64decode(tex["rgba"]), bytes((*pixels[channel], 255)))
+        (self.bundle / "Texture004.png").unlink()
+        with self.assertRaisesRegex(ValueError, r"Texture004\.png"):
+            agent.packet(self.bundle)
+
+    def test_studio_texture_count_must_be_a_bounded_integer(self):
+        for count in (True, False, 1.5, "1", None, -1, 2049):
+            with self.subTest(count=count):
+                glb(self.bundle, images=[], extras={"joltTextureCount": count})
+                with self.assertRaisesRegex(ValueError, "Invalid texture count"):
+                    agent.packet(self.bundle)
+        for extras in (None, [], "4"):
+            with self.subTest(extras=extras):
+                glb(self.bundle, extras=extras)
+                with self.assertRaisesRegex(ValueError, "Invalid texture metadata"):
+                    agent.packet(self.bundle)
+        glb(self.bundle, images=[{}], extras={"joltTextureCount": 0})
+        self.assertEqual(agent.packet(self.bundle)["images"], {})
+
     def test_grid_preserving_downsample_and_rgba_texture(self):
         from PIL import Image
         glb(self.bundle, images=[{}])
