@@ -1,0 +1,811 @@
+{
+  "format": "jolt.design/2",
+  "units": "mm",
+  "seed": 29358,
+  "params": {
+    "width": {"type":"length","value":"268mm","min":"240mm","max":"320mm","label":"Cast guard span"},
+    "spread": {"type":"scalar","value":"=width/268mm"},
+    "stone": {"type":"length","value":"41.12mm","min":"32mm","max":"45mm"},
+    "body": {"type":"length","value":"913mm"},
+    "power": {"type":"scalar","value":1.5,"min":0,"max":8},
+    "featherSteps": {"type":"count","value":17,"min":11,"max":32},
+    "goldRadius": {"type":"length","value":".85mm","min":".4mm","max":"1.5mm"},
+    "blue": {"type":"color","value":"008AE6"}
+  },
+  "recipes": {
+    "Flight@1": {
+      "inputs": {"path":"path","width":"length","depth":"length","stretch":"scalar","steps":"count"},
+      "base": "ribbon",
+      "args": {
+        "path": "=path",
+        "width": "=width",
+        "depth": "=depth",
+        "stretch": "=stretch",
+        "steps": "=steps",
+        "field": [[0,0.62],[0.14,0.95],[0.33,1],[0.52,0.89],[0.68,0.74],[0.82,0.52],[0.93,0.24],[1,0.022]],
+        "depth_field": [[0,0.79],[0.2,1],[0.53,0.93],[0.8,0.59],[0.94,0.26],[1,0.023]],
+        "vein": {"mat":"Chased","radius":0.43,"sides":8,"both":true},
+        "hatch": {"mat":"Fuller","radius":0.165,"sides":5,"count":6,"both":true}
+      },
+      "sha256": "17ebd303c476aafd786c2ec326e62e325b7ebe622c62f44b4d7748a663d806c0"
+    },
+    "Chase@1": {
+      "inputs": {"points":"path","r":"length","relief":"length"},
+      "base": "curve",
+      "args": {"path":"=points","radius":"=r","offset":"=relief","sides":8,"steps":9},
+      "sha256": "f15cee67ce6f21edc4ad43e1e99f5c3f48a108d37095eda4f2e3b8b7d38e139f"
+    }
+  },
+  "features": {
+    "Steel": {"kind":"material","args":{"color":"BACAD6","metal":0.94,"rough":0.275}},
+    "Fuller": {"kind":"material","args":{"color":"29394A","metal":0.88,"rough":0.38}},
+    "Sable": {"kind":"material","args":{"color":"384452","metal":0.9,"rough":0.31}},
+    "Gunmetal": {"kind":"material","args":{"color":"556576","metal":0.94,"rough":0.275}},
+    "Chased": {"kind":"material","args":{"color":"82929E","metal":0.95,"rough":0.25}},
+    "Gilt": {"kind":"material","args":{"color":"D49A48","metal":0.92,"rough":0.28}},
+    "PaleGold": {"kind":"material","args":{"color":"F2C879","metal":0.93,"rough":0.21}},
+    "Antique": {"kind":"material","args":{"color":"9D5F2A","metal":0.92,"rough":0.36}},
+    "Leather": {"kind":"material","args":{"color":"401918","metal":0.03,"rough":0.47}},
+    "Depths": {"kind":"material","args":{"color":"073A8E","metal":0.24,"rough":0.1}},
+    "Azure": {"kind":"material","args":{"color":"096DCA","metal":0.16,"rough":0.105}},
+    "Sapphire": {"kind":"material","args":{"color":"=blue","metal":0.12,"rough":0.12}},
+    "Beryl": {"kind":"material","args":{"color":"18B8F4","metal":0.09,"rough":0.11}},
+    "Sky": {"kind":"material","args":{"color":"54E7FF","metal":0.06,"rough":0.1}},
+    "root": {"kind":"joint","args":{"origin":[0,0,0]}},
+    "pulse": {"kind":"joint","args":{"parent":"root","origin":[0,-5,517]}},
+    "blade": {
+      "kind": "profile",
+      "role": "blade",
+      "mods": [["shade",18]],
+      "args": {
+        "section": [[-1,0],[-0.4,-1],[0.4,-1],[1,0],[0.4,1],[-0.4,1]],
+        "stations": [[387,73,13],[445,68,13],[498,92,12],[540,73,11],[1140,52,8],["=387mm+body",0.42,0.4]]
+      },
+      "mat": "Steel"
+    },
+    "grip": {
+      "kind": "lathe",
+      "role": "grip",
+      "args": {"sides":28,"stations":[[20,36],[21,55],[18,78],[20,230],[22,332],[22,371]]},
+      "mat": "Leather"
+    },
+    "collar": {
+      "kind": "lathe",
+      "role": "grip",
+      "args": {"sides":28,"stations":[[22,309],[23,311],[23,328],[24,330],[24,335],[22,338],[24,345],[24,368]]},
+      "mat": "Chased"
+    },
+    "rune": {
+      "kind": "curve",
+      "joint": "pulse",
+      "role": "rune",
+      "args": {"path":[[-6,-7,488],[0,-7,500],[7,-7,488],[0,-7,506],[0,-7,530]],"radius":1.1,"sides":6},
+      "mat": "Sky"
+    },
+    "inscription": {"kind":"clip","args":{"duration":"1s","tracks":{"pulse":[[0,0,0,0,0,0,0],[0.5,0,0,0,0,-1,0],[1,0,0,0,0,0,0]]}}},
+    "hawk": {
+      "kind": "profile",
+      "role": "guard",
+      "mods": [["shade",32]],
+      "args": {
+        "stations": [
+          [0,30.8,108,0,397.0],
+          [5,30.682,95.5,0,397.45],
+          [11,30.432,81.4,0,398.1],
+          [18,30.052,68.8,0,398.5],
+          [25,29.599,58.1,0,398.85],
+          [33,29.009,49.3,0,398.75],
+          [42,28.265,42,0,398.0],
+          [52,27.352,36,0,397.0],
+          [60,26.563,32.72,0,395.84],
+          [70,25.51,30.6,0,394.06],
+          [78,24.618,30.77,0,392.095],
+          [84,23.922,32.3,0,390.05],
+          [89,23.325,34.67,0,387.935],
+          [94,22.712,34.64,0,387.17],
+          [98,22.212,33.22,0,387.28],
+          [104,21.445,29.9,0,388.15],
+          [110,20.658,25.7,0,389.52],
+          [116,19.852,21.2,0,391.2],
+          [122,19.027,15.95,0,393.375],
+          [128,18.185,10.04,0,396.12],
+          [133,17.469,3.76,0,399.12],
+          [134,17.325,1.09,0,400.205]
+        ],
+        "axis": "x",
+        "bilateral": true,
+        "stretch": "=spread",
+        "round": 3.1
+      },
+      "mat": "Gunmetal"
+    },
+    "line": {
+      "kind": "profile",
+      "role": "guard",
+      "mods": [["shade",32]],
+      "args": {
+        "stations": [
+          [0,31.98,102.5,0,397.0],
+          [5,31.862,90.0,0,397.45],
+          [11,31.612,75.9,0,398.1],
+          [18,31.232,63.3,0,398.5],
+          [25,30.779,52.6,0,398.85],
+          [33,30.189,43.8,0,398.75],
+          [42,29.445,36.5,0,398.0],
+          [52,28.532,30.5,0,397.0],
+          [60,27.743,27.22,0,395.84],
+          [70,26.69,25.1,0,394.06],
+          [78,25.798,25.27,0,392.095],
+          [84,25.102,26.8,0,390.05],
+          [89,24.505,29.17,0,387.935],
+          [94,23.892,29.14,0,387.17],
+          [98,23.392,27.72,0,387.28],
+          [104,22.625,24.4,0,388.15],
+          [110,21.838,20.2,0,389.52],
+          [116,21.032,15.7,0,391.2],
+          [122,20.207,10.45,0,393.375],
+          [128,19.365,4.54,0,396.12],
+          [133,18.649,1.429,0,399.12]
+        ],
+        "axis": "x",
+        "bilateral": true,
+        "stretch": "=spread",
+        "round": 1.5
+      },
+      "mat": "Antique"
+    },
+    "field": {
+      "kind": "profile",
+      "role": "guard",
+      "mods": [["shade",32]],
+      "args": {
+        "stations": [
+          [0,33.2,100.12,0,397.0],
+          [5,33.082,87.62,0,397.45],
+          [11,32.832,73.52,0,398.1],
+          [18,32.452,60.92,0,398.5],
+          [25,31.999,50.22,0,398.85],
+          [33,31.409,41.42,0,398.75],
+          [42,30.665,34.12,0,398.0],
+          [52,29.752,28.12,0,397.0],
+          [60,28.963,24.84,0,395.84],
+          [70,27.91,22.72,0,394.06],
+          [78,27.018,22.89,0,392.095],
+          [84,26.322,24.42,0,390.05],
+          [89,25.725,26.79,0,387.935],
+          [94,25.112,26.76,0,387.17],
+          [98,24.612,25.34,0,387.28],
+          [104,23.845,22.02,0,388.15],
+          [110,23.058,17.82,0,389.52],
+          [116,22.252,13.32,0,391.2],
+          [122,21.427,8.07,0,393.375],
+          [128,20.585,3.815,0,396.12]
+        ],
+        "axis": "x",
+        "bilateral": true,
+        "stretch": "=spread",
+        "round": 1.48
+      },
+      "mat": "Sable"
+    },
+    "lip": {
+      "kind": "curve",
+      "role": "guard",
+      "attach": "hawk",
+      "mirror": "xy",
+      "label": "Polished outer lip",
+      "args": {"edge":"top","inset":2.04,"offset":-0.48,"radius":1.08,"trim":[5,127],"sides":10},
+      "mat": "Chased"
+    },
+    "lipGold": {
+      "kind": "curve",
+      "role": "guard",
+      "attach": "hawk",
+      "mirror": "xy",
+      "label": "top PaleGold fillet",
+      "args": {"edge":"top","inset":4.39,"offset":0.84,"radius":0.61,"trim":[5,127],"sides":10},
+      "mat": "PaleGold"
+    },
+    "skirt": {
+      "kind": "curve",
+      "role": "guard",
+      "attach": "hawk",
+      "mirror": "xy",
+      "label": "bottom Chased fillet",
+      "args": {"edge":"bottom","inset":2.04,"offset":-0.48,"radius":1.08,"trim":[5,127],"sides":10},
+      "mat": "Chased"
+    },
+    "skirtGold": {
+      "kind": "curve",
+      "role": "guard",
+      "attach": "hawk",
+      "mirror": "xy",
+      "label": "bottom PaleGold fillet",
+      "args": {"edge":"bottom","inset":4.39,"offset":0.84,"radius":0.61,"trim":[5,127],"sides":10},
+      "mat": "PaleGold"
+    },
+    "wing0": {
+      "kind": "Flight@1",
+      "role": "guard",
+      "label": "Flight feather 1",
+      "mirror": "x",
+      "mods": [["shade",27]],
+      "args": {"path":[[99,390],[132,396],[145,350],[160,334]],"width":19.8,"depth":15.08,"stretch":"=spread","steps":"=featherSteps"},
+      "mat": "Gunmetal"
+    },
+    "wing1": {
+      "kind": "Flight@1",
+      "role": "guard",
+      "label": "Flight feather 2",
+      "mirror": "x",
+      "mods": [["shade",27]],
+      "args": {"path":[[90,388],[115,385],[128,350],[145,337.4]],"width":18.54,"depth":16.56,"stretch":"=spread","steps":"=featherSteps"},
+      "mat": "Sable"
+    },
+    "wing2": {
+      "kind": "Flight@1",
+      "role": "guard",
+      "label": "Flight feather 3",
+      "mirror": "x",
+      "mods": [["shade",27]],
+      "args": {"path":[[82,389],[108,378],[110,353],[129,341.2]],"width":17.28,"depth":18.04,"stretch":"=spread","steps":"=featherSteps"},
+      "mat": "Gunmetal"
+    },
+    "wing3": {
+      "kind": "Flight@1",
+      "role": "guard",
+      "label": "Flight feather 4",
+      "mirror": "x",
+      "mods": [["shade",27]],
+      "args": {"path":[[76,390],[95,378],[98,354],[115,346.8]],"width":16.02,"depth":19.52,"stretch":"=spread","steps":"=featherSteps"},
+      "mat": "Sable"
+    },
+    "wing4": {
+      "kind": "Flight@1",
+      "role": "guard",
+      "label": "Flight feather 5",
+      "mirror": "x",
+      "mods": [["shade",27]],
+      "args": {"path":[[68,390],[86,376],[85,361],[101,352.5]],"width":14.76,"depth":21.0,"stretch":"=spread","steps":"=featherSteps"},
+      "mat": "Gunmetal"
+    },
+    "wing5": {
+      "kind": "Flight@1",
+      "role": "guard",
+      "label": "Flight feather 6",
+      "mirror": "x",
+      "mods": [["shade",27]],
+      "args": {"path":[[59,390],[73,377],[73,368],[88.5,359.5]],"width":13.5,"depth":22.48,"stretch":"=spread","steps":"=featherSteps"},
+      "mat": "Sable"
+    },
+    "stem": {
+      "kind": "Chase@1",
+      "mirror": "xy",
+      "attach": "hawk",
+      "role": "guard",
+      "tags": ["wire","arabesque"],
+      "args": {
+        "points": [[17,386],[35,385],[31,407],[52,402],[62,399],[59,388],[73,387],[89,386],[87,396],[105,392],[108,391],[111,391],[116,393]],
+        "r": "=goldRadius*1.43",
+        "relief": 1.44
+      },
+      "mat": "Gilt"
+    },
+    "stern": {
+      "kind": "Chase@1",
+      "mirror": "xy",
+      "attach": "hawk",
+      "role": "guard",
+      "tags": ["wire","arabesque"],
+      "args": {"points":[[22,392],[35,407],[27,417],[36,417],[43,417],[39,408],[36,412]],"r":"=goldRadius","relief":1.44},
+      "mat": "Gilt"
+    },
+    "curl": {
+      "kind": "Chase@1",
+      "mirror": "xy",
+      "attach": "hawk",
+      "role": "guard",
+      "tags": ["wire","arabesque"],
+      "args": {"points":[[33,397],[44,403],[57,392],[49,388],[41,384],[40,396],[46,393]],"r":"=goldRadius","relief":1.44},
+      "mat": "Gilt"
+    },
+    "scroll": {
+      "kind": "Chase@1",
+      "mirror": "xy",
+      "attach": "hawk",
+      "role": "guard",
+      "tags": ["wire","arabesque"],
+      "args": {"points":[[53,402],[66,400],[76,405],[74,398],[72,392],[65,397],[69,399]],"r":"=goldRadius","relief":1.44},
+      "mat": "Gilt"
+    },
+    "rondel": {
+      "kind": "Chase@1",
+      "mirror": "xy",
+      "attach": "hawk",
+      "role": "guard",
+      "tags": ["wire","arabesque"],
+      "args": {"points":[[80,388],[90,384],[95,374],[100,381],[104,387],[96,388],[96,384]],"r":"=goldRadius","relief":1.44},
+      "mat": "Gilt"
+    },
+    "spear": {
+      "kind": "Chase@1",
+      "mirror": "xy",
+      "attach": "hawk",
+      "role": "guard",
+      "tags": ["wire","arabesque"],
+      "args": {"points":[[28,397],[34,410],[54,416],[59,403]],"r":"=goldRadius*.71","relief":1.44},
+      "mat": "PaleGold"
+    },
+    "tip": {
+      "kind": "Chase@1",
+      "mirror": "xy",
+      "attach": "hawk",
+      "role": "guard",
+      "tags": ["wire","arabesque"],
+      "args": {"points":[[84,389],[84,398],[91,401],[96,396]],"r":"=goldRadius*.63","relief":1.44},
+      "mat": "PaleGold"
+    },
+    "valley": {
+      "kind": "Chase@1",
+      "mirror": "xy",
+      "attach": "hawk",
+      "role": "guard",
+      "tags": ["wire","arabesque"],
+      "args": {"points":[[17,378],[29,372],[23,392],[39,387]],"r":"=goldRadius*.84","relief":1.44},
+      "mat": "Gilt"
+    },
+    "beads0": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {
+        "path": [[37,416],[66,403.8],[81,401.5],[104,396.5],[116,394]],
+        "offset": 1.54,
+        "radius": 0.8,
+        "sides": 8,
+        "count": 14,
+        "field": [[0,0.63],[0.4,1.15],[1,0.8]],
+        "jitter": 0.2
+      },
+      "mat": "PaleGold"
+    },
+    "beads1": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {
+        "path": [[61,385.6],[77,383.6],[85,381.4]],
+        "offset": 1.54,
+        "radius": 0.8,
+        "sides": 8,
+        "count": 7,
+        "field": [[0,0.63],[0.4,1.15],[1,0.8]],
+        "jitter": 0.2
+      },
+      "mat": "PaleGold"
+    },
+    "bud0": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[35.8,411.9],[36.2,412.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud1": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[45.8,392.9],[46.2,393.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud2": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[68.8,398.9],[69.2,399.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud3": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[95.8,383.9],[96.2,384.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud4": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[26.8,381.9],[27.2,382.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud5": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[82.8,397.9],[83.2,398.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud6": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[53.8,388.9],[54.2,389.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud7": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[112.8,392.9],[113.2,393.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud8": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[54.8,404.9],[55.2,405.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud9": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[79.8,395.9],[80.2,396.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "bud10": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[105.8,387.9],[106.2,388.1]],"offset":1.6,"radius":1.28,"sides":10,"count":1},
+      "mat": "PaleGold"
+    },
+    "leaf0": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[43.9,407],[44.1,407]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":-30,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf1": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[53.9,397],[54.1,397]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":-35,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf2": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[61.9,399],[62.1,399]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":-55,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf3": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[77.9,391],[78.1,391]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":-62,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf4": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[89.9,395],[90.1,395]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":-20,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf5": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[105.9,395],[106.1,395]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":-18,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf6": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[32.9,385],[33.1,385]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":-30,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf7": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[113.9,392],[114.1,392]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":-23,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf8": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[37.9,386],[38.1,386]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":20,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "leaf9": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"path":[[93.9,397],[94.1,397]],"offset":1.43,"radius":1.58,"form":"lozenge","angle":20,"ratio":2.55},
+      "mat": "Gilt"
+    },
+    "cap": {
+      "kind": "profile",
+      "mirror": "x",
+      "role": "guard",
+      "args": {
+        "axis": "x",
+        "stations": [
+          [34,0.3,0.54,0,423.12],
+          [42,16.2,0.54,0,419.21],
+          [52,15.584,0.54,0,415.21],
+          [60,15.066,0.54,0,412.41],
+          [70,14.418,0.54,0,409.57],
+          [78,13.9,0.54,0,407.69],
+          [84,13.511,0.54,0,406.41],
+          [89,13.187,0.54,0,405.48],
+          [94,12.863,0.54,0,404.7],
+          [98,12.604,0.54,0,404.1],
+          [104,12.215,0.54,0,403.31],
+          [110,11.826,0.54,0,402.58],
+          [116,11.437,0.54,0,402.01],
+          [122,11.048,0.54,0,401.56],
+          [128,10.66,0.54,0,401.35],
+          [133,2.495,0.54,0,401.21],
+          [134,0.713,0.54,0,400.96]
+        ],
+        "stretch": "=spread"
+      },
+      "mat": "Chased"
+    },
+    "channel": {
+      "kind": "profile",
+      "mirror": "x",
+      "role": "guard",
+      "args": {
+        "axis": "x",
+        "stations": [
+          [34,0.3,0.54,0,423.44],
+          [42,13.5,0.54,0,419.53],
+          [52,12.987,0.54,0,415.53],
+          [60,12.555,0.54,0,412.73],
+          [70,12.015,0.54,0,409.89],
+          [78,11.583,0.54,0,408.01],
+          [84,11.259,0.54,0,406.73],
+          [89,10.989,0.54,0,405.8],
+          [94,10.719,0.54,0,405.02],
+          [98,10.503,0.54,0,404.42],
+          [104,10.179,0.54,0,403.63],
+          [110,9.855,0.54,0,402.9],
+          [116,9.531,0.54,0,402.33],
+          [122,9.207,0.54,0,401.88],
+          [128,8.883,0.54,0,401.67],
+          [133,2.079,0.54,0,401.53],
+          [134,0.594,0.54,0,401.28]
+        ],
+        "stretch": "=spread"
+      },
+      "mat": "Fuller"
+    },
+    "lace0": {
+      "kind": "curve",
+      "mirror": "x",
+      "attach": "hawk",
+      "role": "guard",
+      "args": {"face":"top","path":[[39,0],[69,0],[99,0],[129,0]],"steps":44,"weave":[2,3.42,0.49,0],"offset":1.19,"radius":0.55,"sides":8},
+      "mat": "Gilt"
+    },
+    "lace1": {
+      "kind": "curve",
+      "mirror": "x",
+      "attach": "hawk",
+      "role": "guard",
+      "args": {"face":"top","path":[[39,0],[69,0],[99,0],[129,0]],"steps":44,"weave":[2,3.42,0.49,180],"offset":1.19,"radius":0.55,"sides":8},
+      "mat": "PaleGold"
+    },
+    "topLeaf": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "x",
+      "role": "guard",
+      "args": {
+        "face": "top",
+        "path": [[50.25,0],[117.75,0]],
+        "count": 4,
+        "field": [[0,1],[1,0.72]],
+        "offset": 1.08,
+        "radius": 2.3,
+        "ratio": 2.8,
+        "form": "lozenge"
+      },
+      "mat": "Gilt"
+    },
+    "topBead": {
+      "kind": "ornament",
+      "attach": "hawk",
+      "mirror": "x",
+      "role": "guard",
+      "args": {"face":"top","path":[[50.25,0],[117.75,0]],"count":4,"field":[[0,1],[1,0.72]],"offset":2,"radius":0.75},
+      "mat": "PaleGold"
+    },
+    "flange": {
+      "kind": "profile",
+      "role": "guard",
+      "mirror": "y",
+      "args": {
+        "axis": "front",
+        "section": [[0,-1],[1,0],[0,0.98],[-1,0]],
+        "at": [0,0,397],
+        "stations": [[11.9,"=70.312mm*spread",103.4],[16.7,"=70.312mm*spread",103.4],[19,"=68mm*spread",100]]
+      },
+      "mat": "Chased"
+    },
+    "frame": {
+      "kind": "profile",
+      "role": "guard",
+      "mirror": "y",
+      "args": {
+        "axis": "front",
+        "section": [[0,-1],[1,0],[0,0.98],[-1,0]],
+        "at": [0,0,397],
+        "stations": [[18.2,"=68.816mm*spread",101.2],[20,"=68mm*spread",100],[23,"=60.928mm*spread",89.6]]
+      },
+      "mat": "Gunmetal"
+    },
+    "chase": {
+      "kind": "profile",
+      "role": "guard",
+      "mirror": "y",
+      "args": {
+        "axis": "front",
+        "section": [[0,-1],[1,0],[0,0.98],[-1,0]],
+        "at": [0,0,397],
+        "stations": [[19.9,"=67.796mm*spread",99.7],[20.98,"=67.524mm*spread",99.3],[22.14,"=64.124mm*spread",94.3]]
+      },
+      "mat": "Gilt"
+    },
+    "bed": {
+      "kind": "profile",
+      "role": "guard",
+      "mirror": "y",
+      "args": {
+        "axis": "front",
+        "section": [[0,-1],[1,0],[0,0.98],[-1,0]],
+        "at": [0,0,397],
+        "stations": [[21.7,"=65.144mm*spread",95.8],[23.3,"=62.084mm*spread",91.3]]
+      },
+      "mat": "Fuller"
+    },
+    "facet": {
+      "kind": "profile",
+      "role": "guard",
+      "mirror": "y",
+      "args": {
+        "axis": "front",
+        "section": [[0,-1],[1,0],[0,0.98],[-1,0]],
+        "at": [0,0,397],
+        "stations": [[22.98,"=58.684mm*spread",86.3],[24.1,"=58.208mm*spread",85.6],[25.91,"=52.904mm*spread",77.8]]
+      },
+      "mat": "Antique"
+    },
+    "rim": {
+      "kind": "profile",
+      "role": "guard",
+      "mirror": "y",
+      "args": {
+        "axis": "front",
+        "section": [[0,-1],[1,0],[0,0.98],[-1,0]],
+        "at": [0,0,397],
+        "stations": [[25,"=55.42mm*spread",81.5],[26,"=54.128mm*spread",79.6],[26.57,"=50.456mm*spread",74.2]]
+      },
+      "mat": "PaleGold"
+    },
+    "well": {
+      "kind": "profile",
+      "role": "guard",
+      "mirror": "y",
+      "args": {
+        "axis": "front",
+        "section": [[0,-1],[1,0],[0,0.98],[-1,0]],
+        "at": [0,0,397],
+        "stations": [[26,"=51.952mm*spread",76.4],[27,"=47.804mm*spread",70.3]]
+      },
+      "mat": "Fuller"
+    },
+    "liner": {
+      "kind": "profile",
+      "role": "guard",
+      "mirror": "y",
+      "args": {
+        "axis": "front",
+        "section": [[0,-1],[1,0],[0,0.98],[-1,0]],
+        "at": [0,0,397],
+        "stations": [[26.7,"=43.52mm*spread",64.0],[28,"=42.16mm*spread",62.0]]
+      },
+      "mat": "Azure"
+    },
+    "gem": {
+      "kind": "cut",
+      "mirror": "y",
+      "label": "Sapphire",
+      "role": "gem",
+      "tags": ["stone","kite"],
+      "light": {"at":[0,-54,399],"range":105,"color":"=blue","power":"=power"},
+      "args": {
+        "at": [0,-27.75,397],
+        "size": ["=stone*spread",64.12],
+        "rings": [[1.15,1,0],[4.49,0.773,7.2],[6.31,0.49,0],[7.02,0.236,7.8]],
+        "sides": 12,
+        "palette": ["Depths","Azure","Sapphire","Beryl","Sky"]
+      }
+    },
+    "claw0": {
+      "kind": "sphere",
+      "mirror": "xy",
+      "role": "guard",
+      "args": {"at":["=23mm*spread",-26.7,397],"radius":2.05,"sides":12,"rings":8},
+      "mat": "PaleGold"
+    },
+    "claw1": {
+      "kind": "sphere",
+      "mirror": "y",
+      "role": "guard",
+      "args": {"at":["=0mm*spread",-26.7,433],"radius":2.05,"sides":12,"rings":8},
+      "mat": "PaleGold"
+    },
+    "claw2": {
+      "kind": "sphere",
+      "mirror": "y",
+      "role": "guard",
+      "args": {"at":["=0mm*spread",-26.7,361],"radius":2.05,"sides":12,"rings":8},
+      "mat": "PaleGold"
+    }
+  },
+  "views": {
+    "front": {"eye":[0,-730,397],"target":[0,0,397],"lens":65,"size":[480,240]},
+    "quarter": {"eye":[235,-586,545],"target":[0,0,395],"lens":56,"size":[400,208]},
+    "profile": {"eye":[690,-150,445],"target":[0,0,395],"lens":115,"size":[248,224]}
+  },
+  "lighting": "classic",
+  "limits": {
+    "triangles": 145000,
+    "notes": ["Keep six chased feathers per wing. Preserve the dark central field and the sapphire seat."],
+    "required": ["hawk","field","lip","gem","wing0","wing1","wing2","wing3","wing4","wing5","blade","grip","rune"],
+    "locks": {
+      "params": ["body"],
+      "objects": ["blade","grip","rune"],
+      "features": ["inscription"],
+      "seams": ["grip"],
+      "joints": ["root","pulse"],
+      "materials": ["Steel","Leather"]
+    },
+    "dimensions": [{"target":"blade","axis":"z","value":"913mm","tolerance":".01mm"}],
+    "keep_out": [{"id":"tipClearance","min":[-10,-10,1301],"max":[10,10,1350]}],
+    "quality": [{"view":"front","target":"gem","min_pixels":1200,"min_tris":500,"max_changed":32000}]
+  }
+}

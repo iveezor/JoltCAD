@@ -9,11 +9,11 @@ use std::{
 };
 
 mod design;
+pub(crate) mod lighting;
 pub use design::DESIGN;
 
 type Res<T> = Result<T, String>;
 const MAX_EFFECTS: usize = 128;
-const IMAGE_BUDGET: usize = 96 << 20;
 const MAX_PNG: u64 = 32 << 20;
 
 pub const HELP: &str = "lighting solid|classic
@@ -220,6 +220,7 @@ impl Image {
         if png.len() > MAX_PNG as usize {
             return Err("PNG grew beyond 32 MiB while reading".into());
         }
+        crate::session::assets::effect(file, &png);
         let mut decoder = png::Decoder::new(png.as_slice());
         decoder.set_transformations(png::Transformations::EXPAND);
         decoder.set_ignore_text_chunk(true);
@@ -239,7 +240,10 @@ impl Image {
         }
         let bytes = width as usize * height as usize * 4;
         if bytes + png.len() > budget {
-            return Err("96 MiB effects image limit (source PNGs plus RGBA)".into());
+            return Err(format!(
+                "{} MiB effects image limit (source PNGs plus RGBA)",
+                crate::resources::texture_limit() >> 20
+            ));
         }
         let mut rgba = vec![0u8; bytes];
         let frame = reader.next_frame(&mut rgba).map_err(decode_err)?;
@@ -464,7 +468,12 @@ impl Effects {
                 }
             }
         }
-        Image::load(dir, file, IMAGE_BUDGET.saturating_sub(bytes)).map(Arc::new)
+        Image::load(
+            dir,
+            file,
+            crate::resources::texture_limit().saturating_sub(bytes),
+        )
+        .map(Arc::new)
     }
     pub(crate) fn forget(&mut self, target: &str) {
         self.items

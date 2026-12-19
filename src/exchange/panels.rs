@@ -29,37 +29,101 @@ fn panel_time(option: &str) -> Result<Option<f32>, String> {
 impl Scene {
     /// Read-only effects compatibility summary. Export still validates geometry and clips.
     pub fn glb_check(&self, args: &[&str]) -> Result<String, String> {
-        let time = match args {
-            [] => Some(0.),
-            [opt] if opt.starts_with("panels=") => panel_time(&opt[7..])?,
-            _ => return Err("expected glb_check [panels=SECONDS|panels=off]".into()),
+        let (mut target, mut selector, mut offset, mut panels) = (None, None, None, None);
+        for option in args {
+            let (key, value) = option
+                .split_once('=')
+                .ok_or("expected glb_check key=value")?;
+            let item =
+                match key {
+                    "target" => &mut target,
+                    "fx" => &mut selector,
+                    "offset" => &mut offset,
+                    "panels" => &mut panels,
+                    _ => return Err(
+                        "expected glb_check [panels=SECONDS|off] [target=...] [fx=S] [offset=N]"
+                            .into(),
+                    ),
+                };
+            if item.replace(value).is_some() {
+                return Err("duplicate glb_check option".into());
+            }
+        }
+        let time = panel_time(panels.unwrap_or("0"))?;
+        let target = target.unwrap_or("glb");
+        if target != "glb" && panels.is_some() {
+            return Err("panels= only applies to GLB".into());
+        }
+        if target != "glb" || selector.is_some() || offset.is_some() {
+            return self.fx_glb_report(target, selector, offset, time);
+        }
+        let report = if self.effects.items.is_empty() && self.rig().is_empty() {
+            self.finish_warnings(target)
+        } else {
+            self.fx_glb_report(target, selector, offset, time)?
         };
         let mut groups = std::collections::BTreeMap::<&str, Vec<&str>>::new();
         for (id, effect) in &self.effects.items {
-            let group = match effect {
-                Effect::Panel { .. } if time.is_none() => "omitted.panels",
-                Effect::Panel { sheet, .. } if sheet.fps > 0. => "snapshot.flipbooks",
-                Effect::Panel { .. } => "embedded.panels",
-                Effect::Hologram { .. } => "omitted.holograms",
-                Effect::Light { .. } => "omitted.lights",
-                Effect::Beam { .. } => "omitted.beams",
-                Effect::Wave { .. } => "omitted.waves",
-                Effect::Particles { .. } => "omitted.particles",
-            };
+            let group = self
+                .fx_glb_group(id, effect, time)
+                .unwrap_or_else(|| match effect {
+                    Effect::Panel { .. } if time.is_none() => "omitted.panels",
+                    Effect::Panel { sheet, .. } if sheet.fps > 0. => "snapshot.flipbooks",
+                    Effect::Panel { .. } => "embedded.panels",
+                    Effect::Hologram { .. } => "omitted.holograms",
+                    Effect::Light { .. } => "omitted.lights",
+                    Effect::Beam { .. } => "omitted.beams",
+                    Effect::Wave { .. } => "omitted.waves",
+                    Effect::Particles { .. } => "omitted.particles",
+                });
             groups.entry(group).or_default().push(id);
         }
+        let lighting = if groups.contains_key("native.lights") {
+            "KHR_lights_punctual environment=omitted"
+        } else {
+            "omitted"
+        };
         let mut result = format!(
-            "GLB panels={} lighting=omitted",
+            "GLB panels={} lighting={lighting}",
             time.map_or_else(|| "off".into(), |t| format!("{t}s"))
         );
         for (group, ids) in groups {
             result.push_str(&format!("\n{group}={} {}", ids.len(), ids.join(" ")));
+        }
+        if !report.is_empty() {
+            result.push('\n');
+            result.push_str(&report);
         }
         Ok(result)
     }
 
     /// User-facing GLB export. Raw glb() stays mesh-only for native Studio delivery.
     pub fn export_glb(&self, opts: &[&str]) -> Result<Vec<u8>, String> {
+        if let Some(rate) = opts.iter().find_map(|s| s.strip_prefix("fps=")) {
+            let fps = rate
+                .parse::<u32>()
+                .ok()
+                .filter(|r| (1..=240).contains(r))
+                .ok_or("expected fps=1..240")?;
+            let rest = opts
+                .iter()
+                .copied()
+                .filter(|s| !s.starts_with("fps="))
+                .collect::<Vec<_>>();
+            if rest.len() + 1 != opts.len() {
+                return Err("duplicate export fps".into());
+            }
+            if self
+                .rig
+                .selection(rest.first().copied().filter(|v| !v.contains('=')))?
+                .is_empty()
+            {
+                return Err("export fps requires an animated clip".into());
+            }
+            let mut copy = self.clone();
+            copy.rig.delivery_fps = Some(fps);
+            return copy.export_glb(&rest);
+        }
         let (clip, option) = match opts {
             [args @ .., last] if last.starts_with("panels=") => (args, &last[7..]),
             _ => (opts, "0"),
@@ -70,7 +134,7 @@ impl Scene {
             _ => return Err("expected [clip|@pack] [panels=SECONDS|panels=off]".into()),
         };
         let Some(time) = panel_time(option)? else {
-            return self.glb(clip);
+            return self.fx_finish_glb(self.glb(clip)?, clip, false);
         };
         let draws = self.draws();
         let mut panels = Vec::new();
@@ -83,6 +147,9 @@ impl Scene {
                 opacity,
             } = effect
             else {
+                continue;
+            };
+            let Some(automatic) = self.fx_portable_panel(id) else {
                 continue;
             };
             if !(0.0..=1.).contains(opacity)
@@ -100,6 +167,9 @@ impl Scene {
             let layer = layers.entry((index, *face as u8)).or_insert(0_u32);
             let center = center + normal * (0.004 * 0.28 + *layer as f32 * 0.0001);
             *layer += 1;
+            if !automatic {
+                continue;
+            }
             let positions = [-u - v, u - v, u + v, -u + v]
                 .map(|corner| (center + corner * 0.5).to_array())
                 .to_vec();
@@ -121,8 +191,17 @@ impl Scene {
                 opacity: *opacity,
             });
         }
+        if self.has_topology() {
+            return self.fx_finish_glb(self.topology_glb(clip, &panels)?, clip, true);
+        }
+        if clip.is_none() && self.rig().is_empty() {
+            return self.fx_finish_glb(super::with_panels(&draws, &panels)?, None, true);
+        }
         let sources = draws.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
-        self.rig().glb_with_panels(&draws, &sources, clip, &panels)
+        let bytes = self
+            .rig()
+            .glb_with_panels(&draws, &sources, clip, &panels)?;
+        self.fx_finish_glb(bytes, clip, true)
     }
 }
 impl Export {

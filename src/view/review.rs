@@ -3,6 +3,8 @@ use super::{Camera, Frame, Mode, Scene, encode_png, frame, frame_with_bounds, ra
 // Coverage alone avoids cast shadows, guide lines, highlights and material detail.
 pub(crate) fn model_sheet(scene: &Scene) -> Result<Vec<u8>, String> {
     let items = scene.display(0.)?;
+    let timed = scene.fx_frame(0., None)?;
+    let scene = timed.as_ref();
     if items.is_empty() {
         return Err("model preview needs geometry".into());
     }
@@ -81,6 +83,8 @@ pub(crate) fn fx_check(scene: &Scene, focus: &str, args: &[&str]) -> Result<Stri
     }
     scene.effects.check_focus(focus)?;
     let items = scene.display(t)?;
+    let timed = scene.fx_frame(t, None)?;
+    let scene = timed.as_ref();
     let render = |s: &Scene| {
         let mut pixels = Vec::new();
         frame_with_bounds(

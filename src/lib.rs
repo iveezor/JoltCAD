@@ -8,6 +8,14 @@ pub struct Mesh {
     pub indices: Vec<u32>,
 }
 
+impl Mesh {
+    pub(crate) fn storage(&self) -> usize {
+        (self.positions.capacity() + self.normals.capacity()) * 12
+            + self.uvs.capacity() * 8
+            + self.indices.capacity() * 4
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Texture {
     pub width: u32,
@@ -21,7 +29,15 @@ impl Texture {
     }
     /// Compact a decoded scalar map, retaining the red component.
     pub(crate) fn compact_red(&mut self) {
-        self.rgb = self.rgb.iter().step_by(3).copied().collect();
+        if self.is_grayscale() {
+            return;
+        }
+        let n = self.rgb.len() / 3;
+        for i in 0..n {
+            self.rgb[i] = self.rgb[3 * i];
+        }
+        self.rgb.truncate(n);
+        self.rgb.shrink_to_fit();
     }
 }
 
@@ -60,6 +76,9 @@ impl Subsurface {
 
 #[derive(Clone, Debug)]
 pub struct Material {
+    /// Stable journal material ID. None for anonymous library materials.
+    pub name: Option<Arc<str>>,
+    pub finish: Option<Arc<Finish>>,
     pub subsurface: Subsurface,
     pub color: [f32; 3],
     pub metallic: f32,
@@ -68,7 +87,30 @@ pub struct Material {
     pub maps: SurfaceMaps,
 }
 
+impl Default for Material {
+    fn default() -> Self {
+        Self {
+            name: None,
+            finish: None,
+            color: [0.65; 3],
+            metallic: 0.,
+            roughness: 0.48,
+            texture: None,
+            maps: SurfaceMaps::default(),
+            subsurface: Subsurface::default(),
+        }
+    }
+}
 impl Material {
+    pub fn textures(&self) -> impl Iterator<Item = &Arc<Texture>> {
+        self.channels()
+            .into_iter()
+            .flatten()
+            .chain(self.finish.iter().flat_map(|f| f.textures()))
+    }
+    pub(crate) fn needs_tangents(&self) -> bool {
+        self.maps.normal.is_some() || self.finish.as_ref().is_some_and(|f| f.needs_tangents())
+    }
     pub(crate) fn channels(&self) -> [Option<&Arc<Texture>>; 4] {
         [
             self.texture.as_ref(),
@@ -86,21 +128,29 @@ pub struct Draw {
     pub mat: Material,
 }
 
+mod finish;
+pub use finish::{Alpha, Finish};
 pub mod exchange;
 pub mod geometry;
 pub mod kits;
+pub mod operation;
 #[doc(hidden)]
 pub mod presence;
 pub mod projects;
 mod rays;
 mod region;
+#[doc(hidden)]
+pub mod resources;
 mod scene;
 mod surface;
 pub mod update;
 pub mod view;
 pub use scene::Scene;
+#[cfg(feature = "command-audit")]
+#[doc(hidden)]
+pub use scene::observe_commands;
 pub mod session;
-pub use scene::help;
+pub use scene::{capabilities, help};
 pub mod atlas;
 pub mod delivery;
 pub mod optimize;

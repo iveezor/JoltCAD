@@ -58,14 +58,18 @@ pub(super) fn apply(scene: &mut Scene, args: &[&str], dir: &Path) -> Res<()> {
                 next += 1;
             }
             let name = format!("surface_{next}");
-            scene.materials.insert(name.clone(), mat);
+            mat.name = Some(Arc::from(name.as_str()));
+            std::sync::Arc::make_mut(&mut scene.materials).insert(name.clone(), mat);
             scene.atlas_mats.insert(name.clone());
             assigned.insert(obj.mat.clone(), name.clone());
             obj.mat = name;
         }
         scene.prune_generated()
     } else {
-        scene.materials.get_mut(*target).unwrap().maps = maps;
+        std::sync::Arc::make_mut(&mut scene.materials)
+            .get_mut(*target)
+            .unwrap()
+            .maps = maps;
         scene.texture_budget()
     }
 }

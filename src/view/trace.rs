@@ -141,6 +141,8 @@ pub(crate) fn render(
     seed: u32,
     radius: f32,
 ) -> Result<Vec<u8>, String> {
+    let timed = scene.fx_frame(0., None)?;
+    let scene = timed.as_ref();
     let camera = scene.cameras.get(name).ok_or("unknown saved camera")?;
     let (w, h) = camera.size();
     if !(1..=256).contains(&samples)
@@ -168,6 +170,10 @@ pub(crate) fn render(
             );
         }
     }
+    #[cfg(feature = "reference")]
+    if items.iter().any(|item| item.mat.finish.is_some()) {
+        return reference::trace(scene, *camera, &items, samples, seed, radius);
+    }
     let world = World {
         tree: Tree::new(&items)?,
         items: &items,
@@ -176,9 +182,13 @@ pub(crate) fn render(
         radius,
     };
     let gain = camera.ev.exp2() / samples as f32;
+    let stop = crate::operation::token();
     let pixels = (0..w * h)
         .into_par_iter()
         .map(|i| {
+            if i % 32 == 0 {
+                stop.check()?;
+            }
             let mut rng = Noise(seed ^ (i as u32).wrapping_mul(0x9e3779b9));
             let mut sum = Vec3::ZERO;
             for _ in 0..samples {
@@ -189,8 +199,8 @@ pub(crate) fn render(
                 sum += world.radiance(eye, -f.toward_eye(f.image_plane(pixel)), &mut rng);
             }
             let c = sum * gain;
-            fx::encode(c / (1. + c))
+            Ok(fx::encode(c / (1. + c)))
         })
-        .collect();
+        .collect::<Result<Vec<_>, String>>()?;
     encode_png(pixels, w as u32, h as u32)
 }

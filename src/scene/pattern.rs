@@ -121,7 +121,7 @@ impl Scene {
                 o.rotation = (rotation * o.rotation).normalize();
                 let child = format!("{dest}.{}{suffix}", i + 1);
                 self.insert(&child, o)?;
-                self.linked.insert(child, (*source).clone());
+                std::sync::Arc::make_mut(&mut self.linked).insert(child, (*source).clone());
             }
         }
         Ok(())

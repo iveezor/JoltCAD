@@ -5,6 +5,18 @@ use crate::{Mesh, region::Region, surface::key};
 use std::{collections::BTreeSet, sync::Arc};
 
 impl Rig {
+    pub(crate) fn pins_covered(&self, id: &str, next: &Mesh) -> bool {
+        let Some(Binding::Smooth { pins, .. }) = self.bindings.get(id) else {
+            return true;
+        };
+        if pins.is_empty() {
+            return true;
+        }
+        let available: std::collections::HashSet<_> =
+            next.positions.iter().copied().map(key).collect();
+        pins.keys().all(|k| available.contains(k))
+    }
+
     pub(crate) fn has_pins(&self, id: &str) -> bool {
         matches!(self.bindings.get(id), Some(Binding::Smooth { pins, .. }) if !pins.is_empty())
     }
@@ -54,6 +66,7 @@ impl Rig {
             return;
         };
         let weights = self.paint(draw, b);
+        self.offset_masks(id, draw, new, indices);
         if let Some(Binding::Smooth { pins, cache, .. }) = self.bindings.get_mut(id) {
             let pins = Arc::make_mut(pins);
             for &i in indices {

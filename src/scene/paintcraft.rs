@@ -97,7 +97,7 @@ pub(super) fn trim(scene: &mut Scene, args: &[&str]) -> Res<()> {
     } else {
         let selected = scene.select(selector)?;
         let names: HashSet<_> = selected.iter().collect();
-        for (child, parent) in &scene.linked {
+        for (child, parent) in scene.linked.iter() {
             if names.contains(child) != names.contains(parent) {
                 return Err(format!(
                     "trim requires {parent} and linked {child} together. Use @{parent} for the family or unlink first"

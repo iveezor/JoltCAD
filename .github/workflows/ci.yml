@@ -17,7 +17,7 @@ jobs:
   verify:
     name: Rust · Linux x86-64
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -25,7 +25,7 @@ jobs:
       - name: Prepare build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev python3-venv xvfb xauth x11-apps x11-utils xdotool
+          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev python3-venv valgrind libc6-dbg xvfb xauth x11-apps x11-utils xdotool
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
       - name: Check API and formatting
@@ -33,12 +33,21 @@ jobs:
           python3 scripts/assemble_api.py --check
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --no-default-features -- -D warnings
+      - name: Check reduced builds and advertised commands
+        run: |
+          cargo test --locked --release --no-default-features
+          python3 tests/catalog.py
       - name: Build and test
         run: |
           cargo build --locked --release
           cargo test --locked --release
           python3 tests/launcher.py
           python3 tests/packaging.py
+          python3 tests/operation.py
+          python3 -I tests/designflow.py --engine target/release/joltcad
+          python3 -I tests/evaluation.py --joltcad target/release/joltcad
+          python3 -I tests/interchange.py --engine target/release/joltcad --modern
           python3 tests/viewport.py
           for name in racer arcade; do
             (cd "$RUNNER_TEMP" && python3 "$GITHUB_WORKSPACE/examples/builders/$name.py")
@@ -61,6 +70,7 @@ jobs:
       - name: Verify the Linux archive locally
         id: package
         env:
+          JOLTCAD_LAYOUT: "on"
           JOLTCAD_RELEASE_BUILD: ${{ github.ref == 'refs/heads/main' && github.run_number || '0' }}
         run: |
           archive=$(python3 scripts/package.py)
@@ -86,6 +96,8 @@ jobs:
           python3 scripts/runtime.py . "$RUNNER_TEMP/Compact runtime"
           JOLTCAD_TEST_BIN="$RUNNER_TEMP/Compact runtime/joltcad" "$RUNNER_TEMP/mcp/bin/python" tests/mcp_smoke.py
           "$RUNNER_TEMP/mcp/bin/python" tests/release_smoke.py "$RUNNER_TEMP/Compact runtime/joltcad"
+          "$RUNNER_TEMP/mcp/bin/python" tests/platform_smoke.py ./joltcad
+          "$RUNNER_TEMP/mcp/bin/python" tests/platform_smoke.py "$RUNNER_TEMP/Compact runtime/joltcad" --compact
       - name: Save the verified Linux bundle
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -103,7 +115,7 @@ jobs:
   desktop:
     name: Desktop · ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
@@ -144,9 +156,35 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  precision:
+    name: Optional precision CAD · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15, macos-15-intel]
+    env:
+      PYTHONUTF8: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Install the isolated CAD dependencies
+        run: python -m pip install --only-binary=:all: -r scripts/precision/requirements.txt
+      - name: Check sketch, solid, drawing and interchange operations
+        run: |
+          python -I scripts/precision.py selftest
+          python -I tests/precision.py -v
+
   publish:
     name: Sign and publish verified downloads
-    needs: [verify, desktop]
+    needs: [verify, desktop, precision]
     if: github.repository == 'iveezor/JoltCAD' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

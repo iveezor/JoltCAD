@@ -1,5 +1,6 @@
 //! Bind-space hierarchical animation. Geometry never depends on a sampled frame.
 use crate::{Draw, Mesh};
+mod kinematics;
 mod matching;
 mod pins;
 mod reduce;
@@ -52,6 +53,9 @@ struct Joint {
     name: String,
     parent: Option<usize>,
     origin: Vec3,
+    frame: Quat,
+    control: bool,
+    limits: Option<(Vec3, Vec3)>,
 }
 #[derive(Debug, Clone)]
 enum Binding {
@@ -63,8 +67,15 @@ enum Binding {
         pins: Arc<BTreeMap<[u32; 3], Weights>>,
     },
 }
+/// Snapshot of the complete authoring assignment, including automatic
+/// candidates and sparse pins. Restoring a muted layer must not freeze all
+/// vertices or change tied influence order.
+#[derive(Clone, Debug)]
+pub(crate) struct SurfaceBinding(Binding);
+
 #[derive(Debug)]
 struct Cache {
+    rest: Arc<()>,
     mesh: Weak<Mesh>,
     matrix: Mat4,
     weights: Arc<[Weights]>,
@@ -153,10 +164,17 @@ impl Clip {
 
 #[derive(Debug, Clone, Default)]
 pub struct Rig {
+    // Only set on a temporary export copy. Keep source clips and IK/wheel
+    // drivers sparse and sample the final, portable transforms at write time.
+    pub(crate) delivery_fps: Option<u32>,
+    // Every bind-space mutation gets a new identity. A stored authoring
+    // assignment can outlive a change to the skeleton that created it.
+    rest: Arc<()>,
     joints: Vec<Joint>,
     bindings: BTreeMap<String, Binding>,
     clips: BTreeMap<String, Arc<Clip>>,
     packs: BTreeMap<String, Vec<String>>,
+    kin: Arc<kinematics::State>,
 }
 
 fn identifier(s: &str) -> Res<()> {
@@ -200,11 +218,18 @@ impl Rig {
     pub fn is_empty(&self) -> bool {
         self.joints.is_empty()
     }
+    pub(crate) fn save_surface_binding(&self, id: &str) -> Option<SurfaceBinding> {
+        self.bindings.get(id).cloned().map(SurfaceBinding)
+    }
+    pub(crate) fn restore_surface_binding(&mut self, id: &str, binding: &SurfaceBinding) {
+        self.bindings.insert(id.into(), binding.0.clone());
+    }
     pub(crate) fn is_bound(&self, id: &str) -> bool {
         self.bindings.contains_key(id)
     }
     pub fn forget(&mut self, id: &str) {
         self.bindings.remove(id);
+        self.discard_deform(id);
     }
     fn joint(&self, name: &str) -> Res<usize> {
         self.joints
@@ -216,6 +241,8 @@ impl Rig {
         let i = self.joint(name)?;
         if i == 0 {
             Err("root cannot influence vertices, bind to a child joint".into())
+        } else if self.joints[i].control {
+            Err("control cannot influence vertices, bake onto a deform joint".into())
         } else {
             Ok(i)
         }
@@ -257,7 +284,11 @@ impl Rig {
                     }
                     None
                 } else {
-                    Some(self.joint(parent)?)
+                    let i = self.joint(parent)?;
+                    if self.joints[i].control {
+                        return Err("use a deform parent for a deform joint".into());
+                    }
+                    Some(i)
                 };
                 if self.joint(name).is_ok() {
                     return Err(format!("joint {name} exists"));
@@ -269,17 +300,17 @@ impl Rig {
                     name: name.to_string(),
                     parent,
                     origin,
+                    frame: Quat::IDENTITY,
+                    control: false,
+                    limits: None,
                 });
                 // New children can change distance to the parent's outgoing segments.
-                for b in self.bindings.values_mut() {
-                    if let Binding::Smooth { cache, .. } = b {
-                        *cache = Arc::default()
-                    }
-                }
+                self.invalidate_rest();
             }
             ["bind", pattern, name] => {
                 let j = self.deform_joint(name)?;
                 for id in targets(pattern, objects)? {
+                    self.discard_deform(id);
                     self.bindings.insert(id.clone(), Binding::Rigid(j));
                 }
             }
@@ -289,7 +320,9 @@ impl Rig {
                     return Err("skin radius must be >=0.000001".into());
                 }
                 let mut joints = if names.is_empty() {
-                    (1..self.joints.len()).collect::<Vec<_>>()
+                    (1..self.joints.len())
+                        .filter(|&j| !self.joints[j].control)
+                        .collect::<Vec<_>>()
                 } else {
                     names
                         .iter()
@@ -339,6 +372,14 @@ impl Rig {
                 if self.clips.len() >= 128 && !self.clips.contains_key(*name) {
                     return Err("maximum 128 clips".into());
                 }
+                if self
+                    .kin
+                    .events
+                    .get(*name)
+                    .is_some_and(|m| m.values().any(|&t| t > seconds))
+                {
+                    return Err("cannot shorten below an existing marker".into());
+                }
                 let clip = Arc::make_mut(self.clips.entry(name.to_string()).or_insert_with(|| {
                     Arc::new(Clip {
                         seconds,
@@ -359,7 +400,7 @@ impl Rig {
             ["joinclip", new, from, cut, target, opts @ ..] => {
                 self.join_clip(new, from, cut, target, opts)?
             }
-            ["reduce", name, new, opts @ ..] => self.reduce(name, new, opts)?,
+            ["reduce", name, new, opts @ ..] => self.reduce_protected(name, new, opts)?,
             ["unkey", name, bone, time] => {
                 let j = self.joint(bone)?;
                 let t = number(time)?;
@@ -382,6 +423,7 @@ impl Rig {
                         .map(|s| Key::parse(&s.split(',').collect::<Vec<_>>(), seconds))
                         .collect::<Res<Vec<_>>>()?
                 };
+                self.joints[j].validate(&updates)?;
                 let clip = Arc::make_mut(self.clips.get_mut(*name).unwrap());
                 let track = clip.tracks.entry(j).or_default();
                 if updates.len() == 1 {
@@ -516,7 +558,23 @@ impl Rig {
 
     fn delta(&self, j: usize) -> Vec3 {
         let joint = &self.joints[j];
-        joint.origin - joint.parent.map_or(Vec3::ZERO, |p| self.joints[p].origin)
+        let d = joint.origin - joint.parent.map_or(Vec3::ZERO, |p| self.joints[p].origin);
+        if self.kin.oriented {
+            joint
+                .parent
+                .map_or(d, |p| self.joints[p].frame.conjugate() * d)
+        } else {
+            d
+        }
+    }
+    fn rest_rotation(&self, j: usize) -> Quat {
+        let joint = &self.joints[j];
+        joint.parent.map_or(joint.frame, |p| {
+            (self.joints[p].frame.conjugate() * joint.frame).normalize()
+        })
+    }
+    pub(crate) fn compute_transforms(&self, clip: &str, t: f32) -> Res<Vec<Mat4>> {
+        self.transforms(self.clip(clip)?, t)
     }
     fn transforms(&self, clip: &Clip, t: f32) -> Res<Vec<Mat4>> {
         if !t.is_finite() || t < 0. {
@@ -533,10 +591,18 @@ impl Rig {
         let mut transforms = Vec::with_capacity(self.joints.len());
         for (i, joint) in self.joints.iter().enumerate() {
             let (rot, offset) = clip.sample(i, t);
+            let rot = if self.kin.oriented {
+                (self.rest_rotation(i) * rot).normalize()
+            } else {
+                rot
+            };
             let parent = joint.parent.map_or(Mat4::IDENTITY, |p| transforms[p]);
             transforms.push(parent * Mat4::from_rotation_translation(rot, self.delta(i) + offset))
         }
         for (joint, world) in self.joints.iter().zip(&mut transforms) {
+            if self.kin.oriented {
+                *world *= Mat4::from_quat(joint.frame.conjugate());
+            }
             *world *= Mat4::from_translation(-joint.origin)
         }
         transforms
@@ -557,6 +623,7 @@ impl Rig {
         let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         let source = Arc::downgrade(&draw.mesh);
         if let Some(entry) = guard.as_ref()
+            && Arc::ptr_eq(&entry.rest, &self.rest)
             && entry.mesh.ptr_eq(&source)
             && entry.matrix == draw.matrix
         {
@@ -564,7 +631,9 @@ impl Rig {
         }
         let mut segments = vec![Vec::new(); self.joints.len()];
         for joint in &self.joints {
-            if let Some(p) = joint.parent {
+            if !joint.control
+                && let Some(p) = joint.parent
+            {
                 let d = joint.origin - self.joints[p].origin;
                 if d.length_squared() > 1e-18 {
                     segments[p].push((d, 1. / d.length_squared()))
@@ -606,6 +675,7 @@ impl Rig {
             .collect::<Vec<_>>()
             .into();
         *guard = Some(Cache {
+            rest: self.rest.clone(),
             mesh: source,
             matrix: draw.matrix,
             weights: weights.clone(),
@@ -614,7 +684,66 @@ impl Rig {
     }
     pub fn pose(&self, items: &[(String, Draw)], clip: &str, t: f32) -> Res<Vec<(String, Draw)>> {
         let clip = self.clip(clip)?;
-        let transforms = self.transforms(clip, t)?;
+        if !t.is_finite() || t < 0. {
+            return Err("pose time must be finite and nonnegative".into());
+        }
+        let time = if clip.looping {
+            t % clip.seconds
+        } else {
+            t.min(clip.seconds)
+        };
+        self.pose_frame(items, clip, time)
+    }
+    pub(crate) fn pose_exact(
+        &self,
+        items: &[(String, Draw)],
+        name: &str,
+        t: f32,
+    ) -> Res<Vec<(String, Draw)>> {
+        let c = self.clip(name)?;
+        if !(0. ..=c.seconds).contains(&t) {
+            return Err("expected pose time within clip duration".into());
+        }
+        self.pose_frame(items, c, t)
+    }
+    /// Per-render-vertex maps from local rest coordinates to the exact posed
+    /// world frame. Includes the terminal key even on a looping action.
+    pub(crate) fn surface_matrices(
+        &self,
+        id: &str,
+        d: &Draw,
+        clip: &str,
+        t: f32,
+    ) -> Res<Vec<Mat4>> {
+        let c = self.clip(clip)?;
+        if !(0.0..=c.seconds).contains(&t) {
+            return Err("pose time outside clip".into());
+        }
+        let transforms = self.transforms_at(c, t);
+        let b = self.bindings.get(id).ok_or("expected a bound surface")?;
+        if let Binding::Rigid(i) = b {
+            return Ok(vec![transforms[*i] * d.matrix; d.mesh.positions.len()]);
+        }
+        let eval = self.deformation_eval(id, &transforms, c, t);
+        Ok(self
+            .paint(d, b)
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                eval.as_ref().map_or_else(
+                    || w.blend(&transforms),
+                    |e| e.matrix(&transforms, w, d.mesh.positions[i]),
+                ) * d.matrix
+            })
+            .collect())
+    }
+    fn pose_frame(
+        &self,
+        items: &[(String, Draw)],
+        clip: &Clip,
+        t: f32,
+    ) -> Res<Vec<(String, Draw)>> {
+        let transforms = self.transforms_at(clip, t);
         items
             .iter()
             .map(|(id, draw)| {
@@ -625,13 +754,18 @@ impl Rig {
                     Some(binding @ Binding::Smooth { .. }) => {
                         let mut mesh = world_mesh(draw)?;
                         let weights = self.paint(draw, binding);
-                        for ((p, n), w) in mesh
+                        let eval = self.deformation_eval(id, &transforms, clip, t);
+                        for (i, ((p, n), w)) in mesh
                             .positions
                             .iter_mut()
                             .zip(&mut mesh.normals)
                             .zip(weights.iter())
+                            .enumerate()
                         {
-                            let sum = w.blend(&transforms);
+                            let sum = eval.as_ref().map_or_else(
+                                || w.blend(&transforms),
+                                |e| e.matrix(&transforms, w, draw.mesh.positions[i]),
+                            );
                             *p = sum.transform_point3((*p).into()).into();
                             *n = sum
                                 .transform_vector3((*n).into())
@@ -666,6 +800,24 @@ impl Rig {
         panels: &[crate::exchange::Panel],
     ) -> Res<Vec<u8>> {
         let selected = self.selection(clip)?;
+        let portable = self.portable_rig(items, sources, &selected)?;
+        let skin = portable.as_ref().unwrap_or(self);
+        let wheel = skin.wheel_export(&selected)?;
+        let baked = wheel.as_ref().unwrap_or(skin);
+        let stripped = baked.export_skeleton(items, sources, &selected)?;
+        stripped
+            .as_ref()
+            .unwrap_or(baked)
+            .write_glb(items, sources, selected, panels, skin)
+    }
+    fn write_glb(
+        &self,
+        items: &[(String, Draw)],
+        sources: &[String],
+        selected: Vec<String>,
+        panels: &[crate::exchange::Panel],
+        skin: &Rig,
+    ) -> Res<Vec<u8>> {
         if self.is_empty() {
             return crate::exchange::with_panels(items, panels);
         }
@@ -696,9 +848,31 @@ impl Rig {
                 children[p].push(i + start)
             }
         }
+        // Explicitly oriented skeletons carry the Z-up to Y-up basis change
+        // only on the root. This preserves authored joint-local XYZ axes in
+        // round-trip importers. Legacy rigs retain their original encoding.
+        let basis = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        let export_offset = |j: usize, v: Vec3| {
+            if self.kin.oriented && j != 0 {
+                v.to_array()
+            } else {
+                y_up(v)
+            }
+        };
+        let export_rotation = |j: usize, q: Quat| {
+            if self.kin.oriented {
+                let local = self.rest_rotation(j) * q;
+                (if j == 0 { basis * local } else { local }).normalize()
+            } else {
+                Quat::from_xyzw(q.x, q.z, -q.y, q.w)
+            }
+        };
         let nodes = out.root["nodes"].as_array_mut().unwrap();
         for (i, joint) in self.joints.iter().enumerate() {
-            let mut node = json!({"name":joint.name,"translation":y_up(self.delta(i))});
+            let mut node = json!({"name":joint.name,"translation":export_offset(i,self.delta(i))});
+            if self.kin.oriented {
+                node["rotation"] = json!(export_rotation(i, Quat::IDENTITY).to_array());
+            }
             if !children[i].is_empty() {
                 node["children"] = json!(children[i]);
             }
@@ -711,9 +885,15 @@ impl Rig {
         let matrices = out.floats(
             "MAT4",
             false,
-            self.joints
-                .iter()
-                .map(|j| Mat4::from_translation(-Vec3::from_array(y_up(j.origin))).to_cols_array()),
+            self.joints.iter().map(|j| {
+                let t = Mat4::from_translation(-Vec3::from_array(y_up(j.origin)));
+                if self.kin.oriented {
+                    let q = (basis * j.frame).normalize().conjugate();
+                    (Mat4::from_quat(q) * t).to_cols_array()
+                } else {
+                    t.to_cols_array()
+                }
+            }),
         )?;
         out.root["skins"] = json!([{"name":"JoltCADRig","skeleton":start,"joints":(start..start+self.joints.len()).collect::<Vec<_>>(),"inverseBindMatrices":matrices}]);
         for (i, ((_, draw), source)) in items.iter().zip(sources).enumerate() {
@@ -729,11 +909,23 @@ impl Rig {
                     draw.mesh.positions.len()
                 ]
                 .into(),
-                Binding::Smooth { .. } => self.paint(draw, binding),
+                Binding::Smooth { .. } => skin.paint(draw, binding),
             };
             let begin = out.bin.len();
             for w in weights.iter() {
-                out.bin.extend_from_slice(&w.ids)
+                if matches!(binding, Binding::Smooth { .. }) {
+                    w.validate(&skin.joints)
+                        .map_err(|e| format!("{source}: {e}"))?;
+                }
+                if let Some(map) = &self.kin.export_map {
+                    let ids = w.ids.map(|j| map[j as usize] as u8);
+                    if ids.iter().zip(w.values).any(|(&j, v)| j == 0 && v > 0.) {
+                        return Err("weighted joint omitted from export".into());
+                    }
+                    out.bin.extend_from_slice(&ids)
+                } else {
+                    out.bin.extend_from_slice(&w.ids)
+                }
             }
             let joints = out.accessor(begin, "VEC4", 5121, weights.len(), true);
             let weights = out.floats("VEC4", true, weights.iter().map(|w| w.values))?;
@@ -758,7 +950,9 @@ impl Rig {
         }];
         let mut time_cache = BTreeMap::new();
         let mut animations = Vec::new();
+        let mut remaining = 1_048_576usize;
         for name in &selected {
+            crate::operation::checkpoint()?;
             let clip = self.clip(name)?;
             if clip.tracks.is_empty() {
                 return Err(format!("clip {name} has no keys"));
@@ -776,6 +970,33 @@ impl Rig {
                 if track[track.len() - 1].t < clip.seconds {
                     keys.push(last)
                 }
+                if let Some(rate) = self.delivery_fps {
+                    crate::operation::checkpoint()?;
+                    if keys.windows(2).any(|k| k[0].rot != k[1].rot) {
+                        let ticks = (clip.seconds as f64 * rate as f64).ceil() as usize;
+                        if ticks > 65535 || ticks > remaining {
+                            return Err("delivery sample budget exceeded, reduce fps".into());
+                        }
+                        for i in 1..ticks {
+                            let t = i as f32 / rate as f32;
+                            if t < clip.seconds {
+                                let (rot, offset) = clip.sample(j, t);
+                                keys.push(Key { t, rot, offset });
+                            }
+                        }
+                        // Stable order preserves the user's key at an exact
+                        // coincidence, including off-grid starts and holds.
+                        keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+                        keys.dedup_by(|a, b| a.t == b.t);
+                    }
+                    if keys.len() > 65_536 || keys.len() > remaining {
+                        return Err(
+                            "delivery sample budget exceeded, reduce fps or select fewer clips"
+                                .into(),
+                        );
+                    }
+                    remaining -= keys.len();
+                }
                 let times: Vec<_> = keys.iter().map(|k| k.t.to_bits()).collect();
                 let input = if let Some(&i) = time_cache.get(&times) {
                     i
@@ -792,17 +1013,14 @@ impl Rig {
                     );
                     samplers.push(json!({"input":input,"output":output,"interpolation":"LINEAR"}));
                 };
-                // Conjugate X,Y,Z rotations to glTF basis X,Z,-Y and keep the
-                // quaternion hemisphere continuous for downstream exporters.
+                // Choose signs in the authored frame to preserve legacy ties
+                // at 180 degrees. A fixed change of basis preserves the dot.
                 let mut prev = Quat::IDENTITY;
                 let rotations = keys.iter().map(|key| {
-                    let q = if key.rot.dot(prev) < 0. {
-                        -key.rot
-                    } else {
-                        key.rot
-                    };
+                    let q = key.rot;
+                    let q = if q.dot(prev) < 0. { -q } else { q };
                     prev = q;
-                    [q.x, q.z, -q.y, q.w]
+                    export_rotation(j, q).to_array()
                 });
                 add("rotation", out.floats("VEC4", false, rotations)?);
                 if has_translation {
@@ -811,12 +1029,20 @@ impl Rig {
                         out.floats(
                             "VEC3",
                             false,
-                            keys.iter().map(|k| y_up(self.delta(j) + k.offset)),
+                            keys.iter()
+                                .map(|k| export_offset(j, self.delta(j) + k.offset)),
                         )?,
                     );
                 }
             }
-            animations.push(json!({"name":name,"channels":channels,"samplers":samplers,"extras":{"loop":clip.looping}}))
+            let mut extras = json!({"loop":clip.looping});
+            if let Some(markers) = self.kin.events.get(name)
+                && !markers.is_empty()
+            {
+                extras["markers"] = json!(markers);
+            }
+            animations
+                .push(json!({"name":name,"channels":channels,"samplers":samplers,"extras":extras}))
         }
         if !animations.is_empty() {
             out.root["animations"] = Value::Array(animations)
@@ -871,18 +1097,31 @@ fn world_mesh(draw: &Draw) -> Res<Mesh> {
 
 // Append skin data to the audited static writer's GLB without duplicating texture
 // encoders or changing its instancing conventions for normal unskinned scenes.
-struct Binary {
-    root: Value,
-    bin: Vec<u8>,
+pub(crate) struct Binary {
+    pub(crate) root: Value,
+    pub(crate) bin: Vec<u8>,
 }
 impl Binary {
-    fn from_static(mut bytes: Vec<u8>) -> Res<Self> {
+    pub(crate) fn from_static(mut bytes: Vec<u8>) -> Res<Self> {
+        if bytes.len() < 28 || &bytes[..4] != b"glTF" || &bytes[16..20] != b"JSON" {
+            return Err("expected a JoltCAD GLB with JSON and BIN chunks".into());
+        }
         let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-        let root = serde_json::from_slice(&bytes[20..20 + len]).map_err(|e| e.to_string())?;
+        if len > bytes.len() - 28 || &bytes[24 + len..28 + len] != b"BIN\0" {
+            return Err("invalid JoltCAD GLB chunk layout".into());
+        }
+        let root: Value =
+            serde_json::from_slice(&bytes[20..20 + len]).map_err(|e| e.to_string())?;
+        if !root["bufferViews"].is_array()
+            || !root["accessors"].is_array()
+            || !root["buffers"][0].is_object()
+        {
+            return Err("missing GLB buffer metadata".into());
+        }
         bytes.drain(..28 + len);
         Ok(Self { root, bin: bytes })
     }
-    fn accessor(
+    pub(crate) fn accessor(
         &mut self,
         start: usize,
         ty: &str,
@@ -901,7 +1140,7 @@ impl Binary {
         acc.push(json!({"bufferView":view_id,"componentType":component,"count":count,"type":ty}));
         acc.len() - 1
     }
-    fn floats<const N: usize>(
+    pub(crate) fn floats<const N: usize>(
         &mut self,
         ty: &str,
         attribute: bool,
@@ -924,7 +1163,7 @@ impl Binary {
             attribute,
         ))
     }
-    fn finish(mut self) -> Res<Vec<u8>> {
+    pub(crate) fn finish(mut self) -> Res<Vec<u8>> {
         self.root["buffers"][0]["byteLength"] = json!(self.bin.len());
         let mut header = serde_json::to_vec(&self.root).map_err(|e| e.to_string())?;
         header.resize(header.len().next_multiple_of(4), b' ');
@@ -1020,5 +1259,117 @@ impl Rig {
                 }))
             .then_some(name.as_str())
         })
+    }
+}
+
+impl Rig {
+    pub(crate) fn detach_changed(&mut self, old: &Self, changed: impl Fn(&str) -> bool) {
+        for (id, bind) in &mut self.bindings {
+            if let Binding::Smooth { cache, .. } = bind
+                && let Some(Binding::Smooth { cache: prior, .. }) = old.bindings.get(id)
+                && Arc::ptr_eq(cache, prior)
+                && changed(id)
+            {
+                *cache = Arc::default();
+            }
+        }
+    }
+    pub(crate) fn history_cost(&self, next: &Self) -> usize {
+        let mut total =
+            self.joints.len() * 192 + self.bindings.len() * 192 + self.clips.len() * 128;
+        for (id, bind) in &self.bindings {
+            if let Binding::Smooth {
+                pins,
+                cache,
+                joints,
+                ..
+            } = bind
+            {
+                let other = next.bindings.get(id);
+                if !matches!(other,Some(Binding::Smooth{pins:p,..}) if Arc::ptr_eq(p,pins)) {
+                    total += pins.len() * 64;
+                }
+                if !matches!(other,Some(Binding::Smooth{cache:c,..}) if Arc::ptr_eq(c,cache)) {
+                    total += joints.len() * 8;
+                    if let Some(c) = cache.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                        total += std::mem::size_of_val(&*c.weights);
+                    }
+                }
+            }
+        }
+        for (id, clip) in &self.clips {
+            if !next.clips.get(id).is_some_and(|c| Arc::ptr_eq(c, clip)) {
+                total += clip
+                    .tracks
+                    .values()
+                    .map(|v| 96 + v.capacity() * size_of::<Key>())
+                    .sum::<usize>();
+            }
+        }
+        total += self
+            .packs
+            .values()
+            .map(|v| 128 + v.len() * 96)
+            .sum::<usize>();
+        if !Arc::ptr_eq(&self.kin, &next.kin) {
+            total += self.kin.history_cost(&next.kin);
+        }
+        total
+    }
+}
+
+#[cfg(test)]
+mod binding_cache_tests {
+    use super::*;
+    use crate::Scene;
+    use std::path::Path;
+
+    fn edit(s: &Scene, code: &str) -> Scene {
+        s.batch(code, Path::new("."))
+            .unwrap_or_else(|e| panic!("{code}: {e}"))
+            .0
+            .unwrap()
+    }
+    fn weights(s: &Scene) -> Arc<[Weights]> {
+        let d = s.selected("part").unwrap().pop().unwrap().1;
+        let rig = s.rig();
+        rig.paint(&d, &rig.bindings["part"])
+    }
+    #[test]
+    fn binding_cache_is_shared_only_for_unchanged_inputs() {
+        let source = "mat steel 777777;box part .6 .4 2 :steel;joint RootNode - 0 0 0;joint root RootNode 0 0 -1;joint tip root 0 0 1;skin part .3 root tip;clip wave 1;key wave tip .8 25 0 0";
+        let a = edit(&Scene::default(), source);
+        let original = weights(&a);
+        for update in [
+            "mat steel 00CCAA",
+            "finish steel coat=.7",
+            "key wave tip .3 15 0 0",
+            "pose wave .4",
+            "box extra .1 .1 .1",
+        ] {
+            let b = edit(&a, update);
+            assert!(Arc::ptr_eq(&weights(&b), &original), "{update}");
+        }
+        for update in [
+            "move part .1 0 0",
+            "reshape part box .6 .4 1.8",
+            "region cap part z max;pin cap root=1",
+            "joint tip2 tip 0 .4 1.4",
+            "jointframe tip 0,1,0 0,0,1 0 0,0,.8",
+            "skin part .1 root tip",
+        ] {
+            let b = edit(&a, update);
+            assert!(!Arc::ptr_eq(&weights(&b), &original), "{update}");
+            let fresh = edit(&Scene::default(), &format!("{source};{update}"));
+            assert_eq!(
+                b.glb(Some("wave")).unwrap(),
+                fresh.glb(Some("wave")).unwrap(),
+                "{update}"
+            );
+            assert!(
+                Arc::ptr_eq(&original, &weights(&a)),
+                "prior checkpoint lost {update}"
+            );
+        }
     }
 }

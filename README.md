@@ -230,9 +230,23 @@ Use [API.md](API.md) when you need the full reference. Start a new project with 
 | Local Roblox Studio delivery | [Studio](docs/studio.md) | [Sealed mesh parts](samples/Sealed/) · [Animation pack](samples/Courier/) |
 | Blender interchange | [Exchange](docs/exchange.md) | [Radio](samples/radio.blend) · [Lamp](samples/lamp.blend) |
 
+## Design tools in this branch
+
+Start with `joltcad capabilities` to see the installed features and their limits. The [design checklist](docs/design-status.md) maps all 129 requested improvements to guides and tests.
+
+| Task | Start here |
+| --- | --- |
+| Select edges, round a loft or edit a boolean | [Polygon cages and fillets](docs/topology.md) · [Curves, engravings and inlays](docs/paths.md) |
+| Set panel gaps, steering or wheel motion | [Assemblies](docs/assemblies.md) · [Rig controls](docs/kinematics.md) |
+| Shape a wing and check deformation | [Organic surfaces](docs/organics.md) · [Pose-aware simplification](docs/rendering.md) |
+| Bake cavity detail, paint a mask or add emission | [UV and baking](docs/texturing.md) · [Finishes](docs/finishes.md) · [Lighting](docs/lighting.md) |
+| Compare previews and ship a lighter GLB | [Inspection](docs/inspection.md) · [Delivery profiles](docs/profiles.md) |
+| Automate edits and verify a result | [Sessions](docs/sessions.md) · [Design graphs](docs/designflow.md) · [Evaluation](docs/evaluation.md) |
+| Use an optional CAD kernel or import an asset | [Precision](docs/precision.md) · [Interchange](docs/interchange.md) |
+
 ## Release status
 
-JoltCAD 1.1.0 is a desktop preview for Windows, macOS and Linux. It works with triangle meshes, UVs, opaque base color, tangent normals, metalness and roughness maps, and skeletal animation. Preserve the source for parameter edits. Blender remains useful for sculpting, advanced materials, rig constraints and manual retopology. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
+JoltCAD 1.1.0 is a desktop preview for Windows, macOS and Linux. This branch adds editable modeling operations, surface finishes, rig controls and review tools. Preserve the source for parameter edits. Review target-specific fallbacks before delivery. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
 
 [Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Dependency notices](THIRD_PARTY.txt)
 

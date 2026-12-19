@@ -4,6 +4,8 @@ This document is self-contained. Give a new agent the first section for a quick 
 
 ## Start here
 
+Use `joltcad capabilities` to inspect the installed build without opening a document. In a confirmed MCP session send `capabilities`, then `capabilities fillet` or `capabilities topology 0`. The versioned JSON reports limits, fallback behavior and group examples. `help design` lists the extended modeling signatures and `help COMMAND` retrieves one. Optional Python workers run from the CLI only.
+
 JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. For a new build, send `start BATCH`. Otherwise send `workspace` alone first. If either reports `project=ask`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
 
 After all edits, previews and final checks for the entire request, call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
@@ -46,7 +48,9 @@ Use `{"code":"stats","preview":"model"}` for one 640 × 512 PNG. The upper row s
 
 Block in large shapes first. Check whether gaps, limbs and the outline still read at thumbnail size. Inspect extreme poses before committing texture detail. Keep enough geometry around joints. Separate a silhouette problem from a surface problem by comparing the two rows. This follows the stages in [Blender Studio's Rain project](https://studio.blender.org/training/stylized-character-workflow/5d528ea95621b81baba49741/).
 
-### All verbs at a glance
+### Core verbs at a glance
+
+Ask `capabilities` for the current build's groups, target fallbacks and workload limits. Use `capabilities GROUP` for the extended signatures or `help COMMAND` for one operation. See [sessions and retries](docs/sessions.md) for request IDs, deadlines, cancellation, timing and paged changes.
 
 Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
 
@@ -153,7 +157,8 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/map/mascot/texture/trim/pbr/mossbell/camera)
+capabilities [group|command [offset]] (versioned JSON)
+help [command] (also design/preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/map/mascot/texture/trim/pbr/mossbell/camera)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4 [size]]
 seamcheck S [max_delta]
@@ -162,7 +167,7 @@ uvflip id u|v|both [island index...]
 play clip
 pose clip second
 rest
-glb_check [panels=SECONDS|panels=off]
+glb_check [panels=SECONDS|panels=off] [target=glb|studio|frames|trace|static] [fx=S] [offset=N]
 studio_check [limit=20000]
 Session commands (alone)
 workspace
@@ -175,11 +180,14 @@ start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
 accept token (MCP only, save last draft on its original revision)
 source [offset]
-export name.glb [clip|@pack] [panels=SECONDS|panels=off]
+changes [@token] [offset [limit=32]]
+receipt OP_ID
+export name.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
 frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
 undo (rev required)
+redo (session only, rev required)
 clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.
 ```
@@ -213,7 +221,11 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional `"quick"` for a 320 × 256 orbit at [32,22], `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review, `"material"` for day, dusk and data maps, `"view"` for the saved viewpoint, `{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}` for a fixed camera, or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for quick and comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `op_id` | Optional retry ID for this operation. Use `receipt ID` to recover a result. |
+| `deadline_ms` | Optional integer wall time from receipt, from 1 to 3,600,000 milliseconds. |
+| `metrics` | Optional boolean. Returns stage durations in `structuredContent.timings`. |
+| `client_ms` | Optional object containing measured generation, transport, queue, return or user-to-send durations. See [timing fields](docs/sessions.md). |
+| `preview` | Optional `"draft:CAMERA:SECONDS"` for [low-cost shading](docs/rendering.md), `"inspect:LOCK:PASS"` for a [locked inspection](docs/inspection.md), `"quick"` for a 320 × 256 orbit at [32,22], `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review, `"material"` for day, dusk and data maps, `"view"` for the saved viewpoint, `{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}` for a fixed camera, or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for quick, draft, inspection and comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -224,6 +236,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | Command | Meaning |
 |---|---|
 | `./joltcad` | Create a fresh project in a new viewport. Select File → Open demo to load the car. |
+| `./joltcad capabilities [GROUP_OR_COMMAND [OFFSET]]` | Inspect this build’s supported commands and limits as JSON. |
 | `./joltcad gpu` | Probe the hardware adapter with a visibility and shadow draw. |
 | `./joltcad update [--check]` | Official downloads only. Verify the release record and stage an update for next launch. With `--check`, check availability without downloading the package. |
 | `./joltcad workspace` | Print the active project path, or the headless path if no window is open. |
@@ -233,7 +246,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad build NEW.forge SOURCE.jolt` | Validate and create a new project. The CLI accepts `-` for UTF-8 commands on stdin. |
 | `./joltcad shots IN.forge NEW_FOLDER fps width height KEY KEY ...` | Render a camera sequence using saved playback and lighting. See Camera sequences. |
 | `./joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` | Output a new file. Defaults 1280 × 960, 32°, 25°, time zero. |
-| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
+| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
 | `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. Studio mode or attached effects add Effects.json and the native effects importer. |
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
@@ -389,7 +402,7 @@ Queries see all preceding edits in a batch. They are silent on replay of a saved
 | `materials [name]` | All material names or one linear color, metallic, roughness and texture dimensions including the active data maps. Use source for the image name. |
 | `check [budget=2000000]` | Stats plus flagged object count, number of triangles over budget and the first eight offending objects. Reports only. |
 | `require [budget=2000000]` | Same checks, but a flag or excess triangles rejects the entire batch. Put it last. |
-| `glb_check [panels=SECONDS]` | Report embedded panels, frozen sheets and omitted effects by ID. Defaults to zero seconds. Use `panels=off` to omit all panel quads. |
+| `glb_check [panels=SECONDS] [target=TARGET] [fx=S] [offset=N]` | Report the output method, motion and losses for each effect and animation. Targets include GLB (default), Studio, frames, trace and static. Use lowercase target names. GLB samples panels at zero by default. Use `panels=off` to omit all panel quads. See `fxmap` for explicit alternatives. |
 | `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, workspace, game, optimize, motion, effects, atlas, craft, model, acting, clarity and texture. |
 
 `edges` counts local undirected edges without exactly one directed edge each way after welding exact matching positions, including signed zero. `degenerate` counts zero-area local triangles. `uv0` counts zero-area UV triangles. Validation caches shared meshes within one query. These checks do not certify physical fit, self-intersections, UV overlap, texel density, flipped whole shells, outward orientation, surface finish or manufacturing readiness. The camera fits every scene. Use bounds to verify scale.
@@ -404,8 +417,9 @@ Pass exactly one of these as the entire code string. For file and folder outputs
 | `studio folder [limit [clip\|@pack]]` | Write a Studio bundle. Default 20,000 triangles per mesh. |
 | `uvkit S folder [size [padding]]` | Write a UV kit using the current UVs. Defaults 1,024 pixels, 4 pixels of padding. |
 | `frames clip folder [fps [width height [az el]]]` | Write a PNG sequence. Use fx:SECONDS as the clip to sample timed effects. Defaults 24 fps, 640 × 640, 32°, 18°. |
-| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
-| `undo` | Requires current rev. Remove the last server-appended batch and replay the prefix. No redo. A hand-written source with no marker has nothing to undo. |
+| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
+| `undo` | Requires current rev. Remove the last server-appended batch. A retained checkpoint can restore it directly. Older entries replay the prefix. A hand-written source with no marker has nothing to undo. |
+| `redo` | Requires current rev and the same live session. A new saved edit or external reload discards redo history. |
 | `clear` | Requires current rev. Permanently empty the document, including its undo history. Default material returns. |
 
 A successful replace starts fresh history. Undoing that first replacement empties the scene. It does not recover the pre-replace file. Use separate documents or version control for long-lived revisions.
@@ -414,17 +428,84 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 
 | Blender habit | JoltCAD equivalent or boundary |
 |---|---|
-| Set Dimensions, apply scale, bevel | Give box the finished dimensions and radius at creation. Keep scale at one for a circular bevel. |
-| Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect matched sections with loft. There is no arbitrary edit-mode selection. |
-| Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
-| Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
-| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. Use maps for tangent normals and per-texel metallic and roughness. |
-| Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. JoltCAD keeps triangles. |
-| UV unwrap, layout export and image texture | `unwrap`, `uvkit`, `paintmap`. Review with a preview before exporting. |
-| Armature, weight groups, actions, keyframes | `joint`, `bind` or `skin`, `clip`, `key` or `track`, `pack`, `play`. |
-| Sculpt, hand-retopologize, use IK constraints, bake high-to-low normals or build shader graphs | Export the GLB and finish the evaluated geometry in Blender. Save the original JoltCAD program for future parameter edits. |
+| Set Dimensions, apply scale, bevel | Specify full sizes at creation. Use `bevel` on a simple convex solid or `fillet` on selected edges of a cage, loft, extrusion or cut result. Keep scale at one for circular profiles. |
+| Edit mode, edge loops and modifiers | Use `cage`, `pick`, `face_edit`, `edge_edit`, `vertex_edit`, `cutlive` and `subsurf`. Use `cage_face` and `boundaries` to inspect the result. |
+| Extrude, spin, sweep and bridge loops | Use `extrude`, `lathe`, `sweep` or `loft`. For editable curves and sections use `curve3d`, `section3d` and `skinloft`. |
+| Linked duplicate, Array and Mirror | `link` and `pattern` retain geometry links. `copy`, `array`, `radial` and `mirror` create snapshots with shared named materials. |
+| Set Origin, object transforms | `origin`, `at`, `move`, `rotate` and `scale`. A global mirror plane passes through world zero. |
+| Smooth by angle, UV Mapping and Principled BSDF | Use `shade`, `uv`, `mat`, `pbr`, `finish` and `emission`. Use a checker before authored textures. |
+| Subdivision Surface and Decimate | Use `subsurf` on cages or `catmull` and `subdivide` on meshes. Test `lodcheck` before exporting a posed `motionlod` level. |
+| UV unwrap, layout export and image texture | `unwrap`, `uvkit` and `paintmap`. Check density, padding and seams with `uvcheck` and `seamcheck`. |
+| Bake high-to-low details | `bake` projects tangent normals onto the receiver UVs. For multiple channels or an explicit cage, set `bakepair`, inspect `projectioncheck` and use `multibake` or `texkit`. Use `cavity` for local edge response. |
+| Sculpt and retopology | `sculptlayer` and `sculptstroke` edit a displacement stack in sculpt-enabled builds. `flowguide`, `retopostrip` and `wrapskin` rebuild surface flow. |
+| Material nodes | `layer`, `layercheck` and `layerbake` compile supported masks and material channels. Arbitrary Blender node graphs remain external. |
+| Armatures, weight groups, IK and actions | `joint`, `bind`, `skin`, `geoskin`, `clip`, `key`, `track`, `iksolve`, `pack` and `play`. Solvers write keys. Rerun them when their inputs change. |
 
 The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer. No model training or external AI service is bundled with JoltCAD.
+
+## Discover commands, recover edits and measure latency
+
+Use the [project handshake](docs/contract.md) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
+
+### Ask the running build
+
+```text
+capabilities
+capabilities topology 0
+capabilities fillet
+help fillet
+```
+
+Send these queries individually. The CLI also accepts `joltcad capabilities` with the same arguments. The versioned JSON index shares signatures with `help`. Its first page includes enabled groups, limits, target behavior, compiled features, fallback effects and the installation status of optional worker scripts. A script being present says nothing about its Python packages. Check it with the CLI before relying on it.
+
+Use a group name to page through up to 16 signatures per request. Follow the returned `next` offset. A command lookup returns its own signatures or `available=false`. Group smoke steps run in order on a blank project. `help design` covers the extra modeling commands. Use the narrower form when supplying context to a model.
+
+### Review a small change
+
+For exact placement, ask for `inspect ID` first. Use the returned transform and bounds. Reserve image input for checks such as alignment in a particular view, silhouettes or a reflected highlight. A saved trial preview can be reused on acceptance when the revision, commands, camera and timing agree.
+
+1. Send the changed commands in a single `trial` with the expected `rev`. Request a quick preview if the change needs a visual check.
+2. Read `changes @TOKEN` with the token issued by the trial. The response includes the base revision, total, changed IDs, reused mesh count and next offset. `changes @TOKEN 32 16` starts at item 32 and requests 16 IDs.
+3. Send `accept TOKEN` once with the original revision and an operation ID. A new trial supersedes the old one. A changed file or mismatched artwork invalidates acceptance.
+4. Use `changes` without a token to compare with the retained previous revision. The default page contains 32 IDs and the maximum is 128. This query describes added, removed, transformed, re-meshed or resurfaced parts. Check animation, cameras and effect changes with their own queries. Rebuilt but equivalent parts can appear as changes.
+
+On a tool error, inspect `structuredContent.diagnostic`. It supplies a category, repair hint and the available command index, feature, item, corner, edge, unit and tolerance. Fields without evidence are null. An excessive convex bevel reports `limit_m`. Retry a smaller radius on the named part with a fresh ID. A revision conflict requires inspecting the current workspace before retrying.
+
+### Interruptions and receipts
+
+The following is a sample MCP tool argument object. Substitute the current revision and an existing part ID.
+
+```json
+{
+  "code": "move housing .002 0 0",
+  "rev": "REPLACE_WITH_CURRENT_REVISION",
+  "op_id": "adjust-17",
+  "deadline_ms": 3000,
+  "metrics": true,
+  "client_ms": {"generation": 194, "transport": 8}
+}
+```
+
+- Choose a unique `op_id` of 1–64 ASCII letters, digits, periods, underscores or hyphens. Avoid a leading period. Retry the exact request with the same ID. Timing fields and deadlines may change. A different command or revision with the same ID conflicts. A replay reports the recorded outcome and revision. It does not regenerate a previous image.
+- Query `receipt adjust-17` on its own after a disconnect. The connection holds up to 128 recent outcomes for the selected document. Journaled edits also carry hashed operation markers. A saved marker can be recovered after restart while its batch still exists. Undo, clear, replacement or manual history edits can remove markers. Queries, errors, cancellations, undo, redo and separate file deliveries rely on connection-local outcomes. After an unknown result inspect the revision and any output folder before issuing another operation.
+- `deadline_ms` accepts 1–3,600,000 and starts when the complete request frame arrives, including queue time. Use the MCP `notifications/cancelled` notification with the JSON-RPC request ID. The optional MCP `_meta.progressToken` receives phase notifications. Jobs check for cancellation cooperatively. An in-flight kernel or system call may finish first. A cancellation arriving after atomic publication cannot roll back that publication.
+- The reader accepts frames up to 1 MiB and queues up to 16 requests. Evaluation and commits stay serial. Scene commands are still limited to 64 KiB. Use `build` for larger generated files. Send task completion controls alone.
+
+### Read timings without collecting content
+
+`metrics=true` adds `structuredContent.timings` to the response. `elapsed_us` measures server time from receipt through response preparation. `phases_us` groups time by the phases visited, including opening, revision checks, parsing, evaluation, validation, preview, export, publication, history and encoding. `cache` describes the session and `preview_hit` records actual image reuse. Rejected, cancelled, expired and replayed calls are recorded too.
+
+A client can supply measured `client_ms` durations named `generation`, `transport`, `queue`, `return` and `user_to_send` in the range 0–86,400,000 ms. Omit unknown durations. Avoid adding overlapping intervals. The server cannot infer model generation time or when the user first saw a frame. The desktop reports reload-to-frame and, when recent, file-write-to-frame latency in separate viewer events.
+
+Timing rows are local and best effort. They contain no command text, paths, part IDs, operation IDs, image bytes or prompts. JoltCAD rolls its own `JoltCAD/timings.jsonl` at about 2 MiB in the platform cache directory. On Linux this is under the XDG cache or `~/.cache`, on macOS under `~/Library/Caches` and on Windows under local app data. Set `JOLTCAD_TIMINGS=off` to disable persistence. A custom `.jsonl` destination accepts only an empty file or a recognized timing stream and stops appending at the limit.
+
+### Bound interactive memory
+
+The saved command journal remains authoritative. Recent checkpoints share geometry, materials and cameras. Immutable mesh identities cache topology results and local socket extents. A material edit can reuse solved skin weights. Geometry, attachment transforms and binding changes invalidate the relevant inputs. During a batch, repeated primitive dimensions reuse construction work. Each separate object keeps independent geometry. Use `link` for an intentional instance.
+
+A cached undo or draft acceptance checks the content of sibling PNGs read by the scene. Unchanged images avoid a full replay. Changed or uncertain dependencies trigger a fresh evaluation. The `replay_artwork` phase identifies this work on acceptance. If the reviewed artwork changed, review a new trial. Missing or evicted checkpoints fall back to replay. Redo retains removed suffixes within the current session.
+
+The history keeps at most 16 entries in each direction with an estimated 48 MiB shared budget for retained scenes. Set `JOLTCAD_HISTORY_MIB=0` to force replay, or lower the budget to 1–48. It is an estimate for checkpoints, not a process memory limit. The session may retain a committed PNG and an exact trial PNG up to 1 MiB each. Changing the trial body, camera, time or revision prevents inappropriate reuse. Image-reading trials and external review references bypass trial reuse.
 
 ## Geometry reference
 
@@ -538,6 +619,878 @@ Use the regular placement suffixes on each of these builders. All create closed 
 | `kit NAME plaque⎮door⎮clock` | Front faces −Y. Use at, yaw, scale, palette and accent as for architecture. The clock accepts hour=1..12. |
 
 Replace both lines on a copy of the workshop scene with `reshape sign.title text .49 .073 .004 STOCK;reshape sign.subtitle text .49 .073 .004 ROOM;require`. The screws, arch and lettering pivots remain fixed.
+
+## Editable topology and live modifiers
+
+An editable cage holds ordered polygon loops, shared vertices, marked edges and independent attributes on each face corner. Triangles are derived for display and delivery. Ordinary objects keep their existing storage and the convex `bevel` command remains available. Use local meters and angles in degrees.
+
+### A live headlamp reveal
+
+Submit these lines in order on a new document. The cutter stays addressable while hidden from rendered views, native GLB and Studio. Moving it re-evaluates the opening and the selected fillet.
+
+```text
+mat copper CC6622 .6 .2
+mat face 14354A
+box panel 6 5 1 :face
+cylinder lamp 1.2 1 20 @0,0,.65
+cut_preview panel reveal difference lamp slot=copper
+cutlive panel reveal difference lamp slot=copper
+fillet panel .08 4 edges=rim:reveal
+move lamp .25 .3 0
+fillet_edit panel segments=6
+fillet_info panel
+intersections panel
+require
+```
+
+Use `slot_bake panel 1024 4` for a single Studio surface. Native GLB export retains the material slots.
+
+### Construct, promote and inspect
+
+```text
+cage id [planes|quads|triangles]
+polycage id solid|sheet x,y,z ... / i,j,k[,l][|hole...] ... [@x,y,z] [^rx,ry,rz] [:material]
+cage_info id [faces|edges|vertices [offset]]
+cage_face id fN [offset]
+boundaries id [offset]
+intersections id
+cage_apply id
+cage_release id [flatten]
+```
+
+`cage` promotes an existing mesh, including a `mesh` import. By default, `planes` merges compatible coplanar tessellation. UV breaks, split normals and interior vertices can prevent merging. `quads` pairs compatible neighboring triangles, preferring long diagonals. `triangles` keeps the original faces. Many editing commands promote an uncaged solid automatically. Edit the source of a linked family. Copies and mirrors keep the evaluated cut geometry and a snapshot of the remaining modifiers.
+
+`polycage` creates a new object. Indices begin at zero. Each space-separated polygon has a counterclockwise outer loop seen from outside, followed by oppositely wound hole loops separated by `|`. Write `i:u:v` in place of each vertex index for explicit UVs on a polygon. If omitted, its UVs are projected in the face plane. One shared vertex may have different UVs on different faces. Avoid repeated vertices, unused points, folded faces and collapsed UV triangles. Solids must close with consistent outward winding.
+
+Persistent IDs are `vN` for a vertex, `eA-B` for the unordered edge between two vertices and `fN` for a face. They can have gaps after deletion. Read IDs from `cage_info`. The face view includes the source face, owner, material and corner values. Pages contain at most 32 entries. Offsets count entries from zero. `intersections` checks the active display surface and returns up to 32 face pairs, with a final boolean indicating coplanar contact.
+
+`cage_apply` freezes the active level, live cuts and modifiers into a new cage. This releases the cutters. `cage_release` keeps the current triangles and ends cage editing. Supply `flatten` to acknowledge discarding additional slots, colors, masks and custom weight channels. Give sheets thickness first. A change that would destroy a live modifier, seam selection, named region or pinned coordinate can fail. Resolve the affected IDs or freeze the relevant modifiers before retrying.
+
+### Name a selection
+
+```text
+pick id name face|edge|vertex predicate [or|and|minus predicate ...] [invert]
+picked id name [offset]
+unpick id name
+```
+
+Use an explicit comma list of like IDs, `all`, a named set such as `@guard`, or one predicate from the table. Operations run left to right. `invert` complements the set in the current cage. Stored sets retain IDs. Each use checks that every ID remains present. Reselect if a cut or a local operation removes those IDs. For moving features, pass a predicate such as `rim:reveal` directly to the fillet to resolve it again on every evaluation.
+
+| Domain | Predicates | Meaning |
+| --- | --- | --- |
+| Any | `x:min`, `y:max`, `z:.4` | All points of the element lie on the stated local axis plane |
+| Face | `material:gold`, `owner:reveal`, `source:f3` | Effective slot, generating feature or source ID |
+| Face | `normal:+z`, `island:f0`, `incident:guard` | Axis-facing polygons, edge-connected component or faces touching named edges |
+| Edge | `boundary:lid`, `rim:reveal`, `open` | Boundary of named faces, perimeter of a generating feature or open border |
+| Edge | `loop:e0-1`, `ring:e0-1` | Continue through nonadjacent faces at each vertex, or cross opposite edges of quads |
+| Edge | `angle:30[:90]`, `curvature:-100:-80` | Absolute or signed dihedral angle bands, inclusive, with an omitted maximum of 180 |
+| Edge | `sharp`, `weighted` | Marked split or positive bevel weight |
+| Vertex | `of:guard` | Points used by any named set |
+
+An ambiguous continuation reports the vertex or face where the walk failed. For a guard, use `pick guard lid face z:max` followed by `pick guard rim edge boundary:lid and angle:30`. Inspect `picked guard rim` before `fillet guard .025 4 edges=@rim`.
+
+### Local face, edge and vertex tools
+
+```text
+edit_preview id face|edge|vertex operation arguments...
+face_edit id inset faces width [region|individual] [slot=material]
+face_edit id extrude faces signedDistance [region|individual] [slot=material]
+face_edit id recess faces width depth [region|individual] [slot=material]
+face_edit id poke faces [distance=0]
+face_edit id subdivide faces
+face_edit id bridge fA,fB [twist=0] [slot=material]
+face_edit id rip faces dx dy dz
+edge_edit id split edges fraction
+edge_edit id loopcut eA-B fraction
+edge_edit id knife fN vA|eA-B:t vC|eC-D:t
+edge_edit id bisect faces x|y|z coordinate
+edge_edit id rotate eA-B
+edge_edit id dissolve edges
+edge_edit id fill edges [material]
+vertex_edit id move vertices dx dy dz
+vertex_edit id merge vertices distance
+vertex_edit id slide vertices +x|-x|+y|-y|+z|-z fraction
+vertex_edit id constrain vertices +x|-x|+y|-y|+z|-z coordinate
+```
+
+The preview executes the same local operation on a temporary scene. It reports triangle counts and the affected face and vertex IDs. Follow `edit_preview hood face recess @lid .5 .3 slot=dark` with `face_edit hood recess @lid .5 .3 slot=dark` to commit that operation. Both preserve the rest of the document on failure.
+
+Inset, extrusion and recess keep the selected working face IDs and assign new IDs to the side bands. A region shares its boundary and averages incident normals. Use `individual` to treat the selected polygons separately. Positive recess depth travels inward after the inset. Poke fans a single outer loop to its average point. Local subdivision adds edge and face points without smoothing the rest of the cage. Bridge removes two faces with equal loop sizes and connects their rims. Twist is an integer offset in corners. Rip separates the selected faces with a nonzero translation and marks the object as a sheet.
+
+Fractions are strictly between zero and one. Split is measured from the lower vertex ID. Loop cuts follow a quad ring from the seed, carrying the fraction across faces. Knife joins two points on a simple face. Each endpoint can be an existing corner or a position such as `e4-5:.25`. Cut edges are split on both incident faces with per-side interpolation. Bisect connects the two crossings of a plane through a selected face. Rotation flips a shared triangle diagonal. Dissolve merges compatible faces. Protected seams and creases prevent unsafe merges. Fill needs complete open loops. Vertex merge acts only on the requested points, with a maximum of 4,096 per operation. Slide and constrain choose the incident edge most aligned with the stated direction, excluding the selected neighbors. Ties report the candidate IDs. A constraint must be strictly inside the support edge.
+
+### Fillets and live cuts
+
+```text
+fillet id size [segments=3] [edges=angle:30] [measure=radius|width] [profile=.5] [end=flat|arc] [inner=flat|arc] [outer=arc|flat] [harden=on|off] [slot=material]
+fillet_edit id [segments=N] [radius=R|width=W] [other options...]
+fillet id off
+fillet_info id
+bevel_weight id edges weight
+cut_preview id feature union|difference|intersect cutter [slot=material] [map=source|planar]
+cutlive id feature union|difference|intersect cutter [slot=material] [map=source|planar]
+cutstack id feature up|down|remove
+cutstack id apply
+cuts id
+```
+
+The fillet follows selected nonflat edges on a closed cage. A radius gives the circular setback at the default profile. Width sets the face setback directly. Use 1–32 segments. One segment makes a chamfer. Profile spans .05–.95, with .5 circular. A positive edge weight scales the chosen size. Select `edges=weighted` to exclude unmarked edges. Choose end treatment for single-edge terminations and inner or outer treatment at junctions. Arc junctions use a common sphere where the incident supports admit one and a stitched fan elsewhere. Hardened normals blend across the strip while preserving adjacent faces. A supplied slot covers the band, otherwise it inherits the adjacent finishes.
+
+`fillet_edit` changes only the specified options. Set `slot=-` to restore inheritance. `fillet_info` reports selected edges, concave edges, junction counts and the local collapse bound. Nonlocal collisions can occur earlier. A rejected size reports an offending edge and `limit_m` when known, or a smaller tested value if one succeeds. Rollback keeps the previous surface and stack intact.
+
+Live cuts run in list order in target coordinates. Every feature name on a target must be unique. Target fragments trace their source polygon and interpolate corner values. Tool walls inherit their own finish and UVs unless `slot=` or `map=planar` overrides them. A tool can serve multiple targets. Its transform, mesh or finish change invalidates dependents. Cycles, open operands, ambiguous results and near-tangent fragments are rejected. Separate touching surfaces or offset the cutter beyond the reported tolerance. Use `cutstack id apply` before directly changing cut faces. After the final feature using a tool is removed or applied, that tool becomes visible again.
+
+### Materials, normals and delivery
+
+```text
+slot id faces material|-
+slot_bake id [size=1024 [padding=4]] | off
+corner_attr id fN vN uv u v
+corner_attr id fN vN color r g b
+corner_attr id fN vN mask value
+corner_attr id fN vN weights w0 w1 w2 w3
+corner_attr id fN vN normal x y z
+sharp id edges on|off
+face_strength id faces strength
+normals_weighted id areaExponent angleExponent [limitDegrees=180] | off
+normal_transfer id source [maxDistance [faces]]
+```
+
+`slot` assigns an existing material. A dash restores inheritance from the object's base material. Native GLB groups runs as named material primitives under the original part node. Primitive extras include `joltSlot` and `joltFaceIds`. Per-corner colors are linear `COLOR_0` values. Masks and normalized four-component weights use `_JOLT_MASK` and `_JOLT_WEIGHTS`. These custom channels are separate from the rig's joint bindings. Use values in 0–1, with a positive weight sum. Rig weights on cut surfaces use exact coordinate matches and barycentric transfer for new points. The standard normal bake on the host also applies to its slots. Ordinary `unwrap` transfers the host texture set. Run it before adding textures to explicit slots. Authored material names remain available for selection after an unwrap or a normal bake.
+
+For Studio, request `slot_bake` on a solid with multiple finishes or corner colors. It validates and stores an export recipe for an opaque PBR atlas. Every Studio preparation uses the current export surface, including its UVs, albedo, corner colors, roughness, metalness and reoriented tangent normals. It keeps the editable UVs and native GLB intact. Use sizes 64–2,048 pixels and padding 0–32 below half the size. Advanced optical finishes and subsurface effects require native delivery. Studio's sealed-part checks and split limits still apply.
+
+Sharp edges split the smoothing fan. Weighted normals use exponents from 0 to 2, strengths from 0 to 10,000, and a dihedral cutoff from 0 to 180 degrees. Explicit corner normals stay independent. Normal transfer samples the source in world space with inverse-transpose normal transforms. A sample beyond the supplied maximum distance rejects the operation.
+
+### Sheets, thickness and independent levels
+
+```text
+polycage wing sheet 0,0,0 6,0,0 6,6,0 0,6,0 2,2,0 2,4,0 4,4,0 4,2,0 / 0,1,2,3|4,5,6,7
+boundaries wing
+mat brass DD9911
+membrane wing .1 outside rim=brass
+require
+```
+
+An explicit sheet permits unbranched open boundaries. Its native GLB material is double-sided and the node carries `joltSheet`. The membrane adds an offset back surface and closes every outer and inner rim. Choose `inside`, `center` (default) or `outside`. Turn it off to recover the original sheet. Overlap and inversion checks apply to the generated surface.
+
+```text
+membrane id depth [inside|center|outside] [rim=material]
+membrane id off
+crease id edges weight
+corner_crease id vertices weight
+subsurf id preview sculpt export
+cage_level id preview|sculpt
+subsurf_info id
+```
+
+Creases and corner weights range from 0 to 1. Each Catmull–Clark level starts from the cage and its modifiers. Levels 0–5 are allowed within resource limits. `cage_level` switches the active display. Both native GLB and Studio use the export level. Rig pins address exact coordinates. For hand-painted pins, align the active and export levels or apply the final geometry before painting weights. Polygons with holes are decomposed only in the subdivision working copy. The evaluation order is live cuts, membrane, fillet, subdivision, normals and relative UV transforms.
+
+### Repair with stable IDs
+
+```text
+repair_stage newID from source
+repair_stage newID solid|sheet vertices / polygons
+diagnose id [offset]
+repair_preview draft operation arguments...
+repair draft drop faces
+repair draft loose vertices
+repair draft weld vA vB
+repair draft junction eA-B vN
+repair draft orient fN
+repair draft flip fN
+repair draft fill eA-B
+repair draft move vertices dx dy dz
+repair_back draft
+repair_apply draft [@x,y,z] [^rx,ry,rz] [:material]
+repair_discard draft
+```
+
+A repair draft is quarantined outside the display and delivery graph. Use the same coordinates and loops as `polycage`, or clone a source control cage into a new draft. `diagnose` identifies duplicate and loose elements, junctions, winding, nonmanifold edges and vertex fans, inverted shells, slivers, unexpected holes, intersections and coplanar overlap. `repair_preview` reports added and removed issues. Use explicit IDs to remove a face, remove unused points, weld a coincident pair, split a support through a T-junction, orient one connected shell, reverse a face, fill a boundary by seed edge or move selected points. Moving points reprojects affected faces. `repair_back` toggles the most recent repair. Journal undo covers earlier transactions. Only a clean draft can become a new object through `repair_apply`.
+
+Each cage supports at most 524,288 corners or vertices and each polygon at most 2,048 total corners. Imported display meshes are limited to 524,288 indices before merging. Each live boolean operand is limited to 20,000 triangles with up to 32 features per target. Selection storage allows 512 names and 524,288 memberships per cage. Shared control cages and selections are counted once against six million retained entries per document. Intersection and junction searches have bounded candidate counts. Split a dense assembly or lower the subdivision level if a bound is reached. Finish edits before a final unwrap and check the result with `require`.
+
+## Editable paths, surfaces and ornament
+
+A curve or a section is construction data. It creates no triangles by itself. A generator reads those sources and creates an ordinary scene object, including its UVs and optional face materials. Editing a source rebuilds its consumers on the staged scene. A failed fit, invalid cap, exceeded budget or failed `require` rolls back the batch. Saving a project records the commands, so reopening it restores the editable construction.
+
+Use meters, full widths and heights, XYZ vectors separated by commas, and degrees. Indices start at zero. Use a fresh ID for each source, part, pattern and level. Supply positional arguments before `key=value` options. For new parts put `@x,y,z`, `^rx,ry,rz` and `:material` last. Each example below starts in a separate empty scene. Run each block as a batch. Use `help design` to browse the signatures and `help railform` for one of them.
+
+### Curves and arc length
+
+`curve3d id kind control ...` accepts up to 512 controls. A control is `x,y,z`. For `nurbs` it can include a positive fourth weight. Coordinates are authored in the frame where they will be used, normally world space. A mounted guide, an engraving stroke and a bend guide use their receiver's local frame.
+
+| Kind | Construction |
+| --- | --- |
+| `line` | Polyline. `closed=on` supplies the return edge. |
+| `bezier` | Cubic chain with 3n + 1 controls in anchor, handle, handle, anchor order. |
+| `bspline`, `nurbs` | Clamped splines. `degree=3` by default, range 1–7. Optional `knots=u,...` needs control count + degree + 1 nondecreasing values with clamped endpoints. Interior multiplicity is at most the degree. Weights range from 0.0001 to 10,000. |
+| `arc` | `curve3d id arc centerXYZ startXYZ axisXYZ angle=90` rotates the start radius about a perpendicular axis. A signed full turn closes the circle. The default angle is 360°. |
+
+For a closed Bézier or spline supply matching endpoint positions and `closed=on`. `curvept id i x,y,z[,w]` preserves an omitted NURBS weight. With `smooth`, moving a Bézier anchor translates its handles and moving a handle reflects its opposite through the anchor. Edit a knot with `curveknot id i value`. `curvejoin dst start|end src start|end c0|g1|c1` moves the destination endpoint once. C0 matches position, G1 matches tangent direction and C1 also matches derivative magnitude in normalized parameter space. Use a free, editable destination endpoint.
+
+`curveinfo id` reports controls, spans, closure and integrated length. Add `point i` or `span i` to inspect a control or nonempty source interval. Use `fraction s` for normalized travel, `distance m` for absolute travel or `parameter t` for a normalized curve parameter. Sample counts and camera settings leave these definitions unchanged.
+
+```jolt
+curve3d badge nurbs 1,0,0 1,1,0,.70710678 0,1,0 degree=2 knots=0,0,0,1,1,1
+curve3d spine bspline 0,0,0 0,.1,.2 .16,.12,.4 .24,0,.5 .3,-.12,.67
+curveknot spine 4 .58
+curvept spine 2 .14,.09,.4
+curveinfo badge fraction .5
+curveinfo spine span 1
+railform border badge width=.02 height=.012 repeat=.1
+railform back spine width=0:.06,.6:.035,1:.007 height=.025 end=tip
+require
+```
+
+### Swept profiles and fitted trim
+
+`railform id path[,branch...]` uses a rotation-minimizing frame with a distributed seam correction around closed loops. Set an initial width axis with `up=x,y,z`. Choose `shape=oval|ribbon|chisel` or supply `profiles=section` or `profiles=0:base,.45:middle,1:tip`. Custom profiles use their local XY coordinates and origin. They support one closed contour and keep authored dimensions unless `width` or `height` overrides them. Use `sides` to fix an oval's cross-section resolution. Otherwise it adapts to the active quality.
+
+Use constants or up to 64 increasing keys such as `width=0:.03,.6:.018,1:.004` for width, height, roll, bank and taper. Interpolation is linear in fractions of arc length. Taper multiplies both dimensions. Roll turns the profile around the tangent, bank tilts the section about its width axis and `twist` adds a total turn along the guide. `rails=left` points the width axis toward a support curve. `rails=left,right` takes the axis from left to right and, by default, the width from their separation. All curves are sampled at matching travel fractions. The path sets the center.
+
+`start` and `end` accept `flat`, `round` or `tip`. The last two taper to one sealed pole within `caplen` meters. A closed loop needs matching dimensions and integral total turns at the seam. Split a reversing cusp into branches. A comma list of up to 32 paths produces individually closed shells in one object. `branch=.65` scales the secondary shells. Their endpoints determine contact. Intersecting branches remain separate shells. A linked mirror follows one edit to the master.
+
+```jolt
+mat gold E4B75D .92 .18
+curve3d scroll bezier 0,0,0 .07,0,.09 .17,0,.1 .19,0,.02
+curve3d sprig bezier .11375,0,.07375 .11,0,.104 .157,0,.127 .178,0,.102
+railform guard scroll,sprig shape=chisel width=0:.013,.65:.009,1:.004 height=.007 roll=0:0,1:15 branch=.62 start=round end=tip caplen=.006 repeat=.03 :gold
+link guard opposite
+scale opposite -1 1 1
+pathset guard taper=0:1,.7:.85,1:.36
+pathinfo guard
+require
+```
+
+`inlaywire id path[,branch...] host` casts the guide along `axis=0,0,-1` in host space. The host must be closed. The first front-facing hit must lie on the requested patch. `faces=0,4-7` uses current triangle indices. Recheck them after remeshing. The wire follows the local normal and the host transform. Choose oval, ribbon or chisel, set `embed`, minimum remaining `wall`, edge `clearance`, optional ray `reach` and up to 64 `keepout=x,y,z,r|...` spheres. Embedded tips converge on the surface. The fit checks the supported footprint, exposed relief and back wall at sampled stations and spans. Narrow openings between probes may need extra `steps`. Detach before moving the wire independently.
+
+```jolt
+sphere guard 1 48 24
+curve3d trace line -.35,0,2 .35,0,2
+inlaywire band trace guard width=.025 height=.015 embed=.004 wall=.002 clearance=.01 keepout=.6,0,.8,.03 steps=12
+reshape guard sphere 1.1 48 24
+pathinfo band
+require
+```
+
+### Sections and lofts
+
+`section3d id x,y[:label] ... / x,y ...` defines an outer boundary and up to 15 interior holes. Use `origin=x,y,z normal=x,y,z axis=x,y,z` to set the local frame. The axis is projected into the plane. Alternatively supply coplanar XYZ points throughout. The first point becomes the origin and the first edge defines local X. `sectioninfo id` reports the frame and landmark names. `sectioninfo id point contour index` returns local and world coordinates. `sectionpt id contour index x,y` edits in the local frame, preserving the original indices even for clockwise input.
+
+`skinloft id section section ...` accepts 2–64 stations in travel order. Give each hole the same contour index throughout. Use matching, unique corner labels in consistent cyclic order. A labeled corner stays aligned when a ring starts at a different vertex. Unequal intervals receive the union of their arc-length breaks. Unlabeled contours align by local radial direction. Use labels to disambiguate symmetric profiles. Planes must cross the loft and centers must be distinct.
+
+`guide=curve` adds centerline curvature. `rails=label:path,...` adds curvature at up to 16 outer landmarks and interpolates it around the rim. Both use departure from the guide's chord over each interval, so every authored station remains exact. `start=x,y,z` and `end=x,y,z` set end tangents. `tension=0` gives ruled intervals and `tension=1` gives smooth interpolation. `steps` sets a minimum per interval. Closed caps retain interior holes.
+
+```jolt
+section3d first -1,-1:A 1,-1:B 1,1:C -1,1:D / -.2,-.2 -.2,.2 .2,.2 .2,-.2
+section3d mid 1,1:C -1,1:D -1,-1:A 0,-1.15 1,-1:B / -.15,-.15 -.15,.15 .15,.15 .15,-.15 origin=.15,0,1 normal=.1,0,1
+section3d last 1,-1:B 1,1:C -1,1:D -1,-1:A / -.15,-.15 -.15,.15 .15,.15 .15,-.15 origin=.4,0,2 normal=.2,0,1
+curve3d shoulder bezier 0,0,0 0,.03,.5 0,.03,1.5 0,0,2
+skinloft body first mid last rails=A:shoulder start=0,0,1 end=.2,0,1 repeat=.2
+sectionpt mid 0 3 0,-1.2
+sectioninfo mid point 0 3
+require
+```
+
+### Recipe layers and local deformation
+
+`pathinfo id` reports the current mesh, construction parameters and layer indices. `pathset id [layer] key=value ...` replaces options on the named layer, defaulting to the last one. `key=-` removes an explicit option. A stack holds at most eight layers. `pathpop id` removes the last modifier. `pathdetach id` keeps the evaluated mesh and stops regeneration. For unrelated topology or UV changes detach first. An external mesh edit can leave the recipe marked `current=false`. Regeneration refuses to overwrite such edits. Edit a link's source. Keep separate names for source recipes and derived levels.
+
+`cagewarp id mode [target] ...` preserves the input UVs, triangle indices and hard boundaries and refits the normals. Stack modifiers on a generator or start from an ordinary static, unpinned solid with editable UVs. Release an existing editable topology cage first. The source snapshot is retained for regeneration. Add enough subdivisions before deforming a coarse input.
+
+| Mode | Settings |
+| --- | --- |
+| `lattice` | `grid=3,3,3` gives a Bernstein control lattice with 2–8 controls per axis. `controls=i,j,k:dx,dy,dz\|...` uses local displacements in meters. |
+| `bend curve` | Maps axial distance onto an open curve. `up=x,y,z` sets the initial transverse direction. |
+| `shrink host` | Projects along local `direction=x,y,z`. Set `reach`, signed normal `offset` and `miss=error\|hold`. The default rejects missed rays. Moving the host or receiver refits the projection. |
+| `twist`, `taper` | Set total `angle` or terminal `factor`. |
+| `squash`, `stretch` | Use `factor` at or below one for squash and at or above one for stretch. Their transverse scaling compensates for axial volume change before falloff or locks. |
+
+All modes accept `axis=x|y|z` (default Z), `strength=0..1`, axial `falloff=0:0,1:1`, local `bounds=minXYZ|maxXYZ`, `anchors=x,y,z,r|...` and `symmetry=x|y|z`. Symmetry mirrors the positive half across the bounds center. `freeze=base,tip,rim` locks selected axial ends or transverse extremes. Individual bounds such as `xmin,zmax` are also valid. Check aggressive bends for self-intersections.
+
+```jolt
+box hood 2 1 .2
+subdivide hood 2 0
+cagewarp hood lattice controls=1,1,2:0,0,.15|2,1,2:.02,0,.02 symmetry=x freeze=base,rim
+pathset hood controls=1,1,2:0,0,.21
+curve3d blank line 0,0,0 0,0,1
+curve3d bend bezier 0,0,0 0,0,.35 .1,0,.65 .3,0,1
+railform horn blank width=.15 height=.15 steps=16 @1.5,0,0
+cagewarp horn bend bend freeze=base
+cagewarp horn taper factor=.32 freeze=base
+curvept bend 3 .45,.2,.92
+require
+```
+
+### Grinds, engraving and small fitted parts
+
+`bladegrind id` grows from the base toward +Z. `length`, `width` and `height` give length, full edge-to-edge width and full ridge thickness. `style=flat|hollow|convex` selects the primary grind. `edge` is the micro-bevel radius, `ridge` the distance from the center to the ridge, `fuller` the flat channel width and `depth` the recess on each face. `point=.79` begins the terminal taper. The edge, shoulder, land, groove wall and floor share a continuous closed surface. Use `polish`, `land` and `floor` for separate material names. `grindslice id fraction` reports the analytic section before engraving or cage deformation. At the pole the dimensions converge to zero.
+
+`runecut id stroke[,stroke...]` cuts an existing part. Choose `face=front|back|both|top|bottom|left|right` and `kind=v|u`. Front is −Y, back is +Y and `both` uses that pair. Strokes are projected onto the axis-aligned, connected planar patch below the first stroke. They must fit on the same material land on each requested face. Crossings and joins are combined as distance contours. The narrow floor retains a separate core even on the V cut. Set full `width`, maximum `depth`, minimum remaining `wall`, edge `margin`, `copies` and local `offset=x,y,z`. Use `wallmat`, `enamel` and `core` for independent materials. Emission is optional. Back-wall checks use the original dense contour samples before straight spans are simplified. Use a different operation on curved faces.
+
+```jolt
+mat steel 91ABC0 .85 .24
+mat polish FFF8DA 1 .08
+mat dark 273240 .8 .6
+mat enamel 114478 .1 .15
+mat core 65B6EC
+bladegrind sword length=.8 width=.08 height=.012 style=hollow edge=.0003 fuller=.022 depth=.002 polish=polish floor=dark :steel
+curve3d zig line -.004,0,.025 .004,0,.035 .004,0,.025 -.004,0,.035
+runecut sword zig face=both kind=v width=.002 depth=.0008 copies=17 offset=0,0,.025 wallmat=polish enamel=enamel core=core
+grindslice sword .4
+pathinfo sword
+intersections sword
+require 20000
+```
+
+`quillwing id` makes 1–16 asymmetric feathers in one mesh. `hand=left|right`, `spread` in degrees and `overlap` control the fan. `layer` is the depth spacing between feathers. Adjust it for large bends. `asym` shifts the tapered spine, `bend` curves it sideways and `arc` curves it in depth. `marks` and `markwidth` cut fine chases across the vane. Assign `crest`, `trough` and `chase` materials. Each feather is closed.
+
+`gemcut id` takes `diameter`, polygon `sides`, crown and pavilion angles in degrees, a fractional `table`, girdle thickness and bezel width. `gap` measures downward from the lower girdle to the contact lip. Set `prongs`, claw radius `claw` and `metal`. The prongs contact actual facet midpoints and follow the crown slope. `fallback=material opaque=on` assigns an opaque stone finish while keeping the facets. The bezel, stone and claws are separate closed shells. The claw roots engage the bezel.
+
+`gripwrap id` makes a closed leather surface on an oval taper with a rolled helical overlap. `taper` is the end-to-start scale. `pitch` follows the mean slant, `overlap` adds strip width, `roll` sets relief height and `seam` rotates the hidden UV seam. `stitch` gives target surface spacing. Each usable turn fits a whole number of stitches by measured 3D travel. Use `stitch=0` for plain leather. `thread` and `hole` are radii. Thread ends enter real recessed holes. Use `threadmat`, `holemat` and `edgemat` for finish slots. The overlap is relief on the continuous leather shell. Thread and claw contacts can appear in `intersections` reports.
+
+```jolt
+mat gold F9D677 .9 .16
+mat shadow 422A17 .4 .65
+mat satin C79745 .8 .43
+mat blue 0F4185 .1 .14
+mat navy 203860 .2 .24
+mat flax E9D7AE
+mat oxblood 52291A
+quillwing right count=6 crest=gold trough=shadow marks=6 steps=38 @.023,0,0 :satin
+quillwing left count=6 hand=left crest=gold trough=shadow marks=6 steps=38 @-.023,0,0 :satin
+gemcut cut diameter=.04 sides=12 prongs=6 crown=32 pavilion=41 metal=gold fallback=navy ^90,0,0 :blue
+pathset cut diameter=.044 opaque=on
+gripwrap handle length=.114 pitch=.018 overlap=.0025 stitch=.008 threadmat=flax repeat=.014 @0,0,-.2 :oxblood
+pathset handle length=.18
+pathinfo cut
+pathinfo handle
+require
+```
+
+### Hierarchical arrays
+
+`patharray id source domain [target] ...` creates linked occurrences named `id.0`, `id.1` and so on. The original stays in the scene. A template `group.*` nests the parts of an earlier array or a prefix selection. Example `wheels.0.2` is spoke 2 of wheel 0. Nested groups follow their parent in creation order.
+
+| Domain | Placement |
+| --- | --- |
+| `path curve` | Equal arc distance. Local X follows travel. `up` orients local Z. |
+| `boundary section` | Perimeter distance. `loop=0` is the exterior. Higher indices select hole rims. |
+| `radial` | Set `center`, `axis`, reference radius direction `up`, `radius`, `start` and signed `arc` in degrees. Local X is radial. A full circle excludes the duplicate endpoint. |
+| `panel section` | Area-weighted samples of the filled polygon, excluding holes. |
+| `surface host` | Area-weighted samples of transformed triangles. Optionally filter by `normal=x,y,z cone=degrees`. Margins include patch boundaries and sharp edges. |
+
+Choose one of `count=n`, `rule=name factor=n` or `spacing=m`. Spacing fits a whole count to the available length or estimates an area count from spacing squared. `arrayrule name n` creates or changes a shared integer. Use `margin`, spherical `footprint` radius, extra center clearance `gap`, exclusions `avoid=x,y,z,r|...` and `onhit=error|skip` on linear layouts. This is a center-spacing test. Allow enough radius for the largest rotated or scaled variant. Area layouts retry deterministic samples to fill the requested count. Use `seed` for reproducible scatter and `variants=obj,...` for additional source choices. `align=off`, `origin`, `offset` and `rotate` control orientation and pivot.
+
+`arraytune id key=value ...` changes the layout. Use `key=-` to clear an option. `skip=i,j` leaves holes in the ordinals. `arrayitem id i` accepts `skip=on|off`, a listed `variant`, `offset`, `rotate`, uniform `scale` and `mat`. Use `arrayitem id i reset` to clear that override. Overrides survive reducing and restoring a count. Use `arrayinfo id` to inspect placement counts. `arrayrelease id` leaves ordinary linked objects. Release nested dependents first.
+
+```jolt
+box spoke .1 .01 .01
+box spare .06 .03 .01
+box post .01 .01 .04
+curve3d grille line 1,0,0 3,0,0
+arrayrule teeth 6
+patharray row post path grille rule=teeth factor=2 margin=.05 skip=1
+patharray spokes spoke radial radius=.24 rule=teeth seed=17 variants=spare
+arrayitem spokes 2 variant=spare offset=0,0,.01
+patharray wheels spokes.* radial count=2 radius=1.2
+arrayrule teeth 8
+arrayinfo wheels
+require
+```
+
+### Adaptive levels and distance review
+
+Generators share `quality=edit|render|delivery`, `chord` in meters, `turn` in degrees, `importance=.1..10`, `repeat` in meters per UV tile and `crease` in degrees. Increasing importance tightens chord and angular tolerances. The default chord and turn pairs are 0.25 mm and 12° for edit, 0.045 mm and 6° for render, 1 mm and 24° for delivery. Sampling checks intermediate bends, cross-section direction and profile landmarks. Explicit `steps` and `sides` continue to constrain a derived level. A straight section may retain support stations for tiny bevels, contact checks or material transitions.
+
+U accumulates transverse distance and V follows longitudinal travel on strips and sweeps. A grip rounds transverse repeats to whole tiles at the mean circumference to match both sides of the seam. Caps use planar coordinates. Engraving extends the starting face's affine UV mapping. Cage deformation keeps the original UVs. Use an atlas before painting a unique image across overlapping or repeating islands.
+
+`pathlod src new edit|render|delivery` evaluates a static copy at a new quality. Set `pixels=n span=m pixel=.5` for a projected error allowance or supply `camera=name` to use a saved camera's near object depth, sensor, lens and pixel width. A lower pixel density can relax the tolerances. `edgelevel src new radius quality` uses the same controls for a convex, single-material bevel with 1–16 segments. These are ordinary additional scene objects. Keep review copies out of the final export by using a separate delivery project or deleting unwanted copies before export. A master edit leaves existing snapshots unchanged.
+
+`pathdetail id span=m sizes=64,256,1024` estimates feature widths in pixels at the chosen span. `detailmask src new pixels [span=m]` creates a colored review copy. Red means under one pixel, amber one to under two, green at least two. These are nominal width estimates. View angle, contrast and occlusion still affect readability.
+
+`pathlod ... bake=256 cage=.003` unwraps the new mesh and projects the detailed source within a local cage. The map size can be 64–1,024 pixels. This transfers opaque base color, tangent-space normals, roughness, metallic and optional emission. It removes chased cuts and stitches from the receiver geometry. Real engravings remain unless `grooves=map` is requested. A stone can use `opaque=on` with its configured fallback on a geometry level. Transparency, subsurface and advanced optical layers cannot be flattened by the detail bake. Check `pathinfo new` for coverage, projection retries, nearest compatible samples and per-feature texel counts. A missed receiver texel or a lost thread, chase or core rejects the bake. Enlarge the map, adjust the cage or retain geometry for close views.
+
+```jolt
+mat gold E4B85B .9 .16
+mat ink 301C12 .4 .52
+quillwing quill length=.12 width=.036 height=.005 marks=6 markwidth=.0012 crest=gold chase=ink
+pathdetail quill span=.12
+detailmask quill p64 64 span=.12 @.06,0,0
+detailmask quill p256 256 span=.12 @.12,0,0
+detailmask quill p1024 1024 span=.12 @.18,0,0
+pathlod quill small delivery pixels=64 span=.12 bake=256 cage=.003 @.24,0,0
+pathinfo small
+require
+```
+
+```jolt
+mat dark 201620
+mat blue 1E95CC
+emission blue 1AA5F2 2
+box tablet .12 .012 .12
+curve3d sign line -.035,0,-.02 0,0,.026 .035,0,-.02
+runecut tablet sign width=.009 depth=.002 wallmat=dark core=blue
+pathlod tablet small delivery bake=256 cage=.003 grooves=map @.15,0,0
+pathinfo small
+require
+```
+
+A single generator is limited to 160,000 triangles and a guide to 4,096 adaptive stations. A pattern permits 1–4,096 placements. The scene's ordinary object, triangle, material, texture and retained-control budgets also apply. Use lower sampling density, fewer copies or separate assemblies when approaching those limits.
+
+## Organic surfaces and assemblies
+
+Start with the proportions, add deformation controls, then grow detail on the resulting skin. Each example below starts in an empty scene. Coordinates and radii are world meters unless a command specifies a local frame. Angles use degrees. Vector components have commas and no spaces. Numbered points and roots start at zero. Use `help VERB` for the signature of any command here.
+
+The animated examples keep a sparse source clip and use `actionlayer SOURCE SOURCE delivery mix 1 fps=60` to make a second, densely sampled clip for export. Select `delivery` when exporting those examples to Blender. Importers that linearly interpolate quaternion components can deviate from JoltCAD’s spherical interpolation between widely spaced rotation keys. Always check the resulting motion in the target application.
+
+### What stays linked
+
+A landmark, cross-section, surface guide, mask or sculpt edit rebuilds its dependent objects in order. Reissue a definition with the same ID to replace its settings. A generator creates a new ordinary scene object and refuses to overwrite an unrelated object. `organlink` and `patchlink` attach an existing child. Supply `:material` on a generator to set its material. The scene journal retains the controls. Exports contain the evaluated meshes and bindings.
+
+- `orginfo ID` reports the current generator, construction measurements and mesh counts.
+- After a regular scene edit such as `move`, `scale` or `bind` on a host, use `orgsync HOST` in the same batch to refresh its dependents. A generated output also refreshes its recipe. Keep generated geometry in its authored coordinate system. Edit its controls to reposition it.
+- `orgrelease ID` keeps the object and removes its generator. Do this before replacing its mesh, independently editing inherited weights or deleting the output. A changed output mesh blocks an automatic overwrite. Release or redefine dependents before discarding their source.
+- Inputs to blends, wrapping and detail transfer remain ordinary visible, exportable objects. Keep an editable master. In a delivery copy, release linked outputs before removing any construction objects you intend to exclude from export.
+
+### Linked anatomy and surface coordinates
+
+`landmark NAME PARENT|- X,Y,Z [RX,RY,RZ]` places a frame in the parent’s coordinates. A dash starts a world frame. The frames position the anatomy in the rest pose. Use separate `joint` commands for animation and update their rest pivots if you change the skeleton’s proportions.
+
+`bodyring NAME LANDMARK RX RY [roll=DEG] [support=M]` describes an elliptical section. `muscle ID SIDES RING RING ... [volume=M3]` transports the section frame along 2–128 stations, starting from the first landmark’s X axis. Choose 4–128 sides. Roll turns the ellipse around the path. Support inserts extra rings at the given distance on either available side, useful at a bend. A volume target scales the radii together while keeping the centers fixed. `anatomycheck NAME` reports a landmark or section in world coordinates.
+
+`flowguide NAME HOST path|loop POINT POINT ...` snaps 2–256 points to the closest triangles. Give a loop at least three points and omit the repeated closing point. `guideinfo NAME [INDEX]` returns a point, triangle indices and barycentric weights. The guide follows corresponding vertices through proportion changes. Subdivision projects anchors back to the active surface. Redraw guides after unrelated topology replacements.
+
+`patchmask NAME HOST POINT RADIUS [strength=1] [invert=off]` anchors a radial protection zone. Strength runs from 0 to 1. Inversion protects the outside. Strokes and field operations apply smooth radial falloff. Growth treats positive-strength zones as footprint exclusions. A comma list can name up to 16 masks.
+
+```text
+landmark pelvis - 0,0,0
+landmark neck pelvis 0,0,1
+landmark skull neck 0,0,1
+bodyring base pelvis .35 .27
+bodyring hinge neck .25 .18 support=.08
+bodyring top skull .2 .2
+muscle body 16 base hinge top volume=.4
+flowguide flank body path .4,0,.2 .35,0,1 .3,0,1.8
+patchmask bend body .35,0,1 .14
+plating scales body flank 13 .14 end=.056 rows=2 shape=scale avoid=bend
+sphere foot .11
+patchlink foot body .4,0,.18 lift=.05
+landmark neck pelvis 0,0,1.4
+bodyring base pelvis .46 .36
+anatomycheck skull
+guideinfo flank 1
+rootinfo scales 3
+orginfo body
+organfit foot strict=on
+require
+```
+
+### Implicit blends and cuts
+
+`fleshblend ID CELL SMOOTH BASE OPERAND ...` samples the signed distances of closed, consistently outward solids in operand order. Use `+mass` for smooth union, `!horn` for sharp union, `-socket` for a hard cut and `~carve` for a smooth cut. Cell size sets the world lattice spacing. The smoothing width may be zero. Set a cell smaller than the thinnest feature you need to keep.
+
+`zone=X,Y,Z,R` confines the smoothing width, tangential relaxation and optional local resampling. `protect=MASK,...` attenuates them at protected areas on any operand. The whole solid is contoured on a common grid. Changes outside a zone can still arise from discretizing the original inputs. `crease=60` preserves sharp shading transitions and freezes sharp vertices during cleanup. `relax=1` requests 0–5 tangential passes. With a zone, `reproject=1` through `3` evaluates the original signed fields again at movable points and corrects them toward the zero surface. `budget=N` caps output triangles.
+
+`orginfo` compares the resulting signed volume with the hard Boolean contour on the same grid. `volume_delta_pct` measures the effect of blending and cleanup. It excludes the discretization error common to both contours. Compare different cell sizes and triangle counts to assess that error.
+
+```text
+sphere torso 1 16 8
+sphere shoulder .64 12 6 @.8,0,.15
+sphere socket .28 12 6 @0,-.9,.33
+cone horn .22 .08 .65 12 @0,0,1.07
+patchmask eye torso 0,-.9,.33 .35
+fleshblend skin .145 .31 torso +shoulder -socket !horn zone=.85,0,.15,1.2 protect=eye crease=55 reproject=2 budget=30000
+orginfo skin
+require
+```
+
+### Sculpt layers
+
+`sculptlayer NAME OBJECT [LEVEL]` saves a base on the first layer. Level 0 uses the base vertices. Levels 1–3 split every triangle into four per step. The highest enabled layer with actual detail determines the displayed resolution. All copies of a geometric point move together across split normals and UVs.
+
+`sculptstroke LAYER BRUSH CENTER RADIUS STRENGTH` records one stroke with strength from −1 to 1. Negative values reverse the movement. Repeat the command along a stroke path. `mask=NAME,...` protects named areas on this object when the stroke is made. `mirror=x|y|z` reflects the center and direction through the chosen world coordinate plane. `pose=CLIP,SECONDS` uses the evaluated skin including dual quaternions and corrective regions, then applies the inverse point transform to store the movement in the rest surface. A singular frame or a collapsed or reversed face rejects the edit.
+
+| Brush | Movement |
+| --- | --- |
+| `grab` | Translate by the required `dir=X,Y,Z` vector in meters, scaled by falloff and strength. |
+| `clay` | Build up toward a raised plane. |
+| `smooth` | Approach the mean of neighboring geometric points. |
+| `flatten` | Move toward the plane through the brush center. |
+| `inflate` | Move along each vertex normal. |
+| `crease` | Pinch toward the axis while cutting a groove. |
+| `scrape` | Remove material above a lowered plane. |
+| `pinch` | Draw points toward the brush axis. |
+
+The plane and axis brushes use the nearest surface normal or a supplied `dir`. `sculptset LAYER off|on|AMOUNT` reevaluates from the base. On sets 1 and amounts range from 0 to 2. Muting every layer restores the base, including its original skin assignment when the base is unchanged. `sculptinfo LAYER` reports displaced points and base and displayed triangle counts.
+
+`sculptbase ID SX,SY,SZ` scales the base locally. `sculptbase ID from OTHER` replaces it with another local mesh of matching connectivity. Detail follows moving surface frames. Change a linked base through its own controls or release it first. `sculptfreeze ID` keeps the current result, drops the stack and releases its generator. Freeze before editing skin assignments or performing independent topology changes.
+
+```text
+sphere skull 1 16 8
+joint root - 0 0 0
+joint head root 0 0 0
+bind skull head
+clip turn 1
+track turn head 0,0,0,0 1,0,0,90
+sculptlayer face skull
+sculptstroke face grab 0,1,0 .5 1 dir=0,.1,0 pose=turn,1
+patchmask eye skull -1,0,0 .4
+sculptlayer fine skull 1
+sculptstroke fine inflate 1,0,0 .55 .3 mirror=x mask=eye
+sculptbase skull 1.2,.8,1
+sculptset fine off
+sculptset fine on
+sculptinfo fine
+actionlayer turn turn delivery mix 1 fps=60
+require
+```
+
+### Local topology and dense detail
+
+`dynpatch ID CENTER RADIUS LEVELS` splits intersecting faces for 1–5 passes. It shares geometric edge decisions across UV seams and adds transition triangles to adjacent faces to keep the boundary closed. `edge=M` stops splitting edges at or below the target length. The original vertices remain in place. On bound meshes new points interpolate skin weights and retain corrective membership shared by both endpoints.
+
+Pair `detail=SOURCE` with `cage=M` to project new points and normals to a denser mesh. If both meshes have skin, the new points also take source weights by default. `weights=keep` interpolates the target’s weights instead. `weights=detail` also transfers existing points inside the patch, or initializes every point on an unbound target. An unbound target requires full weight coverage.
+
+`color=PIXELS` bakes a square 64–1024 pixel albedo texture on the existing target UVs. It samples the source inside the patch, feathers the outer fifth and samples the old target outside. Use clean, nonoverlapping UVs. `patchcheck ID` reports triangle growth, transition faces, projections, misses and color samples. `strict=on` rejects a miss in the same batch. By default missed projections retain the interpolated target detail.
+
+```text
+mat red FF0000
+mat blue 0000FF
+sphere low 1 16 8 :blue
+sphere fine 1 32 16 :red
+joint root - 0 0 0
+joint head root 0 0 0
+bind fine head
+dynpatch low 0,-1,0 .4 1 detail=fine cage=.12 color=128 weights=detail strict=on
+patchcheck low
+require
+```
+
+### Guide-based retopology and wrapping
+
+`retopostrip ID HOST SIDES GUIDE GUIDE ...` fits a capped strip through 2–64 ordered loops. It resamples each loop by arclength, aligns adjacent loops and projects intermediate rows. Choose 4–128 sides and `bands=1` through `12` per span. `poles=X,Y,Z/X,Y,Z` places the two end fans explicitly. Otherwise the strip extrapolates along the end tangents. For `mirror=x|y|z` give half-ring paths whose endpoints lie on the host’s local mirror plane and choose an even side count. The seam snaps to actual triangle intersections with the plane. Asymmetry, a failed projection or a folded result can require redrawing the guides. The authoring rows define quads, which become triangles in the scene and exports.
+
+`wrapskin LOW HIGH CAGE` snaps an existing free mesh to the dense surface. The cage is the maximum permitted snap distance. The strip also accepts `cage=M`. Both tools project skin, source UVs, material and shading normals using triangle coordinates. `uv=keep` retains the low UVs. On an existing mesh, `normal=off` recomputes normals and `weights=off` keeps the low skin. The transfer can split corners at seams. It preserves a low UV triangle when the source projection degenerates. Inspect `uv_fallback` and `seam_splits` with `wrapinfo LOW` or `orginfo ID` for a strip. Review the result at UV islands that span multiple faces.
+
+`flowcheck LOW HIGH [CLIP INTERVALS]` compares peak edge compression and fold positions, signed-volume error and each mesh’s loss from rest. `surface_m` is the largest bidirectional nearest distance sampled at vertices and face centers. `silhouette_m` compares 72 outline support directions across three orthographic views. These samples can miss narrow concavities. Use a finer sampling interval for fast motion.
+
+```text
+sphere high 1 24 12
+joint root - 0 0 0
+joint upper root 0 0 -1
+joint lower upper 0 0 0
+joint tip lower 0 0 1
+skin high .34 upper lower
+clip elbow 1
+track elbow lower 0,0,0,0 .5,68,0,0 1,0,0,0
+flowguide a high path 0,-.6,-.8 .6,0,-.8 0,.6,-.8
+flowguide b high path 0,-1,0 1,0,0 0,1,0
+flowguide c high path 0,-.6,.8 .6,0,.8 0,.6,.8
+retopostrip low high 12 a b c bands=3 mirror=x poles=0,0,-1/0,0,1
+orginfo low
+flowcheck low high elbow 12
+sphere cage .94 12 6
+wrapskin cage high .15
+wrapinfo cage
+actionlayer elbow elbow delivery mix 1 fps=60
+require
+```
+
+### Plates, scales, hair and fins
+
+`plating ID HOST GUIDE COUNT WIDTH` builds staggered rows of closed plates. Set `shape=scale` for a curved profile. `end=M` tapers the width along the guide. `direction=DEG` turns the plate around its surface normal. `overlap=.15` controls its length and tip lift. `height=.12` is the crown height relative to width.
+
+Both plating and grooming accept `rows=1` through `32`, `curve=.6` for curvature-driven narrowing, `spacing=1` and `avoid=MASK,...`. Count is 2–512 per row with at most 2,048 roots. On an open guide the count fixes the endpoint coverage. Spacing scales the row separation and a varying spacing redistributes roots along the guide. Supply a number or a start and end pair such as `spacing=.7,1.3` for spacing, direction, overlap, clump, curl or twist.
+
+`rootinfo ID INDEX` reports each row-major root’s active flag, anchor, tangent, width, curvature, skin status and local controls. Exclusion and density leave stable indices for the remaining roots. Editing the host retains barycentric root positions. Redrawing the guide or replacing the growth definition lays out new roots. Generated elements inherit their root’s interpolated influences.
+
+`groom ID HOST GUIDE COUNT LENGTH WIDTH` grows strands along the guide. `tip=M` supplies the final strand length and `end=M` the final width. `comb=X,Y,Z` adds a world vector to the root normal before normalization. `combend=X,Y,Z` varies this toward the end. Keep the result pointing out of the skin. `clump` ranges from 0 to .85, `curl` from −1 to 1 and `twist` from −360° to 360°. `density` and `fade` are the starting and ending retention probabilities in [0,1]. Fade defaults to density. `seed` makes thinning reproducible.
+
+`groomcomb ID INDEX X,Y,Z LENGTH` overrides one root. Use `groomcomb ID INDEX reset` to remove the override. `cut=4,15` sets two increasing distance thresholds in meters. `distance=M` or `groomlod ID M` selects eight-segment tapered ribbons, two-segment cards or a closed shell between neighboring strands. An isolated far strand becomes a single segment. The selected tier is baked into the output mesh. Choose a tier explicitly for each delivery distance.
+
+`groomcheck ID [AZ EL]` compares all tiers. It measures covered samples and average front-facing overdraw in a 128 × 128 orthographic view. `mesh_bytes` counts positions, normals, UVs, 32-bit indices and any four-influence skin buffers. `skin_influences` counts nonzero per-vertex weights. These are geometry estimates and exclude textures, engine overhead and GPU timing. `silhouette_m` compares outline support against the near tier.
+
+```text
+sphere back 1 24 12
+joint root - 0 0 0
+joint neck root 0 0 0
+bind back neck
+flowguide mane back path 0,-1,0 .7,-.7,0 1,0,0
+plating crest back mane 9 .12 direction=0,35 overlap=.1,.25 spacing=.7,1.3
+groom fur back mane 22 .4 .085 tip=.2 comb=0,0,.2 clump=.2 curl=.15 twist=35 cut=3,9
+groomcomb fur 8 0,0,.3 .45
+groomcheck fur 32 25
+groomlod fur 12
+rootinfo fur 8
+require
+```
+
+### Finger spars and membranes
+
+`webspar ID RADIUS LANDMARK LANDMARK ... [joint=NAME]` builds a round spar along 2–64 landmarks. `wingweb ID ALONG ACROSS THICKNESS SPAR SPAR ...` spans 2–16 adjacent spars in order from one edge of the wing to the other. Define each spar from root to tip. Bind all spars or leave all static. Use a uniform binding per spar. Every shared column follows its spar and only the free spans interpolate influences.
+
+`ALONG` is 2–128 subdivisions along each spar and `ACROSS` is 3–96 subdivisions per bay. `camber=M` and `fold=M` control normal displacement. Increasing `pretension` from 0 toward 10 reduces both. `scallop` cuts back the free edge by a fraction from 0 to .75. `ribs=N rib=M` raises intermediate ribs and `veins=N vein=M` adds diagonal relief. Supply enough subdivisions to resolve the requested counts. Thickness, ribs and veins change the physical shell.
+
+`webcheck ID [CLIP INTERVALS]` samples mid-surface attachment against the actual posed spar rings, tests face orientation against transported shading frames and scans edge extension and compression. `limit=20` means 20 percent strain and `gap=.0001` sets the maximum attachment gap in meters. The report gives high-strain sample and unique edge counts with up to eight individual edges, signed peaks and times. It locates the widest gap by spar, row and time, and names the first inverted face if one occurs. `strict=on` rejects excessive gaps, inversions or strain.
+
+```text
+landmark wrist - 0,0,0
+landmark a wrist -.7,0,0
+landmark atip a -.3,2,0
+landmark b wrist 0,0,0
+landmark btip b 0,2.1,0
+landmark c wrist .7,0,0
+landmark ctip c .3,2,0
+joint root - 0 0 0
+joint beat root 0 0 0
+joint l beat -.7 0 0
+joint m beat 0 0 0
+joint r beat .7 0 0
+webspar left .035 a atip joint=l
+webspar middle .035 b btip joint=m
+webspar right .035 c ctip joint=r
+wingweb web 14 12 .014 left middle right camber=.11 pretension=.5 scallop=.09 fold=.018 ribs=2 rib=.009 veins=4 vein=.006
+clip flap 1 loop
+track flap beat 0,0,-95,0 .5,0,95,0 1,0,-95,0
+track flap m 0,0,0,0 .25,6,0,2 .75,-4,0,-3 1,0,0,0
+webcheck web flap 32
+actionlayer flap flap delivery mix 1 fps=60
+require
+```
+
+### Eyes, mouths and joint sleeves
+
+`organlink CHILD PARENT OFFSET` attaches an existing object at a parent-local offset. Use `@LANDMARK` for a landmark frame. `rot=X,Y,Z` is a local rotation. `pivot=X,Y,Z` defaults to the offset and `axis=X,Y,Z` defaults to local X. `angle=DEG` rotates the part around that pivot. `organhinge CHILD DEGREES` updates this angle. A child inherits a uniformly weighted parent by default. Use `inherit=off` on a jaw or another part with its own joint. For a deforming host, `patchlink CHILD HOST POINT` projects a world point onto a triangle and uses its local tangent and surface normal. `lift=M` offsets the child along the normal. It also supports `rot` and `inherit`.
+
+`eyelid ID EYE upper|lower OPENING THICKNESS` fits a thick front shell around a spherical or ellipsoidal eye facing local −Y. Set an opening of 0–75°, `gap=M`, `sides=24` and `bands=8`. `blink=0` is open. `eyeblink EYE FRACTION` updates both lids through full closure at 1. Blink and hinge values are rest-shape edits. Use joint tracks for animated rigid motion.
+
+`organfit ID [CLIP INTERVALS]` checks pivot separation and forward-axis error on a mounted part, or attachment gaps along a sleeve. Defaults are `gap=.0001` m and `angle=.1` degrees. `organcontact FIRST SECOND [CLIP INTERVALS]` measures minimum and maximum separation, intersecting samples and maximum sampled interior vertex depth. Give closed outward solids. The test examines triangle crossings, vertex-to-face distances and edge pairs. The reported depth can be zero on an edge-only crossing. Use `min=M` for clearance and `max=M` for contact. Either check accepts `strict=on` to reject the batch.
+
+```text
+landmark skull - 0,0,1.5
+joint root - 0 0 0
+joint turn root 0 0 1.5
+joint jaw turn 0 -.04 1.35
+sphere head .4 16 8
+bind head turn
+organlink head @skull 0,0,0
+sphere eye .08 16 8
+organlink eye head .16,-.34,.1
+sphere pupil .018 12 6
+organlink pupil eye 0,-.078,0
+eyelid upper eye upper 32 .002 gap=.0015
+eyelid lower eye lower 22 .002 gap=.0015
+eyeblink eye 1
+box chin .45 .36 .06
+bind chin jaw
+organlink chin head 0,-.3,-.15 pivot=0,-.04,-.15 axis=1,0,0 inherit=off
+box gum .24 .08 .04
+organlink gum chin 0,-.1,.05
+cone tooth .018 .008 .1 10
+organlink tooth gum 0,0,.04
+cone canine .008 .018 .1 10
+organlink canine head 0,-.4,.065
+clip close 1
+track close turn 0,0,0,-40 .5,0,0,0 1,0,0,65
+track close jaw 0,30,0,0 .5,0,0,0 1,30,0,0
+organfit pupil close 12 strict=on
+organcontact tooth canine close 16 min=.02 max=.4 strict=on
+actionlayer close close delivery mix 1 fps=60
+require
+```
+
+`skinbridge ID LOOP_A LOOP_B THICKNESS [steps=4] [bulge=M]` aligns two closed guides with equal point counts. Use 1–64 steps. The sleeve interpolates the two rings’ coordinates and skin influences. Bind both hosts or leave both static. The following example checks the two ends across a bend.
+
+```text
+cylinder a .25 .9 16 @0,0,-.6
+cylinder b .25 .9 16 @0,0,.6
+joint root - 0 0 0
+joint arm root 0 0 -.6
+joint elbow arm 0 0 0
+bind a arm
+bind b elbow
+flowguide r1 a loop .25,0,-.15 0,.25,-.15 -.25,0,-.15 0,-.25,-.15
+flowguide r2 b loop .25,0,.15 0,.25,.15 -.25,0,.15 0,-.25,.15
+skinbridge sleeve r1 r2 .02 steps=6 bulge=.025
+clip fold 1
+track fold elbow 0,0,0,0 .5,30,0,0 1,0,0,0
+organfit sleeve fold 8 strict=on
+actionlayer fold fold delivery mix 1 fps=60
+require
+```
+
+### Sampling and limits
+
+Without a clip, checks use the rest geometry. Provide a clip and 1–240 intervals for equally spaced samples including both true endpoints, even for a looping clip. Use more intervals or inspect individual poses around a suspected peak. These checks measure the sampled meshes. Intersections or strain peaks between samples can escape detection.
+
+Each organic input or output has a 250,000-triangle limit. The scene supports up to 4,096 organic records including layers, at most 64 layers per sculpted object, and a combined 65,536 guide points and growth roots. A field accepts 2–12 solids totaling up to 250,000 triangles. Its grid is bounded by 512 cells per axis, 500,000 samples and 1.6 million sample–operand pairs. Motion, projection and contact queries also have work limits. Reduce sample counts, simplify the source meshes or use a coarser grid if a limit is reached. Release named regions before changing connectivity. An invalid edit rejects the batch and keeps the previous scene.
+
+## Physical assemblies and body surfaces
+
+The commands in this chapter edit the native scene. A saved project replays the construction, mates and measurements. Ordinary mesh queries, rendering and GLB export see the current evaluated geometry and pose. The diagnostic images stay separate. Each example starts from an empty document unless marked as a continuation. Send a group of lines as one semicolon-separated batch when a later check should roll back an earlier edit.
+
+### Dimensions and work planes
+
+```text
+units mm
+allowance reveal 3 .2
+sized box SUV 200cm 4914 1.8m
+sized box brightwork .3 1in $reveal @0,0,1cm
+units in
+partsize SUV m
+partsize brightwork mm
+unitvalue 1in mm
+units m
+require
+```
+
+- `units` reads the current setting. `units mm|cm|m|in` changes the default for physical lengths in this chapter. It leaves geometry, stored dimensions, legacy commands and exports in meters. Use suffixes on individual lengths to override the default. Angles use degrees and accept `deg`. Direction vectors, indices, ratios, pixel counts and fractions are unitless.
+- `allowance name nominal tolerance` records a positive length and an absolute tolerance from zero to the nominal value. Use `$name` wherever a physical length is expected. Use the plain name for a clearance argument in `panelfit`, `windowfit` or `panelgap`. `unitvalue length unit` converts a length and reports any associated tolerance.
+- `sized` accepts the existing `box`, `sphere`, `cylinder`, `cone`, `torus`, `move`, `at`, `origin` and `rotate` grammars, with physical dimensions and positions. Keep segment counts as integers. `partsize S [unit [datum]]` projects the selected mesh vertices onto the requested axes. The defaults are the current unit and the fixed `world` frame.
+- `datum name originXYZ xDirectionXYZ normalXYZ` creates an oriented plane. Give each triple as one comma-separated token. The normal defines local +Z. The projection of the X direction into the plane defines +X. `onframe id datum localXYZ [rx,ry,rz]` sets a part's origin and orientation in that frame. `turnabout S datum angle` rotates a selection about its normal through the frame origin.
+
+Use `pointread FEATURE` to inspect a position in meters, `snappoint id FEATURE` to move a part's origin there, or `pivotref id FEATURE` to move the pivot while leaving the geometry in place. Changing a pivot has the same mesh restrictions as `origin`. Set pivots before adding local hardpoints and photo landmarks.
+
+| Feature | Point returned |
+| --- | --- |
+| `point XYZ` or `local datum XYZ` | World or frame coordinates |
+| `vertex id i` | Evaluated mesh vertex |
+| `edge id triangle k t` | Fraction from triangle corner k to the next corner |
+| `face id triangle u v` | Weights 1−u−v, u and v on the three corners |
+| `nearest id XYZ` | Closest point on a triangle |
+| `curve t XYZ XYZ ...` | Fraction of an explicit polyline's length |
+| `path id t` | Arc-length fraction on a named curve, sampled at 4,095 positions |
+| `boundary id:edge t` | Arc-length fraction along a panel edge |
+| `planes A B C` | Unique intersection of three datums |
+| `pierce datum XYZ directionXYZ` | Intersection of an infinite line with a datum |
+
+Indices start at zero. Fractions are in [0,1]. A triangle edge index runs from 0 through 2. Mesh indices can change after retessellation.
+
+### Hood and fender
+
+```text
+allowance reveal 3mm .2mm
+bodypatch hood 20 24 2mm -1,-1,0 -.5,-1,.05 0,-1,0 -1,0,.08 -.5,0,.18 0,0,.1 -1,1,0 -.5,1,.07 0,1,0
+bodypatch wing 20 24 2mm .005,-1,0 .505,-1,-.15 1,-1,-.21 .005,0,.1 .505,0,-.05 1,0,-.11 .005,1,0 .505,1,-.15 1,1,-.21
+joinreport wing:u0 hood:u1 50 32 25
+panelfit wing:u0 hood:u1 g2
+bodypoint hood 5 0,0,.14
+joinreport wing:u0 hood:u1 50 32 25
+panelfit wing:u0 hood:u1 g2 reveal
+gasket seal hood:u1 wing:u0 .8mm 10
+bodypoint hood 5 0,0,.16
+bodypoint hood 8 .018,1,.04
+panelgap wing:u0 hood:u1 reveal 50 strict
+require
+```
+
+`bodypatch id nu nv thickness XYZ ... [:mat]` samples a square Bézier control net of 4, 9 or 16 points. U varies fastest. The cross product of increasing U and V points toward the front skin. Thickness extends behind it. Choose 4–256 intervals per axis and at most 32,768 cells. All commands creating a panel or fitting accept a final `:mat`. `bodypoint id index XYZ` edits one local control and rebuilds dependent parts. `bodyinfo id` shows inputs and tessellation. `panelat id u v` samples the displayed front triangles at normalized grid coordinates and rejects the inside of a cutout.
+
+Write edges as `part:u0`, `part:u1`, `part:v0` or `part:v1`. The digit fixes the named parameter at the beginning or end. The other parameter increases along the edge. Append `r` to reverse traversal, as in `hood:v1r`. Check corresponding endpoints before fitting.
+
+- `bodyfill id nu nv thickness U0 U1 V0 V1` builds a Coons patch from four edges or `@curve` paths. Opposite boundaries run in the same direction. The corners must agree within 0.001 mm. Authored curve changes rebuild the fill. `scanbody id hostS datum width height reach nu nv thickness` captures a grid of first hits along local −Z. A miss rejects the scan. This grid is a snapshot.
+- `panelfit follower:edge master:edge g0|g1|g2 [allowance]` matches position, adds a common tangent plane for G1, and matches cross-boundary normal curvature for G2. The follower needs at least six intervals across the join and the same number of stations along it as the master or an integer multiple. The solver distributes the change across the follower and preserves the opposite three rows. A new fit on the same edge replaces the old fit. Cycles and contradictory corner constraints fail.
+- `bodyblend id A:edge B:edge steps thickness g1|g2` spans separate boundaries with a quintic blend, using 8–128 intervals. `panelround id A:edge B:edge radius0 radius1 steps thickness` cuts two unscaled hosts at a coincident corner and adds a circular fillet with linearly varying radii. Supply 6–128 steps. Both commands require equal station counts. Fillet cross-sections must be coplanar and have room for the tangent points. Use a blend when section planes disagree.
+- `paneltrim id edge width [endWidth]` cuts back along the actual sampled cross-sections, with optional linear variation. The allowance form of `panelfit` first fits the join and then searches each section for the requested distance to the master edge. Cut physical gaps before scaling. `flange id host:edge width angle thickness` forms a separate return. Zero continues outward and positive angles bend toward the back. `gasket id A:edge B:edge radius sides` routes a tube midway to the nearest opposite boundary. Check its solid clearance with `partclear`.
+- `joinreport A:edge B:edge [stations [az el]]` compares corresponding parameter samples including both endpoints. It gives the peak distance in mm, angle between evaluated front normals, cross-curve curvature difference in inverse meters, and reflected-direction error in degrees. Every peak includes its station and world location. Defaults are 50, 32° and 25°. Check smoothness before cutting a reveal.
+- `panelgap A:edge B:edge allowance [stations [strict]]` samples 2–256 positions at uniform arc length along A and measures each to the closest point on the entire B polyline. It reports both corner gaps, all values and the worst error. The default is 50 stations. Append `strict` after the count to reject a failed batch.
+
+These are discrete surface and derivative measurements. Retest with a finer grid near tight radii. A fit stores the assembly frames at creation so opening a door does not recut its gap. Live measurements follow the current world pose. Apply a rigid mate to any separate return or fitting that should move with its parent. Use `bodyrelease S` to keep the evaluated meshes and discard their construction history before direct mesh replacement or UV edits. Include dependent panels in the release or release them first.
+
+### Door travel and contact
+
+```text
+box chassis .2 .2 .8
+box door 1 .04 .8
+box stop .09 .09 .4 @.5,.5,0
+hardpoint post chassis 0,0,0 1,0,0 0,0,1
+hardpoint pin door -.5,0,0 1,0,0 0,0,1
+mechanism swing hinge pin post 0 95deg
+sweepjoint swing 0 90 90 door stop
+drivejoint swing 25
+jointstate swing
+partclear door stop 3mm
+require
+```
+
+- `hardpoint name object|- localXYZ xDirectionXYZ axisXYZ` creates a local frame or a fixed world mount with `-`. `hardpointinfo name` reads its world pose. `unport name` removes an unused mount.
+- `mechanism id fixed childPort parentPort` aligns both frames. For `hinge` and `slider`, add `minimum maximum [initial]` after the ports. The default initial value is zero and must be inside the limits. Rotation and translation use the parent's local +Z. Each driven part has one parent. Release legacy socket attachments before mating a driven part.
+- `drivejoint id value` sets an absolute position. `gearlink follower driver ratio [offset]` evaluates driver × ratio + offset. Ratios use degrees and meters, including mixed drives. Offset uses the follower's units. Every dependent limit must hold. `ungear follower` keeps the current value. `explodejoint id XYZ` adds an offset in the parent mount frame. Use `0,0,0` to reassemble. `jointstate id` reports the pose and residuals. `unmount id` disconnects the child at its current pose.
+- `partclear S T [minimum]` finds the nearest triangle witnesses between disjoint selections. Touching within 0.00001 mm, intersections and solid containment count as contact. Use closed, consistently wound solids for containment. `surface_mm` is the distance between skins and `gap_mm` becomes zero in contact. A requested clearance can fail before contact.
+- `sweepjoint id from to intervals movingS obstacleS [minimum]` checks a cloned scene in travel order. The initial 1–512 intervals subdivide when the maximum relative travel could hide an interference. A hit reports the first pair, position, bracket and witness points. `sample_min_mm` on a clear sweep is the smallest sampled gap. The bracket is a numerical refinement interval. Mesh resolution and floating-point pose precision also affect accuracy. A near tangency that cannot be resolved, or exhaustion of the work budget, can fail the query. Shorten the range or select fewer parts. The limits include 4,096 pairs, 250,000 selected triangles, 4 million accumulated pose triangles and 4,096 poses.
+
+### Locked photo measurements
+
+```text
+camera frontCam 0 -5 1 0 0 1 36 36 900 600
+photoguide frontRef front frontCam
+refpoint axleL - -.9,0,1
+refpoint axleR - .9,0,1
+refpoint roof - 0,0,1.8
+rulerref track axleL axleR 1800mm 1mm fit
+rulerref diagonal axleL roof 1205mm 2mm test
+refscale fit
+correspond frontRef axleL 269.5 299.5 .5 fit
+correspond frontRef axleR 629.5 299.5 .5 fit
+correspond frontRef roof 452.5 143.5 .5 test
+calibview frontRef lens
+sealguide frontRef
+photoinfo frontRef
+reproject frontRef test
+metricerror diagonal
+```
+
+`photoguide id front|side|rear|threequarter camera [image.png|- [mask.png|-]]` snapshots a saved perspective camera. Referenced opaque PNGs must be beside the document and match its pixel dimensions. A mask accepts pixels with mean channel value at least 128. Keep the source files beside the project for replay. `photoinfo id` gives the pose, intrinsic parameters, scale, count, lock state and SHA-256 digest of the decoded reference inputs.
+
+`refpoint name object|- XYZ` defines an object-local landmark or a world point. `correspond guide point x y sigma fit|test` records one image observation per point. The top-left pixel center is (0,0), X increases right and Y down. Supply positive pixel uncertainty. `rulerref name A B length sigma fit|test` stores a physical dimension and its length uncertainty. `refscale fit` solves one global scale from fit rulers by inverse-variance weighting. This scales landmark positions about the world origin for measurements and calibration only. The exported mesh stays at its modeled size.
+
+`calibview guide lens|radial|pose|full` uses only fit correspondences and their uncertainties. Lens solves focal length. Radial also solves the first radial coefficient k1 on normalized camera coordinates, multiplying the projected offset by 1 + k1·r². Pose solves six extrinsic parameters. Full solves all eight. The minimum fit counts are 1, 2, 4 and 6 respectively. Use distributed landmarks with depth variation and start near the camera pose. Singular data, a folded radial model at a measured point or a failed solve rejects the edit. Calibration belongs to the guide and leaves the saved render camera intact.
+
+Use `sealguide guide [digest]` after calibration. Supply the digest from `photoinfo` whenever the guide uses a file. The lock freezes the guide's calibration, observations and shared reference scale, and replay verifies the image content. An entire held-out view can use a known camera with only test observations. `markpixel guide point` projects one current landmark. `reproject guide [test|fit|all [offset]]` reports RMS and maximum errors in pixels, RMS divided by uncertainty, mask misses and up to 96 individual residuals per page. It defaults to test observations. `metricerror ruler` separately gives the raw and calibrated lengths and signed error in mm.
+
+### Cabin and glazing
+
+```text
+allowance window 3mm .2mm
+allowance skin 2mm .05mm
+mat clear F5FAFF 0 .04
+finish clear transmission=.95 ior=1.45 thickness=.004
+bodypatch frame 16 12 $skin -1,-1.5,.2 1,-1.5,.2 -1,-1.5,1.8 1,-1.5,1.8
+cutwindow frame 2 3 14 10 12mm 10mm
+windowfit glass frame window 4mm 1mm :clear
+offsetskin lining frame -30mm $skin
+bodypatch seat 10 10 55mm -.6,0,.65 .6,0,.65 -.6,.7,.7 .6,.7,.7
+stitchrail piping seat:v0 10mm 7mm .5mm
+datum chair 0,.35,.54 1,0,0 0,0,1
+seattracks rails chair .6 .75 32mm 24mm
+bodypatch dash 16 10 3mm -.8,-.95,.64 .8,-.95,.64 -.8,-.4,.72 .8,-.4,.72
+cutwindow dash 6 3 10 7
+flange trim dash:v0 12mm 90 1mm
+camera front 0 -4 1.8 0 .3 .8 40 36 240 160
+throughglass front seat glass 48
+cabinfit glass frame trim dash .2mm
+datum footwell 0,-.675,1 1,0,0 0,0,1
+lightleak dash footwell 1.4 .4 1 36 12
+require
+```
+
+- `cutwindow body u0 v0 u1 v1 [lip depth]` cuts one rectangular grid opening with a closed return. Leave at least one outside cell and span at least two intervals per direction. A lip and depth form a stepped rebate. `windowfit id body allowance thickness [seatGap]` fits a glass patch along the same surface, allowing lateral clearance and a gap to the landing. The material controls optical transmission. `offsetskin id body signedOffset thickness` creates a lining along the surface normals and carries through an existing opening.
+- `stitchrail id body:edge pitch stitchLength radius` centers up to 2,048 separated stitches along the actual edge. `seattracks id datum length gauge width height` places two rails along local +Y at the requested center spacing, with `id.left.slide` and `id.right.slide` hardpoints.
+- `throughglass camera cabinS glassS [samples]` counts geometric sightlines through the selected panes to the nearest other part. It treats all other parts as occluders. Check `opaque_glazing` and render the view to verify the glazing finish. `cabinfit glassS surroundS trimS backingS maxFloat` checks solid contact and counts trim pieces whose closest distance to their backing exceeds the limit.
+- `lightleak S datum width height reach nx ny [strict]` casts a rectangular grid of rays from a datum down local −Z. It reports misses, estimated open area, first uncovered ray, direction and view angles. Aim the datum at the region expected to block light. Smaller holes can lie between rays. `strict` rejects any miss.
+
+### Review surfaces and highlights
+
+Use `bodymap S zebra|lines|curvature|sections|deviation az el [referenceS|- [range]]` for a 64 × 64 text view and quantitative summary. Azimuth 0° faces the front from −Y, 90° looks from +X and elevation 90° looks down from +Z. Vary the angles with the same selection to move the reflected lines across a join.
+
+Send `bodysheet NEW_FOLDER S az el [referenceS|- [range [size]]]` alone to write `zebra.png`, `lines.png`, `curvature.png`, `sections.png` and `review.json` to a new sibling folder. The default size is 512 pixels square, with a range of 64–1,024. The curvature image estimates signed normal change on the visible skin. The sections image shows world-height contours. Supplying a reference adds `deviation.png`, which compares frontmost orthographic depths at shared pixels. Red is toward the eye, blue away, violet only in the selection and gold only in the reference. The default color range is ±3 mm.
+
+- `bodydeviation S reference [tolerance]` measures unique test vertices to the nearest triangles of one reference object, with a default tolerance of 0.2 mm. It gives a one-way distance and the worst witness in world space.
+- `bodycomb id u|v row [gain [offset]]` reports signed normal curvature in inverse meters, the peak station and world-space base and tip of each whisker. The default gain is 10 mm per inverse meter. Pick a row that does not cross an aperture. Offset pages through 96 interior stations at a time.
+- `bodysection S datum [offset]` intersects meshes with the datum plane and reports unique segments, length, open ends, branches and coplanar face count. Offset pages through 96 segments at a time.
+- `clipreport camera [threshold]` counts pixels reaching the threshold in any channel or all channels in the saved-camera PNG, including the background. The default is 254 on an 8-bit scale. This checks display clipping after rendering.
 
 ## Modular game environments
 
@@ -777,6 +1730,172 @@ require
 
 For a production example of interchangeable trim sheets, see [Roblox Creator Hub’s Beyond the Dark architecture study](https://create.roblox.com/docs/resources/beyond-the-dark/building-architecture). The JoltCAD hall is original geometry. Supply texture sheets you own or have permission to use.
 
+## Physical texture authoring and review
+
+Use `uvcheck` to separate distortion from inadequate sampling. Use `tilemap` or `stripmap` for repeated images. For unique artwork, keep the active UVs or run `unwrap` first. Bake masks and inspect the results before installing a permanent composite.
+
+Every `texkit` command runs alone and writes a **new sibling folder**. It leaves the revision and current image untouched. Run one command through the client, or pass it as a quoted string to `./joltcad run asset.forge`. Source PNGs are versioned sibling files. Keep them beside the replayable document, including projection images, stencils and masks. There is no network step.
+
+Here `S` selects an object, a prefix such as `Blade.*`, or `*`. An `id` is one object. Coordinates start at the top left of the image. Positions are in world meters unless noted. Angles are in degrees. Texture bake sizes are square integer sides of 64–4096 px. Padding is 0–32 px and below half the side length. Painting, projection receivers, cavity bakes and repairs require nonoverlapping UVs within 0–1. Operations on a single material require an object without per-face material overrides.
+
+### Measure and control physical scale
+
+```text
+uvcheck S [size=W[xH]] [set=0] [scale=1] [limit=1.25] [min=1] [grain=equal|u,ratio|v,ratio] [band=z,min,max] [normal=y,.65] [island=id] [strict]
+tilemap S repeat_mm[,v_mm] [frame=object|world|surface] [anchor=x,y,z] [angle=0] [offset=u,v] [set=0]
+stripmap S repeat_mm[,v_mm] [axis=z] [seam=0] [anchor=seam|segment] [angle=0] [offset=u,v] [set=0]
+tilemap S freeze
+stripmap S freeze
+uvset S save|use|drop channel
+```
+
+`uvcheck` can inspect a saved channel with `set=1` without activating it. It measures the singular values of the differential from physical surface distance to image pixels. The stretch ratio is the larger divided by the smaller. The median and p95 use clipped surface area as weight. The eight worst islands include a representative face and the maximum sampling direction in world XYZ. A collapsed face or p95 above `limit` flags stretch. Intentional directional grain such as `grain=u,5` permits five times as many pixels along U as V and keeps the uncorrected `raw_p95` visible.
+
+The density in texels/mm is the square root of sampled UV pixel area divided by physical area. `minor_p05` measures the fifth percentile of the least-sampled direction. A value below `min` flags low density separately. Append `strict` to reject either warning and roll back a batch. The default dimensions come from the first available material map, falling back to a reported 1024 square. `size=2048x1024` overrides them. `scale` multiplies both dimensions for an external repeat factor. `band=z,.61,1.01` clips against two world planes. `normal=y,.65` accepts both faces with absolute normal Y at least .65.
+
+`tilemap` accepts millimeters per repeat, optionally distinct U and V periods. `object` projects onto dominant object planes after scale. `world` locks the projection to world planes. `surface` uses each triangle's orthonormal frame and can introduce seams between noncoplanar faces. The anchor is in the chosen frame in meters. Offsets are in repeats. For a 512 px tile at 8 texels/mm use `tilemap steel* 64`.
+
+`stripmap` expects complete ordered rings on parallel stations along the given local axis. Each pair of consecutive rings must have matching numbers of corresponding vertices. U follows cumulative distance around the section. V follows accumulated mean rail length between stations. The seam is a zero-based ring start. A numeric anchor places U zero at the midpoint of that segment counted from the seam. End caps use planar projection. Split off branching sections and poles. Set `angle=90` to turn the grain.
+
+Live set 0 compiles into ordinary UVs for preview and export. It responds to scale, supported geometry edits and copies. World mapping also responds to movement and rotation. Freeze retains the coordinates. Explicit local UV edits and painting end live remapping. Use a separate selection for a fixed decal. A nonzero `set` stores a snapshot without replacing active artwork. Channels 1–7 can be saved, activated or dropped with `uvset`. Rebuild saved channels after changing local geometry. The project limit is six million saved UV corners.
+
+#### Scale review
+
+```text
+texkit review S NEW_FOLDER [ppi=96] [center=x,y,z] [axis=z] [equal=texels_mm] [scale=1] [band=z,min,max] [normal=y,.65] [frame=strip|surface] [anchor=seam|segment] [seam=0] [angle=0] [offset=u,v] [grain=equal|u,ratio|v,ratio] [aniso=8] [shade=lit|flat]
+texkit flat S NEW_FOLDER [size=768] [axis=z] [aniso=8]
+```
+
+Review uses a square repeating image on each selected part. The sheet shows the full assembly with its existing mapping, then three temporary mappings at measured density, 8 and 16 texels/mm. Override the first target with `equal`. Each column shows front, 72° grazing, reverse and positive-axis tip crops. `manifest.json` records periods, areas, densities and crop centers. For a real-size check, supply the actual display or print resolution in pixels per inch and view at 100%. Verify the 10 mm ruler. The fitted overview has its own scale. The flat kit writes four unlit geometry views with tint and albedo only, useful for checking baked color without ambient occlusion or specular lighting.
+
+For the Moonsteel study, assign the original 1024 px tile to the blade material. Check the selected ground faces and inspect a temporary comparison before committing a remap.
+
+```text
+uvcheck Blade.Whet* size=1024 scale=1.2 band=z,.61,1.01 normal=y,.65
+texkit review Blade.Whet* ScaleStudy scale=1.2 band=z,.61,1.01 normal=y,.65 anchor=1 offset=.5,0 ppi=110 center=0,0,.775
+stripmap Blade.Whet* 153.6 anchor=1 offset=.5,0
+uvcheck Blade.Whet* size=1024 scale=1.2 band=z,.61,1.01 normal=y,.65 strict
+```
+
+The example retains the audit's external 1.2 repeat multiplier. For an unscaled 1024 px tile at 8 texels/mm choose 128 mm and leave `scale` at 1.
+
+### Seams, islands and UV budgets
+
+```text
+uvislands id [offset]
+uvname id island name|-
+uvpin id vertex ... | clear
+uvseam id face,edge ... | clear
+uvcut id [du dv]
+uvstitch id stationaryFace,edge
+uvedit id island align u|v face,edge
+uvedit id island straighten v0 v1 v2 ...
+uvedit id island relax iterations
+uvedit id island move du dv | rotate degrees | mirror u|v
+```
+
+`uvislands` lists up to 24 charts, their first face, corner indices and UV bounds. Use zero-based triangle, vertex and edge indices. Edge 0 runs from triangle corner 0 to 1, edge 1 from 1 to 2 and edge 2 from 2 to 0. Give a chart a nonnumeric name with `uvname`. A local split keeps the name on the fragment with the first face. Replacing geometry clears stale names and pin indices on that part. Remove one name with `-` before joining two named charts.
+
+Mark a complete dividing chain of edges with `uvseam` and run `uvcut`. New pieces move by successive multiples of the supplied offset, defaulting to +1 U. Repack before a unique-image bake. For a cylindrical seam use `stripmap seam=` with a segment number. `uvstitch` keeps the requested face fixed and matches the neighboring island's edge. `align` turns the given edge toward increasing U or V. `straighten` projects the listed vertices onto the line through their endpoints. `relax` performs 1–100 spring iterations using physical edge lengths. Pins hold coincident UV corners still. Folded or collapsed results are rejected.
+
+```text
+uvdensity S group multiplier
+uvreserve id island on|off
+uvbudget S size texels_mm [set=1] [padding=4] [mip=0] [pages=1] [keep=on] [overlap=reject|identical] [tiles=off]
+uvpack S size texels_mm [same options as uvbudget]
+texkit pages S NEW_FOLDER [set=1]
+texkit channels S NEW_FOLDER [sets=1]
+```
+
+Assign named density groups per selection. Changing a multiplier updates every member of that group. Then check `uvbudget`. It reports pages, coverage, waste, under-resolved islands with a triangle below one pixel of area, retained placements and stacked charts. `uvpack` stores the result on a secondary channel, keeping the original visible. Pass the whole intended set on updates. Compatible previous rectangles are kept when they still fit. Reserve an island **after** the first pack to require its previous rectangle. Disable `keep` to free all unreserved placements. Each side has at least `max(padding, 2^mip)` pixels of gutter, with `mip` from 0–5. The page count is a maximum of 1–64. `overlap=identical` permits only copies sharing the mesh, material, absolute scale and density.
+
+`texkit pages` transfers base color, roughness and metallic values onto the packed charts, including scalar factors on materials without images. It also transfers tangent normals when present. Inspect the per-page masks and visible pixel counts. The manifest includes a zero-based page index for each triangle and the source of each stacked copy. If a stacked object changes material or scale, repack before writing pages. Separate pages use page-local 0–1 coordinates. With `tiles=on`, the UVs include ten-column tile offsets and base PNGs start at 1001. Use the manifest and a compatible tile shader for multiple pages. A page pass accepts up to 262,144 triangles, 16,384 islands and 64 million page pixels.
+
+`texkit channels` exports a static `channels.glb` from current geometry and materials. `sets=2,1` writes active UVs as TEXCOORD_0, set 2 as TEXCOORD_1 and set 1 as TEXCOORD_2. The writer splits shared vertices at secondary seams on a private copy. Materials still sample set 0. This UV transfer omits skin, animations and effects. Use ordinary `export` for the full animated asset with the active channel.
+
+### Cavity masks and tangent normals
+
+```text
+texkit cavity S NEW_FOLDER size radius_mm [recess=.55] [ridge=.18] [falloff=2] [padding=4] [composite=off]
+cavity S size radius_mm [recess=.55] [ridge=.18] [falloff=2] [padding=4]
+cavity S off
+tangentcheck S [strict]
+tangentfix S
+normaly S flip
+```
+
+The cavity pass measures signed changes in geometric face normals across shared edges. Each texel receives the contributions of nearby, similarly facing creases on its connected shell. The physical radius is in millimeters. Contributions decrease as `(1 − distance / radius)^falloff`, weighted by the covered edge length and turning angle. Open edges and flat triangles contribute zero. Mirroring, hard normals, UV splits and face shading do not change the physical sign. Inconsistent winding and nonmanifold edges are rejected.
+
+The kit writes sRGB `base.png`, linear grayscale `recess.png` and `ridge.png`, original `coverage.png`, and a manifest. The masks extend by the requested padding. Use `composite=on` for an additional sRGB preview. Each strength is 0–1. Falloff is 0.1–16. A single linear-light adjustment combines the two signed contributions. Use **either** base plus masks for relighting **or** the composite alone to avoid double shading. Compare with `texkit flat`.
+
+`cavity` installs the composite. Repeating the command on that result starts from the retained original. `cavity S off` restores it while the composite is still active. Copies and mirrored instances retain the original even when the composite is visible. Turn cavity off before painting or repairing the source. Original data counts toward the scene texture budget.
+
+Normal-mapped GLB geometry includes a unit tangent and handedness. Positive tangent-space Y points toward decreasing image V. Mirrored instance transforms stay on nodes. `tangentcheck` counts mixed-handed vertices, negative world frames and collapsed triangles. `strict` rejects mixed handedness or collapsed UVs. `tangentfix` splits the mixed vertices. Repair collapsed charts separately. `normaly S flip` inverts the green channel once on selected normal maps and leaves the source material of unselected objects untouched.
+
+### Project high detail onto a proxy
+
+```text
+bakepair name low high [cage=id] [group=name]
+bakepair name off
+projectioncheck pair|@group size distance_mm [back=mm] [range=mm] [padding=4] [samples=1|4|9] [rays=8] [skew=0] [backface=reject|flip] [channels=all]
+texkit projection pair|@group NEW_FOLDER size distance_mm [projection options]
+multibake pair|@group size distance_mm [channels=normal,color,roughness,metallic] [projection options]
+```
+
+The receiver is one low object. `high` resolves a selector into up to 256 source IDs at definition time. A custom cage must match receiver triangle order and corner correspondence. For adjacent parts define separate named pairs in the same group. Each receiver samples only its assigned high geometry. A second acceleration tree counts where a closer neighboring part would have interfered.
+
+The front ray distance and optional back distance are in millimeters. Back defaults to front. A cage limits the start to its corresponding point or the front distance, whichever is nearer. `skew` from 0–1 steers rays toward the receiver face normal. A regular 1, 4 or 9 sample grid shares contacts across channels. Reversed hits are flagged and rejected unless `backface=flip` is explicit. `range` defaults to twice the front distance and controls curvature, occlusion, bent normals and thickness. Use 1–64 hemisphere rays for occlusion and bent normals.
+
+The review kit includes a PNG and a white-on-black miss map per requested channel, plus coverage, wrong-surface, filtered-neighbor and padding masks. The manifest lists source ID colors and missed face numbers. Increase cage clearance around the reported triangles. For isolated thickness misses, check the opposing surface and increase `range` beyond the full thickness. Inspect before installing. `multibake` rejects missed samples and supports the four standard material channels. Use `texkit projection` to retain any of the ten outputs.
+
+| Channels | Encoding |
+|---|---|
+| `normal`, `bent` | Normalized tangent directions, XYZ mapped to 0–1 |
+| `color`, `id` | sRGB albedo including tint, or exact source RGB label |
+| `roughness`, `metallic`, `occlusion` | Linear scalar, white occlusion means fully open |
+| `curvature`, `height` | Signed midpoint, brighter for convex or raised surfaces |
+| `thickness` | Distance through the same source object divided by range |
+
+Projection is bounded by the selected channels, samples and rays. A pass allows up to 524,288 source triangles, 224 MiB of map buffers per pair and 16,777,216 grouped output pixels. Reduce size, channels or samples if the estimate exceeds the work budget.
+
+### Editable paint and registered repairs
+
+```text
+stroke id layer fill RRGGBB [options]
+stroke id layer path RRGGBB radius_px x,y ... [options]
+stroke id layer clone dx,dy radius_px x,y ... [options]
+stroke id layer vertex vertex,RRGGBB ... [options]
+stroke id layer project image.png x,y,z nx,ny,nz upX,upY,upZ width_mm height_mm [depth=5] [options]
+stroke id layer hide|show|remove
+stroke id layer opacity value
+stroke id flatten
+strokes id
+```
+
+Paint options are `size=512`, `opacity=1`, `blend=normal|screen|multiply|add`, `faces=0,1,...`, `island=name` and `stencil=mask.png`. A source image fixes the square image size. A blank surface starts from its material color. Masks intersect. Stencils use grayscale at the same dimensions. Path and clone strokes accept 1–256 pixel positions. A clone reads the underlying image at the destination plus the given pixel offset. Vertex colors interpolate over triangles. A projected decal uses a world-space center, outward normal and up direction, with physical dimensions and a depth tolerance in millimeters. Replay uses the part transform at placement time, so subsequent transforms keep the artwork fixed. Use a face mask for closely spaced parallel surfaces.
+
+Repeat a layer name to replace that operation in place. The opacity control multiplies the brush opacity. The stack keeps a base image and compact replay arguments. Its limits are 64 layers, 64 KiB of arguments per stroke and 128 million layer pixels per object. Inspect with `strokes`. Flatten before a topology, base-image or UV change if you wish to keep only the current composite. Undo restores the previous stack and pixels.
+
+```text
+texkit repair id NEW_FOLDER rect=x,y,width,height [landmarks=auto|x,y,r|...]
+texkit repair id NEW_FOLDER allow=mask.png [landmarks=auto|x,y,r|...]
+texrepair id edited.png allowed.png [landmarks=auto|x,y,r|...] [shift=0] [seam=max_delta]
+```
+
+The repair kit writes the original sRGB pixels, UV coordinates, wire guide, object IDs, world normals, normalized world Y depth, coverage, allowed and protected masks, three reference views and editing instructions. Choose a rectangle or an exact black-and-white mask. Return an opaque RGB PNG with identical dimensions. Place both the edited PNG and an approved copy of `allowed.png` beside the document.
+
+Automatic registration selects high-contrast patches. Or specify up to 16 landmarks with a radius of 2–16 pixels each, for example `landmarks=24,26,10|80,40,6`. Keep a margin of the radius plus eight pixels. The search compares normalized luminance patterns over offsets up to eight pixels per axis. It rejects ambiguous flat regions, correlation below .65 or displacement above the allowed 0–7 px. Only covered pixels marked pure white are copied. Supply `seam` for a final transactional `seamcheck` threshold. Prefer distinctive, unchanged landmarks outside the edit.
+
+### Filter fine detail at distance
+
+```text
+texkit mips id NEW_FOLDER [alpha=mask.png] [cut=.5] [aniso=8] [steps=4] [gpu=off]
+```
+
+Use a square base texture. Normal, roughness and optional grayscale alpha inputs must have matching dimensions. The kit writes every level down to 1×1. Fractional box weights include odd-sized edges. Filtering uses alpha-weighted linear-light color, renormalized vectors and RMS roughness with unresolved normal variance. Alpha coverage at `cut` is preserved to the nearest representable pixel count. The CPU pullback uses trilinear filtering and 1–16 taps along the footprint's major axis. The review and flat kits also use this filter for square base textures. Choose 1–8 steps per doubling of camera distance. The manifest orders the pullback frames. Alpha composites over 18% gray in the CPU proof.
+
+The manifest records each level's texture payload and the measured time for a 128×128 grazing sample frame. `gpu=on` requires a hardware adapter. It also measures a 256×256 color-texture draw for each level, reporting median encode, submit and fence time across five trials after warmup. Byte counts assume RGBA8 color and alpha, optional RGBA8 normals and R8 roughness. They exclude allocator overhead. These are texture measurements. Full-scene frame times depend on geometry, lighting and display resolution. The mip kit is a separate output. The ordinary viewer and GLB exporter keep their existing image paths.
+
 ## Review a surface under changing light
 
 Keep color, relief and reflections separate. Light that is painted onto a surface stays still when the camera moves. For glazed timber, start with painted color and a high roughness value. Use a darker roughness map where hands rub the finish smooth. Keep paint and timber nonmetallic. Reserve a white metal mask for exposed metal. Use the same UV layout on each map.
@@ -823,6 +1942,81 @@ The engine keeps roughness and metalness at one byte per pixel. Use `Texture::is
 
 Rust callers constructing `Material` directly should include `maps: Default::default(), subsurface: Default::default()` for a material with no data maps.
 
+## Finish a surface and preserve its identity
+
+Give each distinct finish its own material name. Two alloys can share a base color and still export as different materials. Use `finish_info NAME` for factors, decoded map bytes and delivery warnings. Before delivery check the destination with `glb_check target=glb` or `glb_check target=studio`.
+
+### Brushed metal, light and glass
+
+Run this example as one batch on a blank document. It uses metres for dimensions and degrees for brush rotation.
+
+```text
+mat steel 778CA0 .96 .32
+finish steel anisotropy=.8 angle=90 coat=.15 coat_rough=.12
+mat etched 778CA0 .96 .32
+emission etched 41BFFF 4
+mat glass DDF3FF 0 .045
+finish glass transmission=.95 ior=1.52 thickness=.006 attenuation=80CBEF distance=.08
+box plate .48 .06 .24 .008 4 :steel
+box line .26 .003 .012 @0,-.031,0 :etched
+box cover .32 .006 .15 @0,-.045,0 :glass
+finish_info etched
+require
+```
+
+Use `emission NAME RRGGBB STRENGTH [file.png|-]` for a luminous surface. Strength ranges from 0 to 10,000. The optional sRGB map multiplies the color in linear light. `emission NAME off` disables only the emitter. To cast light from a mesh use the [offline renderer](docs/rendering.md). An interactive bright surface alone does not illuminate nearby parts in every viewer.
+
+`finish NAME key=value ...` updates just the specified settings. Each key can occur once per command. `finish NAME off` removes the optical settings and retains emission. A dash removes a map. Use sibling PNGs, keep color inputs in sRGB and supply scalar, vector and normal data without a display transform.
+
+| Controls | Units and behavior |
+| --- | --- |
+| `anisotropy`, `angle`, `brush` | Strength 0–1 along the UV tangent, rotation in degrees. Brush RG encodes a signed direction and B scales strength. Finish the UVs first. |
+| `polish` | A grayscale map. White reduces the underlying roughness by 90%. The GLB packs the result into the roughness channel. |
+| `coat`, `coat_rough`, `coat_map`, `coat_normal` | Independent 0–1 coat strength and roughness, red-channel strength mask and tangent-space normal. Use the mask to cut through a glossy top layer at a chip. |
+| `alpha`, `opacity`, `cutoff` | Choose `opaque`, `blend` or `mask`. Opacity and mask threshold are scalars in 0–1. Setting opacity below one on an opaque surface selects blend unless the same command sets alpha explicitly. |
+| `transmission`, `ior`, `thickness`, `thickness_map` | Transmission 0–1, index 1–4, thickness 0–1,000 m. The green channel scales thickness. Use closed geometry and nonzero thickness for volume refraction. |
+| `attenuation`, `distance` | Remaining RGB light after travelling the given positive distance in metres. Use `FFFFFF` for a clear medium. |
+| `scatter`, `membrane` | Three comma-separated RGB mean free paths, each 0.000001–100 m, and backlighting strength 0–1. Use `subsurface NAME weight radius_m [RRGGBB]` to set scattering weight and fallback radius. |
+| `sheen`, `sheen_rough` | Fiber color and roughness 0–1. Inspect grazing angles. |
+| `iridescence`, `film_nm` | Weight 0–1 and film thickness 0–2,000 nm. |
+| `flakes`, `grain`, `triplanar` | Fraction of sparkling cells, positive UV cell frequency and world-space repeats per metre respectively. Zero triplanar repeats uses the mesh UVs. |
+
+Use closed surfaces with consistent outward normals for solid glass. The material preview and reference renderer track nested volumes by object. A ray entering a liquid inside a vessel bends at the glass–liquid interface and resumes traveling through glass after it leaves the liquid. Attenuation uses the distance traveled in each medium. Fully masked surfaces contribute no absorption. Adjacent overlapping shells use the most recently entered medium. The fast inspection view approximates transmission with a thin sheet.
+
+GLB carries material names, emission and the applicable Khronos extensions for emission strength, IOR, transmission, volume, anisotropy, clearcoat, sheen and iridescence. Support varies by importer. UV coordinates remain the portable mapping. Bake triplanar color before export. Scattering, thin membranes and sparkle use JoltCAD metadata. The viewer approximates transmitted light. Studio sidecars carry the base PBR maps. Inspect the exported result in the target application before relying on an extension.
+
+### A reusable wear mask
+
+One recipe blends two named source materials. An unwrap may replace the active material with a generated atlas. Use `paint ID NAME` after unwrapping if a named finish should control the whole part again. The following batch checks its cost, builds a padded UV result and checks whether any output still needs work.
+
+```text
+mat enamel 23566E .25 .45
+mat alloy ABBDC5 .92 .22
+box panel .4 .04 .2 .006 3 :enamel
+unwrap panel 256 4
+layer chipped enamel alloy edge=1.5 radius_mm=5 noise=.45 frequency=28 seed=7
+layercheck chipped panel 256 4
+layerbake chipped panel 256 4
+layercheck chipped panel 256 4
+require
+```
+
+Use `layer NAME BASE DETAIL [key=value ...]`. Redefining a recipe replaces its settings. Up to 128 recipes can coexist. `amount` controls overall strength, `edge` and `cavity` weight the convex and recessed masks from 0 to 10, and `radius_mm` sets the sampling scale. The other masks multiply the result.
+
+- Choose a reproducible grain with `noise=0..1`, positive `frequency` and integer `seed`.
+- Use a world direction `direction=x,y,z` or the ramp `height=z0,z1`. Reverse the endpoints to reverse the ramp.
+- Limit coverage with `contact=object,mm`, `material=NAME` or the red channel of `paint=mask.png`.
+
+`layercheck NAME SELECTOR SIZE [PADDING]` reports dirty IDs, reuse and decoded output and rebuild bytes. `layerbake` uses the same arguments. Size is 64–4,096 pixels. Padding defaults to 4, ranges from 0 to 32 and must stay below half the size. Keep UV islands separate. Check the budget before increasing resolution. Source edits, transforms, changed masks and manual edits to an output can invalidate existing bindings. Run the bake again to refresh them. The bake blends color, roughness, metalness, available normal maps and emission. Other optical controls follow the base finish. A baked result fixes its UVs.
+
+### Relief and silhouette
+
+Use `heightnormal NAME height.png strength [repeat|clamp]` for grayscale relief. Strength ranges from −64 to 64. Repeat wraps sampling and clamp holds border values. This changes highlights without adding triangles.
+
+Use `microdisplace ID height.png distance_m [levels=0 [mid=.5]]` for a silhouette change. This is an explicit geometry edit. The signed distance scales height relative to the midpoint. Optional subdivision consumes the scene triangle budget. Geometrically coincident corners share an offset across split UVs. A face inversion rejects the batch. Keep the unmodified master and check seams, silhouette and triangle count before delivery.
+
+Rust callers constructing `Material` literals can use `..Material::default()` for the optional `name` and `finish` fields. Angles in the Rust `Finish` struct are radians. `Texture::is_grayscale()` identifies compact one-byte scalar maps.
+
 ## Skeletons, skinning and animation packs
 
 A scene supports one named joint hierarchy for a custom character or articulated prop. Build geometry in its rest pose, author a skeleton in the same world coordinates, assign objects, then animate the joints. The Rust engine performs forward kinematics, linear blend skinning and glTF animation export. Unbound parts remain stationary.
@@ -851,17 +2045,17 @@ All names in the joint, clip and pack namespaces accept 1–60 ASCII letters, di
 
 | Command | Contract |
 |---|---|
-| `joint id parent x y z` | Create a unique joint at an absolute world-space rest pivot in meters. First create `joint Root - 0 0 0`. The first joint can have a different name but must be at the origin. Every later joint names an existing parent. Rest axes align to world XYZ. Create at most 256 joints. Parent-first creation prevents cycles. |
+| `joint id parent x y z` | Create a unique joint at an absolute world-space rest pivot in meters. First create `joint Root - 0 0 0`. The first joint can have a different name but must be at the origin. Every later joint names an existing parent. Rest axes default to world XYZ. Set a local frame with `jointframe`. Create at most 256 joints. Parent-first creation prevents cycles. |
 | `bind S joint` | Give every vertex in each selected object a single 100% rigid influence. Replaces previous assignments. The root is excluded. Use for armor, hard-surface components and accessories. |
-| `skin S radius [joint...]` | Compute smooth weights for the selected objects. Radius in meters is the Gaussian falloff width, from 0.000001 to 1,000,000. The optional space-separated list restricts candidates. Omitting it takes all current non-root joints. Each vertex gets at most four influences. Replaces previous bindings. |
+| `skin S radius [joint...]` | Compute smooth weights for the selected objects. Radius in meters is the Gaussian falloff width, from 0.000001 to 1,000,000. The optional space-separated list restricts candidates. Omitting it takes all current non-root deform joints. Each vertex gets at most four influences. Replaces previous bindings. |
 | `unbind S` | Remove influence assignments from selected objects. Existing unbound objects are unchanged. Deleting an object forgets its binding. |
 | `clip name seconds [once or loop]` | Create or update a clip, retaining keys. Default once. Duration 0.001–3,600 seconds inclusive. Cannot shorten past the last existing key. At most 128 clips. Requires a skeleton. |
-| `key clip joint second rx ry rz [dx dy dz]` | Insert or replace one absolute local orientation in XYZ degrees plus an optional translation offset in parent axes. Translation defaults to zero meters. Time must be inside the duration, including endpoints. A root key moves all bound descendants. |
+| `key clip joint second rx ry rz [dx dy dz]` | Insert or replace one orientation relative to the local rest frame in XYZ degrees plus an optional translation offset in parent axes. Translation defaults to zero meters. Time must be inside the duration, including endpoints. A root key moves all bound descendants. |
 | `track clip joint t,rx,ry,rz[,dx,dy,dz] ...` | Compact equivalent of multiple keys. Each tuple has four or seven numbers without internal spaces. Upserts only the specified times, sorts them and keeps the last value for equal times. Errors abort the batch. |
 | `unkey clip joint second` | Delete one existing key at that exact f32 timestamp. Removes an empty track. A clip with no remaining keys cannot be exported. |
 | `pack name clip...` | Create or replace a named ordered set of one or more unique existing clips. At most 128 packs. Refer to a pack as `@name` in an export selector. |
 
-The first key on each track holds back to time zero. To start at rest, explicitly add a zero-angle key at zero seconds. Rotations take the shortest quaternion path between keys. For a full revolution, include intermediate keys separated by less than 180°. Translation interpolates linearly. Unkeyed joints retain their rest transform relative to their animated parent. Once-clips hold their last key and clamp playback at the duration. Loop-clips wrap time modulo duration. If the end key is missing, the last key interpolates back to the first pose at the end. An explicit, mismatched end key creates a jump at the loop seam.
+The first key on each track holds back to time zero. To start at rest, explicitly add a zero-angle key at zero seconds. Rotations take the shortest quaternion path between keys. For a full revolution, include intermediate keys separated by less than 180° or use `wheel` on a spindle. Translation interpolates linearly. Unkeyed joints retain their rest transform relative to their animated parent. Once-clips hold their last key and clamp playback at the duration. Loop-clips wrap time modulo duration. If the end key is missing, the last key interpolates back to the first pose at the end. An explicit, mismatched end key creates a jump at the loop seam.
 
 ### Queries and corrections
 
@@ -873,7 +2067,7 @@ The first key on each track holds back to time zero. To start at rest, explicitl
 | `packs` | Pack names and ordered clip members. |
 | `keys clip [joint]` | Authored keys in joint order then time, with XYZ Euler decomposition and translation offset. Equivalent angles can differ from the input. |
 
-Use `key` for a small correction and `track` for a motion phrase. Rebinding a selection changes its influence strategy without touching the animation. To move or reparent joints, revise the corresponding joint lines in the source and replay a fresh document. The engine does not provide an IK solver, manual vertex painting, retargeting, animation blending or a universal R15 avatar generator.
+Use `key` for a small correction and `track` for a motion phrase. Rebinding a selection changes its influence strategy without touching the animation. Use `jointframe` to change a pivot or orientation. To reparent joints, revise the corresponding joint lines in the source and replay a fresh document. The Motion authoring and checks chapter covers IK, weight painting, retargeting and animation layers. Rig creation still requires an authored skeleton.
 
 ### Inspect and correct a cuff
 
@@ -905,7 +2099,7 @@ trial reduce Idle Lean .08 .2 .5;drift Idle Lean 48
 
 Inspect the reported time using `trial reduce Idle Lean .08 .2 .5;pose Lean 0.5` with an MCP preview, substituting the reported time. To accept only when sampled drift stays **below** 1 mm, send `reduce Idle Lean .08 .2 .5;drift Idle Lean 48 1` with the trial revision. The source remains available. Select `Lean` explicitly for export.
 
-`reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]` creates an independent editable clip with the same duration and loop mode. The destination name must be unused. Local angular tolerance is positive through 180°. Translation tolerance is positive in millimeters. Keep first and last keys on each track plus any specified timestamps, preserving both surrounding keys for off-key times. Up to 256 protected times are allowed. Split spans at the largest normalized local rotation or translation error until every source key is within tolerance. The work limit is 16 million comparisons per reduction.
+`reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]` creates an independent editable clip with the same duration and loop mode. The destination name must be unused. Local angular tolerance is positive through 180°. Translation tolerance is positive in millimeters. Keep first and last keys on each track plus any specified timestamps, preserving both surrounding keys for off-key times. Up to 256 protected times are allowed, including times supplied by named markers. Wheel clips preserve each baked spindle and its parent chain. Split spans at the largest normalized local rotation or translation error until every source key is within tolerance. The work limit is 16 million comparisons per reduction.
 
 `drift clip candidate [fps=48 [max_mm]]` compares clips of equal duration and loop mode at 1–240 fps, including both endpoints. The last sample uses the terminal pose before looping. It measures world displacement for every bound vertex after the joint hierarchy and skinning. The result gives authored key counts, peak millimeters, object, zero-based mesh vertex, time in seconds and sample counts. The optional positive threshold rejects the entire batch at or above the limit. The work limit is 250 million combined vertex and joint samples. Run again at higher fps for fast motion. Values between samples may be larger. Local tolerances alone cannot guarantee contact in world space.
 
@@ -913,9 +2107,9 @@ Inspect the reported time using `trial reduce Idle Lean .08 .2 .5;pose Lean 0.5`
 
 A joint influences points near its outgoing rest segments to children. A leaf contributes just its pivot. For each vertex, rank candidate joints by squared distance to those segments in world space. Keep the four nearest, breaking ties by joint creation order. For each retained joint compute `exp(-(d² - nearest²) / (2 × radius²))` and normalize the retained values to sum to one. Increasing radius spreads the blend. Radius is a falloff scale, so distant geometry still gets a binding. Restrict the candidates by body region to avoid opposite limbs affecting each other. Give a long terminal bone an extra tip joint to define its segment.
 
-CPU previews reuse rigid meshes, cache smooth weights by source geometry and transform, and deform smooth positions and normals. Derived split pieces look up assignments by original object ID. The same world-space weighting function applies at newly cut vertices, so coincident cut vertices agree. They can still deviate from interpolated weights on the original, unsplit surface. Check extreme bends after subdivision, decimation or splitting. Linear skinning can lose volume under large twists.
+CPU previews reuse rigid meshes, cache smooth weights by source geometry and transform, and deform smooth positions and normals. Derived split pieces look up assignments by original object ID. The same world-space weighting function applies at newly cut vertices, so coincident cut vertices agree. They can still deviate from interpolated weights on the original, unsplit surface. Check extreme bends after subdivision, decimation or splitting. Linear skinning can lose volume under large twists. Use `skinmode object dual` during authoring and `skinbake` to validate a portable approximation.
 
-The GLB writer bakes bound mesh transforms into rest vertices, corrects mirrored winding, and keeps UVs, outward normals and materials. One skin carries inverse rest matrices, joint hierarchy and four-slot normalized weights. Each joint matrix applies the animated parent transform, the local rest offset plus keyed translation, and the keyed rotation. Multiplication by the inverse global rest matrix produces its deformation matrix. The writer converts positions, pivots and quaternions to glTF Y up. See [Khronos skinning mathematics](https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html).
+The GLB writer bakes bound mesh transforms into rest vertices, corrects mirrored winding, and keeps UVs, outward normals and materials. One skin carries inverse rest matrices, joint hierarchy and four-slot normalized weights. Each joint matrix applies the animated parent transform, the local rest offset plus keyed translation, the local rest orientation and the keyed rotation. Multiplication by the inverse global rest matrix produces its deformation matrix. The writer converts positions, pivots and quaternions to glTF Y up. See [Khronos skinning mathematics](https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_020_Skins.html).
 
 Regular GLB export includes all clips in name order unless a clip or `@pack` is selected. Pack order is preserved. Clips have independent samplers and reuse matching timestamp arrays. An otherwise absent animated channel receives a reset track when switching actions could leak the previous pose. Loop intent appears as animation metadata. Configure looping in the target engine as needed. Exporting a skeleton requires at least one bound mesh. Bound meshes use world rest vertices, so their original object-space editing pivots are preserved only in the JoltCAD document.
 
@@ -948,7 +2142,192 @@ Try this in a copy of `examples/character.forge`. The trial searches the courier
 - The lowest score wins. It averages per joint the squared distance of root-relative positions, squared difference of world travel, and rotation and turn differences (each 1 minus the absolute quaternion dot). Motion uses a 100 ms window, shifted back at the end or shortened for a shorter clip. Exact ties prefer pack order then earlier time. The score ranks this rig's candidates, with no universal passing threshold.
 - `joinclip NEW SOURCE CUT TARGET|@PACK [FADE=.2 [FPS=30]]` repeats the search and writes a fresh one-shot. It preserves the source up to CUT, then crossfades its continuing pose into the matched motion with smoothstep easing, spherical rotation interpolation and linear offset interpolation. During the fade a finished source holds its end. The fade has at least four intervals. Target root translation is rebased at the cut and accumulates stride across the wrap. A one-shot runs to its end, a loop runs one full cycle from the matched phase. The result must fit 3600 seconds and 65536 keys, with at most 65536 inputs per target track. Earlier keys remain editable in the original clips. Export NEW directly or add it to a pack.
 
-This is an offline adaptation of [Epic's pose search approach](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine). Search the actions that make sense for the shot. Preview contacts, foot drift, root direction and loop seams. The tool has no runtime trajectory predictor or foot constraint solver.
+This is an offline adaptation of [Epic's pose search approach](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine). Search the actions that make sense for the shot. Preview contacts, foot drift, root direction and loop seams. Use `iksolve` to bake foot contacts offline. The tool has no runtime trajectory predictor.
+
+### Dense delivery without modifying the action
+
+Use `export animation.glb Hover fps=60` for an importer that interpolates sparse quaternion keys differently. Original keys, off-grid events and loop endpoints stay intact. The exporter samples changing rotations on a regular grid after wheel baking and control removal. Constant rotation and linear-only translation channels stay compact. The same option works with a pack, or with all clips when no selector is given. It accepts 1–240 Hz, up to 65,536 samples per track and 1,048,576 across the delivery. It requires animation. Omitting `fps` keeps the original sparse export. Validate in the destination at intermediate times before choosing a rate.
+
+## Motion authoring and checks
+
+Use these commands after defining a skeleton. They replay in ordinary projects and trials. Geometry, distance and point offsets use meters. Rotations use degrees and time uses seconds. Error limits labeled `mm` use millimeters. A solver writes editable keys when the command runs. When a driving track changes, run its dependent bake again. A failed tolerance check aborts the batch.
+
+### Rolling wheels
+
+Put steering and suspension on a parent, the rotating rim and rotor on a child, and the caliper on the parent. This example starts on an empty scene. At 1 s the wheel has turned twice. It stops for 0.25 s, reverses once, and steers while stationary.
+
+```text
+joint Root - 0 0 0
+joint Mount Root .83 -1.534 .3875
+joint Spin Mount .83 -1.534 .3875
+cylinder Rim .3875 .14 48 @.83,-1.534,.3875 ^0,90,0
+cylinder Rotor .18 .02 32 @.92,-1.534,.3875 ^0,90,0
+box Caliper .08 .1 .08 @.92,-1.534,.56
+bind Rim Spin
+bind Rotor Spin
+bind Caliper Mount
+clip Drive 3 once
+track Drive Root 0,0,0,0 1,0,0,0,0,-4.869468613,0 1.25,0,0,0,0,-4.869468613,0 2.25,0,0,0,0,-2.434734306,0
+track Drive Mount 0,0,0,0 2.5,0,0,0 3,0,0,15
+wheel Drive Spin .3875 axis=x error=.1
+wheelcheck Drive
+skincheck *
+```
+
+`wheel CLIP SPINDLE RADIUS` integrates the velocity of **each hub** projected onto its rolling direction. The direction is the normalized cross product of its oriented axle with world +Z. Signed angular advance equals projected travel divided by effective radius. A 0.3875 m wheel rolls 2.4347343065 m per revolution. A turn changes the velocities of offset hubs, so each spindle needs its own command. Mirrored axles reverse both the projection sign and the axis. A vertical axle has no rolling direction.
+
+- `axis=x` selects the local axle. Axis arguments accept `x`, `-x`, `y`, `-y`, `z`, `-z` or a nonzero comma-separated vector.
+- `phase=0` sets the starting angle. `slip=0` gives rolling without slip. The multiplier is one plus slip, in the range 0–101. `slip=-1` locks the spindle.
+- `lift=t0,t1` suspends travel-driven spin over an interval. `drive=t0,t1,degrees` adds uniform angular travel, including on a lifted spindle. Repeat either option as needed. For a 90° diagnostic spin at rest use `drive=2.25,2.5,90`.
+- `error=.1` is the target position tolerance in mm at the rolling radius. Set `extent=m` to the farthest relevant distance from the axle when larger. Adaptive time subdivision resolves velocity changes, holds, reversals and complete turns. The GLB writer also subdivides coarse parent rotations for importers that normalize linearly interpolated quaternion components. Very tight limits, vertical axles or exhausted key precision fail.
+- `wheelcheck CLIP [SPINDLE]` reintegrates the motion and compares the baked keys. It reports projected travel, signed turns, key count, maximum angular step and an estimate of spindle interpolation error. GLB export repeats this check. Changing the vehicle motion can make a wheel bake stale. Reissue `wheel` with the desired settings. A spindle must start unkeyed or have an earlier wheel bake. Apply action layering and retiming before baking wheels.
+
+This is a kinematic rolling model. Slip, lift and powered motion are inputs. The position estimate covers the specified lever arm during angular interpolation. Floating-point losses in very large scenes and resampling by external importers need separate target checks.
+
+### Loop and deformation checks
+
+`loopcheck CLIP [fps=60] [linear=mm/s] [angular=deg/s] [pose=mm] [angle=deg] [accel=m/s²] [alpha=deg/s²] [tip=joint,x,y,z]` compares true terminal and initial poses. It computes one-sided world velocities analytically from the first and last key intervals, accumulating the parent’s angular velocity at each pivot. Root translation over the cycle is recorded and subtracted from the pose error. Changes in root speed still count. The optional tip is a meter offset in joint-local axes. Read its velocities before and after the wrap to catch a discontinuity at a feather or fingertip.
+
+The acceleration report samples the frame grid and authored key times. It measures change in velocity over elapsed time and treats an instantaneous slope discontinuity as a jump over one frame. Each peak names the joint and frame. Supply only the thresholds to enforce. For example `loopcheck Hover fps=60 angular=5 linear=20 tip=Wing,1,0,0` can reject matching endpoint poses with opposite velocities.
+
+`strainsweep CLIP [fps=24] [target=S] [fold=S] [stretch=%] [compression=%] [flips=count] [volume=%] [contact=A,B] [gap=mm] [penetration=mm]` reviews bound geometry at every sampled frame and authored key, including the true last pose. The following measurements appear in the report.
+
+- The report gives the peak and approximate 95th percentile of extension and shortening of unique geometric edges relative to rest. Every edge contributes to both distributions, with zero for the inactive direction. Percentiles use 0.01 percentage point buckets through 100% and logarithmic buckets above that. Tolerances compare full values.
+- Peak locations identify the worst object, edge indices and time. A declared `fold=S` exempts only the matching objects from the compression limit. Their measured peak stays visible. Stretch, flip and volume checks still apply.
+- The flip total counts collapsed or reversed triangles relative to transported rest normals. `flips` limits each frame. `volume` limits absolute percentage change of signed enclosed volume on each closed object. A volume threshold requires a measurable rest volume.
+- With `contact=A,B`, the engine probes both surfaces, including crossing edge intervals. The gap uses vertex-to-triangle and edge-to-edge distances. Penetration is estimated from interior samples on the two surfaces and an overlap probe. Supply closed, non-self-intersecting solids. Use `gap` to keep an attachment together and `penetration` to limit intersections. A contact sample is a crossing or a separation under 0.001 mm. Very narrow contacts or peaks between samples can be missed.
+- With any limit, the engine rejects the batch at the first failing sample and reports its frame. At most 250 million combined face and vertex samples and 32 million contact-tree visits are allowed per query. Narrow `target` or the contact pair for expensive scenes.
+
+For a local correction try `trial weightedit Wing smooth 2 .25 mask=Elbow;strainsweep Fly target=Wing fps=48 compression=15`. Keep the change only after checking the other motions.
+
+### Local axes, control trees and export skeletons
+
+`jointframe JOINT Y_AXIS UP_AXIS ROLL [X,Y,Z]` aligns local +Y to a world direction and uses the projected up direction for +Z. Roll is about the new local +Y. The optional vector edits the world rest pivot, keeping the root at zero. Mesh rest positions remain fixed. The child’s own rest frame stays in world coordinates. Existing local keys follow the edited frame. `jointaxes JOINT` reports world axes, role, limits and pivot.
+
+`rigmirror FIRST FIND REPLACE x|y|z [PARENT]` duplicates a complete subtree across the named world plane through the origin. It replaces the first matching fragment of every name and reflects rest orientations and limits. The default parent is the original parent. For example `rigmirror Wing.L .L .R x` needs the fragment `.L` on every copied bone. Bind opposite-side meshes explicitly. `rigtemplate ID FIRST` captures a reusable subtree. `rigstamp ID PARENT PREFIX X,Y,Z [SCALE=1]` instantiates it at the supplied pivot. Templates capture the skeleton and limits. Bindings and animation tracks stay separate.
+
+`controller ID PARENT X Y Z` adds a control at a world rest point. Key controls like ordinary joints. A control may parent other controls, never a deform joint. Skin weighting excludes controls. Bake their effect onto the deform hierarchy before export. `rigexport deform` exports all deform bones by default. `rigexport minimal` additionally omits unused branches, retaining weighted bones and their ancestors. Neither export changes the editable skeleton.
+
+`jointlimit ID minX,Y,Z maxX,Y,Z` sets bounds in local XYZ Euler degrees within ±180°. Setting limits checks existing keys. Authored out-of-range keys fail. IK and retargeting clamp rotations before reporting residuals. Use `jointlimit ID off` to clear limits. These are key-space limits. Euler angles can be ambiguous near gimbal lock.
+
+For explicitly oriented rigs the GLB encodes the up-axis change on the root so local axes round-trip. In Blender choose the **Blender** bone heuristic for this test. Other heuristics can reorient bones. Ordinary rigs without `jointframe` retain the previous GLB convention.
+
+### Constraints, contacts and retargeting
+
+This empty-scene example drives a two-bone chain with a moving wrist control and an elbow pole.
+
+```text
+joint Root - 0 0 0
+joint Arm Root 0 0 0
+joint Elbow Arm 1 0 0
+joint Wrist Elbow 2 0 0
+controller Goal Root 1.5 0 0
+controller Pole Root 0 0 1
+box Cuff .1 .1 .1 @2,0,0
+bind Cuff Wrist
+clip Reach 1
+track Reach Goal 0,0,0,0 .5,0,0,0,0,.6,0 1,0,0,0
+iksolve Reach Arm Wrist Goal Pole fps=60 error=.1 flips=0
+ikcheck Reach Arm Wrist Goal fps=120
+```
+
+Goals and poles accept joint names for moving controls or literal `x,y,z` points. Named joints supply their sampled world pivots. For literal points `space=world` is the default, `space=parent` uses the first bone’s parent and `space=NAME` uses a named reference frame. Avoid targets inside the driven subtree. `blend=0..1` mixes the original FK rotation with the solved rotation. The default of 1 applies the full solution. Use `fps=60` or another integer 1–240. `solveinfo CLIP` shows the most recent solve report recorded for that clip. After later edits use the independent check again.
+
+| Command | Effect |
+|---|---|
+| `iksolve CLIP FIRST END GOAL POLE` | Solve exactly two bones using the pole plane and segment lengths. Unreachable targets clamp to reach. A singular pole fails. Use a world point to plant a foot. |
+| `splineik CLIP FIRST END GUIDE GUIDE ...` | Follow a Catmull–Rom path from the first joint through 2–64 guides, finding successive sphere intersections at the actual segment lengths. A short guide extends along its last direction. |
+| `ikcheck CLIP FIRST END GOAL` | Re-evaluate endpoint distance and changes of bend-plane direction over the chain. A reversal greater than 90° between usable samples counts as a flip. The report counts samples outside the specified tolerance, or beyond 0.01 mm if no limit is enforced. `error=mm` and `flips=count` also work on the two IK bakes. |
+| `aimjoint CLIP JOINT LOCAL_AXIS GOAL` | Swing the authored local axis onto a target direction. |
+| `copyrot CLIP JOINT SOURCE` | Match the source world orientation. `space=local` copies keyed rotations. `space=parent` or a named frame copies the source orientation measured in that frame into the driven local channel. |
+| `twistjoint CLIP JOINT SOURCE AXIS FRACTION` | Extract and unwrap the source’s local twist component, then drive an existing helper joint by a fraction from −1 to 1. Use intermediate source keys for multiple turns. Bind the helper to the affected ring. |
+
+`retarget SOURCE NEW src=dest ... [space=local|world] [twist=src,axis,fraction] [lock=src,pole] [follow=src] [fps=60] [error=mm] [drift=mm]` copies between distinct named skeleton branches in one document. It carries root motion and markers, scales translation by destination/source rest length and applies target limits. Local mode matches the authored axes. World mode converts rest-frame orientation and parent offsets. Repeat `twist` or `lock` on different mapped sources. A lock solves the last two destination bones against the original world point. Use independent chains with two movable bones below the root. The pole may be a joint or a three-component point.
+
+A contact constraint can rotate a shared parent and carry nearby limbs away from the source. Use one `follow=SourceTip` per independent neighboring branch to aim its mapped parent at the original tip after solving the locks. The target moves on the bone’s fixed-length sphere, subject to local limits. It may still miss. A follow parent must have a mapping and cannot be an ancestor of another endpoint. `drift=mm` rejects any mapped joint beyond that displacement, including an intentional change of proportions. The check samples keys and up to 240 Hz. Leave it out for diagnosis first.
+
+`retargetcheck SOURCE CANDIDATE src=dest ...` takes the same mapping and options. It reports the peak contact error, segment stretch against destination rest, angular deviation and world displacement, each with its joint and time. The check includes the keys and twice the requested sample rate up to 240 fps. A lock outside `error` rejects the bake. For example `retarget Reach Wide Arm=Upper2 Elbow=Lower2 Wrist=Tip2 lock=Wrist,Pole error=.2` assumes the destination joints already exist. Review the displacement on unlocked siblings before accepting a lock that turns a shared parent.
+
+### Keep weights on the intended limb
+
+Start with `skin` on the destination. Use an existing named `region` to identify a seed loop, mask or barrier. Corrections persist as local-position pins across split normals and UVs. A mask limits the points that change. A barrier keeps its previous weights and prevents propagation through it. With body parts touching, put a seed on each component and avoid shared points between unrelated surfaces.
+
+```text
+joint Root - 0 0 0
+joint Chest Root 0 0 1
+joint Claw.L Root 1 0 1
+joint Claw.R Root -1 0 1
+taper Wing.L 0,1,1 1,1,1 2,1,1 @1,0,0
+mirror Wing.L Wing.R x
+skin Wing.* .3
+region Shoulder Wing.L z min
+region Elbow Wing.L z 1
+region Nail Wing.L z max
+pin Elbow Claw.L=1
+geoskin Wing.L .3 Chest=Shoulder Claw.L=Nail barrier=Elbow
+weightedit Wing.L smooth 3 .7 barrier=Elbow
+weighttransfer Wing.L Wing.R mirror=x map=Claw.L,Claw.R limit=.01
+weights Nail
+skincheck Wing.*
+```
+
+- `geoskin OBJECT RADIUS JOINT=REGION ... [barrier=REGION] [mask=REGION]` computes shortest distances along mesh edges in world meters. Coincident render corners share a geometric vertex. Joint candidates fall off with a Gaussian of the geodesic distance. Seed points stay assigned to their own zero-distance sources. Supply a seed for every affected component after removing the barrier loops. Unreachable points fail by vertex index. Use up to 8 million point-source pairs.
+- `weightedit OBJECT normalize`, `weightedit OBJECT prune MIN_WEIGHT` and `weightedit OBJECT smooth PASSES AMOUNT` support `mask=REGION`. Smooth also accepts `barrier=REGION`. Smoothing mixes each point with its one-ring mean over 1–128 simultaneous passes using an amount from 0 to 1. Prune rejects zero totals. The four strongest influences are retained and normalized.
+- `weightbrush OBJECT JOINT X,Y,Z RADIUS STRENGTH [mask=REGION]` uses a world-space spherical brush with smooth radial falloff. Strength from 0 to 1 blends toward the named joint. Negative values down to −1 reduce its influence.
+- `weighttransfer SOURCE TARGET [mirror=x|y|z] [map=A,B] [limit=mm] [mask=REGION]` uses nearest world-space source points, optionally reflected through a world plane at zero. Repeat `map` to replace more joint names. The limit is a positive maximum correspondence distance. Verify the destination with `weights REGION` and `skincheck S`.
+- `skincheck S` requires every selected mesh to be bound. It validates rest triangles, influence indices, normalization, finiteness and the four-slot representation. GLB export also validates smooth skin assignments. Reject implausible influence names before approving a pose.
+
+### Twist volume and portable skins
+
+`skinmode OBJECT dual` evaluates normalized dual-quaternion blends on a smooth skin. `skinmode OBJECT linear` restores linear evaluation and keeps corrective layers. `skinmode OBJECT clear` removes both. Use a twist helper when a large relative angle would cross the shortest-arc boundary.
+
+`corrective REGION JOINT AXIS START END DX,DY,DZ` adds a regional displacement in the driver's rest-world basis. The local twist angle activates the displacement between signed thresholds, using a smooth ramp. Both thresholds must be on the same side of zero, with END farther from zero within ±180°. Corrections sum, up to 32 per skin. Author corrections after geometry edits.
+
+```text
+box Sleeve .2 .2 1
+joint Root - 0 0 0
+joint Neck Root 0 0 0
+joint Wrist Root 0 0 0
+skin Sleeve .5 Neck Wrist
+region upper Sleeve z max
+clip Twist 1
+track Twist Wrist 0,0,0,0 1,0,0,160
+skinmode Sleeve dual
+corrective upper Wrist z 30 120 0,0,.04
+deformcheck Sleeve Twist
+skinbake Sleeve Aux fps=120 error=.1
+deformcheck Sleeve Twist fps=240 error=.1
+```
+
+`deformcheck OBJECT CLIP [fps=120] [error=mm]` compares every posed point against the ordinary linear skin before baking and against the portable helper skin afterwards. It reports peak and RMS error and the largest volume difference relative to enclosed rest volume.
+
+`skinbake OBJECT PREFIX [fps=60] [error=.1] [quant=STEPS]` checks all existing clips and records a recipe for GLB and Studio. Each export rebuilds the selected animations and validates the result against the reference poses at twice the bake rate and all keys. The editable rig keeps its original bones. A temporary export skeleton assigns a rigid helper per distinct dual-quaternion weight group and corrective mask. For ordinary linear skin with corrections only, helper channels carry each affected bone plus the displacement. A rig may use at most 256 joints including helpers. Set `quant=16` to group similar dual weights into rounded steps if necessary. Quantization still has to pass the measured tolerance. Tight tolerances, missing corrective regions, excessive key counts and exhausted helper budgets fail. A dual or corrective skin needs an explicit bake before export. Run `skinbake` again after changing skin mode or adding corrections.
+
+### Timing, actions and events
+
+| Command | Effect |
+|---|---|
+| `marker CLIP ID SECOND`, `unmarker CLIP ID`, `markers CLIP` | Set, remove or list named events. Up to 256 per clip. Reduced clips retain event times and protect the neighboring keys. GLB animation `extras.markers` maps names to seconds. Event playback depends on the importer. |
+| `posekeep ID CLIP SECOND [JOINT...]`, `poseapply ID CLIP SECOND [BLEND=1]`, `poselist` | Capture selected local poses or all joints, then insert a weighted pose at a new time. Keep up to 128 reusable poses. |
+| `curvekey CLIP JOINT START END ease|in|out [FPS=60]` | Replace an interval on an existing track with sampled cubic easing. The endpoint poses are retained. |
+| `curvekey CLIP JOINT START END hermite OUT IN [FPS=60]` | Supply tangents as `angularX,Y,Z/linearX,Y,Z` in degrees per second and meters per second. Angular tangents operate on the relative rotation vector. |
+| `retime CLIP NEW START END FACTOR [arc=JOINT] [fps=60]` | Scale the interval duration, preserve earlier motion and shift the following keys. Markers use the same time mapping. With `arc`, redistribute timing by distance traveled by the named joint. A 0.1% uniform-time contribution keeps the map monotone over holds. |
+| `actionlayer BASE LAYER NEW add|mix BLEND [joints=A,B] [fps=60]` | Combine matching-duration clips with the same loop mode. Add applies weighted local deltas. Mix interpolates toward the layer. A conflicting marker time fails. |
+| `breathe CLIP JOINT CYCLES RX,RY,RZ DX,DY,DZ [FPS=60]` | Add a periodic sinusoidal local rotation and translation to the sampled pose. Use integer cycles with at least eight samples per cycle. |
+
+For a one-second stroke, `marker Fly plant .5;retime Fly Slow .5 1 2;reduce Slow Light;markers Light` keeps the plant at 0.5 s and doubles recovery time. Use `drift Slow Light 120` to inspect the reduction. Action operations and constraints write ordinary tracks, each with increasing time and finite poses. Generated clips are limited to 65,536 keys per clip and 1,048,576 keys across the rig. High sample counts can also exceed the joint-evaluation budget. Split long sequences or lower the sampling rate.
+
+### Secondary motion
+
+`secondary CLIP JOINT HZ DAMPING [tip=CHILD] [fps=120] [preroll=8] [seed=0] [noise=m] [floor=Z] [radius=m] [sphere=JOINT,R] [max=m] [tolerance=.01]` adds a damped spring to a child joint’s world position. With `tip`, it rotates the driven bone to follow a damped child endpoint at the original length. This works for controls on a tail, digit, cloth edge or mane. Bake parents before children.
+
+The solver uses fixed steps and implicit integration. Keep at least four samples per spring cycle, with 8–240 steps per second requested and damping ratio above zero through 20. Seeded periodic forcing is optional. A floor and up to 16 independent spherical controls constrain a sampled point of the stated radius. `max` limits displacement from the original point. These are point constraints. Run a surface `strainsweep` on the attached meshes to review clearance.
+
+Looping clips pre-roll up to the chosen number of periods, compensate root travel, check the periodic residual, and match the first and last one-sided local tangents. Collision checks include half-step samples on the baked keys. Unsettled, incompatible or penetrating results beyond `tolerance` in mm fail. Use `solveinfo` for the recorded residual and `loopcheck` for resulting world-space velocities. For example `secondary Hover Mane 2 .8 seed=17 noise=.01 floor=0 radius=.05 sphere=Body,.7` requires existing Mane and Body joints.
+
+### Repeat the checks
+
+`cargo test --locked --test kinematics` exercises ordinary command replay, failure rollback, marker preservation, skinning, IK, retargeting, secondary motion, wheel winding and GLB channel sampling. With Blender available and the local Showdown and ModelingAudit fixtures present, run `cargo test --locked --test kinematics -- --ignored --nocapture --test-threads=1`. The optional tests review a local dragon wing correction and retarget the hover to a longer neck and wider wings. They replace the Jeep’s externally generated spindle tracks in memory and evaluate every vertex at quarter-frame intervals on the original maneuver, a translating turn and a circular turn with steering and suspension. They also import mirrored rest frames and the portable corrective skin. Temporary GLBs are written under the build directory. Original projects remain unchanged.
 
 ## Original mascot characters
 
@@ -1153,6 +2532,227 @@ The standalone session command `trace CAMERA NEW.png SAMPLES SEED [RADIUS]` writ
 
 In MCP request `"preview":"review:close"` with an edit, trial or query. The strip shows the accepted scene, proposed scene and four-times-amplified RGB differences. Each tile preserves framing up to 512 pixels on its longer side. Use `review:close:reference.png` for an opaque sibling reference with matching aspect ratio. Align the camera first. The report counts pixels differing by more than eight code values on any channel. It also lists up to 16 changed object IDs, mesh reuse, geometry checks and review time. Part changes cover object placement, geometry and materials. Lighting or animation can change pixels independently. The accepted image is cached per session and camera. Candidate images are rendered in full to cover changed shadows and reflections. The difference score measures change, not artistic quality.
 
+## Locked inspection views and visual feedback
+
+Use a lock to answer a specific review question over successive edits. A saved camera controls the framing. A lock adds a fixed film gate, lighting, display settings, pose time and optional material overrides. The mesh and ordinary finishes still follow the current revision. Locks, lighting profiles and surface marks are local to the document and replay with its journal.
+
+### Review a guard
+
+These commands assume a new, empty document. Use the normal project and revision checks when sending edits from a client.
+
+```text
+mat nickel D2D7DC .88 .17
+box guard 2 .32 .52 .055 :nickel
+camera front 0 -3 0 0 0 0 44 36 320 192
+lookdev booth strip rotate=12 chart=on
+lockview hero front full look=@booth samples=8 seed=11
+markview stripe hero point 145,96 note=check_reflection
+lockview detail front detail look=@booth focus=stripe zoom=2 size=256x192
+```
+
+Inspect a single pass with a preview. The optional final number selects a zero-based frame.
+
+```json
+{"code":"probeview hero curvature @stripe","preview":"inspect:hero:markup.stripe:0"}
+```
+
+Run each output command alone. This one writes a labeled contact sheet, the individual PNGs, a color chart and a machine-readable manifest in a new sibling directory.
+
+```text
+examine GuardReview detail passes=quick,trace,highlights,mask.stripe,markup.stripe,curvature,thickness,ids verify=on
+```
+
+In the desktop viewer press **I** to inspect. Click a surface and press **Ctrl+M** to save the point. The viewer chooses the first free name such as `pin.001` and records the active metric as its note. A click alone keeps the choice in the window. Saving uses the revision read at the click and refuses a changed file. Use the middle button to orbit, the right button to pan and Shift-click for the second surface along a ray. **H** cycles heat maps and **Shift+H** steps back. Pause playback with **Space** and release the camera to inspect a settled heat map. **I**, **Tab** or **Esc** dismisses inspection. Saved pins reappear with **I** after reopening the file.
+
+Use `viewmarks` to find saved names. For example, `viewmarks pin.001 hero` gives the projected point and its visibility, `probeview hero thickness @pin.001` measures that same surface through an occluder, and `remarkview pin.001 gap_in_strip` attaches a short note. Desktop rings are orientation aids. Visibility in a specific camera is given by `viewmarks` and the corresponding mask. Ordinary saved views, geometry exports and materials stay free of pins and heat maps.
+
+### Save and compare setups
+
+`lockview ID CAMERA full|profile|detail|turntable` starts from an existing `camera`. Full, profile and detail keep the supplied direction. For a side profile use a side camera. A turntable orbits the target about world Z. It defaults to 24 angles, while the other kinds default to one frame. Options follow the view kind in any order.
+
+| Option | Meaning |
+|---|---|
+| `size=1280x720` | Full film width and height, defaulting to the saved camera. Each axis accepts 1–4096 with up to 8,388,608 pixels. |
+| `crop=80,60,240,180` | Top-left origin and width and height in full-film pixels. The crop retains the same rays, perspective, lighting and random sample locations. |
+| `focus=stripe zoom=2` | Recenter on a saved point at the first frame. Store its world location when locking. Zoom changes the projected scale by 0.01–100. |
+| `isolate=guard* cut=y,0,+` | Keep an object, prefix or `*`, and optionally the positive half-space on x, y or z. Use `-` for the negative side. Sections clip primary, shadow and reflection rays. There is no cap mesh. |
+| `mat=guard*:nickel` | Copy a material onto matching inspection draws. Up to eight overrides apply in order. The last match wins, including on split material slots. Keep referenced images beside the project for replay. |
+| `look=@booth` | Use a local profile or `scene`, `studio`, `daylight` or `strip`. The default is `scene`. |
+| `rotate=35 ev=.5 transform=neutral` | Override rotation in degrees, total exposure in stops and display transform. Otherwise camera EV and profile EV add. Exposure is limited to ±12 stops and rotation to ±360°. |
+| `clip=Hover t=.25` | Select a clip and initial time in seconds. `clip=rest` fixes the bind pose. Omitting `clip` follows the playback choice at lock creation, including a held time. Initial time is 0–10,000 seconds. |
+| `frames=48 duration=2` | Choose 1–600 frames over 0.0001–600 seconds. Duration defaults to clip length or two seconds. |
+| `samples=8 seed=11` | Use 1–128 spatial samples per traced pixel and a repeatable unsigned 32-bit seed. The defaults are four and one. |
+| `temporal=4 shutter=.5` | Sample a fraction of the frame interval. Use 2–16 samples with a shutter greater than zero and at most one. The default is one sharp sample and zero shutter. |
+| `fx=off` | Suppress effect layers and animated light controls while retaining the baseline scene lamps. The default is on. |
+| `texels=1024 budget=20000` | Set the target density and nominal map side, 1–16,384, and the triangle budget per source mesh, 1–2,000,000. |
+
+`viewlocks` lists locks and `viewlocks ID` returns the saved setup as JSON. Use `viewdiff ID` to compare the source camera, scene lights, light controls, profile, playback, geometry, materials and overrides with the current revision. `viewdiff A B` compares two captured baselines, including framing, timing, sampling and section choices. A model fingerprint includes rest positions, indices, transforms, normals and UVs. Separate fields report live effect recipe changes and the evaluated pose at the first locked instant. Use `timecheck` and posed images to review changes elsewhere in a clip.
+
+A lock copies the scene lamp definitions, their bindings and pulse settings, the FX lens and the resolved profile. Bound lights still follow the evaluated host. Non-light effects, their spill and the animation keys follow the current revision. A removed required host or clip can prevent evaluation. Choose a new name to retain both baselines. `unlockview ID` releases one. A document holds up to 32 locks and 32 named lighting profiles.
+
+### Inspect a finish under repeatable light
+
+```text
+lookdev bench studio ev=.25 rotate=20 transform=neutral chart=on area=-35,50,3,2,1,3,FFF4EA strip=45,20,2,.08,1.4,7,FFFFFF card=0,10,1,.12,1,0,000000
+lockview soft front full look=@bench samples=12
+lockview sky front full look=daylight samples=12
+lockview lines front full look=strip samples=12
+```
+
+`lookdev ID BASE` creates or replaces a reusable profile. `viewlooks` lists names and `viewlooks ID` shows its values. Replacing a profile leaves existing locks intact. `scene` uses the procedural scene sky and lights. `studio` adds broad soft boxes and a black card. `daylight` uses a neutral sky and directional source. `strip` uses narrow bright rectangles against a dark environment. Scene point lights contribute in each setup.
+
+Each extra `area`, `strip` or `card` takes azimuth, elevation, distance, width, height, relative linear radiance and an sRGB `RRGGBB` color. Angles are degrees about the locked target with azimuth zero at −Y and +90 at +X. Lengths are meters. Radiance accepts 0–10,000. A strip needs at least a 3 to 1 aspect ratio. A card affects reflections only and can have zero radiance to block a highlight. Up to eight rectangles can be added. Preset dimensions scale with the full film span. Custom rectangles keep their actual dimensions.
+
+The `neutral` transform preserves gray and hue through a soft shoulder. `srgb` clips linear values at display white. `filmic` applies a stronger channel-wise curve. `chart=on` adds a separate 24-patch `chart.png` with declared linear values, encoded colors and center coordinates in the manifest. It includes an 18% gray and a step wedge through 16 times white.
+
+Both `quick` and `trace` sample the material finish, including polish maps, brush direction, coat normals, thin-film color and emission. Rotating the brush changes the width of a reflected strip. A smooth top coat can carry a narrower reflection over that brushed base. The inspection renderer estimates transmission as a stack of thin sheets. Use the offline renderer to check a refracted silhouette or transport through a solid.
+
+`highlights` reports exposed linear peak, above-white pixels, display clipping and potential discontinuities. Red marks clipping on a finish with metalness at least 0.75 and roughness at most 0.35. Amber marks other clipping. Purple marks a narrow dark notch between similar bright flanks with consistent normals on the same surface. The manifest includes example pixels for probing. An intentional groove or inlay can also trigger this heuristic. Measurements use the first shutter sample before screen effects.
+
+### Pick, record and measure
+
+Pixel coordinates use the original pass PNG, with `0,0` at the center of its upper-left pixel. For a crop they are relative to the crop. Fractional coordinates are accepted. Frame and triangle indices start at zero.
+
+```text
+pickview hero edge 144,82
+markview corner hero face 144,82
+markview patch hero region 125,80 159,104
+markview loop hero lasso 125,82 158,82 160,103 136,109 through
+markview other hero point 145,96 layer=1
+measureview stripe other lock=hero frame=0
+markfaces loop 0
+viewmarks stripe detail
+```
+
+`pickview LOCK KIND ...` queries a selection. `markview ID LOCK KIND ...` records it. Use one point for `point`, `edge` or `face`, two opposite corners for `region`, or 3–64 polygon vertices for `lasso`. Edges snap to the nearest side of the hit triangle. A region or lasso records the whole source triangles hit by the covered pixel centers. Its representative point is the first hit in row order.
+
+`layer=0` selects the nearest surface, including a transparent one. Layers 1–31 walk successive front and back intersections. `through` samples every layer in a region or lasso, with a 32-surface limit. Use `frame=N` to select an instant. `note=one_word` attaches a note of up to 160 bytes. `remarkview ID note` updates a note and `unmarkview ID` removes a mark. A selection can span 256 objects and 65,536 triangles. Totals are 128 marks, 4,096 object references and 262,144 triangle references.
+
+`viewmarks ID [LOCK [FRAME]]` reports source identity, triangle, barycentric weights, UV, world coordinates and note. A locked query adds the projected pixel and visibility. `markfaces ID [OFFSET]` pages through 128 object and triangle pairs at a time. `measureview ID [OTHER] [lock=ID] [frame=N]` returns the selected triangle area, any selected edge length and, for a pair, the vector and distance between representative points in meters.
+
+A mark follows its source through transforms, skinning and camera motion. A geometry fingerprint guards against picking the wrong face after a topology change. A stale result requires a fresh pick. Recreating an identical source ID, rest mesh and triangle order resolves to the same reference. The desktop writes `pinview ID OBJECT TRIANGLE B C FINGERPRINT [note]` using the returned source triangle and its second and third barycentric weights. This is also available to clients that already hold the exact reference.
+
+### Read a local diagnostic
+
+`probeview LOCK METRIC x,y [layer=N] [frame=N]` measures the same hit as the diagnostic pass. Replace the pixel with `@MARK` to evaluate a saved anchor. An anchor already selects the surface, so omit `layer`. The reply includes the measurement, unit, threshold, flag, identified object and linked source, source and display materials, normal, UV, stable anchor and suggested repairs. Heat maps run from blue through yellow to red. Purple indicates an unresolved measurement. For a flagged pass, copy the **Probe** coordinates from its contact sheet caption or read `probe_pixel` in the manifest alongside counts and the mean.
+
+| Metric | Measurement and review threshold |
+|---|---|
+| `stretch` | Major to minor UV scale ratio on a triangle. Flag over 1.5. |
+| `density` | Square root of UV texel area divided by geometric area. Flag below half or above twice the target texels per meter. |
+| `flipped` | Flag winding opposed to interpolated normals or a back face exposed to the camera. Check open shells and inside views. |
+| `thickness` | Follow the inward geometric normal to an exit on the same source object. Flag under 2 mm. Missing exits or inconsistent winding within 32 intersections are unresolved. |
+| `curvature` | Greatest adjacent dihedral angle, with exactly coincident source vertices welded for this measurement. Flag over 45°. |
+| `strain` | The signed edge length change of greatest magnitude against the rest triangle. Flag absolute changes over 10%. |
+| `overdraw` | Distinct surface intersections along the pixel ray. Flag over four. More than 64 is unresolved. Coincident fragments can share a single intersection. |
+| `seams` | Mark pixels within 1.5 pixels of a UV split along a welded two-face edge. |
+| `aliasing` | Maximum projected footprint in texels per pixel on the local triangle plane. Flag over two. |
+| `budget` | Source triangle count as a percentage of `budget`. Flag over 100%. |
+
+Texture-based metrics use the largest map by pixel count, or the nominal square size in `texels` when no image is assigned. The thresholds are review aids. An open sheet can have no valid exit for the thickness test.
+
+### Render and compare
+
+`examine NEW_FOLDER LOCK [passes=...] [frame=N] [cache=on|off] [verify=on|off] [reference=NAME.png]` publishes into an unused directory beside the project. The default pass is `quick`. Omit `frame` for the full sequence. A single frame uses `PASS.png` and multiple frames use `PASS_0000.png` onward. In filenames `*` becomes `_all`. `sheet.png` presents up to 24 labeled panels and `manifest.json` records the setup, changes, exact sample times, files, pass statistics, cache hits and comparisons.
+
+| Pass | Content |
+|---|---|
+| `quick` | Fast locked ray shading with direct shadows, reflected scene geometry, lights and reflection cards. |
+| `trace` | Deterministic spatial sampling, soft area shadows, ambient occlusion and one shaded reflection bounce. Transparent surfaces use a bounded thin-sheet approximation. |
+| `native` | The regular saved-view renderer at the same pose and effect time. Requires `look=scene` without extra panels, rotation, isolation or section cuts. Uses its own display response. |
+| `fx` | The depth-tested effects layer on black at the same sample times. |
+| `highlights` | Clipping and discontinuity candidates in the traced image. |
+| `ids` | Exact source IDs in RGB, `R×65536 + G×256 + B`, zero for background. The manifest lists the current name mapping. The sheet uses preview colors for legibility. |
+| `normal` | Interpolated world-space normal mapped from −1…1 to 0…255. |
+| `depth` | Ray distance scaled over the visible range. Zero is background. Read `range_m` and the encoding in the manifest. |
+| `object.S` | A binary visible mask for an object, prefix or `*`. |
+| `mask.MARK` | A visible point, edge or selected-triangle mask in black and white. |
+| `markup.MARK` | The quick image with an accent overlay and a ring for a visible point. |
+
+All ten metric names also work as passes. Use `reference=before.png` for a single-frame pixel comparison against a sibling PNG of exactly the output dimensions. The order of preference is `trace`, `native`, `quick`. `difference.png` amplifies absolute RGB differences by four. Include object or selection masks for changed-pixel counts inside and outside each mask.
+
+Each document has an independent inspection cache. Revisions of the same document can reuse static acceleration structures across camera and material changes. Static visibility and radiance caches cover up to 2,097,152 pixels. Moving geometry is intersected separately and invalidates radiance. A scene-light, material, cut or geometry change invalidates all affected shading, including reflected or shadowed surfaces outside a crop. Purely composited motion can reuse both shading paths. Native screen filters use a complete frame. The effects compositor uses full-film depth so offscreen bloom reaches the crop.
+
+`cache=off` forces a fresh render. `verify=on` keeps caching enabled and compares every requested PNG pixel against a second uncached render before publication. Color, effects, IDs, normals and object masks are checked against the full film even for a crop. Crop-dependent passes such as normalized depth are checked in their own window. The manifest lists the full-film comparisons.
+
+Choose up to 24 unique passes and 1,800 images. Per request, including verification, the limits are 128 × 1,048,576 pass pixels, 64 × 1,048,576 color samples and 256 × 1,048,576 posed triangles, plus an image working-set check. For an expensive job, use `frame=N`, a smaller film or fewer passes. A failure or cancellation leaves no published partial folder.
+
+### Check a two-second loop
+
+```text
+lockview paired front full frames=48 duration=2 samples=4 seed=11
+timecheck paired
+```
+
+```text
+examine Motion paired passes=quick,trace,fx,ids
+```
+
+For the optional offline transport renderer use `reference @paired Ref17 16 11 frame=17`. This shares the saved film, crop, focus, time samples, pose, overrides, lamp controls, exposure and FX flag. It accepts scene lighting without added panels, rotation, isolation or a section cut. Its own sample count, seed, transport and display response apply. The unexposed linear file excludes screen effects.
+
+The timeline is half-open. Frame `i` samples `t + i × duration / frames`, so the last sample at 24 fps is 47/24 seconds. Playback, lighting and effects share the clock. A shutter begins at the frame instant. Its evenly spaced midpoint samples cover the specified fraction of the interval. Diagnostic hits and selections use the sharp frame instant. On a turntable the same phase controls camera rotation. Scrub directly with `inspect:paired:trace:17` or `examine Single paired passes=trace,fx frame=17`.
+
+`timecheck` reports the timestamps separately from what the scene does at those times. For a clip it measures maximum vertex displacement at the authored endpoints, immediately before wrap, exactly at the end and at the last rendered frame. It checks positional closure to 1 mm. The unwrapped authored endpoint exposes an incorrect final key even if playback wraps to zero. Point-light position and brightness deltas are reported separately. A black, depth-tested effects proxy with a maximum side of 128 pixels reports changed pixels and peak channel deltas. This proxy is a screening check. Use full-size `fx` and color frames to inspect small differences. The FX report distinguishes an exact repeat from closure within one RGB channel level. In a multi-frame export `first_last_equal` records pixel equality separately for each pass. Repeated images can be intentional holds, even with distinct timestamps.
+
+## Choose a preview, a reference render or a lower detail model
+
+### A fast change check
+
+For a framing check use `"preview":"quick"`. To inspect a moving part in a saved camera, request `"preview":"draft:CAMERA"` or `"preview":"draft:CAMERA:SECONDS"`. The draft follows the scene's displayed pose at the requested time. Its simplified shading omits effects, full material optics and shadows. Use regular saved views and [inspection](docs/inspection.md) for surface approval.
+
+The draft works at the saved camera resolution up to 1,048,576 pixels. It keeps frames below 65,536 pixels on the CPU. For larger frames it measures the first warmed GPU result for that size range against the CPU, including upload and readback. The GPU result must be finite, faster and within 0.001 per channel. The choice is cached for that worker and size range. Driver failure falls back to the CPU. Set `JOLTCAD_GPU=off` before starting JoltCAD to force CPU execution.
+
+```text
+gpucheck Hero backend=auto runs=11
+gpucheck Hero Hover .25 backend=cpu runs=5
+```
+
+`gpucheck CAMERA [CLIP TIME] [backend=auto|cpu|gpu] [runs=5]` measures one pose with 1–31 runs. Use `backend=gpu` when a missing or failed adapter should fail the test. The JSON separates setup and visibility from compute. Look at linear skinning, frustum culling, material, lighting, ambient occlusion, transparency, postprocessing and fused frame cost. Each kernel uses common inputs. The frame pass begins after visibility and texture sampling. A kernel choice here describes this measurement. It does not switch the solver or the main viewport to another device.
+
+### A repeatable linear-light crop
+
+With a camera named Hero, run a standalone render into an unused sibling folder.
+
+```text
+reference Hero SteelProof 128 1701 every=32 bounces=6 denoise=on
+```
+
+Use `reference @LOCK NEW_FOLDER SAMPLES SEED frame=0` for an inspection lock with its saved crop and shutter samples. A plain camera takes `time=SECONDS` from 0 to 86,400. The seed is an unsigned 32-bit integer. Compare matching projections, shutter, exposure, materials and lights.
+
+| Setting | Meaning |
+| --- | --- |
+| `SAMPLES` | 1–4,096 samples per pixel per shutter position |
+| `bounces=6` | 1–16 path bounces |
+| `every=N` | Accumulation interval, default final pass only. At most 64 passes per shutter position and 128 overall |
+| `radius=.1` | Source radius in metres, from 0 to 10 |
+| `scatter=single` | Approximate single scattering. Use `walk` for bounded random walks through translucent material |
+| `denoise=off` | Set to `on` for edge-aware filtering guided by part, depth, normal and albedo |
+
+The renderer samples finite sources and emissive surfaces, combines light and material sampling and handles glossy reflection, refraction, absorption and tinted shadows. Work is capped at 8 megapixels and 268,435,456 total pixel samples. Crop a small area before increasing samples. Output appears atomically when the job succeeds. Saved intermediate passes are progressive images, not resumable checkpoints.
+
+- `linear.pfm` is unfiltered RGB float32, little endian and bottom up, before exposure or effect overlays. Compare errors in linear light.
+- `raw.png` shows the unfiltered result mapped for display.
+- `beauty.png` includes exposure, optional denoising, tone mapping and depth-tested effects.
+- `manifest.json` records settings, per-pass progress and elapsed time. An interval smaller than the final count also writes pass PNGs.
+
+A high-sample render from the same integrator can estimate convergence. It cannot establish accuracy against a measured material. Retain a separate reference when judging likeness. Builds without the `reference` feature still offer `trace` for a single PNG.
+
+### Preserve movement during simplification
+
+Run `lodcheck SELECTOR TARGET CLIP|rest [options]` first. The target applies to each selected mesh. Use `motionlod SELECTOR NEW_FOLDER TARGETS CLIP|rest [options]` for one to six strictly decreasing comma-separated targets between 4 and 2,000,000 triangles. Each level starts from the master. A rejected level leaves the document unchanged and publishes no partial bundle.
+
+```text
+lodcheck wing 8000 Hover samples=17 cameras=Front,Side error_mm=2 pixels=1 pop_mm=2
+motionlod wing WingLevels 12000,8000 Hover samples=17 cameras=Front,Side error_mm=2 pixels=1 pop_mm=2
+```
+
+- `samples=9` accepts 2–64 motion samples. Use up to eight saved cameras. Omit the camera list when testing only world-space errors.
+- `sharp=35` sets the crease threshold in degrees. UV boundaries, contact regions and corrective masks constrain collapses. Changing bone weights and deformation increase the cost of collapsing a vertex. Check named regions around feet and hinges explicitly.
+- `error_mm=2`, `pixels=1` and `pop_mm=2` bound sampled surface distance, projected error and motion discontinuity. Passing a finite sample set cannot rule out artifacts between samples.
+- `keep=letters*,gem` exempts those parts from reduction. Editable cages, emitting finishes and triangle-bound effect anchors require retention if their reduction would change protected data. The per-level work budget is 48 million samples.
+
+Inspect `levels.json` for retained parts, locked vertices, measured maxima, times, full-scene triangle counts and bytes. Check the resulting `Level0.glb`, `Level1.glb` and later files in the destination viewer. For dense deformation, review [animated GLB sampling](docs/exchange.md) separately.
+
 ## Lighting, signs and effects
 
 Open `./joltcad view examples/prism/Station.forge`. The painted cable cars move across a wall, a crystal floats above the pedestal and flames rise from the hearth alongside smoke and sparks. Press **1** for plain geometry, **2** for Studio lighting, **3** for Classic or **0** to resume the saved mode.
@@ -1261,6 +2861,125 @@ Give the player a clear focal point. Stage a small lead-in, legible impact and q
 `fxcheck PRIMARY [SECOND=0 [AZ=32 EL=25]]` compares three 224 × 144 renders with the same camera, bounds, emitter seeds and playback time. It needs Classic or Studio mode, a matching ID or prefix with `*`, a nonnegative time and elevation from −90 to 90 degrees. For each group the tool removes just those layers and measures how much the full shot changes. Support includes all remaining effects, including panels. Changed pixels count when the sum of absolute sRGB byte differences is at least 24. `primary_px` and `support_px` count those pixels. `primary_delta` and `support_delta` sum their differences. `unseen` means no primary pixels passed the threshold, `support-dominates` means the other layers have the higher total, otherwise `primary-leads`. Large background panels can dominate this measure. Check the actual preview from the player angle before deciding.
 
 `fxfocus PRIMARY SUPPORT [FACTOR=.35]` protects the primary group and multiplies selected supporting beam and wave opacity, light brightness and particle emission rate by the factor (0.01–1, minimum 1 particle per second). Select by exact ID, `prefix*` or `*`. Panels and holograms keep their artwork. Missing primary or no eligible support fails the batch. Repeated edits compound. Preview a trial before accepting it.
+
+## Attached effects, glow and delivery
+
+Use `fxbind` to make an existing beam, wave, light, hologram or particle emitter follow a moving part. Use `fxpulse` to synchronize a group and `fxglow` to separate a visible core from reflected light and lens bloom. Each command accepts an effect ID, `prefix*` or `*` for `S`. An invalid member rolls back the batch. The normal source history stores attachments, controls and destination choices.
+
+### A moving discharge
+
+This example uses meters and seconds. The socket marks the top of the blade. The arc and lamp start at that socket, while the sparks use the same point expressed in the Grip bone's coordinates.
+
+```text
+box blade .3 .2 2 @0,0,1
+socket blade tip point .5 .5 1
+joint Root - 0 0 0
+joint Grip Root 0 0 0
+bind blade Grip
+clip slash 1 once
+track slash Grip 0,0,0,0 1,0,90,0,1,0,0
+play slash
+beam arc 0 0 0 0 0 .7 .06 45AEFF .01 AAFFFF .07 2
+light lamp 0 0 0 45AEFF 2 3
+particles sparks sparks 0 0 2
+fxbind arc socket blade tip
+fxbind lamp socket blade tip
+fxbind sparks bone Grip
+fxpulse * 175 3 .06 .3 .25 .5 1.4
+fxglow arc 2 .4 1
+fxsample * .25
+fxpath arc .25
+fxexposure arc .25
+```
+
+`frames slash SlashFrames 48 640 480` writes 48 PNGs to a new directory. A moving rig and its attached effects share the same time and the same clip-wide camera fit. A static `pose` freezes the rig while effect time can still advance. For exact comparisons, use the same clip, seconds and camera on each revision.
+
+### Mount and inspect
+
+```text
+fxbind S object id [keep]
+fxbind S socket id name [keep]
+fxbind S surface id triangle u v [keep]
+fxbind S bone joint [keep]
+fxunbind S
+fxsample S [second=0 [clip]]
+fxpath beam [second=0 [clip]]
+```
+
+- By default the existing coordinates become local to the named rest frame. `keep` preserves the current authored world coordinates at rest and applies subsequent changes relative to that frame. An object uses its transform. A socket adds its fractional local bounding-box offset. A bone uses its rest axes and animated pose.
+- `surface` uses a zero-based triangle in the source mesh. For vertices A, B, C the point is `(1−u−v)A + uB + vC`. Require `u ≥ 0`, `v ≥ 0` and `u+v ≤ 1`. Local X follows AB and Z follows the face normal. This frame follows actual deformed vertices, including smooth skinning. Choose a surface or bone when a whole mesh has no single rigid transform.
+- Both beam endpoints use one frame. The host transforms the offsets, bend direction, ring plane and particle trajectories. Widths and sprite dimensions stay in meters. Panels already have a target face. Changing a bound effect with `fxedit` edits its stored coordinates. `fxunbind` returns to those untransformed coordinates.
+- Missing bones, missing sockets, collapsed frames, invalid barycentric weights, out-of-range coordinates and changed triangle indices fail the operation. Unbind before deleting a host or changing a referenced face. `unfx` clears the associated choices. Use it before reusing an ID for a different effect kind.
+- `fxsample` returns JSON with the origin, synchronized gain, active binding and relevant fields such as beam end, point brightness, range or spill position. `fxpath` returns one beam's ordered branches with world points and widths. Branch zero is the main stroke. An explicit clip samples that clip at the supplied time. Otherwise sampling uses the saved play or pose state.
+
+### Drive motion and brightness
+
+```text
+fxpulse S seed [branches=2 [drift=.025 [flicker=.25 [impact [period=0 [taper=1]]]]]]
+fxpulse S off
+fxglow S core spill bloom [radius=8 [knee=.68 [focus=1 [range=1.5]]]]
+fxglow S off
+fxlens EV [on|off]
+fxexposure S [second=0 [EV [az=32 el=25]]]
+```
+
+A shared unsigned 32-bit seed drives deterministic paths and brightness. Recoloring never changes knot positions. Use 0–6 forks, 0–10 m of drift, 0–1 flicker and 0.1–8 taper. The beam uses 16 main spans and five spans per fork. Taper controls interpolation toward the authored end width. Flicker also varies the widths, while the original beam speed controls its travelling band. The same seed selects the local particle pattern.
+
+Omit `impact` for continuous flicker. Set a peak at 0–600 seconds, optionally repeating every 0.05–600 seconds. Period zero gives a single peak. Repeating pulses use harmonics that meet continuously at the loop boundary. A wave still follows its own visibility schedule.
+
+| Control | Meaning |
+|---|---|
+| `core`, 0–64 | Linear intensity of the visible layer. A light gains a visible point core. Zero allows spill alone. |
+| `spill`, 0–10 | Point-light brightness before pulse modulation. Uses the beam's moving midpoint, a panel's outward face or the emitter origin. For a light this overrides its original brightness. |
+| `range`, 0.01–16.8 m | Point-light falloff range. One derived spill per non-light with positive spill counts toward the existing limit of 16 lights. |
+| `bloom`, 0–4 | Amount of the core sent to the soft lens pass. |
+| `radius`, 1–64 | Blur radius in pixels at 512 pixels of image height. |
+| `knee`, 0.05–0.99 | Start of the soft shoulder that rolls bright channels toward white. |
+| `focus`, 0–1 | Per-effect bloom mask. Zero keeps the core and reflected spill while excluding this source from the lens. |
+
+`fxlens` sets the exposure of enhanced effects from −12 to +12 stops and switches bloom on or off. The default is `0 on`. The preview accumulates floating-point linear light over the shaded plate before the shoulder and final sRGB encoding. Lens controls leave mesh material settings alone. The local spill is a bounded point-light approximation.
+
+`fxexposure` requires at least one selected glow layer. It renders a 256×192 Studio daylight plate and a midnight plate at the requested time, independent of the saved lighting preset. Each has `bloom_off` and `bloom_on` measurements. The selector defines the visible core mask. Other layers remain in the picture. A supplied EV changes only this check.
+
+- `core_px` counts pixels with more than 8% source coverage and positive energy. `peak_linear` measures the brightest channel before the shoulder.
+- `raw_clipped_px` counts core pixels at or above 1 before the shoulder. `clipped_px` counts core pixels reaching 255 on any displayed channel. The corresponding `raw_clipped_area` and `clipped_area` divide those counts by the core area.
+- `contrast` compares mean linear display luminance in the core and the surrounding two-pixel ring as `(lighter + .05)/(darker + .05)`. `neighbor_px` and both mean luminances are included. An empty mask or missing ring yields null for undefined measures. Check the silhouette as well as the numbers.
+
+### Choose a destination
+
+```text
+fxmap S glb auto|omit|native|still [second]|ribbon [fps seconds]|sequence [fps seconds]|flipbook
+fxmap S studio auto|omit|native
+fxmap S frames auto|omit|sequence
+fxreport glb|studio|frames|trace|static [S [offset]]
+glb_check [panels=SECONDS|off] [target=glb|studio|frames|trace|static] [fx=S] [offset=N]
+```
+
+`auto` clears the override for that destination. `omit` leaves the authored effect in the project and other destinations. The default GLB embeds unlit panel snapshots at the selected time and omits the other effect classes. `panels=off` suppresses every panel, including explicitly mapped panels. For a portable version of the discharge use the following choices before the separate export command.
+
+```text
+fxmap arc glb ribbon 16 1
+fxmap sparks glb sequence 16 1
+fxmap lamp glb native
+glb_check
+```
+
+| Destination and mapping | What plays |
+|---|---|
+| GLB `native` | A point light uses `KHR_lights_punctual`. Its node can follow a rigid host or bone. Brightness is sampled at zero. The receiving viewer must support the extension. Smooth-surface motion and the visible lens core need a separate fallback. |
+| GLB `ribbon` | Beams use crossed unlit strips with sampled color, width, forks and opacity. Waves use expanding ring meshes. Samples switch using standard STEP scale tracks. |
+| GLB `sequence` | Non-light effects use separate emissive textures. Panels preserve original cell resolution. Other effects use 128×128 RGBA cards projected in the effect's frame. Cards have a fixed viewing plane. |
+| GLB `flipbook` | An animated panel or hologram uses a single atlas, fixed UV cells and STEP visibility. A hologram loses its camera-facing behavior and scan shader. Panel exports preserve artwork and opacity, with no live glow shader. |
+| GLB `still` | Freeze a panel cell or a projected effect card at a chosen second, default zero. The card emits color without illuminating the scene. A wave must be visible at that instant. |
+| Studio `native` | The sidecar creates editable GUI, Beam, ParticleEmitter and PointLight components. Rigid attachments follow their imported mesh or bone. The client evaluates seeded beam forks, taper, pulse and spill. Studio supplies its own particle randomness. Smooth-surface anchors fall back to the host's rest location. Permanent image components require mapped image IDs. Missing or ambiguous hosts abort replacement. |
+| `frames sequence` | PNG frames and shots bake the local camera, exposure, lens and shading. Solid mode hides the FX. |
+| `trace` and `static` | Read-only reports. Trace can sample lights in a still and rejects scenes containing non-light effects. A mesh-only static target has no live FX or skeletal playback. |
+
+GLB and Studio delivery require at least one mesh. Animated GLB ribbon and sequence mappings default to 24 fps for one second. Choose 1–60 integer fps and a duration yielding 2–256 samples. Without a rig clip the exporter adds a `JoltFX` action. With clips it adds STEP channels to each selected action, preserving its duration. A shorter clip trims samples. A longer clip holds the last sampled ribbon or card. A flipbook cycles at its sheet rate. Smooth-surface animation requires a single selected clip. A still freezes its world pose. For matching an exact instant, export a named clip.
+
+Allow at most 1,024 explicit samples, 8,192 sample/clip pairs, 131,072 visibility keys, eight million sampled smooth-surface vertices and 64 MiB of additional binary data. A destination must evaluate node scale animation and show emissive or unlit materials. Use frames to preserve the full camera-dependent look, lens response and reflected spill.
+
+`glb_check` retains the grouped GLB inventory. Each effect line identifies its action, playback, binding when present, lost features and a fallback recipe where available. Each animation has a separate duration and playback status. Inspect `blocked=` before export. Use `target=studio` to check image IDs and `target=frames` to check the baked route. A long inventory gives a `next=` query with a zero-based offset. The report leaves the source and destination choices untouched. Actual export also validates geometry, image data and the chosen clip set.
 
 ## Editable effects in Roblox Studio
 
@@ -1511,4 +3230,948 @@ The Rust fixture checks binary layout, deterministic output, material factors an
 
 ### Material channels
 
-Normal textures use glTF normalTexture. The metallicRoughnessTexture stores linear roughness in green and metallic in blue. Importers derive tangents from the mesh and TEXCOORD_0. The Studio manifest records the separate normalMap, roughnessMap and metalnessMap files. The latter two include their scalar factors. Check map slots after native import and verify them in Play. Studio preview uses temporary images and can report a fallback when the engine cannot allocate a surface.
+Normal textures use glTF normalTexture. The metallicRoughnessTexture stores linear roughness in green and metallic in blue. Normal-mapped primitives include an angle-weighted TANGENT attribute from TEXCOORD_0. Mirrored instance transforms remain on nodes. The Studio manifest records the separate normalMap, roughnessMap and metalnessMap files. The latter two include their scalar factors. Check map slots after native import and verify them in Play. Studio preview uses temporary images and can report a fallback when the engine cannot allocate a surface.
+
+## Compact GLB delivery and cost estimates
+
+Use `export_cost` to evaluate a copy in memory. Use `deliver` alone to write that copy in a new folder beside the document. Both commands use the current scene and the same clip and panel selection as `export`. The editable journal, ordinary GLB export and Studio package stay unchanged.
+
+```text
+export_cost [edit|playback|joint|gpu] [clip|@pack] [options] [by=prefix|object] [filter=S] [offset=0]
+deliver NEW_FOLDER edit|playback|joint|gpu [clip|@pack] [options]
+```
+
+For a vehicle with a `Probe` clip and a steering rig, inspect the plan before writing the bundle. Each line is a separate request.
+
+```text
+glb_check
+export_cost joint Probe
+export_cost joint Probe by=object filter=Brake*
+deliver RoadTest joint Probe
+```
+
+From the shell, use `./joltcad run Rover.forge 'deliver RoadTest joint Probe'`. Choose a fresh, simple folder name of at most 128 ASCII letters, digits, dots, underscores or hyphens. A leading dot, a path and a `.forge` suffix are invalid. Publication uses a staging directory. Invalid options, a stale revision, cancellation before publication and failed writes discard the staged bundle. The total size limit is 1 GiB.
+
+### Choose a profile
+
+| Profile | Use it for | Grouping |
+|---|---|---|
+| `edit` | Picking individual parts in another editor | Keeps the exported node hierarchy, names, transforms, skins, materials and mesh sharing. Compacts complete vertex records within each source primitive. |
+| `playback` | A character whose surfaces share a skin | Batches compatible triangle primitives by material, attribute layout, skin, bind transform and optional spatial cell. One surface can span several joints because every vertex retains its full joint and weight data. |
+| `joint` | Wheels, doors, rigid armour or mechanical rigs | Batches only single-joint rigid pieces with matching material, layout, skin, transform and cell. Reads the actual nonzero joint influence at every vertex. Unbound parts, mixed weights and changes of joint within a piece keep separate nodes. |
+| `gpu` | Repeated static geometry in a compatible player | Instances shared geometry with matching material and layout inside each cell. Keeps skinned parts, reflections and transforms that cannot be reconstructed exactly as positive scale, rotation and translation on ordinary nodes. Includes the original native `Fallback.glb`. |
+
+For a wheel, bind the hub and rotor to its spindle and both caliper parts to the steering mount. The mount and spindle may share a pivot position. The `joint` profile keeps their different joints distinct. Use `playback` when a single skinned surface per compatible material is preferable to one node per rigid motion.
+
+Batching preserves source-local coordinates. Two static nodes at different transforms keep their own matrices. Shared mesh buffers remain shared, including when just one finish needs tangent data. Independent animation targets, hierarchy parents and children, sockets, snapped parts, panel layers, blended or transmissive surfaces, multi-primitive meshes, morphs and parts carrying authoring metadata retain separate nodes. A material ID remains significant even if two finishes look identical.
+
+### Options
+
+Place the optional clip or `@pack` before the options. Omit the selector to include all clips. Supply each option at most once.
+
+| Option | Meaning |
+|---|---|
+| `panels=0` | Snapshot panel artwork at a nonnegative time in seconds. Use `panels=off` to omit it. Check `glb_check` for effects that a GLB cannot play. |
+| `keep=Door,Glass*,Badge` | Exclude named nodes or trailing-star prefixes from grouping. Each selector must match an exported node. Up to 128 selectors. Vertex compaction remains independent. |
+| `cell=0.5` | Group by the center of each part's rest-pose world bounds, using half-meter cells here. Accepts 0.000001–1000000 m. Omit for one region. Cells are zero-origin integer XYZ coordinates in JoltCAD's Z-up space. Moving skins still need animated bounds in the player. |
+| `limit=20000` | Cap triangles per output mesh, from 1 to 2,000,000. The default is 2,000,000. Starts a new batch when necessary. An already oversized source fails with its name and count. Use `studio` for Studio partitioning. Repeated instances share the same per-mesh limit. |
+| `weld=on` | Reuse records only when every attribute byte matches, including normals, tangents, all UVs, colors, masks, joint indices, weights and morph deltas. Different source parts retain distinct vertex ranges. Use `edit weld=off` when duplicate vertex IDs encode authoring intent. |
+| `cache=off` | Set `cache=on` with `weld=on` to try reordering triangles within each source range. Accept changes only if a simulated 16-entry FIFO vertex cache has fewer misses. Layered surfaces and primitive face metadata retain their original triangle order. |
+
+Compaction orders vertices by first use and leaves unused unique records at the end. It preserves each indexed corner and winding. Two identical records within one source primitive can share an index even if its author considered them separate. The output uses 16-bit indices for up to 65,535 vertices in a primitive and 32-bit indices above that boundary. The all-ones index remains reserved.
+
+#### GPU delivery
+
+```text
+export_cost gpu cell=2 cache=on quant=snorm16 compression=meshopt textures=dds
+deliver Forest gpu cell=2 cache=on quant=snorm16 compression=meshopt textures=dds
+```
+
+Only select `gpu` for a consumer that understands the extensions listed in the manifest. Use `Fallback.glb` by itself for a consumer missing any required extension. The fallback contains the ordinary hierarchy, transforms, indices and full-precision streams. GPU copies use [EXT_mesh_gpu_instancing](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing) for eligible sets of two or more instances. Per-instance `TRANSLATION`, `ROTATION` and `SCALE` use glTF coordinates. The scalar `_SOURCE_ID` is the exact original node index.
+
+| GPU option | Delivery behavior |
+|---|---|
+| `quant=none` | Set `quant=snorm16` for signed normalized 16-bit normals and tangent frames using [KHR_mesh_quantization](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_mesh_quantization). The absolute error per decoded component is bounded by `0.5/32767`. A larger error rejects the copy. Positions, UVs, morphs, weights and animation data keep their precision. |
+| `compression=none` | Set `compression=meshopt` for lossless [EXT_meshopt_compression](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_meshopt_compression) attribute and index streams. Small or poorly compressible views can remain plain. Compressed views use a virtual second buffer and require a decoder. |
+| `textures=png` | Set `textures=dds` to add [DDS DX10](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-header-dxt10) RGBA8 mip chains beside the GLB. Its embedded PNGs stay intact. The manifest maps image and texture indices to sidecars. Color mips filter in linear light with alpha weighting, data mips average values and normal mips renormalize vectors. |
+
+The three defaults keep all streams lossless. Selecting a codec outside its supported profile or supplying an unknown codec fails before publication. DDS sidecars are for direct upload by the target application. Loading the GLB alone uses its embedded images.
+
+### Read the bundle
+
+- `Model.glb` contains the chosen copy. Materials, referenced images, inverse binds, joint hierarchy and clip samplers come from the native export.
+- `ranges.json` maps each source node name to its zero-based output `node`, mesh label `mesh`, `mesh_index`, `primitive`, `material`, `first_tri`, `triangles`, `first_vertex` and `vertices`. A multi-material node has one span per entry in `primitives`. An instance also has an `instance` index and shares its mesh range. `source_node` identifies the original exported node. Optional `joint`, `skin`, `cell` and `kept` fields explain grouping.
+- For a hit on triangle `t`, find the matching node, primitive and instance. Select the span where `first_tri <= t < first_tri + triangles`. Its local triangle index is `i = t - first_tri`. When cache ordering changed that span, use `source_triangles[i]` for the original local triangle. Otherwise use `i`.
+- `manifest.json` records the profile, selection, limits, counts, required extensions, byte totals, cache estimates and measured quantization error. The GPU profile also writes `Fallback.glb` and any requested DDS files.
+
+### Interpret the cost report
+
+`export_cost` defaults to `playback`. It performs the selected export in memory, including optional sidecars. `model_bytes` is the resulting GLB size and `bundle_bytes` includes the map, manifest, fallback and sidecars. `decoded_binary_bytes` counts decoded buffer data, including embedded image files before PNG decompression. These figures exclude importer and driver overhead.
+
+The first rows compare the full scene and the estimated submissions for each profile. The estimate counts one submission per remaining mesh primitive or instanced primitive. A real player may merge, split, cull or repeat draws. Actual draw counts and import time are marked unmeasured until tested separately in that player.
+
+By default the report groups names before their first dot and sorts by object count, triangle count and name. `by=object` shows individual nodes. `filter=Blade*` limits the rows while leaving scene totals intact. Use the returned `offset` for the next 24 rows. Shared geometry and image bytes count once within each row and once in the scene total, so row totals may overlap.
+
+`records` compares source and output vertices. `duplicate_records` counts byte-identical records. `splits` counts additional distinct records at identical positions. `geometry_bytes` includes vertex and index buffers before optional wire compression.
+
+The summary counts all declared materials. The scene and part rows count only materials in use, with the first eight indices listed in `material_ids`. `textures` counts distinct sampled images and `slots` counts material texture bindings across source primitives.
+
+`transformed` counts nonidentity node transforms and `instances` counts additional nodes using the same mesh definition. Of the `skinned` nodes, `rigid` counts only those whose vertices all follow one joint across every material slot. Cache misses simulate indexed vertex reuse independently of measured hardware timing.
+
+## Designflow · parametric recipes and protected revisions
+
+Use `scripts/designflow.py` when you want a reusable design, an approved baseline and small edits by stable ID. The optional tool runs offline with Python 3.11+ and its standard library. The native CLI builds, checks, exports and renders each candidate in a private temporary directory. It never connects to the focused window or MCP.
+
+A portable JSON recipe describes a design. A `.jdesign` file holds its graph, references, decisions and local history. JoltCAD opens the exported `.forge`. You can also export `.jolt` commands, including verified local edit batches, or a binary GLB. A native file edited separately does not feed changes back to the recipe.
+
+### First session
+
+From a source checkout with a built release, run the following commands. Every path following `example`, `init`, `preview` or `export` that names a new output must be unused. Paths may contain spaces. On Windows use `py -3` or your Python executable. Use `--engine PATH` before the command to select a trusted compiled JoltCAD executable (`joltcad`, `joltcad.exe` or `joltcad-cli.exe`). Otherwise the helper tries `JOLTCAD_BIN`, `JOLTCAD` and the local installation in that order.
+
+```sh
+python3 -I scripts/designflow.py --help
+python3 -I scripts/designflow.py --self-test
+python3 -I scripts/designflow.py example guard Guard.json
+python3 -I scripts/designflow.py init Guard.jdesign Guard.json
+python3 -I scripts/designflow.py run Guard.jdesign
+python3 -I scripts/designflow.py preview Guard.jdesign Front.png --view front
+python3 -I scripts/designflow.py export Guard.jdesign Before.forge
+```
+
+Both `init` and `run` return a 24-digit hexadecimal `rev`. Bind every write to the current branch head. Each request is UTF-8 JSON. On shells that make quoting difficult, use `run Guard.jdesign -` with standard input. This single request reads the current head, checkpoints it and widens the guard by 10% in one edit.
+
+```sh
+python3 -I scripts/designflow.py run Guard.jdesign '{"op":"batch","requests":[{"op":"status"},{"op":"checkpoint","name":"approved","approved":true,"rev":"$prev"},{"op":"edit","rev":"$prev","changes":{"set":{"width":"294.8mm"}}}]}'
+python3 -I scripts/designflow.py run Guard.jdesign '{"op":"diff","other":"approved","limit":6}'
+python3 -I scripts/designflow.py preview Guard.jdesign Change.png --view quarter --compare approved
+python3 -I scripts/designflow.py export Guard.jdesign Wider.jolt
+python3 -I scripts/designflow.py export Guard.jdesign Wider.forge
+python3 -I scripts/designflow.py export Guard.jdesign Wider.glb
+python3 -I scripts/designflow.py export Guard.jdesign Wider.json
+```
+
+The guard sample has a faceted stone, mirrored ribbed feathers, attached gold scrolls, a woven top rail, a small blade and grip, and a rigged inscription. The independent `library` example uses a shared pinned curve recipe for wire, grille trim and a vein. Both recipes are ordinary editable JSON copied from the helper directory. Run `schema` for the machine-readable command vocabulary.
+
+### Hot requests
+
+`serve DESIGN --out-dir NEW_DIRECTORY` reads up to 1,024 newline-delimited requests in one Python process. Supply the output directory only if previews or exports are needed. Each line yields one JSON response. Artifacts are numbered by request, such as `0003.png`. Paths and the engine executable come only from the CLI. The single-request form uses `run DESIGN JSON --out NEW_FILE` for an artifact. A failed single request exits with code 2. The hot session reports an error on that line and continues except on an oversized line.
+
+The graph and render caches remain warm. The helper starts short-lived native CLI processes for isolated checks and renders. `metrics` separates these starts from client round trips. Reusing an identical graph, projection or visibility pass can avoid starting another native process.
+
+| Request | Result |
+|---|---|
+| `{"op":"status"}` | Head, initial revision, native source size and approved geometry, material and source digests |
+| `{"op":"context"}` | Units, parameter definitions, camera frames, constraints, notes, reference IDs and library pins |
+| `{"op":"features","start":0,"limit":16}` | Stable IDs, kinds, labels, roles, suppression and result counts |
+| `{"op":"inspect","id":"width"}` | Evaluated parameter, formula inputs and dependent features |
+| `{"op":"inspect","id":"lip"}` | Feature recipe, dependencies, command digest, native parts, bounds, assignments and triangle counts |
+| `{"op":"verify"}` | Reevaluate native identity, embedded images and approval gates |
+| `{"op":"refs"}`, `{"op":"history","limit":8}` | Branches, named checkpoints or parent history with stored payload sizes and restoration origins |
+| `{"op":"diff","other":"approved","view":"front"}` | Changed parameter, feature and result IDs, direct channels, and an optional fixed-camera comparison |
+| `{"op":"metrics"}` | Local session traffic, timings, cache reuse, attempts, acceptances and reported token counts |
+
+Read requests accept `at` with a branch, checkpoint or full revision. `branch` defaults to `main`. Supplying `rev` on a read also checks the selected branch head. Lists with `next` resume at that zero-based `start`. Use `limit` from 1 to 64.
+
+A write with a stale `rev` reports the current head and leaves the branch untouched. A `batch` runs 1–16 non-artifact requests in order. `"$prev"` in a child's `rev` uses the preceding response. On error `completed`, `stopped` and `error` identify the exact boundary. Completed writes stay committed. For one atomic change, use a single `edit` with `changes` or with `steps` containing 1–32 edit objects. Only the final combined graph is validated and committed.
+
+#### Local edits and intent selection
+
+Use an ID from `status` in place of `REV`. Numeric settings can use dimensional formulas. Each modified argument replaces that argument. A new modifier list replaces the old list, in the order supplied. A suppressed feature retains its definition and ID. An active dependent cannot use a suppressed material, joint or support.
+
+```json
+{"op":"edit","rev":"REV","only":["gem"],"changes":{"set":{"stone":"39mm","blue":"1768CC","power":2.6}},"review":[{"view":"front","role":"guard"}]}
+```
+
+`only` limits direct effects to the listed feature IDs or individual native results prefixed by `@`. For example `lip` names the complete feature and `@lip` just the base result. A shared material change that reaches an unlisted object fails. Geometry, UVs, weights, material assignments and shader definitions are compared independently of any lighting differences. `changed` lists features whose native commands changed. `rebuilt` lists rerun generators. `definitions` includes labels and tags even if all commands stayed identical.
+
+```json
+{"op":"resolve","query":"the polished outer lip on the left guard"}
+```
+
+The deterministic word matcher scores the label, ID, kind, role, tags and material names. Side filters use actual exported world bounds. Left is −X and front is −Y. A query omitting a mirrored side can return equally ranked alternatives with `ambiguous:true`. Inspect the returned names and the selection mask before choosing. No text query applies an edit on its own.
+
+```sh
+python3 -I scripts/designflow.py preview Guard.jdesign Lip.png --view front --mask @lip.X @lip.X.Y
+```
+
+Copy the chosen token, query, exact ordered names and revision. This applies a material only to the two left results.
+
+```json
+{"op":"apply","rev":"REV","query":"the polished outer lip on the left guard","names":["lip.X","lip.X.Y"],"token":"TOKEN","patch":{"mat":"Gilt"}}
+```
+
+The token binds the revision, names, owner and generated commands. A confirmed override records the side and group membership. A later change that swaps sides or changes the number of named siblings is rejected. To release an override deliberately, use `{"op":"edit","rev":"REV","changes":{"features":{"lip":{"overrides":{"lip.X":null,"lip.X.Y":null}}}}}` and resolve again. This is named-result selection, with no automatic face or edge substitution.
+
+#### Alternatives and repairs
+
+Try a bounded linear range, or supply explicit named alternatives. A sweep generates 2–8 typed samples, including the endpoints. Numeric steps for a count must yield distinct integers.
+
+```json
+{"op":"propose","rev":"REV","only":["gem"],"sweep":{"param":"stone","from":"37mm","to":"41mm","steps":3},"goal":"difference"}
+```
+
+```json
+{"op":"propose","rev":"REV","goal":"triangles","retries":1,"options":[{"name":"moderate","changes":{"set":{"featherSteps":15}}},{"name":"light","changes":{"set":{"featherSteps":9}},"repairs":[{"set":{"featherSteps":12}}]}]}
+```
+
+Every candidate uses the frozen camera frames, original approvals and native `require`. A proposal cannot remove an existing name. A reduced feature must remain visible in every approved view where it was visible before. Up to 16 reduced features are checked per proposal. Declare `min_pixels`, `min_tris` and reference tolerances for stricter detail targets. The helper reports triangle deltas and mean RGB differences in all views. `triangles` selects the fewest triangles with RGB difference as the tie breaker. `difference` minimizes summed view error first. `first` selects the earliest passing option. Input order breaks remaining ties. The winner is the best passing alternative under the selected objective. Compare its metrics with the parent before acceptance.
+
+At most eight options and two retries per option are allowed. Repairs can edit only the failed feature or its qualifying input. A successful sibling's generated commands are reused. Set `auto_repair:true` to clamp a directly edited parameter to its declared bound or a directly edited box bevel to 95% of the exclusive geometric maximum. Supplied repairs have priority. Unknown feasibility, ambiguous failures and unsuccessful retries stay in the report. If nothing passes, `winner` is null and `unresolved` lists causes. No winner means no draft or branch change.
+
+```sh
+python3 -I scripts/designflow.py preview Guard.jdesign Draft.png --view front --compare main --token TOKEN
+python3 -I scripts/designflow.py run Guard.jdesign '{"op":"accept","rev":"REV","token":"TOKEN","as":"lighter"}'
+```
+
+The newest 32 winning drafts persist across CLI invocations. Acceptance requires the original branch head and rechecks the result. Omit `as` to advance the source branch. A proposal with `keep:"lighter"` commits the winner immediately on that new isolated branch in one request.
+
+#### Revisions, variants and recovery
+
+| Write example | Effect |
+|---|---|
+| `{"op":"branch","name":"blue","rev":"REV"}` | Start an independent branch from this head |
+| `{"op":"edit","branch":"blue","rev":"REV","changes":{"set":{"power":3}}}` | Commit only on blue |
+| `{"op":"checkpoint","name":"hero","approved":true,"rev":"REV"}` | Revalidate and name that historical state for future review |
+| `{"op":"merge","other":"blue","rev":"REV"}` | Compare both variants with their common ancestor, then validate a clean merge |
+| `{"op":"undo","rev":"REV"}` or `{"op":"redo","rev":"REV"}` | Append a new revision and advance this branch's undo or redo stack |
+| `{"op":"restore","other":"hero","rev":"REV"}` | Append the earlier graph as a new revision, retaining later work |
+
+Feature-level conflicts and overlapping generated results stop a merge before writing. Resolve by inspecting `diff` and issuing an explicit combined edit. `history` preserves the parent, merge or restore origin, geometry and material digests and compressed payload size. Marking a checkpoint as approved records the decision. It does not replace the project's initial lock baseline.
+
+Each local SQLite transaction checks the head again under a write lock. A successful write stores changed parameter and feature records and appends one immutable revision. Every 32nd depth is a compressed full graph. Standard SQLite rollback journals recover an interrupted transaction on reopen. Keep any `-journal` beside its file and let SQLite recover it. Close writers before copying the database. A fresh export does not include this history. Source and asset digests catch drift, without authenticating a malicious database owner.
+
+`init` also imports the flat `jolt.design/1` JSON interchange. It maps `parameters` and `parts` arrays containing `id` fields to ID maps, a part's `name` to its label, `cameras` to views, and `budget` and `notes` to limits. Only the new database receives the migrated graph. Other versions fail closed. The tool does not infer parameter relationships from arbitrary native journals.
+
+### Author a recipe
+
+The following design is complete. Save as `Card.json` and pass it to `init Card.jdesign Card.json`.
+
+```json
+{
+  "format": "jolt.design/2",
+  "units": "mm",
+  "seed": 73,
+  "params": {
+    "span": {"type":"length","value":"150mm","min":"80mm","max":"220mm"},
+    "reach": {"type":"scalar","value":"=span/150mm"}
+  },
+  "features": {
+    "brass": {"kind":"material","args":{"color":"DFAB62","metal":0.9,"rough":0.26}},
+    "arch": {"kind":"profile","role":"body","args":{
+      "axis":"x","stretch":"=reach","bilateral":true,"round":1,
+      "stations":[[0,14,60],[40,12,52],[75,9,34]]
+    }},
+    "trim": {"kind":"curve","mat":"brass","attach":"arch","args":{
+      "edge":"top","inset":4,"offset":0.35,"radius":1.1,"sides":8
+    }}
+  },
+  "views": {"front":{"eye":[0,-400,0],"target":[0,0,0],"lens":64,"size":[320,180]}},
+  "limits": {"triangles":1800,"required":["arch","trim"],"notes":["Keep the top rail continuous."]}
+}
+```
+
+Feature and parameter IDs are separate from labels and share one namespace. Use a letter followed by up to 31 ASCII letters, digits or underscores. The feature ID is also the native result prefix. Add labels, roles and tags for search. `after` lists ordering dependencies. The compiler resolves materials, profile attachments, joint parents, bindings, tracks and parameter formulas automatically. It rejects cycles. Reordering JSON keys never changes evaluation order. Native modifiers run in their listed order, before mirror copies and named overrides.
+
+The approval boundary fixes membership, kinds, roles, attachments, mirror axes, reference and camera definitions, library versions, units, seed, global lighting and limits at import. `edit` can change parameter values, feature labels and tags, arguments, modifiers, suppression, materials, per-result overrides and existing local lights. For structural redesign, export a new JSON recipe, revise it and initialize a new project explicitly.
+
+#### Dimensions and formulas
+
+Bare numeric lengths use `units` (default meters), angles use degrees and times use seconds. Explicit suffixes are `mm`, `cm`, `m`, `inch`, `ft`, `deg`, `rad`, `ms` and `s`. Camera lens and sensor values are always millimeters. The scalar type is dimensionless. Counts are integral. Colors are six hexadecimal digits. Booleans are JSON booleans.
+
+Use `length`, `angle`, `time`, `scalar`, `count`, `color` or `bool` with a required `value` and optional numeric `min` and `max`. Start a formula with `=`. Numeric literals inside formulas are scalars unless given a unit. Addition and subtraction need matching units. Multiply by a scalar, divide by a scalar, or divide like quantities for a ratio. The language supports parentheses, names, `pi`, unary signs, `min`, `max`, `abs`, `mix(a,b,t)`, `sin`, `cos`, `round`, `ceil` and `floor`. Trigonometric inputs must be angles. There are no attribute lookups, imports, user functions, loops, file references or raw command escapes.
+
+#### Feature arguments
+
+| Kind | Arguments and behavior |
+|---|---|
+| `material` | `color`, optional `metal` and `rough`. Use the feature ID as a shape's `mat`. |
+| `box`, `sphere`, `cylinder`, `cone`, `torus` | Box uses full `size` and optional `bevel`, `segments`. Sphere takes `radius`. Cylinder and cone take `radius`, `depth` and cone `top`. Torus uses `radius` and `tube`. Curved primitives accept `sides`, sphere and torus also accept `rings`. |
+| `lathe`, `extrude`, `leaf` | Lathe uses `stations` of radius and height, plus optional `sides`. Extrusion uses `depth` and an XY `outline`. Leaf uses `length`, `width`, `fold`, `arc` and optional `steps`. These and the primitive shapes accept `at` and XYZ `rot`. |
+| `profile` | Ascending `stations` of `[distance,width,height]` or `[distance,width,height,centerU,centerV]`. Choose `axis` of `z` (XY), `x` (YZ) or `front` (XZ along −Y). Use normalized `section` pairs or a physical `round` radius. `bilateral` reflects a half table starting at zero. `stretch` scales station distances. Optional world `at`. |
+| `curve` | `radius`, optional `sides`, 3D `path`. Positive `steps` samples each cubic segment of a 3n+1 control chain. Otherwise use a polyline. `count` above one creates arc-length stitches with `duty` in (0,1]. |
+| `ornament` | Repeat beads with `count`, `radius`, optional `rings` and `sides` on a curve. `form:"lozenge"` accepts a length `ratio` and `angle`. Stitches and ornaments support a `field` of strictly ordered [fraction, positive scale] pairs from 0 to 1 and seeded `jitter` in [0,1). |
+| Attached curves and ornaments | Set feature `attach` to an undeformed X profile with a rectangular or rounded section. Paths become 2D (station, Z) on the front or (station, Y) on `face:"top"`. Set signed outward `offset`. On the front, `edge:"top"` or `"bottom"` replaces the path and takes `inset` and an optional `trim` range. A curve can weave with `[cycles,amplitude,lift,phase]` under `weave`. |
+| `ribbon` | One four-control XZ cubic `path`, `width`, `depth`, optional `steps`, `y`, X `stretch`, `field`, `depth_field` and positive half-`section` from −1 to 1. Optional `vein` and `hatch` each take a `mat`, `radius`, optional `sides` and `both`. Hatch accepts `count`. The path must advance along its chord. |
+| `cut` | `at`, `size` [width,height], `rings` of [rise,scale,twist], `palette` of material IDs, optional `sides` and `shape` of `kite` or `oval`. Produces individually closed, grouped facets. |
+| `joint`, `clip`, `light` | A joint takes `origin` and optional `parent`. A shape's `joint` gives it a rigid binding. A clip uses `duration`, optional `loop`, and `tracks` mapping joints to [time,rx,ry,rz] keys with optional dx,dy,dz. A light uses `at`, `color`, `range` and optional `power`. A shape can own one such `light` directly. |
+
+Set shape `mirror` to `x`, `y` or `xy` for named `.X`, `.Y` and `.X.Y` snapshots. Each entry in `mods` is a list starting with an operation. Available operations are `at`, `move`, `rotate`, `scale`, `shade`, `bevel`, `subdivide`, `catmull`, `decimate`, `deform` and `uv`, with native argument order after the object ID. Modifiers apply to all results of the feature. Reference a single native result under `overrides` to change its `mat` or `mods`.
+
+#### Sealed libraries
+
+Use `example library Library.json` for a working local chain. A `recipes` map contains `Name@positiveVersion` entries. Each has a `base` shape or pinned recipe, an `inputs` map of local names to types and an `args` template. Inputs also support `path` and `field` arrays. Bind them in the template with `=localName`. Types and dimensions are verified on use. Nested templates have their own closed scope.
+
+Review a new version before running `seal Library.json Approved.json`. Sealing writes SHA-256 digests over the entry, ID and parent pin. These detect changed definitions and version mismatches. Verifying a person's identity requires a separate approval process. Import with `init New.jdesign Design.json --library Approved.json`. The library file may contain only the `recipes` map or a complete example. Conflicting pins fail. All definitions are embedded so reopening requires no library search or remote service.
+
+### Approval gates
+
+`views` stores 1–4 named cameras with `eye`, `target`, `lens`, `size` [width,height], optional `sensor` (36 mm) and `ev`. Global `lighting` is `studio`, `classic` or `solid`. The same full-resolution views are used for all comparisons. All limits belong to the initial recipe.
+
+| Field in `limits` | Gate |
+|---|---|
+| `triangles` | Required scene budget, up to 400,000. Native geometry, UV and budget checks must pass. |
+| `required` | Feature IDs or named results that must have active geometry |
+| `locks` | Lists under `params`, `features`, `objects`, `seams`, `materials` and `joints`. Object locks cover exported geometry, attributes, material identity, finish and binding. Material and joint locks also protect their users. A seam lock compares world locations of split-UV vertices and requires at least one detected seam. |
+| `dimensions` | Entries with `target`, `axis`, `value` and `tolerance` measured on the union of real exported world bounds |
+| `keep_out` | World boxes with `id`, `min`, `max` and optional `exclude` list. The conservative check rejects overlapping object bounds. |
+| `notes` | Approved style notes. The helper preserves the text without interpreting it as code or objective scores. |
+| `quality` | Each rule names a `view`. Set `target` with `min_tris` or `min_pixels` for detail and visibility. Set `max_changed` or `max_rgb` for absolute changed-pixel count or mean RGB error against the initial approved frame or an explicit `reference` ID. |
+| `references` | Map an image ID to a `view`, optional `note` and optional `sha256`. Supply each original explicitly with `--asset ID=path.png`. The helper computes and stores digests and embeds the images. |
+| `masks` | Rules with `image` and optional `mode`, `threshold` and `pixels`. White regions (red channel >127) are protected. `appearance` limits changed pixels against the initial render. `direct` rejects overlap with visible changed geometry or materials in either frame, regardless of color. |
+
+Input images must be non-interlaced 8-bit RGB or grayscale PNGs matching the camera size. A JSON export keeps reference IDs and hashes. Use `export DESIGN Image.png --asset ID` to retrieve the originals for reimport. Native checks establish structural validity. Review physical clearances, self-intersections, aesthetic quality and unsupported animation poses separately.
+
+#### Review images and native patches
+
+A preview is at most 320 pixels on its longest side per tile. Add `--crop X Y W H` for a specific full-resolution rectangle, up to 524,288 pixels per tile. The comparison strip reads left to right as baseline, candidate, 4× RGB delta, and 4× delta outside the old and new visible footprints of directly changed objects and changed light owners. `--role guard` limits the fourth tile to the surrounding guard. The tool compares two native color passes to identify visible results, including occlusion. The extra pixels can include shadow, light, reflection and antialiasing differences. They are reported separately from direct GLB edits. The diagnostic is a projection, with no physical decomposition of indirect lighting.
+
+`export DESIGN Update.jolt --base BASE_REV` emits a local batch against the exact `.forge` exported from that base. It returns the required 16-digit `native_rev`. The helper first runs the patch on a private copy, checks byte equality of the GLB and exact pixel equality for every saved view against the full target export. Keep the old native source safe. Apply only to the intended matching native document using its returned native revision, for example `./joltcad run Before.forge --rev NATIVE_REV - < Update.jolt`. Larger edits above 64 KiB, joint or clip rewrites and failed equivalence checks require a new full export. A patched native journal has its own revision even when its evaluated result matches a fresh build.
+
+### Limits, costs and tests
+
+Graph regeneration reuses unaffected command products. Native validation still checks the full candidate. Inputs are bounded to 1 MiB of recipe JSON, 256 KiB per request, 4 MiB of native commands, 256 parameters, 512 features, 4,096 emitted objects, 64 library entries and eight levels of recipe nesting. Images are limited to 2,097,152 pixels, 8 MiB per file and 16 MiB combined references. A request is limited to 256 native process starts and 134,217,728 pixels of uncached review rendering. Split larger reviews into separate requests. Other bounds include 45 seconds per native process, 128 branches, 4,096 revisions and a 256 MiB local database. The helper checks the closed expression syntax and numeric limits before rendering. Use trusted local installations and personal local storage.
+
+Include `usage` on an outer request to record actual provider counts for that exchange. Supply nonnegative integers for `input_tokens`, `output_tokens`, `image_tokens` and `setup_tokens`. The provider total is null until supplied. Local bytes, image pixels, client round trips, native process starts, cache hits, retries, accepted revisions, elapsed time, helper source bytes and schema bytes are tracked separately. Counters are process-local and store no prompt text.
+
+```sh
+python3 -I tests/designflow.py --engine target/release/joltcad -v
+python3 -I tests/designflow.py --engine target/release/joltcad --compare dist/Showdown/sword/joltcad/source.jolt --out NewGuardComparison
+```
+
+The second command is optional and requires the original local audit fixture. It checks the source hash, isolates both guards, compares three fixed views, writes review strips and records traffic for a proposal, repair, acceptance and preview. The measured guard commands were 107,276 bytes against 453,044 in the original, a 76.3% reduction. The measured silhouettes overlapped by more than 99.4% in all three projections. This is a reproducible geometric comparison with visible differences in facets and ornament. It does not establish a human preference.
+
+For an optional independent import test, export the untouched guard example to `Original.glb` and use a fresh Blender background process. The check excludes Blender's own bone-display helper and verifies all named meshes, UV layers, materials, world dimensions, bones and the animated rune at three times.
+
+```sh
+python3 -I scripts/designflow.py export Guard.jdesign Original.glb --at approved
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tests/designflow.py -- --blender-check Original.glb
+```
+
+For optional offline text-token measurement only, install the pinned tokenizer in an isolated environment and pass an existing local `o200k_base.tiktoken` rank table to the comparison command with `--ranks PATH`. The benchmark verifies the rank-table hash. No ranks are fetched. Local tokenizer counts cover recipe, native text, helper source, schema and client exchanges separately. They cannot establish provider image-token usage.
+
+```sh
+uv venv --python 3.12 target/design129/designflow-py
+uv pip install --python target/design129/designflow-py/bin/python tiktoken==0.14.0
+```
+
+On Windows use the environment's `Scripts/python.exe`. Neither the native design workflow nor the standard integration tests require the tokenizer.
+
+## Optional precision CAD
+
+Use this offline command-line tool to build a dimensioned solid, exchange STEP files, or prepare a mesh for print review. Keep the JSON design as the editable feature history. Open CASCADE stores double-precision boundary representations (B-reps) with analytic and rational surfaces. The desktop engine, GLB, JoltCAD mesh commands and 3MF use triangles. Only the JSON and STEP workflows produce solid geometry.
+
+### Install once
+
+Run from a source checkout. The desktop and ordinary JoltCAD commands have no dependency on this environment. Help and example generation work with standard Python 3.11+. The pinned CAD stack uses Python 3.12.
+
+```sh
+uv venv --python 3.12 target/design129/precision-py
+uv pip install --python target/design129/precision-py/bin/python -r scripts/precision/requirements.txt
+source target/design129/precision-py/bin/activate
+python scripts/precision.py selftest
+```
+
+In Windows PowerShell use the same first command, then run the following commands.
+
+```powershell
+uv pip install --python target/design129/precision-py/Scripts/python.exe -r scripts/precision/requirements.txt
+& ./target/design129/precision-py/Scripts/python.exe scripts/precision.py selftest
+```
+
+Use that interpreter in place of `python` below. The install needs compatible wheels for the host, including CadQuery, OCP, SciPy, Trimesh, Manifold and lib3mf. Commands never fetch packages, run a model as code or contact an editor.
+
+When Python is outside the application path, set `JOLTCAD_PYTHON` to its absolute executable path, then run `joltcad precision selftest`. Intel macOS selects NumPy 2.3.5 and Numba 0.62.1 to use prebuilt LLVM wheels. The package list is separate from the Rust engine. Removing the optional environment leaves ordinary modeling and viewing available.
+
+### Try the two-eye link
+
+```sh
+python scripts/precision.py example link.json
+python scripts/precision.py solve link.json --set pitch=40
+python scripts/precision.py inspect link.json --suppress Link.deburr
+python scripts/precision.py build link.json delivery
+python scripts/precision.py build link.json longer --set pitch=40 --only step drawing
+python scripts/precision.py inspect delivery/model.step
+python scripts/precision.py build delivery/model.step remesh --chord-mm 0.01 --angle-deg 10 --only glb 3mf
+```
+
+The default link measures 48 × 16 × 6 mm. Its two 6 mm bores are 32 mm apart. The sketch has 14 independent equations and zero remaining degrees of freedom. Suppressing `Link.deburr` leaves a volume of `(32 × 16 + π × (8² − 2 × 3²)) × 6` mm³. Increasing the pitch to 40 mm moves the right eye and recomputes both tangent lines.
+
+Every output path must be new and its parent must exist. `solve` and `inspect` return a JSON report on stdout. `build` and `print` return a JSON summary and publish the completed files together in a fresh directory. Rejected jobs exit 2 and write an error on stderr. The source and earlier deliveries stay unchanged. Use `python scripts/precision.py COMMAND --help` for flags.
+
+| Build output | Contents |
+| --- | --- |
+| `report.json` | Input SHA-256, units, applied parameters, residuals, face IDs, measurements, tolerances, exchange checks and mesh review |
+| `bom.csv` | Counts by definition, occurrence paths, volume and optional mass per part |
+| `model.step` | Millimetre STEP with exact surfaces, named faces, shared part definitions, nested assemblies and rigid placements |
+| `drawing.svg` | A3 third-angle views, hidden edges, overall dimensions in mm, BOM and vertical bore centers and diameters when space permits |
+| `model.glb` | Named triangles in metres with glTF Y up for Blender |
+| `model.jolt` | Named Z-up mesh commands in metres with per-triangle UV islands and a final `require` |
+| `print.3mf` | Millimetre triangle objects repositioned for print review, checked by lib3mf |
+
+Use `--only step drawing 3mf glb jolt` with the desired subset. The report and BOM are always included. A design too large for JoltCAD's mesh command can still export STEP and GLB. The report explains an omitted JoltCAD file. Requesting only `jolt` makes that condition an error.
+
+To open the editable triangle derivative in the main engine, use a new scene.
+
+```sh
+./joltcad build link.forge delivery/model.jolt
+./joltcad run link.forge 'list;bounds;check'
+```
+
+### Design format
+
+Provide UTF-8 JSON. IDs start with a letter and contain up to 48 ASCII letters, digits, underscores or hyphens. IDs are case-sensitive. Unknown fields, duplicate keys, unsupported operations and invalid numbers fail validation. Declare `name`, `unit` (`mm`, `cm`, `m` or `in`) and `tolerance` in the same length unit. All positions, dimensions and plane offsets in a design use its unit. Directions are normalized. Angles use degrees. Reports use mm, mm², mm³, kg and kg·m² as indicated by the field names.
+
+Declare numeric `parameters` and refer to them with a whole string such as `"$width"`. Repeat `--set width=40` for distinct parameters. Substitution occurs before solving. No expressions or scripts are evaluated. The smallest standalone design is a single part.
+
+```json
+{
+  "name": "Coupon",
+  "unit": "mm",
+  "tolerance": 0.0001,
+  "parameters": {"width": 20},
+  "parts": {
+    "Block": {
+      "density_kg_m3": 2700,
+      "features": [
+        {"id": "stock", "type": "box", "size": ["$width", 16, 10]},
+        {"id": "bore", "type": "hole", "at": [5, 6, 0], "radius": 2, "depth": 10},
+        {"id": "round", "type": "fillet", "edges": [["stock.xmax", "stock.zmax"]], "radius": [1, 3]}
+      ]
+    }
+  }
+}
+```
+
+#### Sketches
+
+The `sketches` object maps IDs to sketches. Use `example` for a complete sketch with an outer loop and two holes. These fields describe a sketch.
+
+- `plane` optionally supplies `origin`, `normal` and `xdir`. Defaults are the origin, +Z and +X. The Y direction follows the right-hand rule. A zero normal or parallel X direction fails.
+- `points` maps point IDs to initial `[x,y]` values in the local plane. Shared point IDs share variables.
+- `curves` maps edge IDs to `["line",a,b]`, `["arc",start,center,end,"ccw"]` or `["circle",center,initialRadius]`. Use `"cw"` for clockwise arcs. Arcs maintain equal end radii. Circle radius is a variable until constrained.
+- `constraints` maps individual rule IDs to the arrays below. Use quoted string IDs in JSON.
+- `loops` lists arrays of curve IDs. List a single closed outer contour first, then disjoint holes. Construction geometry can stay outside the loops. Only feature creation needs a closed profile.
+
+| Array | Effect |
+| --- | --- |
+| `["fix",p]` or `["fix",p,x,y]` | Lock to the initial point or a target |
+| `["x",p,x]`, `["y",p,y]` | Set one coordinate |
+| `["coincident",a,b]`, `["distance",a,b,length]` | Join points or prescribe their distance |
+| `["radius",curve,r]` | Prescribe a positive arc or circle radius |
+| `["horizontal",line]`, `["vertical",line]` | Orient a line in the sketch plane |
+| `["parallel",a,b]`, `["perpendicular",a,b]` | Constrain two lines |
+| `["symmetry",a,b,axisLine]` | Make two points mirror images about the line |
+| `["tangent",a,b]` | Line and round curve, or external tangency of two round curves |
+| `["tangent",a,b,"internal"]` | Internal tangency of two round curves |
+
+Tangency applies to supporting curves. Share the endpoint or add coincidence when the contact must join two trimmed edges. Set plausible initial positions for the desired solution branch. The local SciPy least-squares solve reports the numerical Jacobian rank, equation count, degrees of freedom, solved points and residuals. Redundant equations do not consume extra freedom. An underconstrained sketch can build using its solved positions.
+
+To test a conflict, add `"clash": ["distance","l","r",16]` to the example's constraints. `solve` reports `spacing` and `clash`, the residuals, and the rank and DOF at the inconsistent fit. Deletion trials isolate one locally conflicting set. Numerical nonconvergence is possible, especially from a collapsed initial sketch. The report does not prove global infeasibility.
+
+#### Parts and features
+
+A part has an ordered `features` array and optional uniform `density_kg_m3`. Every feature needs a fresh `id` and `type`. Set `"suppressed": true` or pass `--suppress Part.feature` to skip it. Repeat that flag to skip dependents. Replaying a feature produces one connected, closed, valid solid. Empty, disconnected, open and non-manifold results fail. A failed feature returns `failed_feature` and the last valid volume, bounds and face IDs. No partial model is published.
+
+| Type | Arguments and behavior |
+| --- | --- |
+| `box` | Positive `size` triple. Optional `at` is the minimum corner |
+| `cylinder` | `radius`, `depth`, optional base `at` and `axis` |
+| `sphere` | `radius`, optional center `at` |
+| `pad`, `cut` | `sketch` and signed `depth` along its normal. A cut subtracts material |
+| `revolve` | `sketch`, optional `at` and `axis` in part space, optional positive `angle` up to 360 |
+| `hole` | `at`, `radius`, positive `depth` and optional `axis`. Set sufficient depth for a through hole |
+| `boolean` | `tool` names a previously defined part. `op` is `add`, `cut` or `common`. The tool stays available |
+| `fillet` | `edges` and positive `radius`. Supply `[startRadius,endRadius]` for a linear variable fillet along the OCCT spine |
+| `chamfer` | `edges` and equal setback `distance` |
+| `shell` | `faces` to open and positive inward `thickness` |
+| `draft` | `faces`, pull `axis`, point `at` on the neutral plane and signed `angle`. The plane is perpendicular to the axis |
+| `thread` | `at`, `radius`, `pitch`, `height`, radial `depth`, optional `axis`, `left` and `internal` booleans |
+| `nurbs` | Convert the preceding solid to B-spline surfaces and preserve rational weights |
+
+Default `at` is the origin and default `axis` is +Z where optional. Stock primitives, pads and revolves default to `op: add` and also support `cut` or `common` on existing stock. A thread sweeps a truncated V profile on a helical path, adding to a shaft or subtracting from an existing bore at the nominal radius. Its crest half-width is 0.065 pitch and its root half-width is 0.35 pitch. Leave that axial clearance at both ends. Depth must be below both pitch and radius. The profile has no fit class or thread-standard certification.
+
+Read `features` and `instances.*.faces` in the report to select later operations. Use adjacent face pairs for `edges`, as in the coupon. Each pair must uniquely identify one edge. Box faces use `stock.xmin` through `stock.zmax`. Cylinders have `start`, `end` and `wall`. A pad has `start`, `end` and `side.curveID`. A shell exposes names such as `cup.inner.stock.xmin`. Shape history tracks unchanged, modified, generated and removed faces. Split descendants gain `#1`, `#2` and so on. Inspect again when topology changes. An old single-face selector fails on a split. Generated fallback names depend on geometry and cannot guarantee identity across arbitrary topology changes.
+
+#### Assemblies and measurements
+
+With no `assembly`, each part appears once at its local origin. Supply an explicit list to exclude tool stock, reuse parts or nest groups. Each occurrence has an `id`, either `part` or `children`, and optional `at` and `rotate` triples relative to its parent. Use XYZ degrees and the document's length unit. The root name comes from the design. Paths for measurement exclude that root.
+
+```json
+{
+  "assembly": [
+    {"id": "Pair", "at": [0, 0, 2], "rotate": [0, 0, 90], "children": [
+      {"id": "A", "part": "Block"},
+      {"id": "B", "part": "Block", "at": [25, 0, 0]}
+    ]}
+  ],
+  "measurements": {
+    "gap": {"type": "interference", "instance": "Pair/A", "other": "Pair/B"},
+    "slice": {"type": "section", "instance": "Pair/A", "at": [0, 0, 5], "normal": [0, 0, 1]},
+    "probe": {"type": "distance", "instance": "Pair/A", "point": [0, 0, 5]},
+    "pull": {"type": "draft", "instance": "Pair/A", "axis": [0, 0, 1], "faces": ["stock.zmin"]},
+    "thickness": {"type": "wall", "instance": "Pair/A", "grid": 7}
+  }
+}
+```
+
+Merge these fields into the coupon. Alternatively, `--queries FILE.json` accepts just the measurement dictionary, with unique keys. Queries use world coordinates in document units for JSON or mm for STEP. `inspect` lists the available paths.
+
+- B-rep integrals provide area, volume, centroid and an integration error estimate. Uniform density also yields mass, center of gravity and the inertia matrix about that center. Assembly mass counts each occurrence, including overlaps. Missing densities leave the total mass unknown.
+- Sections intersect an infinite plane with a solid. The report includes regions, loops, analytic curve types, area and perimeter. Interference returns common volume, clearance and contact state.
+- Signed distance is negative in material and positive outside, including inside a bore. The tolerance band returns zero.
+- Draft uses the signed angle between the surface and pull direction. A wall parallel to pull gives zero and an upward cap gives +90°. Plane values are analytic. Curved faces use sampled normals.
+- Wall analysis recognizes rectangular blocks, right circular cylinders, straight coaxial tubes and spheres and reports a closed-form `analytic_minimum_mm`. Otherwise this field is null. The independent `minimum_observed_mm` uses inward normal rays terminating on an opposed face. It is an upper bound from samples. The witness identifies both surfaces. Narrow regions and oblique walls can escape the grid. Wall and draft accept `grid` from 3 to 21, default 5.
+
+### Exchange and print review
+
+`inspect` and `build` accept self-contained STEP Part 21 files with declared units and one closed solid per leaf definition. STEP retains geometry, occurrences and face names. Keep the JSON for editable sketch constraints, feature ordering and material density. Imported names are normalized to safe IDs as needed. Every STEP export is reloaded before delivery. Checks cover units, hierarchy, face names, transforms, bounds, volume and sampled two-way distances from edges and face interiors. The timestamp in the STEP header is fixed for repeatable output.
+
+Absolute tessellation defaults are `--chord-mm 0.03 --angle-deg 12`. The tool checks OCCT face deflection and samples triangle centers and edge midpoints against their supporting surfaces. It refines and retries up to four times. The report records observed deviations and signed mesh volume change. Sampling cannot prove a global maximum error. The GLB and JoltCAD derivatives lose analytic surfaces, feature history and double-precision coordinates.
+
+GLB stores local vertices near the origin and puts the world offset on the node to preserve small details. Reports include per-object vertex rounding in mm for GLB, JoltCAD commands and the lib3mf readback. A conversion that collapses or reverses a face fails for that format. For distant objects with very small features, export only STEP and GLB or move the design closer to zero.
+
+```sh
+python scripts/precision.py print delivery/model.glb print-review --up auto
+python scripts/precision.py print open.stl repaired --unit mm --repair --up=-z --overhang 50
+```
+
+Print input is a self-contained static triangle GLB in metres or an STL with explicit `--unit`. Both produce a fresh `print.3mf`, `report.json` and a byte-for-byte source copy. Revert using that copy. Positions on shared seams are welded at nine decimal places in mm. Repairs require `--repair` and can remove duplicate or degenerate triangles, fix winding, reorient shells and close three- or four-edge gaps. Check the before/after boundary counts, through handles, signed volume and sampled wall thickness, especially when a small opening was intentional. An open mesh's signed volume is diagnostic only.
+
+Checks include edge incidence, consistent winding, one face fan per vertex, Manifold validation and strict lib3mf reimport. Disconnected solids become separate objects. Enclosed negative shells stay attached to their parent. `--up auto` compares six axis directions for lower overhang area and then greater plate contact. Default +Z preserves orientation. The report includes the placement matrix and its inverse. Overhangs use the angle from vertical and exclude plate-contact faces. The default limit is 45°. Drainage flags sealed cavities and estimates pockets by propagating reachable air upward on a 32³ grid. It assumes free space below the object. Grid resolution limits detection of small drains and pockets. Manifold checks are per object and do not certify material behavior, global self-intersection freedom, inter-object clearance or printability. Reports always set `manufacturing_certified` to false.
+
+### Tolerances, limits and verification
+
+The modeling tolerance spans 10⁻⁷ to 0.1 mm after conversion. For STEP input set `--tolerance-mm` directly, default 0.0001 mm. A kernel operation can give individual edges or vertices a looser tolerance. Check `kernel_tolerance_mm`, `within_model_tolerance` and `tolerance_exceeded` before relying on any dimensions.
+
+Each job runs in a separate process with a 180-second timeout. Linux workers also cap virtual memory at 6 GiB and each file at 128 MiB. Inputs are limited to 4 MiB for JSON and 32 MiB for binary meshes or STEP. Designs allow 32 sketches and 32 parts, 48 points, 64 curves and 80 rules per sketch, 64 features per part, 32 thread turns, 1,200 faces per solid, 64 instances, eight assembly levels and 250,000 triangles total. The modeling envelope is ±1 km. Tessellation accepts 0.0001–100 mm and 1–60°. Use a simpler selection or coarser tessellation when a limit is reached.
+
+```sh
+python tests/precision.py
+```
+
+The tests use temporary directories, independent mathematical fixtures, OCCT STEPControl and CadQuery's separate assembly importer. With a release engine present, they build a real JoltCAD scene, check it, export GLB and prepare a 3MF from it. Set `JOLTCAD_PRUSA_SLICER` to an absolute path to a local PrusaSlicer CLI to also read the 3MF, compare dimensions and volume, and generate temporary toolpaths. That external check was exercised with PrusaSlicer 2.8.1 on Linux. The CLI itself never runs a slicer or sends a print job.
+
+## Portable interchange
+
+Use `joltcad interchange` for file-based conversion, external checks, editable Blender exchange, offline project archives, game delivery and section loading. Each command runs on demand. It leaves the focused JoltCAD and Blender windows alone. The engine, native project format and Studio importer work without this module.
+
+### Run a first example
+
+From the repository root, use Python 3.11 or higher. The core commands need the standard library and a local JoltCAD build. The standalone form works from a source checkout.
+
+```sh
+export JOLTCAD_BIN="$PWD/target/release/joltcad"
+python3 -I scripts/interchange.py --help
+python3 -I scripts/interchange.py selftest
+python3 -I scripts/interchange.py example Workshop
+python3 -I scripts/interchange.py inspect Workshop/Rig.glb
+```
+
+`example` creates source journals, compiled projects and GLBs for a linked mirrored prop and a three-joint hinge with two clips. It also creates `Delivery.json`, `Assembly.json` and a short `Raise.jolt` patch. The self-test builds the examples, reimports the rig, verifies a moved archive by rebuilding the GLB, checks detached game delivery and performs a section edit in a temporary directory.
+
+The examples below use the launcher form. Substitute `python3 -I scripts/interchange.py` for `joltcad interchange` when using the standalone entry. Native commands accept `--engine PATH` and honor `JOLTCAD_BIN`. Supply trusted executables on the command line or PATH. On Windows use the corresponding `python.exe`, `joltcad-cli.exe` or `joltcad.exe` paths. Output arguments identify new paths with an existing parent. The CLI refuses existing destinations, including symlinks. A failed build discards its staging directory. Machine-readable results go to stdout. Exit 0 denotes success, 1 a rejected input or failed operation, and 2 a written negative report, merge conflict, missing-asset audit or argument error. Operation errors go to stderr.
+
+#### Optional tools
+
+Pillow handles texture decoding, conversion and visual probes. Only `validate` and `selftest --external` need the pinned JavaScript packages and Node. Blender operations start a new background process with factory settings, offline mode and script auto-execution disabled. No command downloads tools, runs a package installer, publishes assets or sends a live editor command.
+
+These exact opt-in installations were tested with CPython 3.12, Node 22.22.1 and Blender 5.3.1. Install dependencies once on a connected build machine. The CLI can then run offline. Use the virtual environment's Python for commands that need Pillow.
+
+```sh
+uv venv --python 3.12 target/design129/interchange-py
+uv pip install --python target/design129/interchange-py/bin/python pillow==11.3.0
+npm install --prefix target/design129/interchange-node --ignore-scripts --no-audit --no-fund --save-exact gltf-validator@2.0.0-dev.3.10 @gltf-transform/core@4.2.1 property-graph@3.0.0
+target/design129/interchange-py/bin/python -I scripts/interchange.py selftest --external
+```
+
+Use `--node PATH`, `--node-modules PATH` or `--blender PATH` to override tool locations. The default modules path is `target/design129/interchange-node/node_modules` under the installation root. The runner checks SHA-256 hashes of all four executed distribution files and uses an isolated copy with fixed entry points. It ignores package entry points and installation scripts supplied by a model. Keep the tools and the installation directory trusted. The importer restricts untrusted resource paths and rejects URI schemes, traversal, symbolic links and special files. The Blender switches disable embedded scripts. Process isolation at the OS level remains advisable for untrusted binary files.
+
+### Review losses and import
+
+```sh
+joltcad interchange inspect Workshop/Rig.glb --exact-weights
+joltcad interchange import Workshop/Rig.glb EditableRig --exact-weights --accept REVIEWED_SHA256
+joltcad interchange inspect Workshop/Prop.glb
+joltcad interchange import Workshop/Prop.glb CopyOnly --snapshot-only
+```
+
+Review `losses` and `blockers` first. Copy the returned `accept` value into the matching import command, using the same options. The receipt binds the input bytes, all referenced resources, converted snapshot, generated PNGs, planned journal and report. A changed input requires a new review. A blocked conversion has no acceptance hash. `--snapshot-only` preserves the exchange geometry and report without building a native project. Keep the source files for content outside the exchange format.
+
+- `Snapshot.glb` preserves a self-contained GLB byte for byte. A glTF with separate resources is repacked with embedded buffers and images. For OBJ, STL and PLY this file records the supported normalized data.
+- `Import.json` records source hashes, units, Z-up bounds, hierarchy and original node indices, row-major Z-up local transforms, material slots, linked instances, clips, losses and any blockers. Successful builds include the engine check and rebuilt measurements.
+- `Editable.jolt` is the named authoring recipe. `Editable.forge` is the engine-checked project. Generated PNGs remain alongside both. `Rebuilt.glb` comes from a fresh native export.
+
+#### Geometry and skinning
+
+glTF 2.0 uses meters and Y up. The native conversion uses meters and Z up, with front toward −Y. It reads local percent-encoded resources, base64 data URIs, PNG and JPEG images, multiple buffers, sparse and interleaved accessors, normalized integers, indexed or unindexed triangles, strips and fans. Mesh instances share data through `link` where the native representation permits it. Signed TRS preserves reflections. The importer expands `EXT_mesh_gpu_instancing` transforms into linked placements with an instance-to-node map. Custom instance attributes stay in the original snapshot. Static hierarchy is evaluated to world placement and retained in the node map and snapshot. Shear is baked. Decode Draco or meshopt first. Only the default scene is converted. Custom metadata, extra UV sets, tangents, morph targets, unsupported material extensions and animation channels appear in the loss report when present.
+
+The default native representation uses closed `mesh` parts and one named part per primitive. Normals are regenerated, including optional smooth shading. Missing or collapsed UVs receive a reported fallback. For an open surface, choose `--cages` for a native sheet or `--shell-mm 2` to generate an inward shell 2 mm thick. Check the resulting thickness and overlaps. These options are mutually exclusive.
+
+On builds with polygon editing, `--cages` emits `polycage`, per-face `slot` assignments and corner UVs. It preserves supported static normals, vertex color, mask and auxiliary weight overrides for small parts of up to 256 triangles, within 1,200 corner commands per conversion. Coincident positions are welded. Invalid manifold edges and inconsistent winding block editable conversion. Use `--finishes` with a current optical-material build for supported alpha, emission, transmission, IOR, coat, sheen, anisotropy, volume and iridescence fields. Unsupported fields are itemized. Color tints use native 8-bit sRGB. Texture conversion decodes to RGB and splits packed roughness and metalness into scalar maps. Texture alpha, alternative UV sets and sampler changes are reported.
+
+Rest positions use skin joints and inverse binds. A rigid bind transfers directly. Smooth weights default to a reported Gaussian radius fit. `--exact-weights` uses the current `weightbrush` command to paint each welded point, then checks every exported influence within 0.00001. It rejects more than four influences, conflicting weights on coincident seam copies, shell generation on a smooth mesh and over three million point-brush operations. The full original assignments stay in the snapshot. Linear translation and quaternion tracks on supported joints become named native clips. The importer rebases rest axes and inserts a nondeforming root when necessary. Scale, stepped, cubic, non-joint and morph animation remain in the snapshot. Rigs with unsupported rest scaling or over 255 active joints fall back to rest geometry with an explicit loss, or block in exact mode.
+
+#### Other input formats
+
+```sh
+joltcad interchange inspect Badge.obj --units mm --up Y
+joltcad interchange inspect Scan.ply --units cm --cages
+joltcad interchange inspect Casting.stl --units in
+```
+
+For these formats `--units` accepts `m`, `cm`, `mm`, `in` and `ft`. The default is `m`. `--up` accepts `Y` and `Z` with `Z` as the default. OBJ supports objects and groups, relative indices, simple planar polygons, UVs, normals, vertex colors and selected MTL fields including local `map_Kd`, `Kd`, `Pm`, `Pr` and opacity. STL supports ASCII and binary facets. PLY 1.0 supports ASCII and both binary byte orders, indexed faces, vertex normals, 8-bit colors, common UV names, face texcoords, object IDs and material indices. These are surface importers. Point clouds and curves need a separate meshing step.
+
+### Validate delivery in independent tools
+
+```sh
+joltcad interchange validate Workshop/Rig.glb RigChecks
+joltcad interchange validate Original.glb DeliveryChecks --against Reduced.glb --optimized --max-position .01
+joltcad interchange validate Original.glb PlaybackChecks --against Playback/Model.glb --ranges Playback/ranges.json
+```
+
+For a native `deliver` bundle, `--ranges` verifies the source names, node and primitive references, material assignments, triangle permutations, vertex ownership and complete, non-overlapping coverage. It measures batched triangles under their original part names in `Delivery/SourceParts.json`. The two external readers still check the actual delivered nodes. For GPU instancing, the validator checks the original bytes and the external readers measure a portable expansion of the instance transforms. The report names the number expanded. Use the uncompressed fallback for meshopt streams.
+
+The pinned Khronos validator checks the original glTF or GLB and its local resources. glTF Transform independently imports the embedded scene. Blender imports and measures it, re-exports `Blender.glb`, then both JavaScript tools check the returned file. `Validation.json` records versions, diagnostics, comparisons, editable losses, blockers and the overall result. Each asset directory also holds the detailed measurements, import plan and three-view comparison images. Validation errors, truncated issue lists and unexplained warnings fail the report. The sole explained warning covers target-generated tangent space on normal-mapped meshes.
+
+Comparisons check object and clip identities, time ranges, used material slots, PBR factors and map presence, world bounds, UV and local normal moments, triangle counts, joints, weight sums, influence counts and per-joint spatial moments. Per-corner statistics tolerate seam splits and vertex reordering. For skinned meshes, world positions account for joint placement and inverse binds, including offsets in a combined assembly. The direct Blender measurement reads unlinked Principled factors. The GLB reimport checks the returned material channels. These statistical probes can miss localized changes. They check the rest mesh and clip timing, without a pose-by-pose animation comparison.
+
+`--optimized` requires `--against`. It separates expected tessellation, sample distribution and influence-magnitude differences from errors. It keeps gates for identity, bounds, material slots, channel presence, active joints, normalized weights and timing. The default bounds tolerance is 0.0001 m with a small relative floating-point allowance. The visual check uses deterministic 160-pixel front, right and three-quarter views of opaque diffuse rest geometry with the base texture. Each view must meet `--min-iou .97` for silhouette overlap and `--max-rmse .1` for normalized RGB error on common pixels. Transparency, specular response and motion need separate review. Size counts the input and local resources independently of the visual result. A smaller file cannot compensate for a failed visual gate.
+
+### Make a Blender edit and merge it
+
+```sh
+joltcad interchange bridge Workshop/Rig.jolt Checkout --alembic lift
+joltcad interchange merge Checkout Artist.blend Review --current Workshop/Rig.jolt
+```
+
+Open `Checkout/Project.blend`, make supported changes and save a separate `Artist.blend`. Adjust an object's numeric custom properties such as `jolt_width` to change native dimensions. Keep `jolt_id`, `jolt_revision` and `jolt_material` intact. The checkout includes `Native/Original.jolt`, its dependencies, the compiled project, a GLB snapshot and a baseline capture. Revision hashes cover the source and all sibling PNGs. The optional `--current` supplies a newer native recipe for a three-way merge.
+
+The merge updates numeric parameter tokens on supported shapes, direct coordinates on unchanged static `mesh` and `polycage` topology, unlinked Principled base color, metallic and roughness values, and named joint heads. It appends native placement commands for decomposable unskinned object transforms. Comments, original procedural commands, unrelated edits and clip definitions survive. Parameter properties do not rebuild Blender geometry during editing. Inspect the compiled result after merging.
+
+`Diff.json` lists changes and conflicts. Success creates `Merged/Edited.jolt`, `Edited.forge` and `Edited.glb` with necessary dependencies. Changed topology, divergent seam copies, incompatible native changes, missing identifiers, unsupported transforms, shader graphs, UVs, skin groups and action curves cause review instead of recipe replacement. The review directory preserves `Edited.blend`, `Original.glb`, `Current.jolt` and source images even on a conflict. The bridge maps a defined subset of model edits. Keep the edited Blender file for Blender-only settings, lighting, drivers and other scene data.
+
+`--alembic CLIP` also writes an evaluated `Motion.abc` for consumers that need a baked point cache. Blender reimports the cache and checks world bounds at the first, middle and last frames to 0.0001 m. `Cache.json` gives the error and losses. This path supports one armature, up to 600 frame intervals and five million sampled vertices. Keep the native source for editable rigs, materials and constraints.
+
+### Move a project offline
+
+```sh
+joltcad interchange assets Workshop/Rig.jolt
+joltcad interchange pack Workshop/Rig.jolt Rig.zip --thumbnail --bake-maps --license LicenseRef-Internal
+joltcad interchange unpack Rig.zip Elsewhere --rebuild
+joltcad interchange pack Workshop/Rig.jolt Changes.zip --base Rig.zip --license LicenseRef-Internal
+joltcad interchange unpack Changes.zip Copy --base Rig.zip --rebuild
+```
+
+`assets` reports the transitive dependency graph, missing paths, SHA-256 versions, byte counts, units, up axis, roles and license notices. Native journals, local glTF resources, supported OBJ material references and assembly indexes are discovered automatically. Paths are relative to the entry file's directory. The manifest uses NFC names and forward slashes. Absolute paths, traversal, links, platform-reserved names, case collisions and machine-specific home paths in a journal are rejected.
+
+Add a local reference with `--include reference=References/Front.png`, a license with `--include license=LICENSE`, or a handmade map with `--include generated-map=Maps/Mask.png`. Assign notices with `--license TEXT` and `--license-for References/Front.png=ID`. The default is `NOASSERTION`. Notices are supplied by the author. To repair a missing file for packaging, pass `--relink color.png=/local/copy.png`. Only the logical relative name is archived. No source is rewritten.
+
+`--thumbnail` renders a 320 × 256 PNG from the native recipe. `--bake-maps` stores evaluated Studio sidecars and `Generated/Materials.json` with their source hash and assignments. The archive contains `Manifest.json` and one immutable blob per unique file version. A delta records its full base revision and omits the versions already there. Use a complete ZIP as the base. Incremental chains are rejected. Unpacking verifies paths, sizes, digests and dependency lists before publishing `Project/`. `--rebuild` compiles an extracted native recipe in `Rebuilt/` and reports its exported GLB hash and geometry. Only the local engine and the packaged assets are needed. Version digests identify file contents and cannot establish the identity of a publisher.
+
+### Deliver a game bundle
+
+```sh
+joltcad interchange game Workshop/Rig.jolt RigGame --target studio --spec Workshop/Delivery.json --rehearsal
+joltcad interchange game Workshop/Prop.forge PropGame --target mobile
+joltcad interchange game-check RigGame
+```
+
+`Runtime/` contains one GLB per clip, or one static GLB. Studio delivery invokes the engine's native partitioner and retains its manifest, images and local effect files. Keep Meters selected and Merge Meshes off for Studio. Studio rejects open sheets until they have thickness. Other targets can render sheets, using a 1 mm collision depth on a collapsed axis. Non-Studio bundles list omitted native effects. This workflow never publishes or contacts Studio.
+
+| Profile | Triangles per mesh | Total triangles | Vertices per mesh | Joints | Texture side |
+|---|---:|---:|---:|---:|---:|
+| `studio` | 20,000 | No additional cap | 65,535 | 256 | 4,096 |
+| `mobile` | 32,000 | 120,000 | 65,535 | 128 | 2,048 |
+| `desktop` | 500,000 | 1,000,000 | 1,500,000 | 256 | 4,096 |
+
+Every profile defaults to four influences per point. The local mobile profile also budgets 48 materials and 256 components. The desktop and mobile values are adjustable project defaults. Studio caps can only be tightened. Studio `perMesh` accepts 128 through 20,000. `--spec` reads data-only JSON. Additional optional budget keys include `maxVertices`, `components`, `materials`, `joints`, `influences`, `textureSide`, `bytes` and `colliders`.
+
+```json
+{
+  "budgets": {"perMesh": 15000, "totalTriangles": 60000},
+  "proxies": [{"name": "Guard", "source": "Base", "padding": 0.005}],
+  "jointColliders": true,
+  "jointRadius": 0.025,
+  "fps": 30,
+  "limits": {"Hinge": [[-1, -61, -1], [1, 1, 1]]}
+}
+```
+
+Omit `proxies` for a named world-aligned box around each native part. A proxy may override `center` and full `size` in native meters. Padding applies on both sides. Joint capsules span nonzero parent-child bone segments at rest. `Colliders.glb` stores the separate collision geometry plus pivot and socket nodes. `Game.json` retains owners, native rest positions, effect records, clip files and digests. The JSON uses Z up in meters. GLBs use the glTF basis.
+
+`game-check` reopens the detached files, checks the full runtime inventory, geometry counts, pivots, material factors and map assignments, bind weights, markers, clips, pose ranges and native effect references. `limits` are local XYZ Euler degrees. Configured ranges intersect native `jointlimit` ranges. The check samples authored key instants and times at `fps` from 1 to 120, default 30. It reports sampled ranges without claiming continuous motion coverage. `--rehearsal` also loads the first render variant and collision GLB in a fresh Blender scene, validates component and marker positions, and saves `Rehearsal.blend`. Native effects appear as lights or position markers. Native emitter behavior and Studio rendering require separate Studio-side verification.
+
+### Stream versioned assemblies
+
+```sh
+joltcad interchange index Workshop/Assembly.json Store
+joltcad interchange load Store/Index.json Selected --project workshop --select Bench --editable
+joltcad interchange load Store/Index.json Visible --bounds -4 -3 -2 0 3 2 --combine
+joltcad interchange edit Store/Index.json Store/V2.json --section Bench --patch Workshop/Raise.jolt --rev SECTION_SHA256
+joltcad interchange pack Store/V2.json Assembly.zip
+```
+
+Use the section revision from `index` or `Loaded.json` for `--rev`. The source assembly is a small JSON document.
+
+```json
+{
+  "schema": "joltcad.assembly.v1",
+  "sections": [
+    {"id": "Bench", "project": "workshop", "source": "Prop.jolt", "offset": [-2, 0, 0]},
+    {"id": "Lift", "project": "workshop", "source": "Rig.jolt", "offset": [2, 0, 0], "requires": ["Bench"]}
+  ]
+}
+```
+
+Each section references a native `.jolt` or `.forge` recipe, or a read-only `.glb` or `.gltf` snapshot. A relative path starts at the assembly JSON. Placement offsets and visible bounds are in native world meters. IDs accept 1–64 letters, digits, periods, underscores or hyphens. Names must be unique across projects. The default project is `main`. Cycles and missing dependencies fail.
+
+`index` writes immutable content-addressed assets in `objects/`. Compact text recipes keep editable commands, placement and comments, moving vertex and face payloads to shared blobs. `load` intersects project, repeated section selections and visible bounds, then includes their transitive dependencies. It reads only the requested versions. Each selected folder contains a placed `Scene.glb`. `--editable` also reconstructs the byte-identical local journal and sibling images. Section offsets stay in the index. `--combine` rebases glTF indices and prefixes object, joint and clip names in `Combined.glb`. It requires a single scene in each input and refuses extensions whose indices it cannot safely rebase.
+
+`Loaded.json` gives cold and warm blob-fetch timings, traced Python allocation peaks, incremental peak bytes, cache bytes, reads, hits and read volume. These are two passes through the same process-local LRU. They exclude decoding, rendering, external processes and OS page-cache behavior. `--cache-mib` accepts 0–512, default 64. A warm pass can still read files if the selection exceeds capacity. Missing or corrupted assets name the affected section and version.
+
+`edit` checks one section revision, expands its local source and assets, appends the patch, replays the engine and publishes a new sibling JSON index. Existing indexes and unchanged section versions remain available. A failed edit cannot replace the source index. Pack the desired index to carry its referenced versions to a new directory.
+
+### Limits and verification
+
+The interchange reader caps a model or single asset at 128 MiB, JSON at 16 MiB, a native journal at 4 MiB, the selected glTF scene at one million triangles and three million expanded vertices, and image conversion at 64 megapixels per job. Archive limits are 8,192 files and 1 GiB expanded. Assemblies allow up to 1,024 sections and 8 GiB of references, with a 1 GiB load limit. Each native section still obeys engine checks and the journal limit. A combined GLB must also fit the model limits.
+
+```sh
+python3 -I tests/interchange.py --engine target/release/joltcad -v
+target/design129/interchange-py/bin/python -I tests/interchange.py --engine target/release/joltcad --modern --external -v
+```
+
+Use `--modern` for builds with polygon cages, finishes and weight painting. `--external` enables the pinned validator, separate glTF reader and background Blender tests. The tests use temporary files and include positive round trips, rejected stale edits, changed topology, tampered archives, missing blobs, over-budget deliveries and a visible material regression.
+
+## Offline comparison and blind review
+
+Use this optional suite to check a change against fresh local workloads. It keeps **engineering validity**, **elapsed time** and **visual preference** separate. The [protocol](benchmarks/comparison/protocol.json) fixes budgets and decision rules before a run. The [saved pilot](benchmarks/comparison/pilot.json) contains 20 pairs of measurements on a small switch and no human responses.
+
+The driver uses Python 3.11+ with the standard library. No Python packages, model account, GPU, live editor or running server are required. The single-tool check needs a trusted JoltCAD release executable. Paired work additionally needs a local Blender 5.x executable with its bundled glTF add-on and Cycles CPU renderer. A warm run also uses a matching release Rust library and `rustc`. These tools stay outside the installed application.
+
+### What the saved pilot measures
+
+The [raw observations](benchmarks/comparison/pilot.json) cover one seven-part switch on a shared Linux development host, with JoltCAD 1.1.0 and Blender 5.3.1. Both tools completed all 20 cold builds, guarded or native revisions and independent imports. Each also ran one separate resident block of 20 measured edits. The 95% Wilson interval for 20 out of 20 successful trials is 83.9–100% for each tool on this brief. Values below are milliseconds rounded after aggregation.
+
+| Task and clock | JoltCAD median | JoltCAD p95 | Blender median | Blender p95 |
+|---|---:|---:|---:|---:|
+| Fresh generator through saved model | 9.16 | 19.45 | 1,292.01 | 1,366.83 |
+| Change through re-export and local acceptance | 12.64 | 16.47 | 1,292.67 | 1,320.41 |
+| Resident change and native save | 1.64 | 1.68 | 1.58 | 2.23 |
+
+Startup dominates the Blender cold path. The resident result shows why those cold numbers cannot estimate interactive productivity. The two native saves also do different work. The saved JoltCAD binary omitted GLB material labels and passed the scalar-assignment contract only. Prompt response, finished images and human preferences were unmeasured in this particular run. The development host was not reserved exclusively for timing. Use the data to inspect the method, and rerun on the target host for a decision.
+
+### First run
+
+Work from the repository root. Every output path must be new. Use the native executable, including `joltcad-cli.exe` on packaged Windows installations. Quote paths with spaces. The examples use a locally built executable and an already installed Blender. Adjust the paths for your installation.
+
+```sh
+python3 -I benchmarks/comparison/evaluation.py --help
+python3 -I benchmarks/comparison/evaluation.py self-test
+python3 -I benchmarks/comparison/evaluation.py plan --out target/eval-plan
+python3 -I benchmarks/comparison/evaluation.py run --joltcad target/release/joltcad \
+  --fixtures all --out target/eval-smoke
+python3 -I benchmarks/comparison/evaluation.py summarize \
+  --input benchmarks/comparison/pilot.json --out target/eval-pilot-summary.json
+```
+
+`plan` writes a fixed reference sheet, named `design.jolt` and `edit.jolt` for each task. `run` creates its own copy of the plan before launching any measured case. A task selection accepts a comma-separated list, `all`, `development` or `heldout`. The default run is one `switch` trial. To replay the design separately, choose another new project.
+
+```sh
+target/release/joltcad build target/switch.forge target/eval-plan/cases/switch/design.jolt
+target/release/joltcad export target/switch.forge target/switch.glb
+```
+
+A paired run writes `plan.json`, `protocol.json`, raw `results.json`, per-task `summary.json` and `runs/<brief>/<route>/<trial>/<tool>/` with logs, original and revised editable files and GLBs. The first trial includes a per-object UV layout. `--review` adds clay, profile, grazing and motion plates to the first trial of each image route. A result cannot silently select a better-looking later trial.
+
+```sh
+python3 -I benchmarks/comparison/evaluation.py run --joltcad target/release/joltcad \
+  --blender /path/to/blender --fixtures switch,moth --routes shared --review \
+  --width 400 --out target/eval-views
+python3 -I benchmarks/comparison/evaluation.py run --joltcad target/release/joltcad \
+  --blender /path/to/blender --fixtures flask --routes all --review \
+  --out target/eval-finishes
+```
+
+Each case starts in a new directory. The driver accepts only built-in recipes for execution. It uses explicit process arguments, a fixed [Blender adapter](benchmarks/comparison/blender_worker.py), factory startup, disabled automatic scripts, offline mode and disabled JoltCAD updates. It never opens a supplied scene, calls a model, contacts a reviewer or sends results. Only pass executables, Rust libraries and dependencies you trust. JSON and CSV inputs are data. File and directory outputs use exclusive creation. Keep each run folder, including failures.
+
+### Cases and protected changes
+
+The three historical comparison projects remain development references. The matching names below are new, compact regression exercises. They do not reproduce the large historical scenes or their timing claims. The nine other authored recipes are independent of the former comparison files. Once seen, they are public regression cases. Commission fresh, preregistered designs before making a held-out quality claim.
+
+| Split | Category | Workload and requested revision |
+|---|---|---|
+| Development | Hand tools | `sword` widens the guard from 0.32 to 0.40 m |
+| Development | Vehicles | `car` doubles both window trim heights |
+| Development | Rigged characters | `dragon` extends both wings and moves attached markings |
+| Held out | Hand tools | `adze` widens the cutting head, preserving the socket |
+| Held out | Vehicles | `tram` changes the beltline strips under five window bays |
+| Held out | Rigged characters | `moth` increases wing span while keeping a one-second beat |
+| Held out | Commercial props | `radio` moves one pointer through the tuning scale |
+| Held out | Product surfaces | `flask` lengthens the profiled stopper above a fixed seal |
+| Held out | Organics | `rosette` enlarges the center inside three tiers of leaves and petals |
+| Held out | Assemblies | `vise` moves the carriage jaw and its attached insert together |
+| Held out | Scenes | `shelter` raises the marker without shifting platform, sign or seat |
+| Held out | Small edits | `switch` moves a slider 48 mm between its stops |
+
+Both generators use the [same geometric specification](benchmarks/comparison/fixtures.py), text reference, material factors, transforms, units, target poses, saved cameras and change request. The JoltCAD side receives an already prepared command file. The Blender side builds native meshes from the corresponding numeric sheet. Neither builder imports its opponent's model. Native bevels, UV charts, triangulation, animation sampling, file formats and validation work can differ. The reference for likeness is a design description with swatches. It is not a photograph.
+
+The original GLB must pass the automatic contract before revision. JoltCAD edits a copy under the original revision. Blender reopens the approved source and saves to a new file. The suite checks the named object set, principal-axis bounds within 0.1 mm, actual requested transformations, triangle and byte limits, nondegenerate faces and UVs, finite attributes, unit normals, assigned PBR factors and rigid joint weights. Revisions compare each protected part's geometry and all topology, UV, material, weight and animation fingerprints. The intended moving parts must actually change. Each tool must reproduce its original and revised GLB hashes across all cold repetitions and finishing routes. No manual fixes or retries are allowed.
+
+Paired runs independently reimport **both** original and revised GLBs in Blender. A rig must keep all bones and mesh bindings. At five key poses the evaluator compares transformed vertices with the requested wing rotation, checks real excursion and enforces loop closure within 0.1 mm. The one-tool smoke route records import as unverified. This contract allows overlapping starter UVs and uses unique scalar material factors plus stable assignments and any exported labels. Add `--require-labels` to make native material names mandatory. A missing name is never repaired. These checks do not certify arbitrary glTF, seamless textures, watertight manufacture, collision clearance, smooth skin deformation or a Studio import.
+
+### Cross-tool smoke results
+
+One independent build per tool and brief passed the shared route with material labels required. The run used the development JoltCAD snapshot with executable SHA-256 prefix `77b40e825538` and Blender 5.3.1 with prefix `f2def588f8a4`. Run `--fixtures all --routes shared --review --width 320 --require-labels` to reproduce the checks. The saved switch timing pilot above used an earlier JoltCAD build.
+
+| Brief | Parts in each model | Protected parts per revision | JoltCAD triangles | Blender triangles |
+|---|---:|---:|---:|---:|
+| `sword` | 15 | 14 | 4,624 | 4,688 |
+| `car` | 27 | 25 | 4,212 | 4,756 |
+| `dragon` | 18 | 12 | 13,528 | 13,528 |
+| `adze` | 13 | 12 | 2,856 | 2,856 |
+| `tram` | 34 | 32 | 5,304 | 6,072 |
+| `moth` | 18 | 12 | 13,832 | 13,832 |
+| `radio` | 40 | 39 | 4,656 | 5,520 |
+| `flask` | 9 | 8 | 5,808 | 5,808 |
+| `rosette` | 28 | 27 | 25,304 | 25,304 |
+| `vise` | 11 | 9 | 3,324 | 3,516 |
+| `shelter` | 31 | 30 | 2,388 | 2,772 |
+| `switch` | 7 | 6 | 1,092 | 1,188 |
+
+All 24 originals and all 24 revisions passed independent Blender import. Across the two rigged briefs, both tools and both states, the largest sampled pose error was below 0.000001 m and the measured loop seam was zero. One pass on a task has a 95% Wilson interval of 20.7–100%. These single runs verify the exercise and expose topology differences. They cannot rank reliability, visual quality or speed.
+
+The text briefs include visual details outside the numeric checks. For example, both switch implementations use a raised track and fasteners despite the brief requesting recesses. The vise uses a simple guide in place of a machined dovetail. The shelter timetable has a yellow material without its own light. Keep these discrepancies visible when judging reference likeness. The automatic pass covers geometry, data preservation and interoperability.
+
+#### A measured tradeoff during development
+
+The [later measurements](benchmarks/design/README.md) use the optimized distribution build, check the original large assets and interleave old and new JoltCAD processes. The results below describe the earlier development snapshot.
+
+In a separate model-only run, each of the nine new briefs had five fresh paired trials and 20 resident edits per tool on both snapshots. Both builds completed all 45 pairs. The development snapshot restored GLB material names on all nine cases. Its executable grew from 14,300,544 to 20,446,400 bytes, and its per-task median peak RAM grew by 39.7–50.2%. The unchanged Blender control stayed within 0.6% for median peak RAM. Four JoltCAD cases exceeded the 10% resident allocation-count margin. They were the adze, flask, vise and switch. The footprint gate failed.
+
+The shared host also produced timing outliers. A follow-up on the radio, flask and shelter reversed the build order and used 20 fresh runs and 40 resident edits per build without Blender. The earlier resident commit timing flags did not recur. The memory increases persisted. These results apply to the named development snapshots and do not establish the performance of a later release.
+
+### Finishing controls
+
+| Route | Finished image and external work |
+|---|---|
+| `model` | Native editable source and original GLB only. The image clock is empty. |
+| `native` | Each tool renders its own source with the same camera. Lighting models differ. Neither exported GLB receives fixes. |
+| `shared` | Both untouched GLBs use identical Cycles CPU settings, cameras and lighting. |
+| `helper` | The same shared stage also gives the signal material orange emission at strength 1.4 and adds a local accent light at the designated detail. |
+
+`--routes all` selects the three image routes. The adapter's `stage` function contains every lighting and emission intervention. There are no texture maps, texture-packaging scripts, post-export geometry fixes or external composites. The helper changes only an in-memory render scene. The GLBs stay original. A helper on a native claim fails the policy check. The optional profile, clay, grazing and animation plates are common external **diagnostics** for every route. Only the lit hero image measures that route's finish. The driver records the worker hash and helper list.
+
+The controls use three threads, CPU rendering, a 54 mm lens, a 36 mm horizontal sensor, a 5:4 frame at the default 400 × 320 resolution, 16 Cycles samples, fixed seed 509 and CPU OpenImageDenoise. The width range is 128–1024 pixels. Height rounds down. Each subprocess, the complete original build and the accepted edit have a 60 s budget each, reducible with `--timeout`. A finished image has two such intervals. Peak RAM above 2 GiB per measured process fails when available. This is an observed high-water gate, not a hard operating-system memory reservation. The GLB limit is 16 MiB and 100,000 displayed triangles. Runs allow 1–50 cold trials, up to 100 resident trials per case and 512 observations overall. The driver stops scheduling new work after the retained output exceeds 4 GiB.
+
+### Clock definitions
+
+| Field in `clocks_ms` | Start and stop |
+|---|---|
+| `prompt_to_preview` | User prompt to first explicitly useful preview. External observations only. |
+| `edit_to_accepted` | Change request to committed native revision, revised GLB export and local protected-change validation. Acceptance in scripted runs is automatic. |
+| `generator_to_model` | Launch with the prepared input to successful native save and GLB process exit. Subsequent contract failure invalidates the run. |
+| `generator_to_image` | Same launch through first finished hero render and renderer exit, including any allowed finish helper. |
+
+Local clocks use monotonic wall time. They include process launches, necessary reopens, file writes and shutdown. They exclude planning, AI inference, human approval, additional review plates and independent import verification. An import failure still fails the whole observation. The harness records the time for each process separately. A fresh process can reuse OS file caches. No measured generator time is substituted for a prompt time.
+
+Use `clocks` to summarize an independent, privacy-minimized client trace. It reports the number of failed attempts. Add `--fail-on-error` to exit 1 after saving the report if any attempt failed, timed out, was abandoned or used a helper for a native or model-only claim. The input is a JSON object with `schema` set to `joltcad.clocks.v1` and up to 10,000 entries under `observations`. Each entry describes one attempt. Supply its unique `id`, `brief`, `category`, `tool`, `route`, `status` (`ok`, `failed`, `abandoned` or `timeout`), `helpers` list, `queue_ns`, `remote_ns` list of individual durations, `cache_hits` and `timestamps_ns`. Use short alphanumeric identifiers with hyphens or underscores. Use nonnegative integer counts, byte totals and nanoseconds. Endpoint values must be monotonic integer nanoseconds from one clock within the attempt. Omit unobserved endpoint pairs.
+
+| Start endpoint | Corresponding end endpoint |
+|---|---|
+| `prompt` | `first_useful_preview` |
+| `edit_requested` | `accepted_revision` |
+| `generator` | `portable_model` and/or `finished_image` |
+
+Optional fields include `failure_code`, `edits`, `manual_fixes`, `retries`, `tokens`, `peak_ram_bytes`, `peak_vram_bytes`, `binary_bytes`, `download_bytes`, `disk_write_bytes`, `allocations` and `allocated_bytes`. Token cost includes failed attempts divided by accepted assets in the same group. One missing counter makes this value unknown. Never enter a guessed zero. The separate `phases` command reads JoltCAD v1 request and viewer timing events. It keeps cold, warm, cached preview, cancelled and failed events apart. It does not infer a useful preview, a remote call or user approval from a server phase.
+
+```sh
+python3 -I benchmarks/comparison/evaluation.py clocks --input observations.json --out clock-report.json
+python3 -I benchmarks/comparison/evaluation.py phases --input timings.jsonl --out phase-report.json
+```
+
+### Matched trials and regression checks
+
+Use a quiet fixed host for a release gate. Register budgets and freeze each workload first. Run the same driver against each build in separate output directories. The optional resident harness needs an already built library with its matching dependencies and compiler. If needed, build that library alongside the binary using the repository's locked release toolchain.
+
+```sh
+cargo build --locked --release --lib --bin joltcad
+python3 -I benchmarks/comparison/evaluation.py run --joltcad target/release/joltcad \
+  --joltcad-lib target/release/libjoltcad.rlib --warm 20 --trials 20 \
+  --blender /path/to/blender --fixtures switch --out target/eval-before
+```
+
+After changing builds, repeat with `--out target/eval-after` and the corresponding library. A saved library can use `--rust-deps target/release` to locate its matching dependency output. Optional `--joltcad-archive` and `--blender-archive` measure existing local downloads. No archive is fetched.
+
+```sh
+python3 -I benchmarks/comparison/evaluation.py gate --baseline target/eval-before/results.json \
+  --input target/eval-after/results.json --out target/eval-gate.json
+```
+
+Run order alternates by pair and task. The [resident probe](benchmarks/comparison/resident.rs) and matching Blender worker discard two warmups, reopen the approved source, time a guarded session edit or native edit and save, then time GLB export. Reopen, commit and export are distinct. Each retained GLB must equal the cold-run result byte for byte after the edit and again after reopening. The resident block runs once per case and route in a separate process. Rust counts allocation and reallocation requests, including zero-filled memory, during commit. Its counting allocator adds overhead. Blender's allocation count remains unknown.
+
+The Linux driver uses GNU time when available. Its small process parent avoids charging the Python driver's resident high-water mark to short-lived commands. RSS is measured per subprocess. Disk writes count kernel output blocks in units of 512 bytes and may include logs or metadata. Artifact bytes measure native files, GLBs and the lit still separately. Resource summaries exclude verification, diagnostic plates and resident blocks. Other platforms without this probe leave unsupported counters null. GPU memory and AI token cost are unknown for these offline CPU scripts. An executable size excludes external libraries. A Snap launcher size is not counted as Blender's size.
+
+The report gives medians, nearest-rank p95 after **20 successful samples**, missing and failed counts, Wilson 95% intervals for pass rates and signed elapsed differences for complete pairs. Trial intervals describe repeated execution of that brief. A category counts each brief once and requires every requested trial to succeed. Failure details are retained even when another tool succeeds. Each task counts checked and unchecked revisions separately and lists the affected parts for failed protected-change comparisons. No overall speed ratio or visual lead is produced.
+
+The gate requires matching host, harness, registered cases, budgets, repetitions and routes. It rejects failures and fewer than five cold trials. A requested resident block must support p95. Growth over 5% in executable size or 10% in the other measured counters trips the corresponding per-task gate. Losing a previously available measurement also fails. Missing metrics on both builds are listed separately. `--require-all` blocks them too. An unobserved resource remains unverified even if the measured subset passes. Record quality improvements and resource costs separately before deciding whether a tradeoff is acceptable.
+
+#### Check measured client and GPU costs
+
+The same `gate` command accepts two `joltcad.clocks.v1` client files. Use this path for measured prompt time, VRAM, downloads, tokens or other counters from an instrumented client. Put cold and warm trials in separate files. Pair the same attempt IDs across builds and keep each attempt's brief, category, route, tool and helper list the same. Include measured integer `manual_fixes` and `retries` on every attempt. A manual repair on a native or model-only claim fails the task.
+
+Register the same top-level `controls` object in both files. The following is an example of settings only. It contains no observations.
+
+```json
+{
+  "host": "lab-01",
+  "model": "frozen-client-03",
+  "workload": "product-briefs-04",
+  "phase": "warm",
+  "size": [400, 320],
+  "time_limit_ms": 60000,
+  "peak_ram_limit_bytes": 2147483648,
+  "retry_limit": 0
+}
+```
+
+Use short identifiers for the fixed host, exact model configuration and frozen workload. Set `phase` to `cold` or `warm`. Each successful measured clock must stay within `time_limit_ms`. Every observed RAM peak must fit the RAM limit. A cold group requires five matched successes and a warm group requires 20. The gate checks per-task medians and supported p95 times, median and maximum resource counters and tokens per accepted asset. It rejects partial coverage within a measured counter. `--require-all` also insists on complete clocks, tails and resource counters for both versions. A model-only route omits the finished-image clock. Client observations cannot establish GLB integrity, import success or visual quality.
+
+```sh
+python3 -I benchmarks/comparison/evaluation.py gate --baseline before-client.json \
+  --input after-client.json --require-all --out client-gate.json
+```
+
+### Blind review
+
+```sh
+python3 -I benchmarks/comparison/evaluation.py blind --run target/eval-views --route shared \
+  --reviewers 3 --out target/eval-ballots
+python3 -I benchmarks/comparison/evaluation.py score --key target/eval-ballots/private/key.json \
+  --out target/eval-pending.json
+```
+
+Keep the private key, seed, original files, paths and execution reports away from reviewers. Give each independent reviewer one distinct packet. Each HTML file works offline. It strips ancillary PNG metadata, shuffles brief order, randomizes the sides and assigns A and B independently for each pair. Two-reviewer blocks counterbalance both position and alias. A single frame counter drives the two animated views at 12 frames per second. Each ballot collects silhouette, finish, close detail, reference likeness, motion when applicable, explicit ties and optional comments. Reviewers can download a CSV or fill their corresponding blank form. The suite never recruits or contacts anyone. Renders can still have recognizable style differences.
+
+Without CSVs, `score` reports zero responses and null scores. To score returned forms, pass one complete file per reviewer. Use `--independent` only after confirming independent reviewers, independent briefs and matched controls. Duplicate votes, mixed assignments, unknown IDs and partially filled forms are rejected.
+
+```sh
+python3 -I benchmarks/comparison/evaluation.py score --key target/eval-ballots/private/key.json \
+  --ratings first.csv second.csv third.csv --independent --out target/eval-reviewed.json
+```
+
+An external study can use `blind --study study.json` in place of `--run`. Provide `schema` equal to `joltcad.visual.v1`, one `route`, `size` as [width, height] with each side at most 1024 pixels and 1–100 `briefs`. Each brief has an anonymous `id`, `category`, `split` (`heldout` or `development`), a neutral text `reference` and a boolean `motion`. Place matched 8-bit RGB or RGBA PNGs under `art/<id>/<tool>/` beside the JSON. Set a brief's `reference_png` to `true` to include a common, same-size `art/<id>/reference.png`. Remove identifying watermarks before registration. The tool folders are `joltcad` and `blender`. Include `clay.png`, `profile.png`, `lit.png`, `grazing.png` and, when moving, `motion-00.png` through `motion-11.png` for one second. The packet cap is 64 MiB of input pictures and 512 MiB across copies. Register one primary category in the study with `primary_category` before collection. A single-category study selects it automatically. In a multi-category study without that field, every result stays exploratory. Each key freezes the selected category, route and protocol hash. The scorer rejects protocol drift. Keep unrelated categories exploratory or adjust for multiple comparisons externally.
+
+To compare two detail levels from the same tool, set `schema` to `joltcad.detail.v1`. Keep the other fields and use `art/<id>/master/` and `art/<id>/reduced/`. Omit variant labels from the reference. See the [feather study](benchmarks/design/README.md#compare-feather-detail) for a working example. The resulting `reduced_score` gives a point when a reviewer prefers the reduced variant and half a point for a tie. This study is always descriptive. It cannot establish a preference between tools.
+
+The primary visual endpoint is **reference likeness**. A JoltCAD preference scores 1, a tie 0.5 and a Blender preference 0. Average the ratings within each brief, then give briefs equal weight. The percentile 95% interval uses 10,000 seeded bootstrap resamples of whole briefs within a category and split. With one brief there is no interval. The primary rule requires all assignments, at least three independent reviewers and 30 independent external held-out briefs in that category. A lower bound above 0.5 favors JoltCAD. An upper bound below 0.5 favors Blender. Other cases are inconclusive. Other dimensions are descriptive. Public pilot fixtures cannot qualify. A visual preference alone supplies no engineering, resource or latency claim.
+
+### CI
+
+```sh
+python3 -I tests/evaluation.py
+python3 -I tests/evaluation.py --joltcad target/release/joltcad
+python3 -I tests/evaluation.py --joltcad target/release/joltcad --blender /path/to/blender \
+  --joltcad-lib target/release/libjoltcad.rlib
+```
+
+The tests use temporary directories. If the system temporary volume has a tight quota, point `TMPDIR` on Unix or `TEMP` on Windows at an existing writable folder with free space. The first command runs the offline tests. The second adds all 12 real native cases and deliberate GLB corruption checks. The last adds paired creation, editing, import, animation, review packet integrity and resident interoperability. The driver exits 0 for success, 1 for a failed measured check or gate, and 2 for invalid inputs or setup problems. Keep the raw reports as CI artifacts. Never use a public pilot from another host as a local performance baseline.

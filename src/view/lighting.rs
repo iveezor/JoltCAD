@@ -133,6 +133,27 @@ impl Lights {
         color
     }
 
+    pub(super) fn for_each_light(
+        &self,
+        p: Vec3,
+        studio: bool,
+        mut apply: impl FnMut(Vec3, Vec3, f32),
+    ) {
+        for light in &self.points {
+            let delta = light.relative - p;
+            let d2 = delta.length_squared();
+            let q = d2 * light.inv_range_sq;
+            if q < 1. && d2 > 1e-12 {
+                let gain = if studio {
+                    1.78 * (1. - q.powi(4)) / (1. + 2.4 * q)
+                } else {
+                    (1. - q).powi(2) / (1. + 4. * q)
+                };
+                let length = d2.sqrt();
+                apply(delta / length, light.energy * gain, length)
+            }
+        }
+    }
     // Distance falls to zero at each light's range, without a singularity at the emitter.
     pub fn local(&self, p: Vec3, n: Vec3, studio: bool) -> Vec3 {
         let mut sum = Vec3::ZERO;

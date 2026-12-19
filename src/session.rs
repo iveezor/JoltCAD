@@ -1,19 +1,27 @@
 //! Single-document session. The MCP process retains a compiled scene. Other
 //! clients coordinate via an advisory lock and atomic file replacement.
+pub(crate) mod assets;
+mod history;
+use crate::operation as job;
 use crate::{Scene, delivery, view};
+use assets::Assets;
+use history::{History, Meta};
+use std::sync::Arc;
 use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
 };
 type Res<T> = Result<T, String>;
-const MAX: usize = 4 * 1024 * 1024;
+pub(crate) const MAX: usize = 4 * 1024 * 1024;
 const SEPARATOR: &str = "// forge:batch\n";
 const NO_EOL: &str = "// forge:no-eol\n";
 #[derive(Clone, Debug, PartialEq)]
 enum Sheet {
     Quick,
     Review(String),
+    Inspect(String),
+    Draft(String),
     Model,
     Material,
     Saved,
@@ -35,13 +43,16 @@ struct PreviewKey {
 }
 pub struct Session {
     last_preview: Option<(PreviewKey, Vec<u8>)>,
+    // A second bounded PNG, never a copy of a trial scene. Exact body and
+    // camera only. Invalidate with the base scene and on external reloads.
+    trial_preview: Option<(String, (PreviewKey, Vec<u8>))>,
     draft: Option<Draft>,
     baseline: Option<(String, Vec<u32>)>,
     path: PathBuf,
     source: String,
-    scene: Scene,
-    revision: String,
-    command_count: Option<usize>,
+    scene: Arc<Scene>,
+    meta: Meta,
+    history: History,
 }
 #[derive(Default)]
 pub struct Request<'a> {
@@ -88,9 +99,60 @@ pub fn read(path: &Path) -> Res<String> {
         _ => Err("scene must be a regular UTF-8 file <=4 MiB".into()),
     }
 }
+// Compare every byte under the document lock. Never let same-size edits or
+// a coarse file timestamp fool the revision check. Avoid allocating another
+// multi-megabyte String for queries and the second pre-commit check.
+fn unchanged(path: &Path, expected: &str) -> Res<bool> {
+    match path.symlink_metadata() {
+        Ok(m) if m.is_file() && m.len() <= MAX as u64 => {
+            if m.len() != expected.len() as u64 {
+                return Ok(false);
+            }
+            let mut file = fs::File::open(path).map_err(err)?;
+            let mut buf = [0u8; 65536];
+            for block in expected.as_bytes().chunks(buf.len()) {
+                let temp = &mut buf[..block.len()];
+                if let Err(e) = file.read_exact(temp) {
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                        return Ok(false);
+                    }
+                    return Err(err(e));
+                }
+                if block != temp {
+                    return Ok(false);
+                }
+            }
+            Ok(file.read(&mut buf[..1]).map_err(err)? == 0)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(expected.is_empty()),
+        _ => Err("scene must be a regular UTF-8 file <=4 MiB".into()),
+    }
+}
+
+fn committed(source: &str, prefix: &str, marker: Option<&str>) -> Res<Option<String>> {
+    let Some((start, _)) = source
+        .rmatch_indices(prefix)
+        .find(|&(i, _)| i == 0 || source.as_bytes()[i - 1] == b'\n')
+    else {
+        return Ok(None);
+    };
+    let end = start + prefix.len() + 64 + 1;
+    let Some(line) = source.get(start..end).filter(|line| {
+        line.ends_with('\n')
+            && line[prefix.len()..]
+                .trim_end()
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit())
+    }) else {
+        return Ok(None);
+    };
+    if marker.is_some_and(|tag| tag != line) {
+        return Err("op_id conflict with a saved operation".into());
+    }
+    Ok(Some(revision(&source[..end])))
+}
 pub fn compile(path: &Path, source: &str) -> Res<Scene> {
-    let (s, _, _) = Scene::default().batch(source, parent(path))?;
-    Ok(s.unwrap_or_default())
+    Scene::replay(source, parent(path))
 }
 /// Compile generator output as one new project. No commands reach the
 /// connected scene. Only the replayable edit log is published.
@@ -151,21 +213,24 @@ pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
         #[cfg(not(unix))]
         let _ = previous;
     }
+    job::checkpoint()?;
     let mut file = options.open(&temp).map_err(err)?;
     let result = (|| {
-        file.write_all(bytes)?;
-        file.sync_all()?;
+        file.write_all(bytes).map_err(err)?;
+        file.sync_all().map_err(err)?;
         drop(file);
+        job::stage("publish");
+        job::checkpoint()?;
         if replace {
-            fs::rename(&temp, path)
+            fs::rename(&temp, path).map_err(err)
         } else {
-            fs::hard_link(&temp, path)
+            fs::hard_link(&temp, path).map_err(err)
         }
     })();
     if !replace || result.is_err() {
         let _ = fs::remove_file(temp);
     }
-    result.map_err(err)
+    result
 }
 impl Session {
     pub fn open(path: &Path) -> Res<Self> {
@@ -173,14 +238,20 @@ impl Session {
             return Err("scene path must end .forge".into());
         }
         let source = read(path)?;
-        let scene = compile(path, &source)?;
+        let (scene, assets) = Assets::compile(path, &source)?;
+        let scene = Arc::new(scene);
         Ok(Self {
             last_preview: None,
+            trial_preview: None,
             draft: None,
             baseline: None,
             path: path.into(),
-            revision: revision(&source),
-            command_count: None,
+            meta: Meta {
+                revision: revision(&source),
+                count: None,
+                assets,
+            },
+            history: History::default(),
             source,
             scene,
         })
@@ -189,7 +260,16 @@ impl Session {
         &self.scene
     }
     pub fn revision(&self) -> &str {
-        &self.revision
+        &self.meta.revision
+    }
+    /// A cached receipt records a past result. Avoid claiming its project
+    /// revision is current after an edit from another process.
+    #[doc(hidden)]
+    pub fn checked_revision(&self) -> Res<&str> {
+        if !unchanged(&self.path, &self.source)? {
+            return Err("document changed externally, read workspace before retrying".into());
+        }
+        Ok(self.revision())
     }
     pub fn apply(&mut self, req: Request<'_>) -> Res<Response> {
         self.apply_at(req, 0.)
@@ -204,7 +284,7 @@ impl Session {
     fn ask(&self) -> String {
         format!(
             "rev={} project=ask Existing project {:?}. Ask the user whether to continue this project or start a new one. Wait for their answer. Then send project continue with rev, or project new.",
-            self.revision,
+            self.meta.revision,
             self.path.file_name().unwrap_or_default()
         )
     }
@@ -247,6 +327,35 @@ impl Session {
             Some(Sheet::Review(spec.into())),
         )
     }
+    pub fn apply_draft_view(
+        &mut self,
+        mut req: Request<'_>,
+        allow_existing: bool,
+        spec: &str,
+    ) -> Res<Response> {
+        req.preview = Some((640, 512, 32., 22.));
+        self.apply_inner(
+            req,
+            0.,
+            allow_existing,
+            true,
+            Some(Sheet::Draft(spec.into())),
+        )
+    }
+    pub fn apply_inspection(
+        &mut self,
+        req: Request<'_>,
+        allow_existing: bool,
+        spec: &str,
+    ) -> Res<Response> {
+        self.apply_inner(
+            req,
+            0.,
+            allow_existing,
+            true,
+            Some(Sheet::Inspect(spec.into())),
+        )
+    }
     pub fn apply_model(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
         self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Model))
     }
@@ -280,6 +389,8 @@ impl Session {
         mcp: bool,
         sheet: Option<Sheet>,
     ) -> Res<Response> {
+        job::stage("parse");
+        job::checkpoint()?;
         let raw = req.code.trim();
         let first = raw.split_whitespace().next();
         let trial = first == Some("trial");
@@ -292,6 +403,7 @@ impl Session {
         if req.code.len() > 65536 {
             return Err("code exceeds 64 KiB".into());
         }
+        job::stage("revision");
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -300,15 +412,39 @@ impl Session {
             .open(self.path.with_extension("forge.lock"))
             .map_err(err)?;
         lock.try_lock().map_err(|_| "document busy, retry")?;
-        let source = read(&self.path)?;
-        if source != self.source {
+        if !unchanged(&self.path, &self.source)? {
+            let source = read(&self.path)?;
+            job::cache(false);
             self.discard_draft();
             self.baseline = None;
             self.last_preview = None;
-            self.scene = compile(&self.path, &source)?;
-            self.revision = revision(&source);
-            self.source.clone_from(&source);
-            self.command_count = None;
+            self.trial_preview = None;
+            self.history = History::default();
+            let (scene, assets) = Assets::compile(&self.path, &source)?;
+            self.scene = Arc::new(scene);
+            self.meta.assets = assets;
+            self.meta.revision = revision(&source);
+            self.source = source;
+            self.meta.count = None;
+        }
+        let marker = job::marker();
+        if let Some(tag) = marker.as_deref() {
+            let prefix = tag
+                .len()
+                .checked_sub(65)
+                .and_then(|n| tag.get(..n))
+                .filter(|s| s.starts_with("// forge:operation "))
+                .ok_or("invalid operation marker")?;
+            if let Some(rev) = committed(&self.source, prefix, Some(tag))? {
+                return Ok(Response {
+                    saved: false,
+                    png: None,
+                    text: format!(
+                        "rev={} replayed=true committed_rev={rev}",
+                        self.meta.revision
+                    ),
+                });
+            }
         }
         let start = mcp && first == Some("start");
         let accepting = mcp && first == Some("accept");
@@ -327,7 +463,7 @@ impl Session {
                 return Err(if allow_existing {
                     format!(
                         "rev={} start needs a blank project. Use a regular batch for this confirmed project.",
-                        self.revision
+                        self.meta.revision
                     )
                 } else {
                     self.ask()
@@ -340,9 +476,18 @@ impl Session {
                     body.split_whitespace().next(),
                     Some(
                         "undo"
+                            | "redo"
                             | "clear"
                             | "source"
+                            | "changes"
+                            | "receipt"
                             | "workspace"
+                            | "texkit"
+                            | "examine"
+                            | "bodysheet"
+                            | "motionlod"
+                            | "reference"
+                            | "deliver"
                             | "studio"
                             | "uvkit"
                             | "frames"
@@ -370,21 +515,23 @@ impl Session {
         } else {
             raw
         };
-        if req.replace && matches!(code, "clear" | "undo") {
-            return Err("do not combine replace with undo or clear".into());
+        if req.replace && matches!(code, "clear" | "undo" | "redo") {
+            return Err("do not combine replace with undo, redo or clear".into());
         }
-        let special = matches!(code, "undo" | "clear") || req.replace;
-        if (special || req.revision.is_some()) && req.revision != Some(self.revision.as_str()) {
+        let special = matches!(code, "undo" | "redo" | "clear") || req.replace;
+        if (special || req.revision.is_some()) && req.revision != Some(self.meta.revision.as_str())
+        {
             return Err(format!(
                 "need current rev={} for this edit, inspect before retrying",
-                self.revision
+                self.meta.revision
             ));
         }
         // A geometry-only draft can reuse a cached panel, painted atlas or PBR
-        // map. Replay saved PNG dependencies before checking the draft digest.
+        // map. Replay only if sidecar bytes changed or tracking was uncertain.
         // Keep the refreshed base for the next trial if the artwork changed.
-        if accepting && self.source.contains(".png") {
-            let fresh = match compile(&self.path, &self.source) {
+        if accepting && !self.meta.assets.valid(&self.path) {
+            job::stage("replay_artwork");
+            let (fresh, assets) = match Assets::compile(&self.path, &self.source) {
                 Ok(scene) => scene,
                 Err(why) => {
                     self.discard_draft();
@@ -393,34 +540,50 @@ impl Session {
                     ));
                 }
             };
+            self.meta.assets = assets;
             if fresh.artwork_digest().as_ref() != self.scene.artwork_digest().as_ref() {
                 self.discard_draft();
                 self.baseline = None;
                 self.last_preview = None;
-                self.scene = fresh;
+                self.trial_preview = None;
+                self.scene = Arc::new(fresh);
+                self.history = History::default();
                 return Err("draft artwork changed. Retry trial to review the new images".into());
             }
         }
         let dir = parent(&self.path);
+        job::stage("evaluate");
         let mut text = String::new();
         let mut update = None;
         let mut appended = None;
-        if code == "undo" {
-            let (pos, _) = self
-                .source
-                .rmatch_indices(SEPARATOR)
-                .find(|&(i, _)| i == 0 || self.source.as_bytes()[i - 1] == b'\n')
-                .ok_or("no appended batch to undo")?;
-            let mut previous = &self.source[..pos];
-            if self.source[pos + SEPARATOR.len()..].starts_with(NO_EOL) {
-                previous = previous.strip_suffix('\n').unwrap_or(previous);
-            }
-            update = Some((compile(&self.path, previous)?, previous.to_string()));
+        let mut restored = None;
+        let mut assets = Assets::default();
+        if matches!(code, "undo" | "redo") {
+            let (scene, new, meta) =
+                self.history
+                    .restore(&self.path, self.source.clone(), code == "redo")?;
+            restored = Some(meta);
+            update = Some((scene, new));
         } else if code == "clear" {
-            update = Some((Scene::default(), String::new()));
+            update = Some((Arc::default(), String::new()));
         } else if matches!(
             code.split_whitespace().next(),
-            Some("studio" | "uvkit" | "frames" | "trace" | "lod" | "shots" | "build" | "export")
+            Some(
+                "deliver"
+                    | "texkit"
+                    | "examine"
+                    | "bodysheet"
+                    | "motionlod"
+                    | "reference"
+                    | "studio"
+                    | "uvkit"
+                    | "frames"
+                    | "trace"
+                    | "lod"
+                    | "shots"
+                    | "build"
+                    | "export"
+            )
         ) {
             if req.replace || req.preview.is_some() {
                 return Err("output command must be alone".into());
@@ -434,7 +597,69 @@ impl Session {
             {
                 return Err("build needs a different project name".into());
             }
-            text = delivery::session(&self.scene, dir, &words)?;
+            job::stage("export");
+            job::checkpoint()?;
+            text = if matches!(
+                words[0],
+                "texkit" | "deliver" | "examine" | "bodysheet" | "motionlod" | "reference"
+            ) {
+                self.scene.design_output(&words, dir)?
+            } else {
+                delivery::session(&self.scene, dir, &words)?
+            };
+        } else if first == Some("changes") {
+            if req.preview.is_some() || req.replace {
+                return Err("changes is a standalone query".into());
+            }
+            let mut opts = code.split_whitespace().skip(1).peekable();
+            let token = opts.next_if(|s| s.starts_with('@')).map(|s| &s[1..]);
+            let offset: usize = opts
+                .next()
+                .unwrap_or("0")
+                .parse()
+                .map_err(|_| "bad changes offset")?;
+            let limit: usize = opts
+                .next()
+                .unwrap_or("32")
+                .parse()
+                .map_err(|_| "bad changes page size")?;
+            if !(1..=128).contains(&limit) || opts.next().is_some() {
+                return Err("changes [@token] [offset [limit=1..128]]".into());
+            }
+            // Re-evaluate only on explicit request. Never retain a full second
+            // scene or scan every object just to prepare a possible diff.
+            let staged;
+            let (base, revision, current) = if let Some(t) = token {
+                let d = self
+                    .draft
+                    .as_ref()
+                    .filter(|d| d.token == t)
+                    .ok_or("draft missing or stale")?;
+                staged = self.scene.batch(&d.code, dir)?.0.ok_or("empty draft")?;
+                if staged.artwork_digest().as_ref() != d.artwork.as_ref() {
+                    return Err("draft artwork changed. Retry trial".into());
+                }
+                (self.scene.as_ref(), self.revision(), &staged)
+            } else {
+                let (old, rev) = self
+                    .history
+                    .previous()
+                    .ok_or("no retained prior revision. Use changes @token for a pending trial")?;
+                (old, rev, self.scene.as_ref())
+            };
+            let (ids, reused) = current.changed_parts(base);
+            let start = offset.min(ids.len());
+            let end = (start + limit).min(ids.len());
+            text=serde_json::json!({"from":revision,"draft":token.is_some(),"total":ids.len(),"offset":start,
+                "next":(end<ids.len()).then_some(end),"reused_meshes":reused,"ids":&ids[start..end]}).to_string();
+        } else if let Some(id) = code.strip_prefix("receipt ") {
+            if req.replace || req.preview.is_some() || !job::valid_id(id) {
+                return Err("receipt OP_ID must be alone".into());
+            }
+            text = committed(&self.source, &job::prefix(id), None)?.map_or_else(
+                || "outcome=unknown".to_owned(),
+                |rev| format!("outcome=committed committed_rev={rev}"),
+            );
         } else if code == "workspace" {
             if req.replace || req.preview.is_some() {
                 return Err("workspace must be alone".into());
@@ -475,24 +700,36 @@ impl Session {
                 return Err("source page too large, read file locally".into());
             }
         } else {
-            let empty = Scene::default();
-            let base = if req.replace { &empty } else { &self.scene };
-            let (s, log, answer) = base.batch(code, dir)?;
+            // Queries and incremental edits need no blank scene.
+            let empty = req.replace.then(Scene::default);
+            let base = empty.as_ref().unwrap_or(&self.scene);
+            if !req.replace {
+                assets = self.meta.assets.clone();
+            }
+            let (s, log, answer) = if trial || !code.contains(".png") {
+                base.batch(code, dir)?
+            } else {
+                let (batch, updated) = assets.capture(|| base.batch(code, dir))?;
+                assets = updated;
+                batch
+            };
             text = answer;
             if let Some(scene) = s {
-                // A normal edit appends to an unchanged prefix. Reuse the buffer
-                // just read under the lock and scan only the appended commands.
-                let mut new = if req.replace { String::new() } else { source };
+                // Build the small suffix separately. Trials validate the same
+                // limits but never allocate another copy of the old journal.
+                let mut new = String::new();
                 let previous = if req.replace {
                     0
                 } else {
                     *self
-                        .command_count
+                        .meta
+                        .count
                         .get_or_insert_with(|| commands(&self.source).count())
                 };
                 let count = previous + commands(&log).count();
                 new.reserve(log.len() + SEPARATOR.len() + NO_EOL.len() + 2);
-                let needs_newline = !new.is_empty() && !new.ends_with('\n');
+                let needs_newline =
+                    !req.replace && !self.source.is_empty() && !self.source.ends_with('\n');
                 if needs_newline {
                     new.push('\n');
                 }
@@ -502,7 +739,13 @@ impl Session {
                 }
                 new += &log;
                 new.push('\n');
-                if new.len() > MAX || count > crate::scene::MAX_COMMANDS {
+                if let Some(tag) = marker.as_deref()
+                    && !trial
+                {
+                    new += tag;
+                }
+                let prefix = if req.replace { "" } else { &self.source };
+                if new.len() + prefix.len() > MAX || count > crate::scene::MAX_COMMANDS {
                     return Err(
                         "scene history exceeds 4 MiB or 65536 commands, compact with replace"
                             .into(),
@@ -511,7 +754,13 @@ impl Session {
                 if !req.replace {
                     appended = Some(count);
                 }
-                update = Some((scene, new))
+                if !trial && !prefix.is_empty() {
+                    let mut full = String::with_capacity(prefix.len() + new.len());
+                    full.push_str(prefix);
+                    full.push_str(&new);
+                    new = full;
+                }
+                update = Some((Arc::new(scene), new))
             } else if req.replace || start {
                 return Err("start or replace needs edits".into());
             }
@@ -527,21 +776,39 @@ impl Session {
             self.discard_draft();
             return Err("draft artwork changed. Retry trial to review the new images".into());
         }
-        // Only cache a committed render. Comparison sheets also read a
-        // reference file and report a delta, so always recompute those.
+        // Review reads a reference image. A trial with sibling images may
+        // read different bytes on every run. Never share those trial renders.
+        let reusable = update.is_some()
+            && !special
+            && !code.contains(".png")
+            && !matches!(sheet, Some(Sheet::Review(_) | Sheet::Inspect(_)));
         let key = req
             .preview
-            .filter(|_| !trial && !matches!(sheet, Some(Sheet::Review(_))))
+            .filter(|_| (!trial && !matches!(sheet, Some(Sheet::Review(_)))) || reusable)
             .map(|frame| PreviewKey {
                 frame,
                 time: seconds,
                 sheet: sheet.clone(),
             });
-        let cached = self
-            .last_preview
-            .as_ref()
-            .filter(|(k, _)| !saved && Some(k) == key.as_ref());
+        let same_body = reusable
+            && self
+                .trial_preview
+                .as_ref()
+                .is_some_and(|(body, _)| body == code);
+        let cached = if same_body {
+            self.trial_preview.as_ref().map(|(_, p)| p)
+        } else if !trial && !saved {
+            self.last_preview.as_ref()
+        } else {
+            None
+        }
+        .filter(|(k, _)| Some(k) == key.as_ref());
+        if req.preview.is_some() {
+            job::stage("preview");
+            job::checkpoint()?;
+        }
         let png = if let Some((_, image)) = cached {
+            job::preview_hit();
             Some(image.clone())
         } else {
             req.preview
@@ -567,6 +834,8 @@ impl Session {
                         );
                         Ok(png)
                     }
+                    Some(Sheet::Draft(spec)) => view::compute::draft(scene, &spec),
+                    Some(Sheet::Inspect(spec)) => scene.inspection_preview(&spec),
                     Some(Sheet::Quick) => view::quick(scene),
                     Some(Sheet::Model) => view::model_sheet(scene),
                     Some(Sheet::Material) => view::material_sheet(scene),
@@ -584,12 +853,16 @@ impl Session {
                 })
                 .transpose()?
         };
+        if req.preview.is_some() || update.is_some() {
+            job::checkpoint()?;
+        }
         let remember = cached.is_none();
         let notes = if mcp && update.is_some() {
             scene.craft_notes()
         } else {
             vec![]
         };
+        let trial_body = (trial && remember && key.is_some()).then(|| code.to_owned());
         if trial {
             let hint = if mcp && update.is_some() && (allow_existing || !self.has_work()) {
                 // A previous response from the same base revision must never select a newer trial.
@@ -610,29 +883,58 @@ impl Session {
             };
             text = format!("trial (unsaved) {}{hint}\n{text}", scene.stats());
         } else if let Some((scene, new)) = update {
-            if read(&self.path)? != self.source {
+            job::stage("revision");
+            if !unchanged(&self.path, &self.source)? {
                 return Err("document changed externally, retry".into());
             }
+            job::stage("commit");
             write_atomic(&self.path, new.as_bytes(), true)?;
-            self.discard_draft();
-            self.command_count = appended;
-            self.revision = if appended.is_some() {
+            job::stage("history");
+            let meta = if let Some(metadata) = restored {
+                metadata
+            } else if appended.is_some() {
                 let prefix =
-                    u64::from_str_radix(&self.revision, 16).expect("internal FNV revision");
-                extend_revision(prefix, &new[self.source.len()..])
+                    u64::from_str_radix(&self.meta.revision, 16).expect("internal FNV revision");
+                let suffix = &new[self.source.len()..];
+                Meta {
+                    revision: extend_revision(prefix, suffix),
+                    count: appended,
+                    assets,
+                }
             } else {
-                revision(&new)
+                Meta {
+                    revision: revision(&new),
+                    count: None,
+                    assets,
+                }
             };
+            let old = std::mem::replace(&mut self.scene, scene);
+            let old_meta = std::mem::replace(&mut self.meta, meta);
+            if req.replace || code == "clear" {
+                self.history = History::default();
+            } else {
+                self.history
+                    .record(code, old, old_meta, &self.source, &self.scene, new.len());
+            }
+            self.discard_draft();
             self.source = new;
             self.baseline = None;
-            self.last_preview = None;
-            self.scene = scene;
+            self.last_preview = self
+                .trial_preview
+                .take()
+                .filter(|_| same_body)
+                .map(|(_, p)| p);
         }
         if remember
             && let (Some(key), Some(bytes)) = (key, &png)
             && bytes.len() <= 1024 * 1024
         {
-            self.last_preview = Some((key, bytes.clone()));
+            let image = (key, bytes.clone());
+            if let Some(body) = trial_body {
+                self.trial_preview = Some((body, image));
+            } else {
+                self.last_preview = Some(image);
+            }
         }
         if text.is_empty() {
             text = self.scene.stats();
@@ -641,9 +943,11 @@ impl Session {
             text.push_str("\nTip: ");
             text.push_str(&note);
         }
+        #[cfg(feature = "command-audit")]
+        crate::observe_commands(first.unwrap_or_default());
         Ok(Response {
             saved,
-            text: format!("rev={} {text}", self.revision),
+            text: format!("rev={} {text}", self.meta.revision),
             png,
         })
     }

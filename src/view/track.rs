@@ -81,13 +81,14 @@ impl Track {
         reference: &[Draw],
     ) -> Result<Vec<u8>, String> {
         let items = scene.display(time)?;
+        let timed = scene.fx_frame(time, None)?;
         let base = frame(
             &items,
             (w as usize, h as usize),
             self.camera(time),
             None,
             reference,
-            Some(scene),
+            Some(timed.as_ref()),
             scene.effects.mode,
         );
         encode_png(base.flatten(time), w, h)

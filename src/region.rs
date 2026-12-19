@@ -12,8 +12,8 @@ const EPS: f32 = 1e-6;
 pub(crate) struct Region {
     pub object: String,
     pub corners: Arc<[usize]>,
-    points: usize,
-    faces: usize,
+    pub(crate) points: usize,
+    pub(crate) faces: usize,
 }
 
 impl Region {

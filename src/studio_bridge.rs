@@ -30,12 +30,12 @@ fn y_up(p: Vec3) -> Vec3 {
     Vec3::new(p.x, p.z, -p.y)
 }
 
-fn studs(p: Vec3) -> [f32; 3] {
+pub(crate) fn studs(p: Vec3) -> [f32; 3] {
     (y_up(p) / M_PER_STUD).to_array()
 }
 
 // Roblox CFrame.new expects translation followed by a row-major rotation.
-fn frame(center: Vec3, right: Vec3, up: Vec3) -> [f32; 12] {
+pub(crate) fn frame(center: Vec3, right: Vec3, up: Vec3) -> [f32; 12] {
     let [x, y, z] = studs(center);
     let r = y_up(right).normalize();
     let u = y_up(up).normalize();
@@ -109,6 +109,8 @@ fn sheet(s: &Sheet) -> Value {
 /// Returns self-contained Command Bar code plus data-only JSON and the original
 /// PNG bytes. No uploads or Studio mutation happen during export.
 pub fn files(scene: &Scene, plan: &Prepared) -> Result<Bundle, String> {
+    let staged = scene.fx_studio_scene()?;
+    let scene = staged.as_ref();
     let effects = &scene.effects;
     if effects.items.is_empty() && effects.mode != Mode::Studio {
         return Ok(vec![]);
@@ -149,41 +151,99 @@ pub fn files(scene: &Scene, plan: &Prepared) -> Result<Bundle, String> {
     let originals: HashMap<_, _> = scene.draws().into_iter().collect();
     let mut items = vec![];
     for (id, fx) in &effects.items {
-        items.push(match fx {
-            Effect::Panel{target,face,sheet:s,opacity} => {
-                let index = *targets.get(target.as_str()).ok_or_else(||format!("{id}: panel target missing"))?;
+        let mut item = match fx {
+            Effect::Panel {
+                target,
+                face,
+                sheet: s,
+                opacity,
+            } => {
+                let index = *targets
+                    .get(target.as_str())
+                    .ok_or_else(|| format!("{id}: panel target missing"))?;
                 let (name, draw) = &plan.draws[index];
                 if scene.rig().is_bound(target) {
                     return Err(format!("{id}: panels require a static mesh"));
                 }
-                let original=originals.get(target).ok_or("missing panel mesh")?;
+                let original = originals.get(target).ok_or("missing panel mesh")?;
                 // Cover the original face once, even when it was split for Studio.
                 json!({"kind":"panel","name":id,"target":target,"host":anchor(name,draw,false),
                     "surface":panel(original,*face).map_err(|e|format!("{id}: {e}"))?,
                     "sheet":sheet(s),"opacity":opacity})
             }
-            Effect::Hologram{position,width,height,color,sheet:s} => {
+            Effect::Hologram {
+                position,
+                width,
+                height,
+                color,
+                sheet: s,
+            } => {
                 json!({"kind":"hologram","name":id,"position":studs(*position),"width":width/M_PER_STUD,"height":height/M_PER_STUD,"color":color,"sheet":sheet(s)})
             }
-            Effect::Light{position,color,range,brightness} => {
+            Effect::Light {
+                position,
+                color,
+                range,
+                brightness,
+            } => {
                 json!({"kind":"light","name":id,"position":studs(*position),"range":range/M_PER_STUD,"brightness":brightness,"color":color})
             }
-            Effect::Beam{from,to,width,end_width,bend,color,end_color,opacity,speed} => {
+            Effect::Beam {
+                from,
+                to,
+                width,
+                end_width,
+                bend,
+                color,
+                end_color,
+                opacity,
+                speed,
+            } => {
                 // Speed is in cycles per second, independent of the stud scale.
                 json!({"kind":"beam","name":id,"from":studs(*from),"to":studs(*to),
                     "width":width/M_PER_STUD,"end_width":end_width/M_PER_STUD,"bend":bend/M_PER_STUD,
                     "color":color,"end_color":end_color,"opacity":opacity,"speed":speed})
             }
-            Effect::Wave{position,radius,width,duration,delay,period,color,opacity} => {
+            Effect::Wave {
+                position,
+                radius,
+                width,
+                duration,
+                delay,
+                period,
+                color,
+                opacity,
+            } => {
                 json!({"kind":"wave","name":id,"position":studs(*position),"radius":radius/M_PER_STUD,
                     "width":width/M_PER_STUD,"duration":duration,"delay":delay,"period":period,
                     "color":color,"opacity":opacity})
             }
-            Effect::Particles{position,kind,rate,lifetime,speed,size,color,sprite} => {
-                let preset = match kind {Kind::Fire=>"fire",Kind::Smoke=>"smoke",Kind::Sparks=>"sparks"};
+            Effect::Particles {
+                position,
+                kind,
+                rate,
+                lifetime,
+                speed,
+                size,
+                color,
+                sprite,
+            } => {
+                let preset = match kind {
+                    Kind::Fire => "fire",
+                    Kind::Smoke => "smoke",
+                    Kind::Sparks => "sparks",
+                };
                 json!({"kind":"particles","name":id,"position":studs(*position),"preset":preset,"rate":rate,"life":lifetime,"speed":speed/M_PER_STUD,"size":size/M_PER_STUD,"color":color,"sprite":sprite.as_ref().map(|i| &i.file)})
             }
-        });
+        };
+        scene.fx_native_item(id, &mut item, |target| {
+            let index = *targets
+                .get(target)
+                .ok_or_else(|| format!("{id}: missing FX host"))?;
+            let (name, draw) = &plan.draws[index];
+            Ok(anchor(name, draw, scene.rig().is_bound(target)))
+        })?;
+        items.push(item);
     }
     // Export the same envelope used by the live perspective fit, including
     // effect motion. MeshPart bounds alone can lose a rotated silhouette.

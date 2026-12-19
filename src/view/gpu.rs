@@ -326,17 +326,17 @@ impl Geometry {
         Ok(())
     }
 }
-struct Gpu {
-    name: String,
-    device: w::Device,
-    queue: w::Queue,
-    failed: Arc<AtomicBool>,
+pub(super) struct Gpu {
+    pub(super) name: String,
+    pub(super) device: w::Device,
+    pub(super) queue: w::Queue,
+    pub(super) failed: Arc<AtomicBool>,
     passes: [Pass; 2],
     geometry: Option<Geometry>,
     targets: Option<[Target; 2]>,
 }
 impl Gpu {
-    fn open() -> Res<Self> {
+    pub(super) fn open() -> Res<Self> {
         let instance = w::Instance::new(w::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&w::RequestAdapterOptions {
             power_preference: w::PowerPreference::HighPerformance,

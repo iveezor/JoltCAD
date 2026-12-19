@@ -268,7 +268,7 @@ impl Prepared {
         if !(128..=LIMIT).contains(&limit) {
             return Err("Studio limit must be 128..20000 triangles".into());
         }
-        let originals = scene.draws();
+        let originals = scene.studio_sources()?;
         if originals.is_empty() {
             return Err("nothing to export".into());
         }

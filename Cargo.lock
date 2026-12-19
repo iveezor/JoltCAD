@@ -501,6 +501,7 @@ dependencies = [
  "raw-window-handle",
  "rayon",
  "ring",
+ "serde_core",
  "serde_json",
  "spade",
  "uvunwrap",

@@ -1,8 +1,15 @@
 //! Charting, albedo transfer and texture-painting guides. The geometry stays
 //! in object space. Only atlas density and normal references use world space.
+mod cavity;
+mod finish;
+pub(crate) use finish::repack_finish;
+pub(crate) mod tangent;
 use crate::{Draw, Mesh, Texture};
+pub use cavity::cavity;
+pub(crate) use cavity::{Curvature, preflight};
 use glam::{DVec2, Mat3, Vec2, Vec3};
 use serde_json::json;
+pub use tangent::tangents;
 use uvunwrap::{Density, MeshInput, Options, Packing};
 
 type Items = [(String, Draw)];
@@ -153,6 +160,9 @@ fn raster_centers(
     let mut tiny = Vec::new();
     let point = |i: u32| DVec2::from(Vec2::from(mesh.uvs[i as usize])) * size as f64;
     for (face, tri) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
+        if face.is_multiple_of(1024) {
+            crate::operation::checkpoint()?;
+        }
         let mut seen = false;
         let p = tri.map(point);
         let lo = p[0].min(p[1]).min(p[2]);
@@ -190,6 +200,9 @@ fn raster_centers(
         // Tiny triangles use thinner wire; avoid covering dense tessellation.
         let wire = (area.sqrt() / 10.).clamp(0.08, 1.);
         for y in lo.y.floor() as usize..hi.y.ceil() as usize {
+            if y.is_multiple_of(64) && hi.y - lo.y > 64. {
+                crate::operation::checkpoint()?;
+            }
             let cy = y as f64 + 0.5;
             let row = edges.map(|(_, b, c, _, _)| cy * b + c);
             'col: for x in lo.x.floor() as usize..hi.x.ceil() as usize {
@@ -227,7 +240,7 @@ fn raster_centers(
 // Very thin bevels or distant details can occupy less than a texel. Reserve
 // uncovered texels along each such triangle's long axis after all center
 // samples have claimed their texels. Never overwrite an interior sample.
-fn raster(
+pub(crate) fn raster(
     items: &Items,
     targets: Option<&[Mesh]>,
     size: u32,
@@ -252,7 +265,10 @@ fn raster(
     for (k, missing) in tiny.into_iter().enumerate() {
         let m = layout(k);
         let side = size as usize;
-        for f in missing {
+        for (i, f) in missing.into_iter().enumerate() {
+            if i.is_multiple_of(256) {
+                crate::operation::checkpoint()?;
+            }
             let p = [0, 1, 2].map(|j| {
                 DVec2::from(Vec2::from(m.uvs[m.indices[f * 3 + j] as usize])) * size as f64
             });
@@ -308,7 +324,7 @@ pub(crate) fn srgb(c: Vec3) -> [u8; 3] {
         (v * 255.).round() as u8
     })
 }
-fn albedo(d: &Draw, face: usize, bary: Vec3) -> Vec3 {
+pub(crate) fn albedo(d: &Draw, face: usize, bary: Vec3) -> Vec3 {
     let color = Vec3::from(d.mat.color);
     if let Some(t) = &d.mat.texture {
         let uv = [0, 1, 2].map(|i| Vec2::from(d.mesh.uvs[d.mesh.indices[face * 3 + i] as usize]));
@@ -318,7 +334,7 @@ fn albedo(d: &Draw, face: usize, bary: Vec3) -> Vec3 {
     }
 }
 
-fn empty(size: u32) -> Texture {
+pub(crate) fn empty(size: u32) -> Texture {
     Texture {
         width: size,
         height: size,
@@ -331,7 +347,7 @@ fn pixels(s: &mut [u8]) -> &mut [[u8; 3]] {
 
 /// Simultaneous 8-connected expansion. A filled sample is never changed,
 /// and only boundary pixels enter the queue. Render a fixed number of rings.
-fn bleed(t: &mut Texture, mut mask: Vec<u8>, padding: u32) {
+pub(crate) fn bleed(t: &mut Texture, mut mask: Vec<u8>, padding: u32) {
     if padding == 0 {
         return;
     }
@@ -429,7 +445,7 @@ pub fn paint(items: &Items, texture: &Texture, padding: u32) -> Result<Texture> 
     Ok(out)
 }
 
-fn png(size: u32, data: &[u8], kind: png::ColorType) -> Result<Vec<u8>> {
+pub(crate) fn png(size: u32, data: &[u8], kind: png::ColorType) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut bytes, size, size);
@@ -445,7 +461,7 @@ fn png(size: u32, data: &[u8], kind: png::ColorType) -> Result<Vec<u8>> {
 
 // Keep the first 4,096 UV-kit labels stable. Each subsequent bank uses a
 // different position within the 14-step channel spacing of that palette.
-fn label(i: usize) -> [u8; 3] {
+pub(crate) fn label(i: usize) -> [u8; 3] {
     let k = (i + 1) * 2659;
     let bank = ((i >> 12) & 7) as u8;
     [8, 4, 0].map(|shift| 40 - bank + 14 * ((k >> shift) & 15) as u8)
@@ -704,9 +720,23 @@ pub(crate) fn repack_maps(
     size: u32,
     padding: u32,
 ) -> Result<()> {
+    repack_page(items, meshes, size, padding, false)
+}
+
+/// Independent pages can merge objects from materials with different
+/// constants. Encode those values even if no source uses a scalar texture.
+pub(crate) fn repack_page(
+    items: &mut Items,
+    meshes: &[Mesh],
+    size: u32,
+    padding: u32,
+    include_factors: bool,
+) -> Result<()> {
     for slot in 1..=3 {
         let is_normal = slot == 3;
-        if !items.iter().any(|(_, d)| d.mat.channels()[slot].is_some()) {
+        if (is_normal || !include_factors)
+            && !items.iter().any(|(_, d)| d.mat.channels()[slot].is_some())
+        {
             continue;
         }
         let mut dst = empty(size);
@@ -778,7 +808,7 @@ pub(crate) fn normals(
     let transform = Mat3::from_mat4(low.matrix);
     let normals = transform.inverse().transpose();
     let mut misses = 0;
-    raster(&items, None, size, &mut mask, |_, i, f, w, _| {
+    let project = |f: usize, w: Vec3| -> Option<[u8; 3]> {
         let ids = low.mesh.indices.as_chunks::<3>().0[f];
         let interpolate = |v: &[[f32; 3]]| {
             let [a, b, c] = ids.map(|k| Vec3::from(v[k as usize]));
@@ -788,20 +818,61 @@ pub(crate) fn normals(
             .matrix
             .transform_point3(interpolate(&low.mesh.positions));
         let n = (normals * interpolate(&low.mesh.normals)).normalize_or(Vec3::Z);
-        let Some(hit) = tree.cast(source, p + n * cage, -n, 2. * cage) else {
-            misses += 1;
-            return;
-        };
+        let hit = tree.cast(source, p + n * cage, -n, 2. * cage)?;
         let basis = crate::view::tangent_frame(&low.mesh, f, n, transform);
         let data = basis.transpose() * hit.normal;
         if data.z < 0. {
-            misses += 1;
+            return None;
+        }
+        Some(
+            data.to_array()
+                .map(|v| ((v * 0.5 + 0.5) * 255.).round() as u8),
+        )
+    };
+    // Raster ownership stays serial, including subpixel edges. Project a
+    // bounded queue of texels independently and scatter in the original order.
+    use rayon::prelude::*;
+    let parallel = size >= 256 && rayon::current_num_threads() > 1;
+    let mut queue = Vec::with_capacity(if parallel { 32768 } else { 0 });
+    let token = crate::operation::token();
+    let flush = |queue: &mut Vec<(usize, usize, Vec3, Option<[u8; 3]>)>,
+                 px: &mut [[u8; 3]],
+                 misses: &mut usize| {
+        if queue.is_empty() {
             return;
         }
-        px[i] = data
-            .to_array()
-            .map(|v| ((v * 0.5 + 0.5) * 255.).round() as u8);
+        queue
+            .par_chunks_mut(1024)
+            .with_min_len(2)
+            .for_each(|slice| {
+                if !token.cancelled() {
+                    for (_, face, w, hit) in slice {
+                        *hit = project(*face, *w);
+                    }
+                }
+            });
+        for (i, _, _, hit) in queue.drain(..) {
+            if let Some(c) = hit {
+                px[i] = c;
+            } else {
+                *misses += 1;
+            }
+        }
+    };
+    raster(&items, None, size, &mut mask, |_, i, f, w, _| {
+        if parallel {
+            queue.push((i, f, w, None));
+            if queue.len() == 32768 {
+                flush(&mut queue, px, &mut misses);
+            }
+        } else if let Some(c) = project(f, w) {
+            px[i] = c;
+        } else {
+            misses += 1;
+        }
     })?;
+    flush(&mut queue, px, &mut misses);
+    token.check()?;
     if misses > 0 {
         return Err(format!(
             "normal bake missed {misses} texels, check overlap, orientation and cage"

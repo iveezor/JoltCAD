@@ -25,8 +25,9 @@ pub fn render_camera(
     if !time.is_finite() || time < 0. {
         return Err("preview time must be finite and nonnegative".into());
     }
+    let timed = scene.fx_frame(time, None)?;
     let result = interior(
-        scene,
+        timed.as_ref(),
         &scene.display(time)?,
         &[],
         (width as usize, height as usize),

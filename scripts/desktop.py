@@ -10,7 +10,7 @@ import sys
 import tempfile
 import zipfile
 
-from package import ROOT, command, snapshot, studio_plugin
+from package import DISTRIBUTION, ROOT, command, snapshot, studio_plugin
 
 HOSTS = {
     "x86_64-pc-windows-msvc": "windows-x86_64",
@@ -39,7 +39,7 @@ def windows(folder, build, cargo, source, version):
                       '  END\n END\n BLOCK "VarFileInfo"\n BEGIN\n'
                       '  VALUE "Translation", 0x409, 1200\n END\nEND\n')
     run(rc, "/nologo", "app.rc", cwd=source)
-    cargo("rustc", "--features", "desktop", "--bin", "joltcad", "--",
+    cargo("rustc", "--features", "desktop", "--",
           "-C", f"link-arg={source / 'app.res'}")
     shutil.copy2(build / "joltcad.exe", folder / "JoltCAD.exe")
     return "JoltCAD.exe", "joltcad-cli.exe"
@@ -95,11 +95,12 @@ def package(tmp, host):
     env = {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags), "MACOSX_DEPLOYMENT_TARGET": "13.0"}
 
     def cargo(action, *args):
-        run("cargo", action, "--release", "--locked", "--target-dir", target, "--target", host,
+        profile = ("--release",) if action == "test" else DISTRIBUTION
+        run("cargo", action, *profile, "--locked", "--target-dir", target, "--target", host,
             *args, cwd=source, env=env)
 
-    cargo("build")
     cargo("test")
+    cargo("build")
     folder = tmp / "JoltCAD"
     folder.mkdir()
     for name in files:
@@ -109,7 +110,7 @@ def package(tmp, host):
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / name, dst)
     (folder / "JoltCAD.lua").write_bytes(studio_plugin(source / "scripts"))
-    build = target / host / "release"
+    build = target / host / "distribution"
     if os.name == "nt":
         app, cli = windows(folder, build, cargo, source, version)
     else:

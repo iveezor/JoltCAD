@@ -74,6 +74,9 @@ def verify(folder, version):
     subprocess.run([sys.executable, folder / "tests/mcp_smoke.py"], check=True, timeout=120,
                    env={**os.environ, "JOLTCAD_TEST_BIN": str(cli)})
     subprocess.run([sys.executable, folder / "tests/release_smoke.py", cli], check=True, timeout=240)
+    subprocess.run([sys.executable, folder / "tests/platform_smoke.py", cli], check=True, timeout=360)
+    subprocess.run([sys.executable, folder / "tests/operation.py"], check=True, timeout=180,
+                   env={**os.environ, "JOLTCAD_TEST_BIN": str(cli)})
     with tempfile.TemporaryDirectory(prefix="Compact install ") as tmp:
         dest = Path(tmp) / "Runtime"
         subprocess.run([sys.executable, folder / "scripts/runtime.py", folder, dest], check=True)
@@ -83,6 +86,8 @@ def verify(folder, version):
             subprocess.run(["codesign", "--verify", "--strict", "--deep", dest / "JoltCAD.app"], check=True)
         subprocess.run([sys.executable, folder / "tests/mcp_smoke.py"], check=True, timeout=120,
                        env={**os.environ, "JOLTCAD_TEST_BIN": str(dest / cli.name)})
+        subprocess.run([sys.executable, folder / "tests/platform_smoke.py", dest / cli.name,
+                        "--compact"], check=True, timeout=180)
         print("Compact runtime passed")
     # Use isolated project and cache roots. No test may select an outside viewer.
     with tempfile.TemporaryDirectory(prefix="Project home ") as home:

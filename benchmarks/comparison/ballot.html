@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Paired model review</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#172d31;background:#f5f3ef;accent-color:#15594e}
+body{max-width:1130px;margin:auto;padding:16px 4vw 40px}
+h1{font:normal clamp(1.8rem,4vw,2.6rem)/1.15 Georgia,serif;margin:0}
+header,nav,.line,footer,.choices{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+header,footer{justify-content:space-between}header{padding:12px 0;border-bottom:1px solid #c4c8c4}
+#reference{margin:.55rem 0;font-size:1.13rem}.muted,small{color:#486365}
+button,input{font:inherit}button,.choice{background:white;cursor:pointer;color:#153d40;padding:.38em .85em;
+border:1px solid #b1bfbb;border-radius:5px}button:focus-visible,.choice:focus-within,input:focus-visible{outline:3px solid #ba552c;outline-offset:2px}
+button[aria-pressed=true],.choice:has(:checked),#next{color:white;background:#15594e;border-color:#15594e}
+button:disabled{cursor:default;opacity:.45}nav{margin:.8rem 0}.frame{position:relative;min-width:0}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.frame img{display:block;width:100%;background:#495358;border-radius:7px}.marker{position:absolute;top:9px;left:9px;
+background:#fff;font-weight:700;padding:3px 12px;border-radius:4px}
+.item{display:grid;grid-template-columns:1.25fr 1fr 1.3fr;gap:1em;align-items:center;padding:10px 0;border-bottom:1px solid #c4c8c4}
+.choices{gap:.3em}.choice input{margin:0 .3em 0 0}.item small{display:block}
+.comment{width:100%;min-width:0;box-sizing:border-box;background:white;border:1px solid #b1bfbb;padding:.47rem;border-radius:4px}
+#feedback{color:#9d3d14}#chips i{width:1.25em;height:1.25em;display:inline-block;border-radius:100%;border:1px solid #0002}
+#chips{display:inline-flex;gap:5px}footer{margin-top:.9em}p{margin:.7em 0}
+@media(max-width:850px){.item{grid-template-columns:1fr auto}.comment{grid-column:1/-1}.item{gap:.45rem}.choice{padding:.4em .5em}}
+@media(max-width:460px){.item{grid-template-columns:1fr}.marker{font-size:.8rem;padding:1px 7px}.choices{gap:10px}}
+</style>
+<body>
+<header><h1>Paired model review</h1><strong id="progress"></strong></header>
+<p class="muted">Work independently. Compare the same view on both sides. Choose the stronger example for each question, or tie when neither has an advantage. Comments are optional.</p>
+<div class="line"><strong>Design brief</strong><span id="chips" aria-label="Requested color swatches"></span></div>
+<p id="reference"></p>
+<details id="design" hidden><summary>View the common reference</summary>
+<img id="designImage" style="max-width:100%;max-height:46vh" alt="Shared reference for this design"></details>
+<nav id="views" aria-label="Matched views"></nav>
+<div id="pair">
+  <div class="frame"><img id="left" alt=""><span id="leftName" class="marker"></span></div>
+  <div class="frame"><img id="right" alt=""><span id="rightName" class="marker"></span></div>
+</div>
+<div id="rating"></div>
+<p id="feedback" role="status"></p>
+<footer><button id="back">Previous</button><small>Answers stay in this tab. Save the CSV before closing it.</small><button id="next">Next</button></footer>
+<noscript>Enable local JavaScript to compare synchronized views, or use the supplied CSV form.</noscript>
+<script type="application/json" id="packet">__PACKET__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const packets = JSON.parse($("packet").textContent);
+const names = {clay:"Clay",profile:"Profile",lit:"Lit",grazing:"Grazing detail",motion:"Motion"};
+const questions = {
+  silhouette:["Silhouette","Which shape reads more clearly?"],
+  finish:["Finish","Which surface treatment is stronger?"],
+  detail:["Close detail","Which fine details hold up under grazing light?"],
+  reference_likeness:["Reference likeness","Which better matches the design brief?"],
+  motion:["Motion","Which has more coherent movement and loop closure?"]
+};
+let page=0, view="", frame=0, timer;
+const add=(tag,parent,text,cls="")=>{const el=document.createElement(tag);el.className=cls;el.textContent=text;parent.append(el);return el};
+function paint(){
+  const p=packets[page];
+  for(const side of ["left","right"]){
+    const image=$(side), label=p[side].alias;
+    $(side+"Name").textContent=label;
+    image.alt=label+", "+names[view];
+    image.src="data:image/png;base64,"+p[side].art[view][frame];
+  }
+}
+function show(key){
+  clearInterval(timer);timer=null;frame=0;view=key;
+  const p=packets[page];p.seen.add(key);paint();
+  const bar=$("views");bar.replaceChildren();
+  for(const k of Object.keys(p.left.art)){
+    const b=add("button",bar,names[k]);b.setAttribute("aria-pressed",k===key);
+    b.onclick=()=>show(k);
+  }
+  if(key==="motion"){
+    const step=()=>{frame=(frame+1)%p.left.art.motion.length;paint()};
+    const toggle=add("button",bar,"Play");
+    toggle.onclick=()=>{
+      if(timer){clearInterval(timer);timer=null;toggle.textContent="Play"}
+      else{timer=setInterval(step,1000/p.fps);toggle.textContent="Pause"}
+    };
+    add("button",bar,"Step").onclick=step;
+    if(!matchMedia("(prefers-reduced-motion: reduce)").matches) toggle.click();
+  }
+}
+function load(){
+  const p=packets[page];p.answers??={};p.notes??={};p.seen??=new Set();
+  $("progress").textContent="Pair "+(page+1)+" of "+packets.length+" · "+p.id;
+  $("reference").textContent=p.reference;$("feedback").textContent="";
+  $("design").hidden=!p.referenceImage;$("design").open=false;
+  if(p.referenceImage)$("designImage").src="data:image/png;base64,"+p.referenceImage;
+  const chips=$("chips");chips.replaceChildren();
+  for(const rgb of p.palette){const swatch=add("i",chips,"");swatch.style.backgroundColor="#"+rgb;swatch.title="#"+rgb}
+  const form=$("rating");form.replaceChildren();
+  for(const field of p.criteria){
+    const row=add("div",form,"","item"),desc=add("div",row,"");
+    add("strong",desc,questions[field][0]);add("small",desc,questions[field][1]);
+    const group=add("div",row,"","choices");group.setAttribute("role","radiogroup");group.setAttribute("aria-label",questions[field][0]);
+    for(const choice of [p.left.alias,"tie",p.right.alias]){
+      const label=add("label",group,"","choice"),input=add("input",label,"");
+      input.type="radio";input.name=field;input.checked=p.answers[field]===choice;
+      input.onchange=()=>{p.answers[field]=choice};label.append(choice==="tie"?"Tie":choice);
+    }
+    const note=add("input",row,"","comment");note.maxLength=499;note.placeholder="Optional comment";
+    note.setAttribute("aria-label",questions[field][0]+" comment");note.value=p.notes[field]||"";
+    note.oninput=()=>{p.notes[field]=note.value};
+  }
+  $("back").disabled=page===0;$("next").textContent=page+1===packets.length?"Save ratings CSV":"Next pair";
+  show("clay");window.scrollTo(0,0);
+}
+function download(){
+  const rows=[["pair_id","criterion","choice","comment"]];
+  for(const p of packets)for(const f of p.criteria){
+    let comment=p.notes[f]||"";
+    if(/^\s*[=+@-]/.test(comment))comment="'"+comment;
+    rows.push([p.id,f,p.answers[f],comment]);
+  }
+  const text=rows.map(r=>r.map(v=>'"'+v.replaceAll('"','""')+'"').join(",")).join("\r\n")+"\r\n";
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([text],{type:"text/csv;charset=utf-8"}));
+  link.download="ratings-"+packets[0].id+".csv";link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+  $("feedback").textContent="CSV prepared. Check your downloads before closing this page.";
+}
+$("design").ontoggle=()=>{if($("design").open)packets[page].referenceSeen=true};
+$("back").onclick=()=>{if(page>0){page--;load()}};
+$("next").onclick=()=>{
+  const p=packets[page];
+  if(p.referenceImage && !p.referenceSeen){$("feedback").textContent="View the common reference before continuing.";return}
+  const unseen=Object.keys(p.left.art).filter(k=>!p.seen.has(k));
+  if(unseen.length){$("feedback").textContent="Still to view — "+unseen.map(k=>names[k]).join(", ");return}
+  if(p.criteria.some(k=>!p.answers[k])){$("feedback").textContent="Choose an answer for each question.";return}
+  if(page===packets.length-1)download();else{page++;load()}
+};
+load();
+</script>
+</body>
+</html>

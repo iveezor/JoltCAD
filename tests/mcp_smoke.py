@@ -17,7 +17,7 @@ async def main():
             tools = (await s.list_tools()).tools
             assert [t.name for t in tools] == ["joltcad"]
             for guidance in (server.instructions, tools[0].description):
-                for marker in ("help craft", "landmark", "wear", "rig", "mascot", "seamcheck", "trim", "pbrcheck"):
+                for marker in ("help craft", "landmark", "wear", "rig", "mascot", "seamcheck", "trim", "pbrcheck", "inspect id"):
                     assert marker in guidance.lower(), marker
                 assert len(guidance.encode()) < 850
                 assert "code='done'" in guidance and "code='cancel'" in guidance

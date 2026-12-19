@@ -810,7 +810,7 @@ impl<'a> Reducer<'a> {
         self.metric[b].add(q);
         true
     }
-    fn reduce(&mut self, target: usize) -> Res<()> {
+    fn reduce(&mut self, target: usize, importance: Option<&[f32]>) -> Res<()> {
         let mut queue = Vec::with_capacity(self.idx.len());
         let mut claimed = vec![false; self.points.len()];
         for _ in 0..64 {
@@ -818,11 +818,22 @@ impl<'a> Reducer<'a> {
                 return Ok(());
             }
             let count = self.faces;
+            crate::operation::checkpoint()?;
             queue.clear();
             claimed.fill(false);
             for h in 0..self.idx.len() {
                 if self.idx[h] != NONE && self.point(h) < self.point(next(h)) {
-                    queue.extend(self.score(h))
+                    let scores = self.score(h);
+                    if let Some(priority) = importance {
+                        for (score, from, to) in scores {
+                            let weight = priority[from as usize];
+                            if weight.is_finite() {
+                                queue.push((score * weight, from, to));
+                            }
+                        }
+                    } else {
+                        queue.extend(scores)
+                    }
                 }
             }
             queue.sort_unstable_by(|a, b| {
@@ -916,6 +927,23 @@ fn simplify(m: &Mesh, target: usize, polish: bool) -> Res<Cow<'_, Mesh>> {
         return Ok(Cow::Borrowed(m));
     }
     let mut reducer = Reducer::new(m, t);
-    reducer.reduce(target)?;
+    reducer.reduce(target, None)?;
     reducer.finish(polish).map(Cow::Owned)
+}
+
+/// Importance is supplied per render vertex. A seam is indivisible in
+/// topological space so the strongest request wins at each welded point.
+pub(crate) fn guided(m: &Mesh, target: usize, importance: &[f32]) -> Res<Mesh> {
+    let t = Topology::read(m)?;
+    if importance.len() != m.positions.len() {
+        return Err("one priority per vertex required".into());
+    }
+    let mut priority = vec![1f32; t.points.len()];
+    for (&index, &value) in t.weld.iter().zip(importance) {
+        let p = &mut priority[index as usize];
+        *p = p.max(value);
+    }
+    let mut reducer = Reducer::new(m, t);
+    reducer.reduce(target, Some(&priority))?;
+    reducer.finish(false)
 }

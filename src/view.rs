@@ -3,16 +3,38 @@
 #[cfg(test)]
 mod bench;
 mod camera;
+pub(crate) mod compute;
 mod contact;
+pub(crate) mod inspection;
 pub use camera::render_camera;
 #[cfg(target_os = "linux")]
 mod desktop;
 mod fx;
+#[cfg(feature = "gpu")]
 mod gpu;
+#[cfg(not(feature = "gpu"))]
+mod gpu {
+    use super::*;
+    pub(super) fn sample(
+        _: &[Draw],
+        _: &Frame,
+        _: (usize, usize),
+        _: &KeyShadow,
+        _: bool,
+    ) -> Option<(Vec<Hit>, Vec<f32>)> {
+        None
+    }
+    pub(super) fn probe() -> Result<String, String> {
+        Err("CPU build. Rebuild with --features gpu for hardware acceleration".into())
+    }
+}
 pub fn gpu_info() -> Result<String, String> {
     gpu::probe()
 }
 mod lighting;
+pub(crate) mod optics;
+#[cfg(feature = "reference")]
+pub(crate) mod reference;
 mod review;
 mod saved;
 pub(crate) mod trace;
@@ -561,24 +583,9 @@ fn srgb_to_linear(x: u8) -> f32 {
     });
     TABLE[x as usize]
 }
-// U follows the texture. Flip V for the glTF +Y normal convention.
+// Match the normal map, atlas bake and exported glTF handedness.
 pub(crate) fn tangent_frame(mesh: &crate::Mesh, face: usize, n: Vec3, transform: Mat3) -> Mat3 {
-    let [i, j, k] = mesh.indices.as_chunks::<3>().0[face].map(|id| id as usize);
-    let point = |id: usize| Vec3::from(mesh.positions[id]);
-    let uv = |id: usize| Vec2::from(mesh.uvs[id]);
-    let (p, q) = (
-        transform * (point(j) - point(i)),
-        transform * (point(k) - point(i)),
-    );
-    let (u, v) = (uv(j) - uv(i), uv(k) - uv(i));
-    let sign = u.perp_dot(v).signum();
-    let t = (p * v.y - q * u.y) * sign;
-    let b = (p * v.x - q * u.x) * sign;
-    let t = (t - n * t.dot(n))
-        .try_normalize()
-        .unwrap_or_else(|| n.any_orthonormal_vector());
-    let bit = n.cross(t);
-    Mat3::from_cols(t, bit * bit.dot(b).signum(), n)
+    crate::atlas::tangent::frame(mesh, face, n, transform)
 }
 pub(crate) fn texture(tex: &Texture, uv: Vec2) -> Vec3 {
     sample_map(tex, uv, true)
@@ -633,7 +640,7 @@ fn perturb(obj: &Draw, idx: [usize; 3], n: Vec3, sample: Vec3) -> Vec3 {
         return n;
     };
     let cross = n.cross(t);
-    let bitangent = cross * cross.dot((a2 * x.x - a1 * y.x) * det.signum()).signum();
+    let bitangent = cross * cross.dot((a1 * y.x - a2 * x.x) * det.signum()).signum();
     let local = sample * 2. - Vec3::ONE;
     (t * local.x + bitangent * local.y + n * local.z.max(0.))
         .try_normalize()
@@ -962,12 +969,17 @@ fn frame(
     scene: Option<&Scene>,
     mode: Mode,
 ) -> Backdrop {
+    // A sampled motion box already includes moving emitters over the
+    // whole clip. Fitting them a second time would move the camera per tick.
+    let bounds = scene.filter(|s| {
+        !matches!(reference, [sample] if sample.mesh.indices.is_empty() && s.fx_moving_anchors())
+    });
     frame_with_bounds(
         items,
         (width, height),
         camera,
         motion,
-        (reference, scene.map(|s| &s.effects)),
+        (reference, bounds.map(|s| &s.effects)),
         scene,
         mode,
     )
@@ -1026,7 +1038,7 @@ fn shade_frame(
     let fast = motion.is_some();
     let visible = scene.filter(|_| mode != Mode::Solid);
     let (w, h) = (width * ss, height * ss);
-    let lights = Lights::new(&f, mode, scene.map(|s| &s.effects));
+    let lights = Lights::new(&f, mode, scene.map(Scene::fx_lights).as_deref());
     let sky = motion
         .filter(|_| mode == Mode::Studio)
         .and_then(|cache| cache.get((w, h), &f, &lights, scene.map_or(14., |s| s.effects.clock)));
@@ -1113,6 +1125,7 @@ fn shade_frame(
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
+    let advanced = optics::Preview::new(original, &lights, f.center, key, mode);
     let sample = |x: usize, y: usize| {
         let hit = hits[y * w + x];
         let plane = f.image_plane(vec2(x as f32, y as f32));
@@ -1156,6 +1169,23 @@ fn shade_frame(
         if n.dot(eye) < 0. {
             n = -n;
         }
+        if mat.finish.is_some() && mode != Mode::Solid {
+            let relative = f.relative(plane, hit.z);
+            let p = relative + f.center;
+            let uv = optics::coords(obj, index / 3, vec3(wa, wb, wc));
+            let surf = optics::Surface::sample(obj, index / 3, uv, p, n);
+            let local = vec3(n.dot(f.right), -n.dot(f.up), n.dot(f.eye));
+            let phase = (x * 3 + y * 5 + x * y * 4) % 16;
+            let ao = occlusion(&hits, (w, h), (x, y), local, &f, &taps[phase], radius);
+            let visibility = shadows.visibility(relative + offset, n, phase);
+            let c = advanced.shade(id, surf, p, eye, visibility, 0.16 + 0.84 * ao);
+            return if mode == Mode::Studio {
+                c * (c * 1.65 + 0.22) / (c * (c * 1.62 + 0.60) + 0.26)
+            } else {
+                c.min(Vec3::splat(0.65))
+                    + (c - 0.65).max(Vec3::ZERO) / (1. + (c - 0.65).max(Vec3::ZERO) / 0.35)
+            };
+        }
         let mut base = Vec3::from(mat.color);
         let (mut metal, mut rough) = (mat.metallic, mat.roughness);
         if mode != Mode::Solid && (mat.texture.is_some() || mat.maps.active()) {
@@ -1185,6 +1215,13 @@ fn shade_frame(
         let ao = occlusion(&hits, (w, h), (x, y), local, &f, &taps[phase], radius);
         let relative = f.relative(plane, hit.z);
         let visibility = shadows.visibility(relative + offset, n, phase);
+        let visibility = if mode == Mode::Solid || visibility >= 0.99 {
+            visibility
+        } else {
+            advanced
+                .shadow(f.center + relative, n, visibility)
+                .dot(vec3(0.2126, 0.7152, 0.0722))
+        };
         let shaded = match mode {
             Mode::Studio => lights.studio(eye, n, base, metal, rough, visibility),
             Mode::Classic => lighting.shade(f.eye, n, base, metal, rough, visibility),
@@ -1266,6 +1303,8 @@ fn shade_frame(
 
 /// Small framing draft using interactive shading.
 pub(crate) fn quick(scene: &Scene) -> Result<Vec<u8>, String> {
+    let timed = scene.fx_frame(0., None)?;
+    let scene = timed.as_ref();
     let base = frame(
         &scene.display(0.)?,
         (320, 256),
@@ -1324,7 +1363,8 @@ pub(crate) fn timing_sheet(
         .unwrap_or_default();
     let mut cached = None;
     for (i, t) in times.into_iter().enumerate() {
-        if cached.is_none() || scene.playing_clip().is_some() {
+        if cached.is_none() || scene.playing_clip().is_some() || scene.fx_needs_shading() {
+            let timed = scene.fx_frame(t, None)?;
             cached = Some(frame(
                 &scene.display(t)?,
                 (w, h),
@@ -1335,7 +1375,7 @@ pub(crate) fn timing_sheet(
                 },
                 None,
                 &bounds,
-                Some(scene),
+                Some(timed.as_ref()),
                 scene.effects.mode,
             ));
         }
@@ -1356,7 +1396,8 @@ pub(crate) fn render_pose(
     angles: (f32, f32),
     reference: &[Draw],
 ) -> Result<Vec<u8>, String> {
-    preview(items, size, angles, reference, Some(scene), time)
+    let timed = scene.fx_frame(time, None)?;
+    preview(items, size, angles, reference, Some(timed.as_ref()), time)
 }
 
 pub fn render(
@@ -1386,7 +1427,12 @@ fn sampled_bounds(
     if reference.is_empty() {
         return Ok(reference);
     }
+    let attached = scene.effects.mode != Mode::Solid && scene.fx_moving_anchors();
     for time in times {
+        if attached {
+            let timed = scene.fx_frame(time, Some(clip))?;
+            fx::motion_envelopes(timed.as_ref(), &mut lo, &mut hi);
+        }
         for item in scene.pose(clip, time)? {
             for &p in &item.mesh.positions {
                 let q = item.matrix.transform_point3(p.into());
@@ -1564,6 +1610,7 @@ fn open_window(
         .map(|u| u.path.as_path())
         .unwrap_or(Path::new(""));
     let mut last_error = None;
+    let mut load_start = Some(Instant::now());
     let (mut items, mut active, mut reference) = load(initial)
         .unwrap_or_else(|e| {
             eprintln!("{e}");
@@ -1589,10 +1636,17 @@ fn open_window(
     let mut presented = (vec![0u32], 1usize, 1usize);
     let mut cache: Option<Backdrop> = None;
     let mut override_mode: Option<Mode> = None;
+    let mut inspector = inspection::Inspector::default();
     while window.is_open() {
         let (w, h) = window.get_size();
         let (w, h) = (w.max(1), h.max(1));
         let request = ui.as_mut().and_then(|u| u.input(&mut window, w, h));
+        if inspector.enabled
+            && window.is_key_pressed(Key::Escape, KeyRepeat::No)
+            && let Some(u) = ui.as_mut()
+        {
+            u.close = false;
+        }
         if ui
             .as_ref()
             .map_or_else(|| window.is_key_down(Key::Escape), |u| u.close)
@@ -1606,6 +1660,7 @@ fn open_window(
                 .as_deref()
                 .or_else(|| ui.as_ref().map(|u| u.path.as_path()))
                 .unwrap_or(Path::new(""));
+            let fetching = Instant::now();
             let scene = match load(path) {
                 Ok(s) => {
                     last_error = None;
@@ -1625,6 +1680,7 @@ fn open_window(
                 }
             };
             if let Some(scene) = scene {
+                load_start = Some(fetching);
                 // Ordinary model edits must not drag an orbiting user back
                 // into an unchanged saved camera.
                 let saved = scene.1.as_ref().and_then(|s| s.viewpoint);
@@ -1633,6 +1689,7 @@ fn open_window(
                     camera = Camera::viewport();
                 }
                 if let (Some(next), Some(u)) = (request, ui.as_mut()) {
+                    inspector = inspection::Inspector::default();
                     window.set_title(&title(&next));
                     u.opened(next);
                     override_mode = None;
@@ -1644,6 +1701,7 @@ fn open_window(
                     override_mode = None;
                 }
                 (items, active, reference) = scene;
+                inspector.reload(active.as_ref());
                 start = Instant::now();
                 paused = None;
                 playing = active.as_ref().is_some_and(|s| s.playing(0.));
@@ -1652,6 +1710,9 @@ fn open_window(
         }
         let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
+        if let (Some(u), Some(scene)) = (ui.as_mut(), active.as_ref()) {
+            redraw |= inspector.input(&window, u, scene, ctrl, shift);
+        }
         for key in window.get_keys_pressed(KeyRepeat::No) {
             if key == Key::V
                 && !captured
@@ -1677,7 +1738,7 @@ fn open_window(
         }
         let mode = override_mode
             .unwrap_or_else(|| active.as_ref().map(|s| s.effects.mode).unwrap_or_default());
-        let effects = mode != Mode::Solid && active.as_ref().is_some_and(|s| s.effects.animated());
+        let effects = mode != Mode::Solid && active.as_ref().is_some_and(|s| s.fx_animated());
         if !captured
             && (playing || effects || paused.is_some())
             && window.is_key_pressed(Key::Space, KeyRepeat::No)
@@ -1707,7 +1768,9 @@ fn open_window(
                 if middle && ctrl {
                     camera.zoom = (camera.zoom * (-delta.y * 0.01).exp()).clamp(0.05, 40.);
                     moving = true;
-                } else if window.get_mouse_down(MouseButton::Left) || (middle && !shift) {
+                } else if (!inspector.enabled && window.get_mouse_down(MouseButton::Left))
+                    || (middle && !shift)
+                {
                     camera.azimuth -= delta.x * 0.36;
                     camera.elevation = (camera.elevation + delta.y * 0.36).clamp(-90., 90.);
                     moving = true;
@@ -1749,11 +1812,16 @@ fn open_window(
             draft = false;
             redraw = true;
         }
+        redraw |= animated && active.as_ref().is_some_and(|s| s.fx_needs_shading());
         let content_changed = redraw || animated;
         if redraw {
+            let timed = active
+                .as_ref()
+                .map(|s| s.fx_frame(time, None))
+                .transpose()?;
             let (x, y) = viewport_size(w, h);
             cache = None;
-            let base = if let (Some(saved), Some(scene)) = (viewpoint, active.as_ref()) {
+            let base = if let (Some(saved), Some(scene)) = (viewpoint, timed.as_deref()) {
                 camera::interior(
                     scene,
                     &items,
@@ -1770,10 +1838,13 @@ fn open_window(
                     camera,
                     draft.then_some(&mut sky),
                     &reference,
-                    active.as_ref(),
+                    timed.as_deref(),
                     mode,
                 )
             };
+            if inspector.enabled {
+                inspector.camera(base.frame, (x, y));
+            }
             if animated && !playing {
                 cache = Some(base);
                 presented.1 = x;
@@ -1787,6 +1858,12 @@ fn open_window(
         // and depth. Rebuild only on camera, mesh, lighting or scene changes.
         if let Some(backdrop) = &cache {
             backdrop.compose(time, &mut presented.0);
+        }
+        if inspector.enabled
+            && content_changed
+            && let (Some(scene), Some(u)) = (active.as_ref(), ui.as_mut())
+        {
+            inspector.draw(scene, &items, u, &mut presented.0, draft);
         }
         // Keep the cached frame available for expose events without rasterizing it again.
         let interacting = animated
@@ -1816,6 +1893,14 @@ fn open_window(
         window
             .update_with_buffer(image, presented.1, presented.2)
             .map_err(|e| e.to_string())?;
+        if let Some(start) = load_start.take()
+            && let Some(ui) = ui.as_ref()
+        {
+            crate::operation::viewer_ready(
+                start,
+                ui.path.metadata().and_then(|m| m.modified()).ok(),
+            );
+        }
     }
     Ok(())
 }
@@ -2046,6 +2131,8 @@ mod tests {
             mesh: mesh.clone(),
             matrix: Mat4::from_translation(vec3(0., y, 0.)),
             mat: Material {
+                name: None,
+                finish: None,
                 color,
                 metallic: 0.,
                 roughness: 0.45,

@@ -1,6 +1,7 @@
 //! World-space ribbons and rings sampled directly at preview time. No geometry
 //! is added to the scene or carried from frame to frame.
 use super::{Backdrop, Effect, Frame, TAU, Vec2, Vec3, encode, linear, vec2};
+use crate::effects::lighting::{self as motion, Knot, Style};
 
 pub(super) const HALO: f32 = 2.5;
 
@@ -120,16 +121,86 @@ impl Beam {
         })
     }
 
-    fn shade(&self, pixel: u32, sample: Sample) -> u32 {
+    /// Pre-sampled strokes for moving attachments, forks and oriented rings.
+    /// Keep each fork in the same coverage pass as its parent so a shared root
+    /// is shaded exactly once.
+    pub fn styled(f: &Frame, effect: &Effect, style: Style, time: f32) -> Option<Self> {
+        let (branches, from, to, opacity, speed) = match *effect {
+            Effect::Beam {
+                color,
+                end_color,
+                opacity,
+                speed,
+                ..
+            } => (
+                motion::paths(effect, style, time, 16),
+                color,
+                end_color,
+                opacity,
+                speed,
+            ),
+            Effect::Wave { color, .. } => {
+                let (knots, alpha) = motion::ring(effect, style, time)?;
+                (vec![knots], color, color, alpha, 0.)
+            }
+            _ => return None,
+        };
+        let project = |k: Knot| {
+            let p = f.project(k.point);
+            let w = 1. - p.z * f.inv_focal();
+            (w > 0. && p.is_finite()).then(|| Point {
+                xy: p.truncate(),
+                depth: p.z,
+                inv_w: w.recip(),
+                radius: k.width * 0.5 * f.scale / w,
+                t: k.t,
+            })
+        };
+        let mut segments = Vec::new();
+        for points in branches {
+            for pair in points.windows(2) {
+                let mut chord = [pair[0], pair[1]];
+                if f.inv_distance != 0. {
+                    let [a, b] = chord.map(|k| {
+                        1. - (k.point - f.center).dot(f.eye) * f.inv_distance - f.near.max(1e-5)
+                    });
+                    if a < 0. && b < 0. {
+                        continue;
+                    }
+                    if (a < 0.) != (b < 0.) {
+                        let k = a / (a - b);
+                        let [x, y] = chord;
+                        chord[usize::from(b < 0.)] = Knot {
+                            point: x.point.lerp(y.point, k),
+                            t: x.t + (y.t - x.t) * k,
+                            width: x.width + (y.width - x.width) * k,
+                        };
+                    }
+                }
+                if let [Some(a), Some(b)] = chord.map(project) {
+                    segments.push([a, b]);
+                }
+            }
+        }
+        Some(Self {
+            depth: segments.first()?[0].depth,
+            segments,
+            color: linear(from),
+            end_color: linear(to),
+            opacity,
+            phase: (speed != 0.).then(|| (time as f64 * speed as f64).fract() as f32),
+        })
+    }
+
+    fn shade(&self, sample: Sample, halo: bool) -> (Vec3, f32) {
         let pulse = self.phase.map_or(1., |phase| {
             (0.5 + 0.5 * ((sample.t - phase) * TAU).cos()).powi(8)
         });
         let alpha = self.opacity * (0.62 + 0.38 * pulse);
         let color = self.color.lerp(self.end_color, sample.t);
         let body = color * sample.body + (Vec3::ONE - color) * sample.core * (0.3 + 0.3 * pulse);
-        encode(
-            background(pixel) * (1. - alpha * sample.body) + (body + color * sample.glow) * alpha,
-        )
+        let glow = if halo { sample.glow } else { 0. };
+        ((body + color * glow) * alpha, alpha * sample.body)
     }
 
     pub fn paint(
@@ -139,11 +210,26 @@ impl Beam {
         pixels: &mut [u32],
         scratch: &mut Vec<Sample>,
     ) {
+        let rows = pixels.len() / base.size.0;
+        self.visit(base, start, rows, scratch, true, |i, light, alpha| {
+            pixels[i] = encode(background(pixels[i]) * (1. - alpha) + light);
+        });
+    }
+
+    pub fn visit(
+        &self,
+        base: &Backdrop,
+        start: usize,
+        rows: usize,
+        scratch: &mut Vec<Sample>,
+        halo: bool,
+        mut write: impl FnMut(usize, Vec3, f32),
+    ) {
         let w = base.size.0;
         // One scratch row per parallel band. Resolve overlapping chord caps
         // once so the bend never has bright seams or changes with tessellation.
         scratch.resize(w, Sample::default());
-        for (row, dst) in pixels.chunks_exact_mut(w).enumerate() {
+        for row in 0..rows {
             let y = (start + row) as f32;
             let depth = &base.depth[(start + row) * w..];
             let (mut left, mut right) = (w, 0);
@@ -203,10 +289,11 @@ impl Beam {
                     }
                 }
             }
-            for x in left..right {
-                let s = std::mem::take(&mut scratch[x]);
+            for (x, entry) in scratch.iter_mut().enumerate().take(right).skip(left) {
+                let s = std::mem::take(entry);
                 if s.body + s.glow > 1. / 1024. {
-                    dst[x] = self.shade(dst[x], s);
+                    let (light, alpha) = self.shade(s, halo);
+                    write(row * w + x, light, alpha);
                 }
             }
         }

@@ -386,3 +386,30 @@ fn pinned_weights_follow_split_vertices_and_survive_reskin_and_export() {
         .contains("pinned=0")
     );
 }
+
+#[test]
+fn delivery_sampling_keeps_original_keys_and_does_not_edit_the_action() {
+    let s = build(&format!("{CLIP};key turn Arm .427 0 0 57"));
+    let raw = s.glb(Some("turn")).unwrap();
+    let bytes = s.export_glb(&["turn", "panels=off", "fps=60"]).unwrap();
+    let (doc, bin) = unpack(&bytes);
+    let sampler = &doc["animations"][0]["samplers"][0];
+    let t: Vec<_> = data(&doc, bin, &sampler["input"])
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|x| f32::from_le_bytes(*x))
+        .collect();
+    assert!(t.windows(2).all(|p| p[1] > p[0] && p[1] - p[0] < 0.016668));
+    assert_eq!(t.last(), Some(&2.));
+    assert!(t.contains(&0.427));
+    assert_eq!(s.glb(Some("turn")).unwrap(), raw);
+    assert_eq!(s.export_glb(&["turn", "panels=off"]).unwrap(), raw);
+    for bad in [
+        &["turn", "fps=0"][..],
+        &["turn", "fps=241"],
+        &["turn", "fps=60", "fps=20"],
+    ] {
+        assert!(s.export_glb(bad).is_err());
+    }
+}

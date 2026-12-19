@@ -64,4 +64,4 @@ The Rust fixture checks binary layout, deterministic output, material factors an
 
 ## Material channels
 
-Normal textures use glTF normalTexture. The metallicRoughnessTexture stores linear roughness in green and metallic in blue. Importers derive tangents from the mesh and TEXCOORD_0. The Studio manifest records the separate normalMap, roughnessMap and metalnessMap files. The latter two include their scalar factors. Check map slots after native import and verify them in Play. Studio preview uses temporary images and can report a fallback when the engine cannot allocate a surface.
+Normal textures use glTF normalTexture. The metallicRoughnessTexture stores linear roughness in green and metallic in blue. Normal-mapped primitives include an angle-weighted TANGENT attribute from TEXCOORD_0. Mirrored instance transforms remain on nodes. The Studio manifest records the separate normalMap, roughnessMap and metalnessMap files. The latter two include their scalar factors. Check map slots after native import and verify them in Play. Studio preview uses temporary images and can report a fallback when the engine cannot allocate a surface.

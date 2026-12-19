@@ -146,7 +146,7 @@ impl Rig {
                 .iter()
                 .map(|&p| d.matrix.transform_point3(p.into()))
                 .collect::<Vec<_>>();
-            samples.push((id, binding, points, weights));
+            samples.push((id, binding, points, weights, &d.mesh.positions));
         }
         let mut worst = (-1f32, 0., "", 0);
         for f in 0..=frames {
@@ -158,15 +158,26 @@ impl Rig {
             // Sample the actual terminal pose even for a looping clip.
             let l = self.transforms_at(a, t);
             let r = self.transforms_at(b, t);
-            for (id, binding, points, weights) in &samples {
+            for (id, binding, points, weights, local) in &samples {
+                let left = self.deformation_eval(id, &l, a, t);
+                let right = self.deformation_eval(id, &r, b, t);
                 for (i, &p) in points.iter().enumerate() {
-                    let sample = |pose: &[Mat4]| match binding {
-                        Binding::Rigid(j) => pose[*j].transform_point3(p),
+                    let error = match binding {
+                        Binding::Rigid(j) => l[*j]
+                            .transform_point3(p)
+                            .distance_squared(r[*j].transform_point3(p)),
                         Binding::Smooth { .. } => {
-                            weights.as_ref().unwrap()[i].blend(pose).transform_point3(p)
+                            let w = &weights.as_ref().unwrap()[i];
+                            let u = left
+                                .as_ref()
+                                .map_or_else(|| w.blend(&l), |e| e.matrix(&l, w, local[i]));
+                            let v = right
+                                .as_ref()
+                                .map_or_else(|| w.blend(&r), |e| e.matrix(&r, w, local[i]));
+                            u.transform_point3(p)
+                                .distance_squared(v.transform_point3(p))
                         }
                     };
-                    let error = sample(&l).distance_squared(sample(&r));
                     if !error.is_finite() {
                         return Err(format!("non-finite pose on {id}"));
                     }

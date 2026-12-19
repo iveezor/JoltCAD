@@ -69,6 +69,8 @@ claude mcp add --transport stdio joltcad -- "$PWD/joltcad" mcp
 
 ## Reduce time to the first useful result
 
+For a numeric change, start with `inspect ID` and take the current transform from the result. Send a revision-checked trial, verify its coordinates, and use its acceptance token once. For a visual change, review the part in a fixed camera before accepting. This keeps exact positions independent of camera perspective and avoids unnecessary image requests.
+
 Keep one MCP connection open for the project. Batch related edits and `require` in one call. Ask for `"preview":"quick"` on that call when you need a framing check. It returns a 320 × 256 draft with interactive shading. Omit images on intermediate edits and request a full view or material sheet before delivery. Send only changes by name. A separate export writes the accepted project to disk.
 
 To time the engine after the prompt is translated, run `python3 benchmarks/latency.py target/release/joltcad --quick` from a release checkout. For a cold and warm GLB comparison with Blender on PATH, run `python3 benchmarks/planks_glb.py`. The two plank recipes use different bevel tessellation and array storage. Timings exclude language generation, network delay and human review.

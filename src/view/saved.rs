@@ -74,6 +74,7 @@ impl Saved {
     }
     fn pixels(self, scene: &Scene, w: usize, h: usize) -> Result<Vec<u32>, String> {
         let items = scene.display(0.)?;
+        let timed = scene.fx_frame(0., None)?;
         let camera = Camera {
             saved: Some(self),
             ..Camera::default()
@@ -84,7 +85,7 @@ impl Saved {
             camera,
             None,
             &[],
-            Some(scene),
+            Some(timed.as_ref()),
             scene.effects.mode,
         )
         .flatten(0.))

@@ -14,6 +14,7 @@ use std::{
 };
 
 const USAGE: &str = "joltcad                         open a fresh blank project
+joltcad designflow|precision|interchange|evaluation --help  optional local Python tools
 joltcad gpu                     probe GPU visibility and shadow rendering
 joltcad update [--check]        download a verified update or check only
 joltcad workspace               show the active project path
@@ -25,14 +26,15 @@ joltcad build NEW.forge SOURCE.jolt   validate a new project, use - for stdin
 joltcad shots IN.forge NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ...
 joltcad render IN.forge NEW.png CAMERA_ID
 joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]
-joltcad export IN.forge NEW.glb [clip|@pack] [panels=SECONDS|panels=off]
+joltcad export IN.forge NEW.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240]
 joltcad studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
 joltcad uvkit IN.forge SELECTOR NEW_FOLDER [size=1024 [padding=4]]
 joltcad frames IN.forge CLIP|fx:SECONDS NEW_FOLDER [fps=24 [width height [az el]]]
 Camera 0 0 looks from -Y, 90 0 from +X, 0 90 from above. Defaults 32 25 degrees.
 joltcad --version
 joltcad help [command]
-Session only (standalone): trial BATCH, source [offset], workspace, build, export, studio, uvkit, frames, shots, trace, lod, clear, undo.
+joltcad capabilities [group|command [offset]]  versioned JSON
+Session only (standalone): trial BATCH, source [offset], workspace, build, export, studio, uvkit, frames, shots, trace, reference, lod, motionlod, deliver, texkit, examine, bodysheet, clear, undo, redo.
 Use joltcad run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
 fn watch(path: &Path) -> Result<(), String> {
     let mut previous = None;
@@ -75,6 +77,33 @@ fn main() -> std::process::ExitCode {
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
     let a: Vec<_> = args.iter().map(String::as_str).collect();
+    if let [
+        name @ ("designflow" | "precision" | "interchange" | "evaluation"),
+        args @ ..,
+    ] = a.as_slice()
+    {
+        let script = joltcad::resources::worker(name)?;
+        let python = env::var_os("JOLTCAD_PYTHON")
+            .unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
+        let mut command = std::process::Command::new(python);
+        if env::var_os("JOLTCAD_BIN").is_none() {
+            command.env("JOLTCAD_BIN", joltcad::update::launcher());
+        }
+        let status = command
+            .args(["-I", "-B"])
+            .arg(script)
+            .args(args)
+            .status()
+            .map_err(|e| {
+                format!(
+                    "could not run {name}. Set JOLTCAD_PYTHON to a Python 3.11+ executable ({e})"
+                )
+            })?;
+        if !status.success() {
+            std::process::exit(status.code().unwrap_or(1));
+        }
+        return Ok(());
+    }
     if matches!(a.as_slice(), ["update"] | ["update", "--check"]) {
         return output(joltcad::update::check(a.len() == 2)?);
     }
@@ -218,6 +247,7 @@ fn run() -> Result<(), String> {
             };
             session::write_atomic(Path::new(out), &bytes, false)
         }
+        ["capabilities", rest @ ..] => output(joltcad::capabilities(rest)?),
         ["help", op] => output(help(Some(op))?),
         ["help" | "--help" | "-h"] => output(format_args!("{USAGE}\n\n{}", help(None)?)),
         _ => Err(USAGE.into()),

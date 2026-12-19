@@ -68,7 +68,7 @@ Install 0.7.0 or later once. Version 0.6.1 and earlier cannot discover updates. 
 
 ## Compact installation
 
-From an extracted full desktop bundle, run `python3 scripts/runtime.py . ../JoltCAD-runtime` (on Windows use `python`). Use a new destination with an existing parent. This optional step copies the same desktop app, CLI, embedded artwork, Studio plugin, API and notices. It leaves the original installation and projects intact. Keep the full bundle for the examples, auxiliary scripts, source and build tools. No Python installation is needed to run the resulting folder.
+From an extracted full desktop bundle, run `python3 scripts/runtime.py . ../JoltCAD-runtime` (on Windows use `python`). Use a new destination with an existing parent. This copies the same desktop app, CLI, artwork directory, Studio plugin, API, notices and optional workers. It leaves the original installation and projects intact. Keep the full bundle for the examples, tests, engine source and build tools. The app and MCP server run without Python. The optional workers need their own Python environments.
 
 ## Build from source
 
@@ -83,6 +83,14 @@ cargo build --locked --release
 ```
 
 The executable is `target/release/joltcad`. The `./joltcad` launcher builds it on demand when absent. In a Git checkout the launcher also rebuilds if a Rust source file, Studio plugin script, Cargo manifest or lockfile is newer than the executable. Run the build command explicitly after changing compiler settings or editing an extracted bundle. If using a custom Cargo target directory, pass `--target-dir target` when building to use the launcher and test scripts.
+
+### Optional components and memory
+
+A normal release build includes GPU support, the offline reference renderer, sculpt layers and embedded example artwork. Packaged downloads use the `distribution` profile with whole-program optimization. They read the same artwork from the installed assets directory. Keep the bundle intact. For a smaller CPU-only program, run `cargo build --locked --release --no-default-features`. Add back individual features with `--features gpu,reference,sculpt,embedded-art`. Run `joltcad capabilities` before replaying a document in a reduced build. Omitted commands require a compatible build.
+
+Set `JOLTCAD_GPU=off` to force the CPU path, `JOLTCAD_TEXTURE_MIB` to a decoded texture budget from 1 to 96, or `JOLTCAD_HISTORY_MIB` to an estimated checkpoint budget from 0 to 48. Lowering a limit can make a large scene fail to open. It never edits the source to fit. `RAYON_NUM_THREADS` controls the thread pool. [Session behavior](sessions.md) explains timing and cache settings.
+
+Python is optional for normal modeling. The CLI can start [designflow](designflow.md), [precision](precision.md), [interchange](interchange.md) or [evaluation](evaluation.md) from its own installed files. Use `JOLTCAD_PYTHON` to point to an isolated Python 3.11+ interpreter with the dependencies for that worker. Run `joltcad WORKER --help` for its inputs. These explicit local subcommands are unavailable to a scene journal.
 
 ### Upgrade from 0.4
 
@@ -110,6 +118,9 @@ The full Linux checks below use Python 3.11 or later and an isolated environment
 rustup component add rustfmt clippy
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets --no-default-features -- -D warnings
+cargo test --locked --release --no-default-features
+python3 tests/catalog.py
 cargo build --locked --release
 cargo test --locked --release
 python3 scripts/assemble_api.py --check
@@ -118,6 +129,8 @@ python3 tests/packaging.py
 python3 -m venv .venv
 .venv/bin/pip install 'mcp>=1.20,<2' Pillow
 .venv/bin/python tests/mcp_smoke.py
+.venv/bin/python tests/operation.py
+.venv/bin/python tests/platform_smoke.py target/release/joltcad
 .venv/bin/python tests/studio_agent.py
 ```
 
@@ -140,9 +153,15 @@ cd "$work/JoltCAD"
 ./joltcad studio examples/highpoly.forge delivery
 ```
 
+For native x86-64 Linux packaging, install Valgrind and the distribution’s libc debug symbols to group code used by common document operations. During the final link, Callgrind profiles a temporary local shape, edit and export. The packaging driver uses the resulting symbol order as an LLD hint. No instrumentation or profiler ships inside the runtime. The default `JOLTCAD_LAYOUT=auto` uses the ordinary linker when Valgrind is absent. Set it to `on` to require a measured layout or `off` to omit the packaging step.
+
 The script checks the assembled API, version and third-party notices. It rejects symlinks and paths pointing into the builder’s home directory or checkout embedded in staged files. It uses a separate build directory in `target/bundle` and prints the highest glibc symbol version required by the executable to stderr. The binary bundle, source archive and SHA-256 files are in `dist/`. Both archives omit the hosted trailer and its download links. The source archive omits the compiled executable, working scene and Git history. The package test verifies that the remaining files match byte for byte. Verify the runtime requirement on the actual artifact, since linking on newer Linux distributions may raise it.
 
 The [CI workflow](../.github/workflows/ci.yml) tests the source checkout and then runs the launchers and Python MCP SDK against an extracted bundle. For pushes to `main` and manual runs on any branch, it saves checked archives and checksums as a seven-day [workflow artifact](https://github.com/actions/upload-artifact). Successful pushes to main in the official repository also run a separate publishing job. Manual runs outside `main` use build zero so the updater stays disabled. On `main` the workflow run number is the monotonic release build. Keep the workflow identity stable. The first build of a version uses its version tag. Later pushes use a build suffix. The job signs a manifest with the repository secret `JOLTCAD_UPDATE_SIGNING_KEY`, checks the signature against `scripts/update-public.pem` and compares the uploaded digests before publishing. Stale builds cannot replace a newer main commit. Pull requests and manual runs do not publish.
+
+## Reproduce the design measurements
+
+The [benchmark guide](../benchmarks/design/README.md) covers alternating fresh launches, resident editing, exact geometry comparisons, wheel paths, worker scaling, adapter transfers and linear-light rendering. For packaged performance use the distribution profile. The ordinary release profile keeps artwork embedded and avoids whole-program optimization of each integration test binary.
 
 ## Measure motion on your project
 

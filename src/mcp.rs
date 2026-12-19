@@ -1,3 +1,5 @@
+mod operations;
+mod transport;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use joltcad::{
     presence::{Channel, Client},
@@ -11,7 +13,7 @@ const ASK: &str = "Ask the user whether to continue this existing project or sta
 // Some clients expose only tool descriptions. Keep the working rules in
 // both discovery paths, with extended recipes behind topic-specific help.
 const TASK_RULE: &str = "First 'workspace' or 'start BATCH' (blank). project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
-const CRAFT: &str = "Match brief. Link bays, localize wear, light route. Horror: playful landmark, dark recess. Mascot: exaggerate silhouette, reuse rig. AI paint: mask fixed UVs, seamcheck. Swap clean/worn trim. pbrcheck roughness, metal, normals. help craft.";
+const CRAFT: &str = "Use inspect ID for precise edits. Link bays, localize wear, light route. Horror: playful landmark, dark recess. Mascot: exaggerate silhouette, reuse rig. AI paint: mask fixed UVs, seamcheck. Swap clean/worn trim. pbrcheck roughness, metal, normals. help craft.";
 fn instructions() -> String {
     format!("{TASK_RULE} {CRAFT} Test bends (strain), transitions (match), focus (fxcheck).")
 }
@@ -19,14 +21,18 @@ fn instructions() -> String {
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ; and preview=quick for blocking. help camera for review:ID. bevel, catmull, subsurface, maps, wear, bake, mesh, sweep, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. help VERB or map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
+        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ; and preview=quick for blocking. help camera for review:ID. bevel, catmull, subsurface, maps, wear, bake, mesh, sweep, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. capabilities [group|verb] for installed commands. help fillet|cavity|wheel|deliver or map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
+            "op_id":{"type":"string","maxLength":64,"description":"Idempotent request ID. Use receipt ID to recover a saved edit."},
+            "deadline_ms":{"type":"integer","minimum":1,"maximum":3600000},
+            "metrics":{"type":"boolean","description":"Include local phase timings in structuredContent."},
+            "client_ms":{"type":"object","description":"Optional client-measured generation and transport times, milliseconds."},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"description":"PNG: quick (320x256), review:CAMERA[:reference.png], model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
+            "preview":{"description":"PNG: quick (320x256), draft:CAMERA[:second], inspect:LOCK:PASS, review:CAMERA[:reference.png], model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
                 {"type":"string","enum":["quick","model","material","view"]},
-                {"type":"string","pattern":"^review:.+"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4},
+                {"type":"string","pattern":"^(review|inspect|draft):.+"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4},
                 {"type":"object","required":["eye","target","fov"]}
             ]}
         }}
@@ -34,9 +40,19 @@ fn tool() -> Value {
 }
 fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     let a = args.as_object().ok_or("expected arguments object")?;
-    if a.keys()
-        .any(|k| !matches!(k.as_str(), "code" | "rev" | "replace" | "preview"))
-    {
+    if a.keys().any(|k| {
+        !matches!(
+            k.as_str(),
+            "code"
+                | "rev"
+                | "replace"
+                | "preview"
+                | "op_id"
+                | "deadline_ms"
+                | "metrics"
+                | "client_ms"
+        )
+    }) {
         return Err("unknown argument".into());
     }
     let code = args["code"].as_str().ok_or("code string required")?;
@@ -74,6 +90,14 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         .get("preview")
         .and_then(Value::as_str)
         .and_then(|s| s.strip_prefix("review:"));
+    let draft = a
+        .get("preview")
+        .and_then(Value::as_str)
+        .and_then(|s| s.strip_prefix("draft:"));
+    let inspection = a
+        .get("preview")
+        .and_then(Value::as_str)
+        .and_then(|s| s.strip_prefix("inspect:"));
     let material = a.get("preview").and_then(Value::as_str) == Some("material");
     let saved_view = a.get("preview").and_then(Value::as_str) == Some("view");
     let camera = a
@@ -95,7 +119,14 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         .transpose()?;
     let preview = if args["preview"] == "quick" {
         Some((320, 256, 32., 22.))
-    } else if review.is_some() || model || material || saved_view || camera.is_some() {
+    } else if review.is_some()
+        || inspection.is_some()
+        || draft.is_some()
+        || model
+        || material
+        || saved_view
+        || camera.is_some()
+    {
         Some((640, 512, 32., 22.))
     } else if let Some(p) = a.get("preview") {
         let p = p.as_array().filter(|p| matches!(p.len(), 2..=4)).ok_or(
@@ -145,6 +176,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         peer.connect();
     }
     if peer.session.is_none() {
+        joltcad::operation::stage("open");
         peer.session = Some(Session::open(&peer.path)?);
     }
     let session = peer.session.as_mut().unwrap();
@@ -169,6 +201,10 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     };
     let result = if args["preview"] == "quick" {
         session.apply_quick(request, peer.authorized)
+    } else if let Some(spec) = draft {
+        session.apply_draft_view(request, peer.authorized, spec)
+    } else if let Some(spec) = inspection {
+        session.apply_inspection(request, peer.authorized, spec)
     } else if let Some(spec) = review {
         session.apply_review(request, peer.authorized, spec)
     } else if model {
@@ -217,19 +253,25 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     } else if asking {
         response.text.push_str(&format!("\nproject=ask {ASK}"));
     }
+    joltcad::operation::stage("encode");
     let mut blocks = vec![json!({"type":"text","text":response.text})];
     if let Some(png) = response.png {
         blocks.push(json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(png)}))
     }
-    Ok(Value::Object(serde_json::Map::from_iter([(
-        "content".into(),
-        Value::Array(blocks),
-    )])))
+    let mut result = Value::Object(serde_json::Map::new());
+    result["content"] = Value::Array(blocks);
+    #[cfg(feature = "command-audit")]
+    if continuing {
+        joltcad::observe_commands("project");
+    }
+    result["_saved"] = Value::Bool(response.saved);
+    Ok(result)
 }
 fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 struct Peer {
+    receipts: operations::Receipts,
     path: std::path::PathBuf,
     follow: bool,
     initialized: bool,
@@ -244,6 +286,7 @@ impl Peer {
         self.client = None;
         self.session = None;
         self.path = path;
+        self.receipts = Default::default();
         self.authorized = false;
         self.asked = false;
     }
@@ -257,7 +300,8 @@ impl Peer {
         }
     }
 }
-fn handle(peer: &mut Peer, r: &Value) -> Option<Value> {
+fn handle(peer: &mut Peer, frame: &transport::Frame) -> Option<Value> {
+    let r = &frame.request;
     let id = &r["id"];
     if r["jsonrpc"] != "2.0"
         || !r["method"].is_string()
@@ -287,10 +331,7 @@ fn handle(peer: &mut Peer, r: &Value) -> Option<Value> {
             }
             json!({"tools":[tool()]})
         }
-        "tools/call" if p["name"] == "joltcad" => match call(peer, &p["arguments"]) {
-            Ok(v) => v,
-            Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
-        },
+        "tools/call" if p["name"] == "joltcad" => operations::invoke(peer, frame),
         "tools/call" => return Some(error(id, -32602, "Unknown tool")),
         _ => return Some(error(id, -32601, "Method not found")),
     };
@@ -300,6 +341,7 @@ fn handle(peer: &mut Peer, r: &Value) -> Option<Value> {
 }
 pub fn serve(path: &std::path::Path, follow: bool) -> Result<(), String> {
     let mut peer = Peer {
+        receipts: Default::default(),
         path: path.to_owned(),
         follow,
         initialized: false,
@@ -309,33 +351,5 @@ pub fn serve(path: &std::path::Path, follow: bool) -> Result<(), String> {
         authorized: false,
         asked: false,
     };
-    let mut input = std::io::stdin().lock();
-    let mut out = std::io::stdout().lock();
-    loop {
-        let mut bytes = Vec::new();
-        let n = input
-            .by_ref()
-            .take(1 << 20)
-            .read_until(b'\n', &mut bytes)
-            .map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        let reply = if n == 1 << 20 && !bytes.ends_with(b"\n") {
-            input.skip_until(b'\n').map_err(|e| e.to_string())?;
-            Some(error(&Value::Null, -32600, "RPC frame exceeds 1 MiB"))
-        } else {
-            match serde_json::from_slice(&bytes) {
-                Ok(r) => handle(&mut peer, &r),
-                Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
-            }
-        };
-        if let Some(r) = reply {
-            serde_json::to_writer(&mut out, &r).map_err(|e| e.to_string())?;
-            writeln!(out)
-                .and_then(|_| out.flush())
-                .map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
+    transport::run(&mut peer)
 }

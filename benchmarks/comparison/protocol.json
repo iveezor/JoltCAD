@@ -1,0 +1,42 @@
+{
+  "schema": "joltcad.comparison.v1",
+  "scope": "Scripted design replay. No inference, remote image service, human approval or hand fixes.",
+  "target": "Self-contained GLB 2.0 with named parts, scalar PBR, UVs and a rigid skin with a 1 s loop when specified.",
+  "budget": {
+    "threads": 3,
+    "stage_seconds": 60,
+    "peak_rss_bytes": 2147483648,
+    "triangles": 100000,
+    "glb_bytes": 16777216,
+    "retries": 0,
+    "max_trials": 50,
+    "max_resolution": 1024,
+    "max_output_bytes": 4294967296
+  },
+  "gates": {
+    "p95_min_successes": 20,
+    "min_paired_trials": 5,
+    "binary_growth": 0.05,
+    "other_growth": 0.10,
+    "bound_tolerance_m": 0.0001,
+    "uv_area_min": 1e-13,
+    "loop_tolerance_m": 0.0001,
+    "min_independent_briefs": 30,
+    "min_reviewers": 3,
+    "primary": "reference_likeness",
+    "confidence": 0.95,
+    "bootstrap_draws": 10000,
+    "bootstrap_seed": 37811
+  },
+  "routes": {
+    "model": "Native editable file and unmodified portable GLB only.",
+    "native": "Each native renderer on its own editable file. No postprocessing or fixes.",
+    "shared": "Original GLB through the same Blender Cycles CPU stage, unchanged materials and lights.",
+    "helper": "Original GLB through the same Cycles stage, adding a luminous accent and a local light in memory."
+  },
+  "development_only": {
+    "sword": "Runic sword, wider guard",
+    "car": "SUV, revise window trim",
+    "dragon": "Hovering dragon, increase wing span"
+  }
+}

@@ -89,7 +89,7 @@ local function applyJoltEffects(model, data, options)
 
     local owner = "joltcad.effects.v1"
     local old
-    local nodes = {}
+    local nodes, bones = {}, {}
     for _, child in model:GetChildren() do
         if child.Name == "JoltCADEffects" then
             assert(not old and child:IsA("Folder") and child:GetAttribute("GeneratedBy") == owner,
@@ -105,6 +105,10 @@ local function applyJoltEffects(model, data, options)
         if item:IsA("MeshPart") and not (old and item:IsDescendantOf(old)) then
             local previous = nodes[item.Name]
             nodes[item.Name] = if previous == nil then item else false
+        elseif item:IsA("Bone") and not (old and item:IsDescendantOf(old)) then
+            local matches = bones[item.Name] or {}
+            table.insert(matches, item)
+            bones[item.Name] = matches
         end
     end
     local number, rgb = joltNumber, joltRGB
@@ -183,19 +187,93 @@ local function applyJoltEffects(model, data, options)
         weld.Part1 = carrier
         return carrier
     end
-    local origin
-    local function pointAt(name, cf)
+    local animate = false
+    local origins = {}
+    local origin, part, transform, orientation, bone, boneRest
+    local function mount(fx)
+        part, transform, orientation, bone, boneRest = root, placement, CFrame.identity, nil, nil
+        local follow = fx.follow
+        if follow then
+            if follow.host then part, transform = host(follow.host) end
+            if follow.orientation then orientation = frame(follow.orientation).Rotation end
+            if follow.bone then
+                local name = follow.bone.name
+                assert(type(name) == "string" and #name <= 60, "Invalid effect bone")
+                local matches = bones[name] or {}
+                for _, candidate in matches do
+                    if #matches == 1 or (follow.host and candidate:IsDescendantOf(part)) then
+                        assert(not bone, "Ambiguous effect bone " .. name)
+                        bone = candidate
+                    end
+                end
+                assert(bone, "Missing or ambiguous bone " .. name .. ". Import the rig with original names.")
+                boneRest = frame(follow.bone.rest)
+            end
+        end
+        origin = origins[part]
+    end
+    local function pointAt(name, cf, orbit)
         if not origin then
-            origin = proxy("Origin", root, root.CFrame, Vector3.new(0.05, 0.05, 0.05))
+            local label = if part == root then "Origin" else "Origin." .. part.Name
+            origin = proxy(label, part, part.CFrame, Vector3.new(0.05, 0.05, 0.05))
+            origins[part] = origin
         end
         local point = create("Attachment", name, origin)
-        point.CFrame = origin.CFrame:ToObjectSpace(placement * cf)
+        point.CFrame = origin.CFrame:ToObjectSpace(transform * cf)
+        if bone then
+            local reference = create("ObjectValue", "JoltBone", point)
+            reference.Value = bone
+            point:SetAttribute("BoneOffset", boneRest:ToObjectSpace(cf))
+            if orbit then point:SetAttribute("WaveOrbit", true) end
+            animate = true
+        end
         return point
     end
-    local function attachment(item)
-        return pointAt(item.name, CFrame.new(vec(item.position)))
+    local function strokePoint(name, fx, k)
+        local p = pointAt(name, CFrame.new(vec(k.position)))
+        local drift, fork, phase = vec(k.drift), vec(k.fork), vec(k.phase)
+        local side, up = vec(fx.stroke.side), vec(fx.stroke.up)
+        number(drift.X, 0, 1)
+        number(drift.Y, 0, 1)
+        number(drift.Z, 0, 3.50001)
+        number(fork.X, 0, 1e6)
+        number(fork.Y, -10, 10)
+        number(fork.Z, 0, 10)
+        for _, axis in {"X", "Y", "Z"} do
+            number(phase[axis], 0, 1)
+            number(side[axis], -4e6, 4e6)
+            number(up[axis], -4e6, 4e6)
+        end
+        assert((side.Magnitude + up.Magnitude) * (drift.Z + fork.Magnitude) < 1e8, "Stroke out of range")
+        p:SetAttribute("JoltRest", p.CFrame)
+        p:SetAttribute("JoltDrift", drift)
+        p:SetAttribute("JoltFork", fork)
+        p:SetAttribute("JoltPhase", phase)
+        p:SetAttribute("JoltSide", side)
+        p:SetAttribute("JoltUp", up)
+        p:SetAttribute("JoltPeriod", number(fx.pulse.period, 0, 600))
+        p.CFrame *= joltDeflect(joltMotion(p), 0)
+        return p
     end
-    local animate = false
+    local function attachment(item)
+        if item.stroke then return strokePoint(item.name, item, item.stroke.branches[1][9]) end
+        return pointAt(item.name, CFrame.new(vec(item.position)) * orientation)
+    end
+    local function intensity(item, fx)
+        if fx.core and not item:IsA("PointLight") then item.Brightness = number(fx.core, 0, 64) end
+        local p = fx.pulse
+        if not p then return end
+        local a, b = number(p.phase[1], 0, 1), number(p.phase[2], 0, 1)
+        local period = number(p.period, 0, 600)
+        local at = number(p.impact, -1, 600)
+        assert((period == 0 or period >= 0.049999) and (at == -1 or at >= 0), "Invalid impact timing")
+        item:SetAttribute("PulsePhase", Vector3.new(a, b, number(p.flicker, 0, 1)))
+        item:SetAttribute("PulseTiming", Vector3.new(at, period, item.Brightness))
+        if item:IsA("Beam") then
+            item:SetAttribute("PulseWidths", Vector3.new(item.Width0, item.Width1, 0))
+        end
+        animate = true
+    end
     local function image(gui, sheet)
         local asset = assert(images[sheet.file], "Unresolved sheet " .. sheet.file)
         local cols = number(sheet.cols, 1, 4096)
@@ -242,6 +320,7 @@ local function applyJoltEffects(model, data, options)
         gui.AlwaysOnTop = false
         gui.LightInfluence = 0
         gui.Brightness = 1
+        intensity(gui, fx)
         local label, w, h = image(gui, fx.sheet)
         gui.CanvasSize = Vector2.new(w, h)
         label.ImageTransparency = 1 - number(fx.opacity, 0, 1)
@@ -252,6 +331,7 @@ local function applyJoltEffects(model, data, options)
         gui.AlwaysOnTop = false
         gui.LightInfluence = 0
         gui.Brightness = 1
+        intensity(gui, fx)
         local label = image(gui, fx.sheet)
         label.ImageColor3 = rgb(fx.color)
         label.ImageTransparency = 0.30
@@ -273,6 +353,7 @@ local function applyJoltEffects(model, data, options)
         lamp.Range = number(fx.range, 0, 60.0001)
         lamp.Brightness = number(fx.brightness, 0, 10)
         lamp.Shadows = false
+        intensity(lamp, fx)
     end
     local function ramp(a, peak, b)
         return NumberSequence.new({
@@ -331,6 +412,7 @@ local function applyJoltEffects(model, data, options)
             emitter.Acceleration = Vector3.new(0, -3 / 0.28, 0)
             emitter.LightEmission = 0.45
         end
+        intensity(emitter, fx)
     end
 
     local beamCount, waveCount = 0, 0
@@ -370,7 +452,44 @@ local function applyJoltEffects(model, data, options)
         local w0, w1 = number(fx.width, minWidth, 100), number(fx.end_width, 0, 100)
         local c0, c1 = rgb(fx.color), rgb(fx.end_color)
         local lift = Vector3.yAxis * (4 * number(fx.bend, -1000, 1000))
+        if fx.lift then
+            local v = vec(fx.lift)
+            assert(math.max(math.abs(v.X), math.abs(v.Y), math.abs(v.Z)) <= 1000, "Invalid beam lift")
+            lift = 4 * v
+        end
         local speed, alpha = number(fx.speed, -10, 10), number(fx.opacity, 0, 1)
+        if fx.stroke then
+            local rows = fx.stroke.branches
+            assert(#rows >= 1 and #rows <= 7, "Invalid stroke count")
+            local group
+            for branch = 1, #rows do
+                local row = rows[branch]
+                assert(#row == (if branch == 1 then 17 else 6), "Invalid stroke length")
+                local previous
+                for i = 1, #row do
+                    local k = row[i]
+                    number(k.t, 0, 1.000001)
+                    number(k.width, 0, 100.0001)
+                    local label = fx.name .. "." .. branch .. "." .. i
+                    local point = strokePoint(label, fx, k)
+                    if not group then group = create("Folder", fx.name, origin) end
+                    if previous then
+                        local a = row[i - 1]
+                        local colors = ColorSequence.new(c0:Lerp(c1, a.t), c0:Lerp(c1, k.t))
+                        local strip = ribbon(group, "Beam." .. branch .. "." .. (i-1), previous, point, colors, 1, true)
+                        strip.CurveSize0, strip.CurveSize1 = 0, 0
+                        strip.Width0, strip.Width1 = a.width, k.width
+                        strip.Transparency = NumberSequence.new(1 - alpha)
+                        if speed ~= 0 then
+                            strip:SetAttribute("PulseBand", Vector3.new((a.t + k.t) * 0.5, speed, 0))
+                        end
+                        intensity(strip, fx)
+                    end
+                    previous = point
+                end
+            end
+            return
+        end
         -- Elevate the quadratic 4*t*(1-t)*bend to Roblox's cubic. The handles
         -- are one third of the two signed endpoint derivatives.
         local a = endpoint(fx.name .. ".A", start, span + lift)
@@ -380,6 +499,7 @@ local function applyJoltEffects(model, data, options)
             local colors = ColorSequence.new(c0:Lerp(Color3.new(1,1,1), tint), c1:Lerp(Color3.new(1,1,1), tint))
             local strip = ribbon(group, name, a, b, colors, 32, true)
             strip.Width0, strip.Width1 = w0 * scale, w1 * scale
+            intensity(strip, fx)
             strip.CurveSize0, strip.CurveSize1 = (span + lift).Magnitude / 3, (span - lift).Magnitude / 3
             if speed ~= 0 then
                 strip:SetAttribute("Speed", speed)
@@ -412,13 +532,14 @@ local function applyJoltEffects(model, data, options)
         local axes = {Vector3.xAxis, Vector3.zAxis, -Vector3.xAxis, -Vector3.zAxis}
         local points = {}
         for i, radial in axes do
-            local cf = CFrame.fromMatrix(center, axes[i % 4 + 1], radial, Vector3.yAxis)
-            points[i] = pointAt(fx.name .. "." .. i, cf)
+            local cf = CFrame.new(center) * orientation * CFrame.fromMatrix(Vector3.zero, axes[i % 4 + 1], radial, Vector3.yAxis)
+            points[i] = pointAt(fx.name .. "." .. i, cf, true)
         end
         local group = create("Folder", fx.name, origin)
         for i, point in points do
             local arc = ribbon(group, "Arc" .. i, point, points[i % 4 + 1], color, 16, false)
             arc.Enabled = false
+            intensity(arc, fx)
             arc:SetAttribute("WaveCenter", point.CFrame)
             arc:SetAttribute("Radius", radius)
             arc:SetAttribute("Width", width)
@@ -436,7 +557,13 @@ local function applyJoltEffects(model, data, options)
         for _, fx in data.items do
             assert(type(fx.name) == "string" and #fx.name <= 64, "Invalid effect name")
             local factory = assert(factories[fx.kind], "Unknown JoltCAD effect")
+            mount(fx)
             factory(fx)
+            if fx.spill then
+                local spill = fx.spill
+                light({name = fx.name .. ".Spill", position = spill.position, color = spill.color,
+                    range = spill.range, brightness = spill.brightness, pulse = fx.pulse, stroke = fx.stroke})
+            end
         end
         if animate and options.temporary then
             if options.previewTime ~= nil then

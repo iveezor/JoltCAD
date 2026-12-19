@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -13,6 +14,10 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = "x86_64-unknown-linux-gnu"
+# The full asset directory is present in both complete and compact packages.
+# Avoid embedding each image a second time in each executable.
+DISTRIBUTION = ("--profile", "distribution", "--no-default-features",
+                "--features", "gpu,reference,sculpt", "--bin", "joltcad")
 INCLUDE = (".gitignore", "Cargo.toml", "Cargo.lock", "AGENTS.md", "API.md", "README.md", "PLAN.md",
            "SECURITY.md", "RELEASE.md", "THIRD_PARTY.txt", "joltcad", "codex-joltcad",
            "docs", "examples", "assets/mossbell", "src", "benchmarks", "samples", "scripts", "tests",
@@ -100,10 +105,27 @@ def build(source):
     # CARGO_BUILD_TARGET from silently producing an incompatible bundle.
     target = ROOT / "target/bundle"
     flags = [f"--remap-path-prefix={Path.home()}=/build", f"--remap-path-prefix={ROOT}=/build/JoltCAD"]
-    subprocess.run(["cargo", "build", "--locked", "--release", "--target", PLATFORM,
-                    "--target-dir", target], cwd=source,
+    # The optional native profile only orders the final executable's code.
+    # Cross builds and ordinary Cargo builds use the default link driver.
+    layout = os.environ.get("JOLTCAD_LAYOUT", "auto")
+    native = sys.platform == "linux" and os.uname().machine == "x86_64"
+    if layout not in ("auto", "on", "off"):
+        raise SystemExit("Use JOLTCAD_LAYOUT=auto, on or off")
+    profile = native and shutil.which("valgrind") and layout != "off"
+    if layout == "on" and not profile:
+        raise SystemExit("Native x86-64 Linux and Valgrind required for JOLTCAD_LAYOUT=on")
+    order = []
+    if profile:
+        # Only the two launchers are executable in the source archive. Keep
+        # this driver in the private build directory alongside the snapshot.
+        driver = source.parent / "pack_link.py"
+        shutil.copyfile(source / "scripts/pack_link.py", driver)
+        driver.chmod(0o700)
+        order = ["--", "-Clinker=" + str(driver.resolve())]
+    subprocess.run(["cargo", "rustc" if profile else "build", "--locked", *DISTRIBUTION,
+                    "--target", PLATFORM, "--target-dir", target, *order], cwd=source,
                    env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}, check=True)
-    binary = target / PLATFORM / "release/joltcad"
+    binary = target / PLATFORM / "distribution/joltcad"
     print(f"Required glibc symbol version: {glibc_requirement(binary)}", file=sys.stderr)
     return version, binary
 

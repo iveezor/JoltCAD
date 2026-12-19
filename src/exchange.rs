@@ -1,4 +1,7 @@
 //! Self-contained glTF 2.0. Draws can share their geometry even when their materials differ.
+mod finishes;
+mod metadata;
+use metadata::{Accessor, MeshRecord, Node, View};
 mod panels;
 use crate::{Draw, Material, Mesh, SurfaceMaps, Texture};
 use glam::{Mat4, Vec3, Vec4};
@@ -37,71 +40,116 @@ fn node_matrix(matrix: Mat4) -> Result<[f32; 16], String> {
     Ok((basis * matrix * basis.transpose()).to_cols_array())
 }
 
+// Keep the shared accessor indices here. Caching a JSON object would
+// clone its full attribute tree for every primitive and material.
+#[derive(Clone, Copy)]
+struct Geometry {
+    position: usize,
+    normal: usize,
+    uv: usize,
+    indices: usize,
+    tangent: Option<usize>,
+}
+
 #[derive(Default)]
 struct Buffer {
     bytes: Vec<u8>,
-    views: Vec<Value>,
-    accessors: Vec<Value>,
+    views: Vec<View>,
+    accessors: Vec<Accessor>,
 }
 
 impl Buffer {
     fn view(&mut self, start: usize, target: Option<u32>) -> usize {
         let index = self.views.len();
-        let mut value = json!({"buffer":0,"byteOffset":start,"byteLength":self.bytes.len()-start});
-        if let Some(t) = target {
-            value["target"] = json!(t);
-        }
-        self.views.push(value);
+        self.views.push(View {
+            start,
+            len: self.bytes.len() - start,
+            target,
+        });
         self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
         index
     }
 
     fn floats<const N: usize>(
         &mut self,
-        values: impl Iterator<Item = [f32; N]>,
+        values: impl ExactSizeIterator<Item = [f32; N]>,
         bounds: bool,
     ) -> Result<usize, String> {
         let start = self.bytes.len();
+        let count = values.len();
+        let len = count.saturating_mul(4 * N);
+        self.bytes
+            .try_reserve(len)
+            .map_err(|_| "insufficient memory for mesh attributes")?;
+        self.bytes.resize(start + len, 0);
+        // All channels have an exact row count. Fill the reserved range in
+        // one pass, without a capacity check for every scalar or vertex.
         let (mut min, mut max) = ([f32::INFINITY; N], [f32::NEG_INFINITY; N]);
-        for row in values {
+        let mut valid = true;
+        for (dest, row) in self.bytes[start..].chunks_exact_mut(4 * N).zip(values) {
             for (i, v) in row.into_iter().enumerate() {
-                if !v.is_finite() {
-                    return Err("non-finite mesh attribute".into());
-                }
+                valid &= v.is_finite();
                 if bounds {
                     min[i] = min[i].min(v);
                     max[i] = max[i].max(v);
                 }
-                self.bytes.extend_from_slice(&v.to_le_bytes());
+            }
+            #[cfg(target_endian = "little")]
+            dest.copy_from_slice(bytemuck::cast_slice(&row));
+            #[cfg(target_endian = "big")]
+            for (out, v) in dest.as_chunks_mut::<4>().0.iter_mut().zip(row) {
+                *out = v.to_le_bytes();
             }
         }
-        let count = (self.bytes.len() - start) / (4 * N);
+        if !valid {
+            return Err("non-finite mesh attribute".into());
+        }
         let view = self.view(start, Some(ARRAY_BUFFER));
         let index = self.accessors.len();
-        let mut accessor =
-            json!({"bufferView":view,"componentType":FLOAT,"count":count,"type":format!("VEC{N}")});
-        if bounds {
-            accessor["min"] = json!(min.as_slice());
-            accessor["max"] = json!(max.as_slice());
-        }
-        self.accessors.push(accessor);
+        let kind = match N {
+            2 => "VEC2",
+            3 => "VEC3",
+            4 => "VEC4",
+            _ => return Err("unsupported GLB attribute".into()),
+        };
+        let bounds = if bounds {
+            if N != 3 {
+                return Err("GLB position bounds require a VEC3".into());
+            }
+            Some(([min[0], min[1], min[2]], [max[0], max[1], max[2]]))
+        } else {
+            None
+        };
+        self.accessors.push(Accessor {
+            view,
+            component: FLOAT,
+            count,
+            kind,
+            bounds,
+        });
         Ok(index)
     }
 
-    fn geometry(&mut self, mesh: &Mesh) -> Result<Value, String> {
+    fn geometry(&mut self, mesh: &Mesh) -> Result<Geometry, String> {
         let n = mesh.positions.len();
+        // Reject invalid indices before allocating the attribute streams.
+        let largest = mesh.indices.iter().copied().max().unwrap_or(u32::MAX);
         if n == 0
             || mesh.normals.len() != n
             || mesh.uvs.len() != n
-            || mesh.indices.is_empty()
             || !mesh.indices.len().is_multiple_of(3)
-            || mesh
-                .indices
-                .iter()
-                .any(|&i| i as usize >= n || i == u32::MAX)
+            || largest as usize >= n
+            || largest == u32::MAX
         {
             return Err("invalid triangle mesh or attribute lengths".into());
         }
+        let stride = if n <= u16::MAX as usize { 2 } else { 4 };
+        let bytes = n
+            .saturating_mul(32)
+            .saturating_add(mesh.indices.len().saturating_mul(stride));
+        self.bytes
+            .try_reserve(bytes)
+            .map_err(|_| "insufficient memory for mesh attributes")?;
         let pos = self.floats(mesh.positions.iter().copied().map(y_up), true)?;
         let norm = self.floats(
             mesh.normals.iter().map(|v| {
@@ -118,11 +166,17 @@ impl Buffer {
         let start = self.bytes.len();
         // glTF reserves the all-ones index at every bit width.
         let component_type = if n <= u16::MAX as usize {
-            for &i in &mesh.indices {
-                self.bytes.extend_from_slice(&(i as u16).to_le_bytes());
+            self.bytes.resize(start + mesh.indices.len() * 2, 0);
+            let (rows, _) = self.bytes[start..].as_chunks_mut::<2>();
+            for (out, &i) in rows.iter_mut().zip(&mesh.indices) {
+                *out = (i as u16).to_le_bytes();
             }
             UNSIGNED_SHORT
         } else {
+            #[cfg(target_endian = "little")]
+            self.bytes
+                .extend_from_slice(bytemuck::cast_slice(&mesh.indices));
+            #[cfg(target_endian = "big")]
             for i in &mesh.indices {
                 self.bytes.extend_from_slice(&i.to_le_bytes());
             }
@@ -130,8 +184,20 @@ impl Buffer {
         };
         let view = self.view(start, Some(ELEMENT_ARRAY_BUFFER));
         let indices = self.accessors.len();
-        self.accessors.push(json!({"bufferView":view,"componentType":component_type,"count":mesh.indices.len(),"type":"SCALAR"}));
-        Ok(json!({"attributes":{"POSITION":pos,"NORMAL":norm,"TEXCOORD_0":uv},"indices":indices}))
+        self.accessors.push(Accessor {
+            view,
+            component: component_type,
+            count: mesh.indices.len(),
+            kind: "SCALAR",
+            bounds: None,
+        });
+        Ok(Geometry {
+            position: pos,
+            normal: norm,
+            uv,
+            indices,
+            tangent: None,
+        })
     }
 
     fn image(&mut self, texture: &Texture) -> Result<Value, String> {
@@ -164,18 +230,24 @@ impl Buffer {
 // Arcs remain alive throughout export. Pointer identity is only a cache key,
 // never written to the file. Dense indices follow first-use order.
 type ImageKey = Option<*const Texture>;
-type MaterialKey = ([u32; 5], [ImageKey; 4], [u32; 5]);
+type MaterialKey = (
+    [u32; 5],
+    [ImageKey; 4],
+    [u32; 5],
+    Option<Arc<str>>,
+    Option<*const crate::Finish>,
+);
 #[derive(Default)]
 struct Export {
     buffer: Buffer,
-    geometry: HashMap<*const Mesh, Value>,
+    geometry: HashMap<*const Mesh, Geometry>,
     material_ids: HashMap<MaterialKey, usize>,
-    packed_ids: HashMap<[ImageKey; 2], usize>,
+    packed_ids: HashMap<[ImageKey; 3], usize>,
     sidecars: Option<HashMap<*const Texture, usize>>,
     image_ids: HashMap<*const Texture, usize>,
     mesh_ids: HashMap<(*const Mesh, usize), usize>,
-    nodes: Vec<Value>,
-    meshes: Vec<Value>,
+    nodes: Vec<Node>,
+    meshes: Vec<MeshRecord>,
     materials: Vec<Value>,
     images: Vec<Value>,
     panel_start: Option<usize>,
@@ -192,9 +264,13 @@ impl Export {
         self.image_ids.insert(key, i);
         Ok(i)
     }
-    fn packed(&mut self, maps: &SurfaceMaps) -> Result<usize, String> {
+    fn packed(
+        &mut self,
+        maps: &SurfaceMaps,
+        polish: Option<&Arc<Texture>>,
+    ) -> Result<usize, String> {
         let [rough, metal, _] = maps.keys();
-        let key = [rough, metal];
+        let key = [rough, metal, polish.map(Arc::as_ptr)];
         if let Some(&i) = self.packed_ids.get(&key) {
             return Ok(i);
         }
@@ -202,6 +278,7 @@ impl Export {
             .roughness
             .as_ref()
             .or(maps.metallic.as_ref())
+            .or(polish)
             .ok_or("no material data")?;
         let (w, h) = (src.width, src.height);
         if w == 0 || h == 0 || w > 4096 || h > 4096 {
@@ -224,6 +301,30 @@ impl Export {
                 }
             }
         }
+        // Bake the polish multiplier into G, leaving the original scalar
+        // factor in the material when there is no roughness map. Keep the
+        // polish input in the cache key, never a transient derived image.
+        if let Some(t) = polish {
+            if t.width == 0
+                || t.height == 0
+                || t.width > 4096
+                || t.height > 4096
+                || (!t.is_grayscale() && t.rgb.len() != (t.width * t.height * 3) as usize)
+            {
+                return Err("invalid polish map".into());
+            }
+            for (i, p) in rgb.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                let x = if (w, h) == (t.width, t.height) {
+                    t.rgb[if t.is_grayscale() { i } else { i * 3 }] as f32 / 255.
+                } else {
+                    let uv =
+                        glam::vec2((i % w as usize) as f32 + 0.5, (i / w as usize) as f32 + 0.5)
+                            / glam::vec2(w as f32, h as f32);
+                    crate::view::sample_map(t, uv, false).x
+                };
+                p[1] = (p[1] as f32 * (1. - 0.9 * x)).round() as u8;
+            }
+        }
         let i = self.images.len();
         self.images
             .push(self.buffer.png(w, h, png::ColorType::Rgb, &rgb)?);
@@ -241,6 +342,8 @@ impl Export {
             factors.map(f32::to_bits),
             material.channels().map(|t| t.map(Arc::as_ptr)),
             material.subsurface.key(),
+            material.name.clone(),
+            material.finish.as_ref().map(Arc::as_ptr),
         );
         if let Some(&i) = self.material_ids.get(&key) {
             return Ok(i);
@@ -261,8 +364,9 @@ impl Export {
         if let Some(t) = &material.texture {
             pbr["baseColorTexture"] = json!({"index":self.image_id(t)?});
         }
-        if maps.roughness.is_some() || maps.metallic.is_some() {
-            pbr["metallicRoughnessTexture"] = json!({"index":self.packed(maps)?});
+        let polish = material.finish.as_ref().and_then(|f| f.polish.as_ref());
+        if maps.roughness.is_some() || maps.metallic.is_some() || polish.is_some() {
+            pbr["metallicRoughnessTexture"] = json!({"index":self.packed(maps,polish)?});
         }
         let mut value = json!({"pbrMetallicRoughness":pbr});
         if let Some(t) = &maps.normal {
@@ -279,6 +383,13 @@ impl Export {
             });
             value["extras"] =
                 json!({"joltMaps":{"color":base,"rough":rough,"metal":metal,"normal":normal}});
+        }
+        if let Some(name) = &material.name {
+            value["name"] = json!(&**name);
+            value["extras"]["joltMaterialId"] = json!(&**name);
+        }
+        if let Some(f) = &material.finish {
+            self.optical(&mut value, f)?;
         }
         let s = material.subsurface;
         if s.weight > 0. {
@@ -302,58 +413,51 @@ impl Export {
             i
         } else {
             let i = self.meshes.len();
-            let primitive = match self.geometry.entry(key.0) {
+            let geometry = match self.geometry.entry(key.0) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(self.buffer.geometry(&draw.mesh)?)
                 }
             };
-            let mut primitive = primitive.clone();
-            primitive["material"] = json!(mat);
-            self.meshes
-                .push(json!({"name":name,"primitives":[primitive]}));
+            // The shared buffer may already have tangents for a different
+            // material. Advertise them only on primitives that require them.
+            let mut attributes = *geometry;
+            attributes.tangent = if draw.mat.needs_tangents() {
+                let index = if let Some(index) = geometry.tangent {
+                    index
+                } else {
+                    let values = crate::atlas::tangents(&draw.mesh)?;
+                    let index = self.buffer.floats(
+                        values.into_iter().map(|[x, y, z, sign]| [x, z, -y, sign]),
+                        false,
+                    )?;
+                    geometry.tangent = Some(index);
+                    index
+                };
+                Some(index)
+            } else {
+                None
+            };
+            self.meshes.push(MeshRecord {
+                name: name.to_owned(),
+                geometry: attributes,
+                material: mat,
+            });
             self.mesh_ids.insert(key, i);
             i
         };
-        let mut node = json!({"name":name,"mesh":mesh});
-        if draw.matrix != Mat4::IDENTITY {
-            node["matrix"] = json!(matrix);
-        }
-        self.nodes.push(node);
+        self.nodes.push(Node {
+            name: name.to_owned(),
+            mesh,
+            matrix: (draw.matrix != Mat4::IDENTITY).then_some(matrix),
+        });
         Ok(())
     }
 
     fn finish(self) -> Result<Vec<u8>, String> {
-        let mut root = json!({"asset":{"version":"2.0","generator":"JoltCAD"},"scene":0,
-            "scenes":[{"nodes":(0..self.nodes.len()).collect::<Vec<_>>()}],
-            "buffers":[{"byteLength":self.buffer.bytes.len()}]});
-        root["nodes"] = Value::Array(self.nodes);
-        root["meshes"] = Value::Array(self.meshes);
-        root["materials"] = Value::Array(self.materials);
-        if let Some(files) = self.sidecars {
-            root["extras"] = json!({"joltTextureCount":files.len()});
-        }
-        root["bufferViews"] = Value::Array(self.buffer.views);
-        root["accessors"] = Value::Array(self.buffer.accessors);
-        if !self.images.is_empty() {
-            if self.panel_start.is_some() {
-                root["extensionsUsed"] = json!(["KHR_materials_unlit"]);
-                root["samplers"] = json!([{"wrapS":33071,"wrapT":33071}]);
-            }
-            root["textures"] = Value::Array(
-                (0..self.images.len())
-                    .map(|i| {
-                        if self.panel_start.is_some_and(|start| i >= start) {
-                            json!({"source":i,"sampler":0})
-                        } else {
-                            json!({"source":i})
-                        }
-                    })
-                    .collect(),
-            );
-            root["images"] = Value::Array(self.images);
-        }
-        let mut json = serde_json::to_vec(&root).map_err(|e| e.to_string())?;
+        let mut json =
+            Vec::with_capacity(512 + self.nodes.len() * 192 + self.buffer.accessors.len() * 192);
+        serde_json::to_writer(&mut json, &self).map_err(|e| e.to_string())?;
         json.resize(json.len().next_multiple_of(4), b' ');
         // Reuse the binary buffer for the final container. Large scenes often
         // have enough spare capacity for the much smaller JSON header.
@@ -387,6 +491,7 @@ pub(crate) fn with_panels(items: &[(String, Draw)], panels: &[Panel]) -> Result<
         return Err("no geometry to export".into());
     }
     let mut out = Export {
+        nodes: Vec::with_capacity(items.len() + panels.len()),
         sidecars: items
             .iter()
             .any(|(_, d)| d.mat.maps.active())
@@ -423,6 +528,8 @@ mod tests {
                     mesh: mesh.clone(),
                     matrix,
                     mat: Material {
+                        name: None,
+                        finish: None,
                         color: [0.5, 0.75, 1.],
                         metallic: 0.25,
                         roughness,
@@ -480,6 +587,15 @@ mod tests {
             assert_eq!(start % 4, 0);
             assert!(start + view["byteLength"].as_u64().unwrap() <= word(end) as u64);
         }
+        // Existing GLB readers and the delivery profiles rely on the same
+        // sorted JSON and number precision before and after direct encoding.
+        let mut export = Export::default();
+        for (id, draw) in &fixture() {
+            export.add(id, draw).unwrap();
+        }
+        let canonical = serde_json::to_vec(&serde_json::to_value(&export).unwrap()).unwrap();
+        assert_eq!(&bytes[20..20 + canonical.len()], canonical.as_slice());
+        assert!(bytes[20 + canonical.len()..end].iter().all(|&b| b == b' '));
         assert_eq!(doc["nodes"][0]["mesh"], doc["nodes"][1]["mesh"]);
         assert_eq!(doc["accessors"][0]["min"], json!([0., 0., -1.]));
         assert_eq!(doc["accessors"][0]["max"], json!([1., 0., 0.]));
@@ -502,13 +618,44 @@ mod tests {
         };
         let mut buffer = Buffer::default();
         buffer.geometry(&mesh).unwrap();
-        assert_eq!(buffer.accessors[3]["componentType"], UNSIGNED_INT);
+        assert_eq!(buffer.accessors[3].component, UNSIGNED_INT);
         mesh.positions.pop();
         mesh.normals.pop();
         mesh.uvs.pop();
         mesh.indices[2] = 65534;
         buffer.geometry(&mesh).unwrap();
-        assert_eq!(buffer.accessors[7]["componentType"], UNSIGNED_SHORT);
+        assert_eq!(buffer.accessors[7].component, UNSIGNED_SHORT);
+    }
+
+    #[test]
+    fn bulk_attributes_keep_finite_checks_and_index_width() {
+        let scene = fixture();
+        for field in 0..5 {
+            let mut damaged = scene.clone();
+            let m = Arc::make_mut(&mut damaged[0].1.mesh);
+            match field {
+                0 => m.positions[2][1] = f32::INFINITY,
+                1 => m.normals[2] = [0.; 3],
+                2 => m.uvs[2][0] = f32::NAN,
+                3 => m.indices[2] = 65536,
+                _ => m.indices.clear(),
+            }
+            assert!(glb(&damaged).is_err(), "attribute {field}");
+        }
+        let mut buffer = Buffer::default();
+        let index = buffer
+            .floats([[0., -0., 3., -1.]].into_iter(), false)
+            .unwrap();
+        assert_eq!(buffer.accessors[index].count, 1);
+        assert_eq!(
+            buffer.bytes,
+            [0f32, -0., 3., -1.].map(f32::to_le_bytes).concat()
+        );
+        assert!(
+            buffer
+                .floats([[0., 0., 0., f32::NAN]].into_iter(), false)
+                .is_err()
+        );
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::{collections::HashMap, path::Path, sync::Arc};
 
 type Res<T> = Result<T, String>;
 
-fn linear(c: u8) -> f32 {
+pub(crate) fn linear(c: u8) -> f32 {
     let x = c as f32 / 255.;
     if x <= 0.04045 {
         x / 12.92
@@ -42,6 +42,8 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
         })),
     };
     Ok(Material {
+        name: None,
+        finish: None,
         color,
         metallic,
         roughness,
@@ -70,9 +72,12 @@ pub(crate) fn read_texture(dir: &Path, name: &str) -> Res<Texture> {
     if !meta.is_file() || meta.len() > 64 << 20 {
         return Err("expected regular PNG <=64 MiB".into());
     }
-    decode_texture(std::io::BufReader::new(
+    let mut file = crate::session::assets::ImageFile::new(
         std::fs::File::open(path).map_err(|e| e.to_string())?,
-    ))
+    );
+    let texture = decode_texture(std::io::BufReader::new(&mut file))?;
+    file.finish(name)?;
+    Ok(texture)
 }
 
 // Share the same decoded artwork across linked rooms, costume variants and
@@ -83,7 +88,16 @@ fn mossbell(name: &str) -> Res<Arc<Texture>> {
             static SHARED: std::sync::OnceLock<Res<Arc<Texture>>> = std::sync::OnceLock::new();
             SHARED
                 .get_or_init(|| {
+                    #[cfg(feature="embedded-art")]
                     let png = include_bytes!(concat!("../assets/mossbell/", $id, ".png"));
+                    #[cfg(not(feature="embedded-art"))]
+                    let png={
+                        let base=crate::resources::package()?.join("assets/mossbell");
+                        let path=base.join(concat!($id,".png"));
+                        let meta=path.symlink_metadata().map_err(|e|format!("missing Mossbell asset {} ({e}), keep assets/mossbell with the installation or enable embedded-art",$id))?;
+                        if !meta.is_file() || meta.len()>64<<20 {return Err("expected a regular Mossbell texture up to 64 MiB".into());}
+                        std::fs::read(path).map_err(|e|e.to_string())?
+                    };
                     decode_texture(std::io::Cursor::new(png)).map(Arc::new)
                 })
                 .clone()
@@ -108,6 +122,8 @@ fn mossbell(name: &str) -> Res<Arc<Texture>> {
 
 fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture> {
     let mut d = png::Decoder::new(reader);
+    d.set_ignore_text_chunk(true);
+    d.set_ignore_iccp_chunk(true);
     d.set_transformations(png::Transformations::EXPAND);
     let mut r = d.read_info().map_err(|e| e.to_string())?;
     if r.info().width > 4096
@@ -117,19 +133,40 @@ fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture>
     {
         return Err("expected static 8-bit PNG up to 4096 per side".into());
     }
-    let mut rgb = vec![0; r.output_buffer_size()];
+    let pixels = r.info().width as usize * r.info().height as usize;
+    let target = pixels * 3;
+    let needed = target.max(r.output_buffer_size());
+    if needed > crate::resources::texture_limit() {
+        return Err(format!(
+            "{} MiB texture limit before PNG decode",
+            crate::resources::texture_limit() >> 20
+        ));
+    }
+    let mut rgb = Vec::new();
+    rgb.try_reserve_exact(needed)
+        .map_err(|_| "not enough memory for PNG, reduce dimensions")?;
+    rgb.resize(needed, 0);
     let f = r.next_frame(&mut rgb).map_err(|e| e.to_string())?;
     match f.color_type {
         png::ColorType::Rgb => {}
-        png::ColorType::Rgba if rgb.as_chunks::<4>().0.iter().all(|c| c[3] == 255) => {
-            rgb = rgb
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|c| [c[0], c[1], c[2]])
-                .collect()
+        png::ColorType::Rgba => {
+            // Read before writing. Destination precedes the next source
+            // pixel, so dropping opaque alpha needs no second full buffer.
+            for i in 0..pixels {
+                if rgb[4 * i + 3] != 255 {
+                    return Err("expected opaque RGB, RGBA or gray PNG".into());
+                }
+                rgb.copy_within(4 * i..4 * i + 3, 3 * i);
+            }
+            rgb.truncate(target);
+            rgb.shrink_to_fit();
         }
-        png::ColorType::Grayscale => rgb = rgb.into_iter().flat_map(|c| [c; 3]).collect(),
+        png::ColorType::Grayscale => {
+            for i in (0..pixels).rev() {
+                let v = rgb[i];
+                rgb[3 * i..3 * i + 3].fill(v);
+            }
+        }
         _ => return Err("expected opaque RGB, RGBA or gray PNG".into()),
     }
     Ok(Texture {
@@ -298,7 +335,10 @@ pub fn shade(src: &Mesh, angle: f32) -> Res<Mesh> {
 }
 
 pub fn audit(m: &Mesh) -> [usize; 3] {
-    let mut edges = HashMap::new();
+    // Watertight triangle meshes reference each edge twice. Count only
+    // zero, one or multiple incidents per direction. A non-manifold edge
+    // must never wrap back to one after lots of overlapping triangles.
+    let mut edges = HashMap::with_capacity(m.indices.len() / 2);
     let mut degenerate = 0;
     let mut bad_uv = 0;
     for face in m.indices.as_chunks::<3>().0 {
@@ -312,8 +352,9 @@ pub fn audit(m: &Mesh) -> [usize; 3] {
         }
         for (a, b) in [(a, b), (b, c), (c, a)] {
             let (a, b) = (key(a.into()), key(b.into()));
-            let count = edges.entry((a.min(b), a.max(b))).or_insert([0, 0]);
-            count[usize::from(a < b)] += 1;
+            let counts = edges.entry((a.min(b), a.max(b))).or_insert([0u8, 0]);
+            let n = &mut counts[usize::from(a < b)];
+            *n = n.saturating_add(1);
         }
     }
     [

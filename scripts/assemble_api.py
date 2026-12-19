@@ -1,19 +1,48 @@
 """Build the single handoff document from the tested source chapters."""
 from pathlib import Path
+import re
 import sys
 
-base = Path(__file__).resolve().parents[1]
-def chapter(name):
-    doc = (base/"docs"/f"{name}.md").read_text()
-    doc = doc.replace("](bridge.md)", "](docs/bridge.md)")
-    if name == "contract":
-        return doc.rstrip()
-    return "\n".join("#"+line if line.startswith("#") else line for line in doc.rstrip().splitlines())
+BASE = Path(__file__).resolve().parents[1]
+CHAPTERS = (
+    "contract", "sessions", "geometry", "topology", "paths", "organics", "assemblies",
+    "mapcraft", "optimize", "atlas", "paintcraft", "texturing", "pbr", "finishes",
+    "rig", "kinematics", "mascot", "studio", "view", "inspection", "rendering", "effects",
+    "lighting", "bridge", "plugin", "agent-import", "exchange", "profiles",
+    "designflow", "precision", "interchange", "evaluation",
+)
 
-content = "\n\n".join(map(chapter, ["contract", "geometry", "mapcraft", "optimize", "atlas", "paintcraft", "pbr", "rig", "mascot", "studio", "view", "effects", "bridge", "plugin", "agent-import", "exchange"]))+"\n"
-output = base/"API.md"
+
+def link(match):
+    path = match[1]
+    if path.startswith(("#", "/", "mailto:")) or "://" in path:
+        return match[0]
+    return "](" + (path[3:] if path.startswith("../") else "docs/" + path) + ")"
+
+
+def chapter(name):
+    doc = (BASE / "docs" / f"{name}.md").read_text(encoding="utf-8")
+    lines, fence = [], ""
+    for line in doc.rstrip().splitlines():
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
+                fence = ""
+        elif marker := re.match(r" {0,3}(`{3,}|~{3,})", line):
+            fence = marker[1]
+        else:
+            if name != "contract" and line.startswith("#"):
+                line = "#" + line
+            line = re.sub(r"\]\(([^)]+)\)", link, line)
+        lines.append(line)
+    if fence:
+        raise SystemExit(f"Unclosed fence in docs/{name}.md")
+    return "\n".join(lines)
+
+
+content = "\n\n".join(map(chapter, CHAPTERS)) + "\n"
+output = BASE / "API.md"
 if "--check" in sys.argv:
-    if output.read_text()!=content:
+    if output.read_text(encoding="utf-8") != content:
         raise SystemExit("Rebuild API.md via python3 scripts/assemble_api.py")
 else:
-    output.write_text(content)
+    output.write_text(content, encoding="utf-8", newline="\n")

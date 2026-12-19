@@ -43,6 +43,7 @@ pub(crate) fn bevel(src: &Mesh, radius: f32, steps: usize) -> Result<Mesh, Strin
         .fold(DVec3::NEG_INFINITY, DVec3::max)
         - lo;
     let eps = span.max_element() * 2e-7;
+    let mut limiting = (f64::INFINITY, DVec3::ZERO);
     for p in points.into_values() {
         let mut adjacent = Vec::new();
         for (i, (n, h)) in planes.iter().enumerate() {
@@ -65,13 +66,23 @@ pub(crate) fn bevel(src: &Mesh, radius: f32, steps: usize) -> Result<Mesh, Strin
         if m.determinant().abs() < 1e-9 {
             return Err(SHAPE.into());
         }
-        let center = p - m.transpose().inverse() * DVec3::splat(r);
-        if !center.is_finite()
-            || planes
-                .iter()
-                .enumerate()
-                .any(|(i, (n, h))| !adjacent.contains(&i) && n.dot(center) + r >= h - eps)
-        {
+        // A plane loses clearance where n·(p-r*d)+r=h-epsilon.
+        // Evaluate all corners so the hint is feasible across the solid.
+        let direction = m.transpose().inverse() * DVec3::ONE;
+        for (i, (n, h)) in planes.iter().enumerate() {
+            if adjacent.contains(&i) {
+                continue;
+            }
+            let slope = 1. - n.dot(direction);
+            if slope > 0. {
+                let limit = (h - eps - n.dot(p)) / slope;
+                if limit < limiting.0 {
+                    limiting = (limit, p)
+                }
+            }
+        }
+        let center = p - direction * r;
+        if !center.is_finite() {
             return Err(LARGE.into());
         }
         for i in adjacent {
@@ -81,6 +92,13 @@ pub(crate) fn bevel(src: &Mesh, radius: f32, steps: usize) -> Result<Mesh, Strin
             edges.entry(pair).or_default().push(corners.len());
         }
         corners.push((center.as_vec3(), [a, b, c]));
+    }
+    if r >= limiting.0 {
+        let (limit, p) = limiting;
+        return Err(format!(
+            "{LARGE} corner={},{},{} limit_m={limit} tolerance_m={eps}",
+            p.x, p.y, p.z
+        ));
     }
     if corners.len() < 4 || faces.iter().any(|f| f.len() < 3) {
         return Err(SHAPE.into());

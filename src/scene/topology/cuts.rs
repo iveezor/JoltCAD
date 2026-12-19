@@ -1,0 +1,519 @@
+//! Live CSG in target-local coordinates. Pass a value for every face corner
+//! through the kernel. This keeps both sides of a seam distinct and gives
+//! each emitted triangle an auditable source face even after tessellation.
+use super::*;
+use boolmesh::prelude::{Manifold, OpType, compute_boolean};
+use glam::{DVec2, DVec3, DVec4, Mat3};
+use std::sync::Weak;
+
+#[derive(Clone, Debug)]
+pub(super) struct Cut {
+    pub feature: String,
+    pub op: String,
+    pub tool: String,
+    pub slot: Option<String>,
+    planar: bool,
+    relative: Mat4,
+    mesh: Weak<Mesh>,
+    material: String,
+}
+impl Cut {
+    pub fn parse(s: &Scene, target: &str, args: &[&str]) -> Res<Self> {
+        let [feature, op, tool, opts @ ..] = args else {
+            return Err("cutlive id feature union|difference|intersect cutter [slot=...] [map=planar|source]".into());
+        };
+        id(feature)?;
+        s.get(tool)?;
+        if *tool == target || s.linked.get(*tool).is_some_and(|t| t == target) {
+            return Err(format!("cyclic cutter {target} -> {tool}"));
+        }
+        if !matches!(*op, "union" | "difference" | "intersect") {
+            return Err("expected union, difference or intersect".into());
+        }
+        let mut slot = None;
+        let mut mapping = None;
+        for v in opts {
+            match v.split_once('=') {
+                Some(("slot", mat)) if slot.is_none() => {
+                    s.mat(mat)?;
+                    slot = Some(mat.into());
+                }
+                Some(("map", p)) if mapping.is_none() => {
+                    mapping = Some(match p {
+                        "planar" => true,
+                        "source" => false,
+                        _ => return Err("map=source or planar".into()),
+                    })
+                }
+                _ => return Err(format!("invalid or repeated cut option {v:.50}")),
+            }
+        }
+        Ok(Self {
+            feature: (*feature).into(),
+            op: (*op).into(),
+            tool: (*tool).into(),
+            slot,
+            planar: mapping.unwrap_or(false),
+            relative: Mat4::ZERO,
+            mesh: Weak::new(),
+            material: String::new(),
+        })
+    }
+    fn frame(&self, s: &Scene, target: &str) -> Res<Mat4> {
+        let a = s.get(target)?.draw(s).matrix;
+        let b = s
+            .get(&self.tool)
+            .map_err(|_| format!("{} still needs cutter {}", self.feature, self.tool))?
+            .draw(s)
+            .matrix;
+        let rel = a.inverse() * b;
+        if !rel.is_finite() || rel.determinant() == 0. {
+            return Err(format!("singular cutter {}", self.feature));
+        }
+        Ok(rel)
+    }
+    pub fn dirty(&self, s: &Scene, target: &str) -> Res<bool> {
+        let relative = self.frame(s, target)?;
+        let o = s.get(&self.tool)?;
+        Ok(relative != self.relative
+            || self.mesh.as_ptr() != Arc::as_ptr(&o.mesh)
+            || self.material != o.mat)
+    }
+    fn apply(&mut self, s: &Scene, target: &str, input: &Cage) -> Res<Cage> {
+        self.relative = self.frame(s, target)?;
+        let o = s.get(&self.tool)?;
+        self.mesh = Arc::downgrade(&o.mesh);
+        self.material = o.mat.clone();
+        let mut tool = if let Some(m) = model(s, &self.tool) {
+            (*m.surface(authored_slot(s, &self.tool)?)?.0).clone()
+        } else {
+            Cage::from_mesh(&o.mesh, "planes")?
+        };
+        if tool.sheet || input.sheet {
+            return Err("cutting needs closed operands".into());
+        }
+        let normal = Mat3::from_mat4(self.relative).inverse().transpose();
+        for p in &mut tool.p {
+            *p = self.relative.transform_point3(*p);
+        }
+        for f in tool.faces.values_mut() {
+            if self.relative.determinant() < 0. {
+                for r in &mut f.loops {
+                    r.reverse();
+                }
+            }
+            f.owner = self.feature.clone();
+            if let Some(slot) = &self.slot {
+                f.slot = slot.clone();
+            } else if f.slot.is_empty() {
+                f.slot = o.mat.clone();
+            }
+            for c in f.loops.iter_mut().flatten() {
+                c.normal = (normal * c.normal).normalize_or_zero();
+                if self.op == "difference" {
+                    c.normal = -c.normal;
+                }
+            }
+            if self.planar {
+                f.project(&tool.p);
+            }
+        }
+        tool.rebuild()?;
+        tool.check()?;
+        let bounds = |c: &Cage| {
+            c.adj
+                .keys()
+                .flat_map(|&(a, b)| [c.p[a], c.p[b]])
+                .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p), hi.max(p))
+                })
+        };
+        let ((lo, hi), (min, max)) = (bounds(input), bounds(&tool));
+        let tolerance = ((hi - lo).max_element().max((max - min).max_element()) * 1e-6).max(1e-8);
+        let overlap = hi.min(max) - lo.max(min);
+        if overlap.min_element() >= -tolerance && overlap.min_element() <= tolerance {
+            return Err(format!(
+                "near-tangent bounds, offset cutter more than {tolerance:.8} m"
+            ));
+        }
+        if self.op != "union" && overlap.min_element() < -tolerance {
+            return Err("cutter misses target".into());
+        }
+        let op = match self.op.as_str() {
+            "union" => OpType::Add,
+            "difference" => OpType::Subtract,
+            _ => OpType::Intersect,
+        };
+        let result = std::panic::catch_unwind(|| {
+            let a = operand(input, false)?;
+            let b = operand(&tool, true)?;
+            compute_boolean(&a, &b, op)
+        })
+        .map_err(|_| "near-tangent or invalid boolean, separate the supports")??;
+        if result.nf == 0 || result.nh > MAX_CORNERS || result.vals.len() != result.nh {
+            return Err("empty, oversized or untraceable cut".into());
+        }
+        let mut out = Cage {
+            p: input.p.clone(),
+            marks: input.marks.clone(),
+            corners: input.corners.clone(),
+            ..Cage::default()
+        };
+        let mut vertices: HashMap<_, _> = input
+            .p
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (surface::key((*p).into()), i))
+            .collect();
+        let mut ids = vec![0; result.ps.len()];
+        let mut order: Vec<_> = (0..ids.len()).collect();
+        order.sort_by(|&a, &b| {
+            let (a, b) = (result.ps[a], result.ps[b]);
+            a.x.total_cmp(&b.x)
+                .then(a.y.total_cmp(&b.y))
+                .then(a.z.total_cmp(&b.z))
+        });
+        for i in order {
+            let p = Vec3::from_array(result.ps[i].as_vec3().to_array());
+            ids[i] = *vertices
+                .entry(surface::key(p.into()))
+                .or_insert_with(|| out.vertex(p));
+        }
+        // Kernel arithmetic may renormalize untouched corners. Use the
+        // original record wherever both the face and position survived.
+        let exact: HashMap<_, _> = input
+            .faces
+            .iter()
+            .flat_map(|(&k, f)| f.corners().map(move |&v| ((k, v.v), v)))
+            .collect();
+        let mut original = BTreeMap::new();
+        for (i, t) in result.hs.as_chunks::<3>().0.iter().enumerate() {
+            let tags = &result.vals[3 * i..3 * i + 3];
+            let origin = tags[0].origin;
+            if origin == 0 || tags.iter().any(|v| v.origin != origin) {
+                return Err(format!("ambiguous face provenance on triangle {i}"));
+            }
+            let k = origin.unsigned_abs() as usize - 1;
+            let src = if origin > 0 {
+                &input.faces[&k]
+            } else {
+                &tool.faces[&k]
+            };
+            let row = t
+                .iter()
+                .zip(tags)
+                .map(|(h, v)| {
+                    let id = ids[h.tail];
+                    if origin > 0
+                        && let Some(&c) = exact.get(&(k, id))
+                    {
+                        return c;
+                    }
+                    v.corner(id)
+                })
+                .collect();
+            let mut f = Face::single(row);
+            f.slot = src.slot.clone();
+            f.owner = src.owner.clone();
+            f.strength = src.strength;
+            // Join kernel tessellation within a single input polygon only,
+            // even when two local edits have the same ancestor face ID.
+            f.source = Some(k * 2 + usize::from(origin < 0));
+            let id = out.add(f);
+            original.insert(id, origin);
+        }
+        out.rebuild()?;
+        out.join_planes(false, false)?;
+        preserve_marks(&mut out, &original, input, &tool, tolerance)?;
+        let mut faces = BTreeMap::new();
+        let mut next = input.next;
+        for (i, mut f) in out.faces {
+            let origin = original[&i];
+            let k = origin.unsigned_abs() as usize - 1;
+            f.source = if origin > 0 {
+                input.faces[&k].source
+            } else {
+                tool.faces[&k].source
+            };
+            let id = if origin > 0 && !faces.contains_key(&k) {
+                k
+            } else {
+                let j = next;
+                next += 1;
+                j
+            };
+            faces.insert(id, f);
+        }
+        out.faces = faces;
+        out.next = next;
+        out.rebuild()?;
+        out.check()?;
+        let short = out
+            .adj
+            .keys()
+            .find(|&&(a, b)| out.p[a].distance(out.p[b]) < tolerance);
+        if let Some(&e) = short {
+            return Err(format!(
+                "near-tangent cut creates {} below {tolerance:.8} m",
+                label(e)
+            ));
+        }
+        reject_overlap(&out.render()?)?;
+        Ok(out)
+    }
+}
+
+// A cut may split a marked edge into several disjoint surviving pieces.
+// First match its two incident face IDs, then require both endpoints to lie
+// on the original support. This excludes the newly exposed cutter perimeter.
+fn preserve_marks(
+    out: &mut Cage,
+    origins: &BTreeMap<usize, i64>,
+    target: &Cage,
+    tool: &Cage,
+    tolerance: f32,
+) -> Res<()> {
+    let mut supports = BTreeMap::new();
+    let key = |a: i64, b: i64| (a.min(b), a.max(b));
+    for (mesh, sign) in [(target, 1i64), (tool, -1)] {
+        for (&(a, b), &mark) in &mesh.marks {
+            let Some([x, y]) = mesh.adj.get(&(a, b)).map(Vec::as_slice) else {
+                continue;
+            };
+            let pair = key(sign * (x.f as i64 + 1), sign * (y.f as i64 + 1));
+            supports
+                .entry(pair)
+                .or_insert_with(Vec::new)
+                .push((mesh.p[a], mesh.p[b], mark));
+        }
+    }
+    let mut comparisons = 0usize;
+    for (&e, h) in &out.adj {
+        let [x, y] = h[..] else {
+            continue;
+        };
+        let Some(candidates) = supports.get(&key(origins[&x.f], origins[&y.f])) else {
+            continue;
+        };
+        for &(a, b, mark) in candidates {
+            comparisons += 1;
+            if comparisons > 4_000_000 {
+                return Err("too many overlapping marked supports in a cut".into());
+            }
+            let on_support = |v: usize| {
+                let t = (out.p[v] - a).dot(b - a) / (b - a).length_squared();
+                out.p[v].distance(a.lerp(b, t.clamp(0., 1.))) <= tolerance
+            };
+            if on_support(e.0) && on_support(e.1) {
+                out.marks.insert(e, mark);
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+struct Tag {
+    // Positive on target, negative on cutter. The scalar interpolation
+    // operators intentionally leave this categorical field unscaled.
+    origin: i64,
+    uv: DVec2,
+    n: DVec3,
+    custom: f64,
+    color: DVec3,
+    mask: f64,
+    weights: DVec4,
+}
+impl Tag {
+    fn corner(self, v: usize) -> Corner {
+        let mut weights = self.weights.as_vec4().max(Vec4::ZERO);
+        if weights.element_sum() > 0. {
+            weights /= weights.element_sum();
+        }
+        Corner {
+            v,
+            custom: self.custom > 0.,
+            uv: self.uv.as_vec2(),
+            normal: self.n.as_vec3().normalize_or_zero(),
+            color: self.color.as_vec3().clamp(Vec3::ZERO, Vec3::ONE),
+            mask: self.mask.clamp(0., 1.) as f32,
+            weights,
+        }
+    }
+}
+impl std::ops::Mul<f64> for Tag {
+    type Output = Self;
+    fn mul(self, x: f64) -> Self {
+        Self {
+            origin: self.origin,
+            uv: self.uv * x,
+            n: self.n * x,
+            custom: self.custom * x,
+            color: self.color * x,
+            mask: self.mask * x,
+            weights: self.weights * x,
+        }
+    }
+}
+impl std::ops::Add for Tag {
+    type Output = Self;
+    fn add(self, b: Self) -> Self {
+        Self {
+            origin: if self.origin == b.origin {
+                self.origin
+            } else {
+                0
+            },
+            uv: self.uv + b.uv,
+            n: self.n + b.n,
+            custom: self.custom + b.custom,
+            color: self.color + b.color,
+            mask: self.mask + b.mask,
+            weights: self.weights + b.weights,
+        }
+    }
+}
+fn operand(c: &Cage, tool: bool) -> Res<Manifold<Tag>> {
+    let mut indices = vec![];
+    let mut tags = vec![];
+    let mut points = vec![];
+    for (&i, f) in &c.faces {
+        let corners: Vec<_> = f.corners().collect();
+        for t in f.triangulate(&c.p)? {
+            if indices.len() >= 60_000 {
+                return Err("boolean operand exceeds 20k triangles".into());
+            }
+            for j in t {
+                let v = corners[j];
+                indices.push(indices.len());
+                points.extend(
+                    c.p[v.v]
+                        .to_array()
+                        .map(|x| if x == 0. { 0. } else { x as f64 }),
+                );
+                tags.push(Tag {
+                    origin: (i as i64 + 1) * if tool { -1 } else { 1 },
+                    uv: v.uv.as_dvec2(),
+                    n: v.normal.as_dvec3(),
+                    custom: f64::from(v.custom),
+                    color: v.color.as_dvec3(),
+                    mask: v.mask as f64,
+                    weights: v.weights.as_dvec4(),
+                });
+            }
+        }
+    }
+    Manifold::new_with_values(&points, &indices, &tags)
+}
+
+impl Model {
+    pub fn recut(&mut self, s: &Scene, name: &str) -> Res<()> {
+        let Some(input) = &self.input else {
+            return Ok(());
+        };
+        let mut c = input.clone();
+        for cut in &mut self.cuts {
+            c = Arc::new(
+                cut.apply(s, name, &c)
+                    .map_err(|err| format!("{name}.{} cutter {}: {err}", cut.feature, cut.tool))?,
+            );
+        }
+        self.base = c;
+        if self.cuts.is_empty() {
+            self.input = None;
+        }
+        Ok(())
+    }
+    pub fn cut_edit(&mut self, s: &Scene, name: &str, op: &str, args: &[&str]) -> Res<()> {
+        match (op, args) {
+            ("cutlive", args) => {
+                let cut = Cut::parse(s, name, args)?;
+                if self.cuts.len() >= 32 || self.cuts.iter().any(|x| x.feature == cut.feature) {
+                    return Err("use new cut feature name, maximum 32 per target".into());
+                }
+                let mut stack = vec![cut.tool.as_str()];
+                let mut visited = HashSet::new();
+                while let Some(k) = stack.pop() {
+                    let k = s.linked.get(k).map_or(k, String::as_str);
+                    if k == name {
+                        return Err(format!("cyclic live cut {name} -> {}", cut.tool));
+                    }
+                    if visited.insert(k)
+                        && let Some(m) = model(s, k)
+                    {
+                        stack.extend(m.cuts.iter().map(|x| x.tool.as_str()));
+                    }
+                }
+                if self.input.is_none() {
+                    self.input = Some(self.base.clone());
+                }
+                self.cuts.push(cut);
+            }
+            ("cutstack", ["apply"]) if !self.cuts.is_empty() => {
+                self.cuts.clear();
+                self.input = None;
+                return Ok(());
+            }
+            ("cutstack", [feature, action]) => {
+                let i = self
+                    .cuts
+                    .iter()
+                    .position(|x| x.feature == *feature)
+                    .ok_or("unknown cut feature")?;
+                match *action {
+                    "up" if i > 0 => self.cuts.swap(i, i - 1),
+                    "down" if i + 1 < self.cuts.len() => self.cuts.swap(i, i + 1),
+                    "remove" => {
+                        self.cuts.remove(i);
+                    }
+                    _ => return Err("cutstack target feature up|down|remove (check order)".into()),
+                }
+            }
+            _ => {
+                return Err(
+                    "cutstack target feature up|down|remove or cutstack target apply".into(),
+                );
+            }
+        }
+        self.recut(s, name)
+    }
+}
+pub(super) fn refresh_cuts(s: &mut Scene) -> Res<()> {
+    let mut targets = Vec::new();
+    let mut hide = BTreeSet::new();
+    for (id, m) in &s.topology.models {
+        if !m.cuts.is_empty() {
+            targets.push(id.clone());
+            hide.extend(m.cuts.iter().map(|x| x.tool.clone()));
+        }
+    }
+    if hide != s.topology.hidden {
+        Arc::make_mut(&mut s.topology).hidden = hide;
+    }
+    let mut jobs = 0;
+    loop {
+        let mut changed = false;
+        for name in &targets {
+            let m = &s.topology.models[name];
+            for cut in &m.cuts {
+                if cut.dirty(s, name)? {
+                    jobs += 1;
+                    if jobs > 1024 {
+                        return Err("cyclic or excessive cutter dependencies".into());
+                    }
+                    let mut m = (**m).clone();
+                    m.recut(s, name)?;
+                    m.evaluate(s, name)?;
+                    commit(s, name, m)?;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(())
+}

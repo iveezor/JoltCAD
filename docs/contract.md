@@ -4,6 +4,8 @@ This document is self-contained. Give a new agent the first section for a quick 
 
 ## Start here
 
+Use `joltcad capabilities` to inspect the installed build without opening a document. In a confirmed MCP session send `capabilities`, then `capabilities fillet` or `capabilities topology 0`. The versioned JSON reports limits, fallback behavior and group examples. `help design` lists the extended modeling signatures and `help COMMAND` retrieves one. Optional Python workers run from the CLI only.
+
 JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. For a new build, send `start BATCH`. Otherwise send `workspace` alone first. If either reports `project=ask`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
 
 After all edits, previews and final checks for the entire request, call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
@@ -46,7 +48,9 @@ Use `{"code":"stats","preview":"model"}` for one 640 × 512 PNG. The upper row s
 
 Block in large shapes first. Check whether gaps, limbs and the outline still read at thumbnail size. Inspect extreme poses before committing texture detail. Keep enough geometry around joints. Separate a silhouette problem from a surface problem by comparing the two rows. This follows the stages in [Blender Studio's Rain project](https://studio.blender.org/training/stylized-character-workflow/5d528ea95621b81baba49741/).
 
-### All verbs at a glance
+### Core verbs at a glance
+
+Ask `capabilities` for the current build's groups, target fallbacks and workload limits. Use `capabilities GROUP` for the extended signatures or `help COMMAND` for one operation. See [sessions and retries](sessions.md) for request IDs, deadlines, cancellation, timing and paged changes.
 
 Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
 
@@ -153,7 +157,8 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/map/mascot/texture/trim/pbr/mossbell/camera)
+capabilities [group|command [offset]] (versioned JSON)
+help [command] (also design/preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/map/mascot/texture/trim/pbr/mossbell/camera)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4 [size]]
 seamcheck S [max_delta]
@@ -162,7 +167,7 @@ uvflip id u|v|both [island index...]
 play clip
 pose clip second
 rest
-glb_check [panels=SECONDS|panels=off]
+glb_check [panels=SECONDS|panels=off] [target=glb|studio|frames|trace|static] [fx=S] [offset=N]
 studio_check [limit=20000]
 Session commands (alone)
 workspace
@@ -175,11 +180,14 @@ start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
 accept token (MCP only, save last draft on its original revision)
 source [offset]
-export name.glb [clip|@pack] [panels=SECONDS|panels=off]
+changes [@token] [offset [limit=32]]
+receipt OP_ID
+export name.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
 frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
 undo (rev required)
+redo (session only, rev required)
 clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.
 ```
@@ -213,7 +221,11 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional `"quick"` for a 320 × 256 orbit at [32,22], `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review, `"material"` for day, dusk and data maps, `"view"` for the saved viewpoint, `{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}` for a fixed camera, or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for quick and comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `op_id` | Optional retry ID for this operation. Use `receipt ID` to recover a result. |
+| `deadline_ms` | Optional integer wall time from receipt, from 1 to 3,600,000 milliseconds. |
+| `metrics` | Optional boolean. Returns stage durations in `structuredContent.timings`. |
+| `client_ms` | Optional object containing measured generation, transport, queue, return or user-to-send durations. See [timing fields](sessions.md). |
+| `preview` | Optional `"draft:CAMERA:SECONDS"` for [low-cost shading](rendering.md), `"inspect:LOCK:PASS"` for a [locked inspection](inspection.md), `"quick"` for a 320 × 256 orbit at [32,22], `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review, `"material"` for day, dusk and data maps, `"view"` for the saved viewpoint, `{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}` for a fixed camera, or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for quick, draft, inspection and comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -224,6 +236,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | Command | Meaning |
 |---|---|
 | `./joltcad` | Create a fresh project in a new viewport. Select File → Open demo to load the car. |
+| `./joltcad capabilities [GROUP_OR_COMMAND [OFFSET]]` | Inspect this build’s supported commands and limits as JSON. |
 | `./joltcad gpu` | Probe the hardware adapter with a visibility and shadow draw. |
 | `./joltcad update [--check]` | Official downloads only. Verify the release record and stage an update for next launch. With `--check`, check availability without downloading the package. |
 | `./joltcad workspace` | Print the active project path, or the headless path if no window is open. |
@@ -233,7 +246,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad build NEW.forge SOURCE.jolt` | Validate and create a new project. The CLI accepts `-` for UTF-8 commands on stdin. |
 | `./joltcad shots IN.forge NEW_FOLDER fps width height KEY KEY ...` | Render a camera sequence using saved playback and lighting. See Camera sequences. |
 | `./joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` | Output a new file. Defaults 1280 × 960, 32°, 25°, time zero. |
-| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
+| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
 | `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. Studio mode or attached effects add Effects.json and the native effects importer. |
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
@@ -389,7 +402,7 @@ Queries see all preceding edits in a batch. They are silent on replay of a saved
 | `materials [name]` | All material names or one linear color, metallic, roughness and texture dimensions including the active data maps. Use source for the image name. |
 | `check [budget=2000000]` | Stats plus flagged object count, number of triangles over budget and the first eight offending objects. Reports only. |
 | `require [budget=2000000]` | Same checks, but a flag or excess triangles rejects the entire batch. Put it last. |
-| `glb_check [panels=SECONDS]` | Report embedded panels, frozen sheets and omitted effects by ID. Defaults to zero seconds. Use `panels=off` to omit all panel quads. |
+| `glb_check [panels=SECONDS] [target=TARGET] [fx=S] [offset=N]` | Report the output method, motion and losses for each effect and animation. Targets include GLB (default), Studio, frames, trace and static. Use lowercase target names. GLB samples panels at zero by default. Use `panels=off` to omit all panel quads. See `fxmap` for explicit alternatives. |
 | `help [topic]` | Compact syntax or one signature. Additional topics include render, preview, run, mcp, view, workspace, game, optimize, motion, effects, atlas, craft, model, acting, clarity and texture. |
 
 `edges` counts local undirected edges without exactly one directed edge each way after welding exact matching positions, including signed zero. `degenerate` counts zero-area local triangles. `uv0` counts zero-area UV triangles. Validation caches shared meshes within one query. These checks do not certify physical fit, self-intersections, UV overlap, texel density, flipped whole shells, outward orientation, surface finish or manufacturing readiness. The camera fits every scene. Use bounds to verify scale.
@@ -404,8 +417,9 @@ Pass exactly one of these as the entire code string. For file and folder outputs
 | `studio folder [limit [clip\|@pack]]` | Write a Studio bundle. Default 20,000 triangles per mesh. |
 | `uvkit S folder [size [padding]]` | Write a UV kit using the current UVs. Defaults 1,024 pixels, 4 pixels of padding. |
 | `frames clip folder [fps [width height [az el]]]` | Write a PNG sequence. Use fx:SECONDS as the clip to sample timed effects. Defaults 24 fps, 640 × 640, 32°, 18°. |
-| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
-| `undo` | Requires current rev. Remove the last server-appended batch and replay the prefix. No redo. A hand-written source with no marker has nothing to undo. |
+| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
+| `undo` | Requires current rev. Remove the last server-appended batch. A retained checkpoint can restore it directly. Older entries replay the prefix. A hand-written source with no marker has nothing to undo. |
+| `redo` | Requires current rev and the same live session. A new saved edit or external reload discards redo history. |
 | `clear` | Requires current rev. Permanently empty the document, including its undo history. Default material returns. |
 
 A successful replace starts fresh history. Undoing that first replacement empties the scene. It does not recover the pre-replace file. Use separate documents or version control for long-lived revisions.
@@ -414,14 +428,17 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 
 | Blender habit | JoltCAD equivalent or boundary |
 |---|---|
-| Set Dimensions, apply scale, bevel | Give box the finished dimensions and radius at creation. Keep scale at one for a circular bevel. |
-| Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect matched sections with loft. There is no arbitrary edit-mode selection. |
-| Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
-| Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
-| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. Use maps for tangent normals and per-texel metallic and roughness. |
-| Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. JoltCAD keeps triangles. |
-| UV unwrap, layout export and image texture | `unwrap`, `uvkit`, `paintmap`. Review with a preview before exporting. |
-| Armature, weight groups, actions, keyframes | `joint`, `bind` or `skin`, `clip`, `key` or `track`, `pack`, `play`. |
-| Sculpt, hand-retopologize, use IK constraints, bake high-to-low normals or build shader graphs | Export the GLB and finish the evaluated geometry in Blender. Save the original JoltCAD program for future parameter edits. |
+| Set Dimensions, apply scale, bevel | Specify full sizes at creation. Use `bevel` on a simple convex solid or `fillet` on selected edges of a cage, loft, extrusion or cut result. Keep scale at one for circular profiles. |
+| Edit mode, edge loops and modifiers | Use `cage`, `pick`, `face_edit`, `edge_edit`, `vertex_edit`, `cutlive` and `subsurf`. Use `cage_face` and `boundaries` to inspect the result. |
+| Extrude, spin, sweep and bridge loops | Use `extrude`, `lathe`, `sweep` or `loft`. For editable curves and sections use `curve3d`, `section3d` and `skinloft`. |
+| Linked duplicate, Array and Mirror | `link` and `pattern` retain geometry links. `copy`, `array`, `radial` and `mirror` create snapshots with shared named materials. |
+| Set Origin, object transforms | `origin`, `at`, `move`, `rotate` and `scale`. A global mirror plane passes through world zero. |
+| Smooth by angle, UV Mapping and Principled BSDF | Use `shade`, `uv`, `mat`, `pbr`, `finish` and `emission`. Use a checker before authored textures. |
+| Subdivision Surface and Decimate | Use `subsurf` on cages or `catmull` and `subdivide` on meshes. Test `lodcheck` before exporting a posed `motionlod` level. |
+| UV unwrap, layout export and image texture | `unwrap`, `uvkit` and `paintmap`. Check density, padding and seams with `uvcheck` and `seamcheck`. |
+| Bake high-to-low details | `bake` projects tangent normals onto the receiver UVs. For multiple channels or an explicit cage, set `bakepair`, inspect `projectioncheck` and use `multibake` or `texkit`. Use `cavity` for local edge response. |
+| Sculpt and retopology | `sculptlayer` and `sculptstroke` edit a displacement stack in sculpt-enabled builds. `flowguide`, `retopostrip` and `wrapskin` rebuild surface flow. |
+| Material nodes | `layer`, `layercheck` and `layerbake` compile supported masks and material channels. Arbitrary Blender node graphs remain external. |
+| Armatures, weight groups, IK and actions | `joint`, `bind`, `skin`, `geoskin`, `clip`, `key`, `track`, `iksolve`, `pack` and `play`. Solvers write keys. Rerun them when their inputs change. |
 
 The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer. No model training or external AI service is bundled with JoltCAD.

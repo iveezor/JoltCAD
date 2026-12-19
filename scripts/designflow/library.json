@@ -1,0 +1,35 @@
+{
+  "format": "jolt.design/2",
+  "units": "mm",
+  "seed": 73,
+  "recipes": {
+    "Arc@1": {
+      "base": "curve",
+      "inputs": {"path":"path","radius":"length","copies":"count"},
+      "args": {"path":"=path","radius":"=radius","count":"=copies","steps":18,"sides":10},
+      "sha256": "876100e3a64c73ece66bc9596722eccb35afde7362942910199bdaac9ac48a71"
+    },
+    "Fine@2": {
+      "base": "Arc@1",
+      "inputs": {"controls":"path","width":"length"},
+      "args": {"path":"=controls","radius":"=width/2","copies":1},
+      "sha256": "fbbecd52330cd2e3fd1bc3c52f2550ba132e823d324e14b8ca8bfed2df056bb8"
+    }
+  },
+  "features": {
+    "gold": {"kind":"material","args":{"color":"EEC477","metal":0.9,"rough":0.28}},
+    "chrome": {"kind":"material","args":{"color":"8B9DA5","metal":0.94,"rough":0.25}},
+    "copper": {"kind":"material","args":{"color":"C89A59","metal":0.2,"rough":0.4}},
+    "Wire": {"kind":"Fine@2","role":"Wire","args":{"controls":[[-90,0,40],[-35,0,81],[30,0,8],[90,0,42]],"width":4},"mat":"gold"},
+    "Grille": {"kind":"Fine@2","role":"Grille","args":{"controls":[[-90,0,-5],[-75,0,8],[75,0,8],[90,0,-5]],"width":7},"mat":"chrome"},
+    "Vein": {"kind":"Fine@2","role":"Vein","args":{"controls":[[-90,0,-53],[-23,-6,-21],[42,-2,-30],[90,0,-60]],"width":2},"mat":"copper"},
+    "stitches": {"kind":"Arc@1","args":{"path":[[-90,0,-63],[-23,-6,-31],[42,-2,-40],[90,0,-70]],"radius":1.2,"copies":18},"mat":"gold"},
+    "seeds": {
+      "kind": "ornament",
+      "args": {"path":[[-79,0,23],[0,0,15],[79,0,23]],"count":13,"radius":3.5,"field":[[0,0.35],[0.5,1],[1,0.45]],"jitter":0.2},
+      "mat": "gold"
+    }
+  },
+  "views": {"front":{"eye":[0,-500,0],"target":[0,0,0],"lens":76,"size":[288,208]}},
+  "limits": {"triangles":10000}
+}

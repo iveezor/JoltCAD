@@ -1,7 +1,24 @@
+mod capabilities;
+pub use capabilities::capabilities;
+#[cfg(feature = "command-audit")]
+pub use capabilities::observe_commands;
+mod assemblies;
+mod finishes;
+pub(crate) mod inspection;
+mod kinematics;
+mod layers;
+mod lighting;
 mod mascot;
+mod motionlod;
+mod organics;
 mod paintcraft;
+mod paths;
 mod pattern;
 mod pbr;
+mod profiles;
+mod texturing;
+mod topology;
+mod validation;
 pub(crate) use pbr::load_maps;
 mod sockets;
 use crate::{
@@ -19,6 +36,7 @@ type Res<T> = Result<T, String>;
 pub(crate) const MAX_TRIS: usize = 2_000_000;
 pub(crate) const MAX_OBJECTS: usize = 32_768;
 pub(crate) const MAX_COMMANDS: usize = 65_536;
+const QUERY_LIMIT: usize = 32 << 10;
 const MAX_MATERIALS: usize = 512;
 pub const COMMANDS: &str = "append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
 pbr material|@S rough.png|- metal.png|- normal.png|-
@@ -67,7 +85,8 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/map/mascot/texture/trim/pbr/mossbell/camera)
+capabilities [group|command [offset]] (versioned JSON)
+help [command] (also design/preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/map/mascot/texture/trim/pbr/mossbell/camera)
 unwrap S [size=1024 [padding=4]]
 paintmap S texture.png [padding=4 [size]]
 seamcheck S [max_delta]
@@ -76,7 +95,7 @@ uvflip id u|v|both [island index...]
 play clip
 pose clip second
 rest
-glb_check [panels=SECONDS|panels=off]
+glb_check [panels=SECONDS|panels=off] [target=glb|studio|frames|trace|static] [fx=S] [offset=N]
 studio_check [limit=20000]
 Session commands (alone)
 workspace
@@ -89,17 +108,28 @@ start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
 accept token (MCP only, save last draft on its original revision)
 source [offset]
-export name.glb [clip|@pack] [panels=SECONDS|panels=off]
+changes [@token] [offset [limit=32]]
+receipt OP_ID
+export name.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
 frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
 undo (rev required)
+redo (session only, rev required)
 clear (rev required)
 Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. // comment.";
 pub fn help(op: Option<&str>) -> Res<String> {
+    if let Some(name) = op {
+        if name == "design" {
+            return Ok(capabilities::design());
+        }
+        if let Some(line) = capabilities::extension(name) {
+            return Ok(line.into());
+        }
+    }
     match op {
         Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB includes panels as stills. Use studio for live effects.".into()),
-        Some("bevel")=>return Ok("bevel id radius [segments=3]. Convex low-poly solid, three planes per corner. 1 chamfers, 2..16 rounds. Rebuilds UVs, use before unwrap. Edit link source.".into()),
+        Some("bevel")=>return Ok("bevel id radius [segments=3]. For editable edge selections see help fillet. Convex low-poly solid, three planes per corner. 1 chamfers, 2..16 rounds. Rebuilds UVs, use before unwrap. Edit link source.".into()),
         Some("subsurface")=>return Ok("subsurface material weight radius_m [RRGGBB=FFFFFF]. 0..1, .0001..100m. 0 disables. Wrapped preview, thickness-based backlighting in trace. GLB extras only. For subdivision see help catmull.".into()),
         Some("camera")=>return Ok(r#"camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]. preview="review:id" for a comparison. MCP preview={"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}. World XYZ meters, Z up. Use a distinct target off the vertical axis. Vertical field of view 5..150 degrees. Studio light for this preview only. Save a desktop camera via viewpoint 0,-3.45,1.5 0,2,1.9 55 or clear with viewpoint off. V recalls, Home exits. MCP preview="view" uses the saved viewpoint."#.into()),
         Some("mossbell")=>return Ok("mat NAME FFFFFF 0 .6 mossTeal. Built-in image textures: mossTeal mossBrass mossIvory mossWood mossPile mossKnit mossShoe mossCarpet mossTicket mossPoster mossSign mossValley. Use uv ID 3 2 on a fresh box to show a whole image per face.".into()),
@@ -116,29 +146,23 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("fx")=>return Ok(effects::DESIGN.into()),
         Some("start"|"fast"|"accept"|"trial")=>return Ok("MCP: preview=quick returns a 320x256 draft at [32,22]. start BATCH checks for a blank file and appends require. On project=ask, ask the user to continue or start fresh and wait. Example: start kit arch portal;fx aura gate 0 0 0;lighting studio 18. For a draft use trial BATCH and send accept TOKEN once satisfied. Keep the same project and revision. New trial, saved edit, done or cancel discards the token. For options use help kit or help fx.".into()),
         Some("pattern")=>return Ok("pattern src|prefix* dest LAYOUT. Layouts: line total dx dy dz | grid nx ny dx dy | ring total [arc=360 [cx,cy,cz]] | path total x,y,z ... . Original kit is placement 0. Path offsets from 0,0,0, equally spaced through final point, no rotation. Ring rotates around Z, end excluded. pattern kit.* row grid 4 2 3 5 creates row.1.part through row.7.part. Edit kit.part to update linked meshes. No copied rig, effects or snaps.".into()),
-        Some("export"|"glb_check")=>return Ok("export NEW.glb [clip|@pack] [panels=SECONDS|panels=off]. Embeds PBR maps and static RGBA panels. Default panels=0, use panels=off to omit panels. Use studio for live flipbooks, holograms, lighting and particles.".into()),
+        Some("export"|"glb_check")=>return Ok("export NEW.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240]. Embeds PBR maps and static RGBA panels. Default panels=0, use panels=off to omit panels. Use fxmap and fxreport for opt-in ribbons, image sequences, flipbooks and KHR_lights_punctual. glb_check [target=glb|studio|frames|trace|static] [fx=S] [offset=N] reports per-effect losses. Use studio for native components.".into()),
         Some("shots")=>return Ok("shots NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ... . Example: shots Film 24 960 720 0,35,16,1 3,65,12,1.4. Stable perspective, plays the document with effects. Pan by fractions of the frame (+right,+down). Start at 0s, linear keys, repeat a time for a cut. End time exclusive, 1..600 PNGs. CLI: joltcad shots IN.forge NEW_FOLDER ...".into()),
         Some("lighting")=>return Ok(effects::HELP.lines().take(2).collect::<Vec<_>>().join("\n")),
         Some("effects")=>return Ok(effects::HELP.into()),
         Some("game")=>return Ok("Refine: help optimize. Finish UVs: help atlas. Rig: help motion. Lighting and VFX: help effects. Use studio_check for 20000 triangles per mesh. Standalone studio folder [limit [clip|@pack]] writes sealed parts in aligned GLBs. Studio: import with Meters, Merge Meshes off.".into()),
-        Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip|fx:SECONDS folder [fps [width height [az el]]]",rig::HELP)),
+        Some("motion")=>return Ok(format!("{}\n{}\nplay clip | pose clip second | rest\nStandalone: frames clip|fx:SECONDS folder [fps [width height [az el]]]",rig::HELP,kinematics::HELP)),
         Some("optimize")=>return Ok(format!("{}\nSmooth first, then reduce. character defaults to 20000 per object. For an unchanged master, use studio instead.",optimize::HELP)),
         Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png 4 1024;seamcheck S. See help trim for horizontal bands. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
         Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]] defaults 1280 960 32 25. With no angles render uses a saved viewpoint if set. MCP preview=quick gives a 320x256 draft. preview=review:ID compares named cameras. preview=view uses that viewpoint. preview=model shows four views. preview=material shows day, dusk, roughness and metalness. [az,el] or [az,el,seconds] is 640x512. [az,el,start,end] samples four frames in a 2x2 sheet. 0,0 from -Y, 90,0 from +X, 0,90 top. Studio perspective 50 degrees vertical. Solid and Classic orthographic.".into()),
         Some("proof")=>return Ok("joltcad proof IN.forge NATIVE.png [--check]. Use studio_agent.py --native in JoltCADStage.rbxlx. 1 Studio capture, 2 local, 3 mouse wipe. --check prints meanAbsoluteRgbError without a window.".into()),
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
-        Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
+        Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview, op_id, deadline_ms, client_ms, metrics.".into()),
         Some("project"|"workspace")=>return Ok("MCP workspace returns the active scene, routing and project status. If project=ask, ask whether to continue or start fresh and wait. Then send project continue with rev or project new alone. CLI joltcad workspace prints the active path.".into()),
         Some("view")=>return Ok("joltcad view [SCENE.forge]. Omit path for a new project. File opens projects and the projects folder. Middle orbit, Shift+middle pan, wheel zoom, P projection, Tab controls, F fit, Space pause/resume, Home reset, 1 solid, 2 studio, 3 classic, 0 saved mode, Esc dismiss/close.".into()),
         _=>()
     };
-    let all = format!(
-        "{}\n{}\n{}\n{}\n{COMMANDS}",
-        geometry::HELP,
-        optimize::HELP,
-        rig::HELP,
-        effects::HELP
-    );
+    let all = capabilities::basic();
     match op {
         None => Ok(all),
         Some(q) => all
@@ -166,9 +190,13 @@ struct Object {
 }
 impl Object {
     fn draw(&self, scene: &Scene) -> Draw {
+        let mut mat = scene.materials[&self.mat].clone();
+        if mat.name.as_deref() != Some(self.mat.as_str()) {
+            mat.name = Some(Arc::from(self.mat.as_str()));
+        }
         Draw {
             mesh: self.mesh.clone(),
-            mat: scene.materials[&self.mat].clone(),
+            mat,
             matrix: Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.position),
         }
     }
@@ -200,7 +228,16 @@ impl Object {
 
 #[derive(Clone, Debug)]
 pub struct Scene {
-    pub(crate) cameras: BTreeMap<String, crate::view::Saved>,
+    topology: Arc<topology::State>,
+    texturing: Arc<texturing::State>,
+    paths: Arc<paths::State>,
+    organics: Arc<organics::State>,
+    assemblies: Arc<assemblies::State>,
+    lighting: Arc<lighting::State>,
+    layers: Arc<layers::State>,
+    inspection: Arc<inspection::State>,
+
+    pub(crate) cameras: Arc<BTreeMap<String, crate::view::Saved>>,
     pub effects: effects::Effects,
     pub(crate) viewpoint: Option<([f32; 3], [f32; 3], f32)>,
     pub(crate) rig: rig::Rig,
@@ -208,31 +245,55 @@ pub struct Scene {
     mascots: BTreeMap<String, mascot::Record>,
     atlas_mats: std::collections::BTreeSet<String>,
     objects: Arc<BTreeMap<String, Object>>,
-    linked: BTreeMap<String, String>,
+    linked: Arc<BTreeMap<String, String>>,
     attachments: BTreeMap<String, sockets::Attachment>,
     regions: BTreeMap<String, region::Region>,
-    materials: BTreeMap<String, Material>,
+    materials: Arc<BTreeMap<String, Material>>,
     tris: usize,
+    mesh_audits: Arc<validation::Audits>,
+    socket_cache: Arc<sockets::Cache>,
     audit: std::sync::OnceLock<(usize, String)>,
 }
 
 impl Default for Scene {
     fn default() -> Self {
+        // Unused editing tools share one immutable empty state. Edits
+        // detach through Arc::make_mut. Audits and rig identities remain
+        // per-document, including when two sessions open the same file.
+        macro_rules! empty_tool {
+            ($tool:ident) => {{
+                static EMPTY: std::sync::LazyLock<Arc<$tool::State>> =
+                    std::sync::LazyLock::new(Arc::default);
+                Arc::clone(&EMPTY)
+            }};
+        }
         Self {
-            cameras: BTreeMap::new(),
+            topology: empty_tool!(topology),
+            texturing: empty_tool!(texturing),
+            paths: empty_tool!(paths),
+            organics: empty_tool!(organics),
+            assemblies: empty_tool!(assemblies),
+            lighting: empty_tool!(lighting),
+            layers: empty_tool!(layers),
+            // Inspection owns a mutable cache shared by revisions of this
+            // document. Its Arc must never enter the process-wide template.
+            inspection: Arc::default(),
+            cameras: Arc::default(),
             effects: effects::Effects::default(),
             objects: Arc::default(),
             viewpoint: None,
-            linked: BTreeMap::new(),
+            linked: Arc::default(),
             attachments: BTreeMap::new(),
             regions: BTreeMap::new(),
             rig: rig::Rig::default(),
             playback: None,
             mascots: Default::default(),
             atlas_mats: Default::default(),
-            materials: BTreeMap::from([(
+            materials: Arc::new(BTreeMap::from([(
                 "default".into(),
                 Material {
+                    name: Some(Arc::from("default")),
+                    finish: None,
                     color: [0.65, 0.65, 0.65],
                     metallic: 0.,
                     roughness: 0.48,
@@ -240,8 +301,10 @@ impl Default for Scene {
                     maps: Default::default(),
                     subsurface: Default::default(),
                 },
-            )]),
+            )])),
             tris: 0,
+            mesh_audits: Arc::default(),
+            socket_cache: Arc::default(),
             audit: Default::default(),
         }
     }
@@ -270,10 +333,53 @@ pub(crate) fn vec3(a: &[&str]) -> Res<Vec3> {
     };
     Ok(Vec3::new(scalar(x)?, scalar(y)?, scalar(z)?))
 }
+fn is_shape(op: &str) -> bool {
+    matches!(
+        op,
+        "box"
+            | "sphere"
+            | "cylinder"
+            | "cone"
+            | "torus"
+            | "extrude"
+            | "lathe"
+            | "tube"
+            | "loft"
+            | "taper"
+            | "leaf"
+            | "mesh"
+            | "text"
+            | "sweep"
+    )
+}
+
+// These common writes have no query form. In a generated command file they
+// account for most calls, so avoid entering the query parsers for each row.
+fn direct_edit(op: &str) -> bool {
+    is_shape(op)
+        || matches!(
+            op,
+            "at" | "move"
+                | "rotate"
+                | "scale"
+                | "mat"
+                | "camera"
+                | "copy"
+                | "link"
+                | "paint"
+                | "socket"
+                | "snap"
+                | "viewpoint"
+                | "reshape"
+        )
+        || effects::is_edit(op)
+        || rig::is_edit(op)
+        || optimize::is_edit(op)
+}
 fn shape(op: &str, a: &[&str]) -> Res<Arc<Mesh>> {
     geometry::build(op, a).map(Arc::new)
 }
-fn split_suffix<'a>(a: &'a [&'a str]) -> (&'a [&'a str], &'a [&'a str]) {
+fn split_suffix<'a, 's>(a: &'a [&'s str]) -> (&'a [&'s str], &'a [&'s str]) {
     a.split_at(
         a.iter()
             .position(|v| v.starts_with(['@', '^', ':']))
@@ -282,10 +388,32 @@ fn split_suffix<'a>(a: &'a [&'a str]) -> (&'a [&'a str], &'a [&'a str]) {
 }
 
 impl Scene {
+    pub(crate) fn design_output(&self, fields: &[&str], dir: &Path) -> Res<String> {
+        match fields.first().copied() {
+            Some("texkit") => texturing::write(self, fields, dir),
+            Some("deliver") => profiles::write(self, fields, dir),
+            Some("examine") => inspection::write(self, fields, dir),
+            Some("motionlod") => motionlod::write(self, fields, dir),
+            #[cfg(feature = "reference")]
+            Some("reference") => crate::view::reference::write(self, fields, dir),
+            #[cfg(not(feature = "reference"))]
+            Some("reference") => {
+                Err("offline renderer omitted. Rebuild with --features reference".into())
+            }
+            Some("bodysheet") => assemblies::write(self, fields, dir),
+            _ => Err("unknown design output".into()),
+        }
+    }
     pub fn rig(&self) -> &rig::Rig {
         &self.rig
     }
     pub fn glb(&self, clip: Option<&str>) -> Res<Vec<u8>> {
+        if self.has_topology() {
+            return self.topology_glb(clip, &[]);
+        }
+        if clip.is_none() && self.rig.is_empty() {
+            return crate::exchange::glb(&self.draws());
+        }
         self.rig.glb(
             &self.draws(),
             &self.objects.keys().cloned().collect::<Vec<_>>(),
@@ -293,12 +421,13 @@ impl Scene {
         )
     }
     pub fn pose(&self, clip: &str, t: f32) -> Res<Vec<Draw>> {
-        Ok(self
-            .rig
-            .pose(&self.draws(), clip, t)?
-            .into_iter()
-            .map(|(_, d)| d)
-            .collect())
+        Ok(self.topology_items(
+            self.rig
+                .pose(&self.draws(), clip, t)?
+                .into_iter()
+                .map(|(_, d)| d)
+                .collect(),
+        ))
     }
     /// Saved player camera in world space, if explicitly set.
     pub fn viewpoint(&self) -> Option<([f32; 3], [f32; 3], f32)> {
@@ -329,18 +458,10 @@ impl Scene {
             .map(|id| Ok((id.clone(), self.get(&id)?.draw(self))))
             .collect()
     }
-    // The source revision only covers command text. Accept must also compare
-    // decoded textures and original effect PNGs with those used in the draft.
-    pub(crate) fn differences(&self, old: &Self) -> String {
-        let mut count = 0;
+    pub(crate) fn changed_parts<'a>(&'a self, old: &'a Self) -> (Vec<&'a str>, usize) {
         let mut names = Vec::new();
         let mut reused = 0;
-        let mut mark = |name: &str| {
-            count += 1;
-            if names.len() < 16 {
-                names.push(name.to_owned());
-            }
-        };
+        let mut mark = |name: &'a str| names.push(name);
         for (name, o) in self.objects.iter() {
             let Some(prev) = old.objects.get(name) else {
                 mark(name);
@@ -358,6 +479,7 @@ impl Scene {
                 || o.scale != prev.scale
                 || a.color != b.color
                 || a.subsurface != b.subsurface
+                || a.finish.as_ref().map(Arc::as_ptr) != b.finish.as_ref().map(Arc::as_ptr)
                 || a.roughness != b.roughness
                 || a.metallic != b.metallic
                 || a.channels().map(|im| im.map(Arc::as_ptr))
@@ -373,17 +495,81 @@ impl Scene {
         {
             mark(name)
         }
+        (names, reused)
+    }
+    pub(crate) fn differences(&self, old: &Self) -> String {
+        let (ids, reused) = self.changed_parts(old);
         format!(
-            "changed_parts={count} reused_meshes={reused} first_ids={}",
-            names.join(",")
+            "changed_parts={} reused_meshes={reused} first_ids={}",
+            ids.len(),
+            ids[..ids.len().min(16)].join(",")
         )
     }
+    // Charge the checkpoint for data exclusive to the old scene. An edit
+    // that shares geometry does not scan vertices or copy any pixel buffer.
+    pub(crate) fn history_cost(&self, new: &Self) -> usize {
+        let mut bytes = std::mem::size_of::<Self>()
+            + (self.linked.len()
+                + self.regions.len()
+                + self.attachments.len()
+                + self.objects.len())
+                * 128;
+        if !Arc::ptr_eq(&self.objects, &new.objects) {
+            for (id, o) in self.objects.iter() {
+                bytes += 256;
+                if !new
+                    .objects
+                    .get(id)
+                    .is_some_and(|n| Arc::ptr_eq(&n.mesh, &o.mesh))
+                {
+                    bytes += o.mesh.storage();
+                }
+            }
+        }
+        if !Arc::ptr_eq(&self.cameras, &new.cameras) {
+            bytes += self.cameras.len() * 256;
+        }
+        if !Arc::ptr_eq(&self.materials, &new.materials) {
+            bytes += self.materials.len() * 512;
+            for (id, mat) in self.materials.iter() {
+                for tex in mat.textures() {
+                    if !new
+                        .materials
+                        .get(id)
+                        .is_some_and(|m| m.textures().any(|im| Arc::ptr_eq(im, tex)))
+                    {
+                        bytes += tex.rgb.capacity();
+                    }
+                }
+            }
+        }
+        if !self.effects.images().is_empty() {
+            let images = new.effects.images();
+            for (name, im) in self.effects.images() {
+                if !images.get(name).is_some_and(|n| std::ptr::eq(*n, im)) {
+                    bytes += im.png.len() + im.width as usize * im.height as usize * 4;
+                }
+            }
+        }
+        bytes
+            + self.inspection_history_cost(new)
+            + assemblies::history_cost(self, new)
+            + texturing::history_cost(self, new)
+            + layers::history_cost(self, new)
+            + topology::history_cost(self, new)
+            + organics::history_cost(self, new)
+            + paths::history_cost(self, new)
+            + self.rig.history_cost(&new.rig)
+    }
+    // The source revision only covers command text. Accept must also compare
+    // decoded textures and original effect PNGs with those used in the draft.
     pub(crate) fn artwork_digest(&self) -> ring::digest::Digest {
         use ring::digest::{Context, SHA256};
         let mut hash = Context::new(&SHA256);
         let mut seen = std::collections::HashSet::new();
-        for (name, mat) in &self.materials {
-            for (channel, image) in mat.channels().into_iter().enumerate() {
+        for (name, mat) in self.materials.iter() {
+            let extras = mat.finish.iter().flat_map(|f| f.channels());
+            for (channel, image) in mat.channels().into_iter().chain(extras).enumerate() {
                 let Some(tex) = image else { continue };
                 hash.update(&[channel as u8]);
                 if !seen.insert(Arc::as_ptr(tex)) {
@@ -395,10 +581,23 @@ impl Scene {
                 hash.update(&tex.rgb);
             }
         }
+        for tex in texturing::sources(&self.texturing).chain(layers::images(self)) {
+            if seen.insert(Arc::as_ptr(tex)) {
+                hash.update(&tex.width.to_le_bytes());
+                hash.update(&tex.height.to_le_bytes());
+                hash.update(&tex.rgb);
+            }
+        }
+        for tex in self.inspection_textures() {
+            hash.update(&tex.width.to_le_bytes());
+            hash.update(&tex.height.to_le_bytes());
+            hash.update(&tex.rgb);
+        }
         for (file, image) in self.effects.images() {
             hash.update(file.as_bytes());
             hash.update(&image.png);
         }
+        assemblies::artwork_digest(self, &mut hash);
         hash.finish()
     }
     fn texture_budget(&self) -> Res<()> {
@@ -406,12 +605,18 @@ impl Scene {
         let total: usize = self
             .materials
             .values()
-            .flat_map(|m| m.channels().into_iter().flatten())
+            .flat_map(|m| m.textures())
+            .chain(texturing::sources(&self.texturing))
+            .chain(self.inspection_textures())
+            .chain(layers::images(self))
             .filter(|t| seen.insert(Arc::as_ptr(t)))
             .map(|t| t.rgb.len())
             .sum();
-        if total > 96 << 20 {
-            return Err("96 MiB texture limit".into());
+        if total > crate::resources::texture_limit() {
+            return Err(format!(
+                "{} MiB texture limit",
+                crate::resources::texture_limit() >> 20
+            ));
         }
         if self.materials.len() > MAX_MATERIALS {
             return Err("512 material limit".into());
@@ -428,6 +633,7 @@ impl Scene {
                 d.mat.maps.keys(),
                 d.mat.maps.fixed_uv,
                 d.mat.subsurface.key(),
+                d.mat.finish.as_ref().map(Arc::as_ptr),
             );
             let mat = names.entry(key).or_insert_with(|| {
                 let mut i = 1;
@@ -435,9 +641,10 @@ impl Scene {
                     i += 1;
                 }
                 let name = format!("atlas_{i}");
-                self.materials.insert(
+                Arc::make_mut(&mut self.materials).insert(
                     name.clone(),
                     Material {
+                        name: Some(Arc::from(name.as_str())),
                         color: [1.; 3],
                         texture: Some(tex.clone()),
                         ..d.mat.clone()
@@ -456,7 +663,7 @@ impl Scene {
             if used.contains(id) {
                 true
             } else {
-                self.materials.remove(id);
+                Arc::make_mut(&mut self.materials).remove(id);
                 false
             }
         });
@@ -475,7 +682,7 @@ impl Scene {
             .collect()
     }
     pub fn items(&self) -> Vec<Draw> {
-        self.objects.values().map(|o| o.draw(self)).collect()
+        self.topology_items(self.objects.values().map(|o| o.draw(self)).collect())
     }
     pub fn brief(&self) -> String {
         let mut names = self
@@ -593,7 +800,7 @@ impl Scene {
         if count > MAX_TRIS {
             return Err("triangle limit including linked instances".into());
         }
-        for (child, source) in &self.linked {
+        for (child, source) in self.linked.iter() {
             if source == name {
                 Arc::make_mut(&mut self.objects)
                     .get_mut(child)
@@ -654,9 +861,11 @@ impl Scene {
             return Err(format!("{id} is attached to {name}, unsnap {id} first"));
         }
         self.attachments.remove(name);
-        self.linked.remove(name);
+        Arc::make_mut(&mut self.linked).remove(name);
         self.rig.forget(name);
         self.effects.forget(name);
+        texturing::forget(self, name);
+        layers::forget(self, name);
         self.tris -= Arc::make_mut(&mut self.objects)
             .remove(name)
             .unwrap()
@@ -669,14 +878,16 @@ impl Scene {
     fn report(&self, budget: usize) -> (String, bool) {
         // Only mesh topology and UVs affect the structural audit. Recompute
         // the budget and object/material counts for each request.
+        crate::operation::stage("validate");
         let (bad, detail) = self.audit.get_or_init(|| {
-            let mut cache = HashMap::new();
+            let cache = self.mesh_audits.meshes(self);
             let mut bad = 0;
             let mut detail = String::new();
             for (id, o) in self.objects.iter() {
-                let issues = *cache
-                    .entry(Arc::as_ptr(&o.mesh))
-                    .or_insert_with(|| surface::audit(&o.mesh));
+                let mut issues = cache[&(Arc::as_ptr(&o.mesh) as usize)];
+                if self.has_topology() && self.topology_sheet(id) {
+                    issues[0] = 0;
+                }
                 if issues != [0; 3] {
                     bad += 1;
                     if bad <= 8 {
@@ -689,6 +900,7 @@ impl Scene {
             }
             (bad, detail)
         });
+        crate::operation::stage("evaluate");
         (
             format!(
                 "{} flagged={} over_budget={}{detail}",
@@ -707,6 +919,7 @@ impl Scene {
         Ok(Some(match fields {
             ["pbrcheck", selection, options @ ..] => pbr::check(self, selection, options)?,
             ["seamcheck", args @ ..] => paintcraft::seamcheck(self, args)?,
+            ["capabilities", args @ ..] => capabilities(args)?,
             ["help"] => help(None)?,
             ["help", s] => help(Some(s))?,
             ["stats"] => self.stats(),
@@ -747,6 +960,7 @@ impl Scene {
             }
 
             ["strain", clip, t, opts @ ..] => self.rig.strain(&self.draws(), clip, t, opts)?,
+            ["gpucheck", args @ ..] => crate::view::compute::check(self, args)?,
             ["fxcheck", primary, opts @ ..] => crate::view::fx_check(self, primary, opts)?,
             ["effects" | "assets", ..] => self.effects.query(fields)?,
             ["glb_check", args @ ..] => self.glb_check(args)?,
@@ -761,6 +975,9 @@ impl Scene {
             .summary(),
             ["require"] => self.enforce(MAX_TRIS)?,
             ["require", b] => self.enforce(b.parse().map_err(|_| "expected triangle budget")?)?,
+            ["lodcheck", ..] => motionlod::check(self, fields)?,
+            ["layercheck", ..] => layers::check(self, fields)?,
+            ["finish_info", id] => finishes::report(self, id)?,
             ["materials"] => self
                 .materials
                 .keys()
@@ -866,11 +1083,25 @@ impl Scene {
             }
             ["check"] => self.check(MAX_TRIS),
             ["check", b] => self.check(b.parse().map_err(|_| "expected triangle budget")?),
-            _ => return self.rig.query(fields),
+            ["match" | "rig" | "clips" | "packs" | "keys", ..] => return self.rig.query(fields),
+            _ => {
+                return match capabilities::handler(fields[0]) {
+                    Some(h) => (h.query)(self, fields),
+                    None => Ok(None),
+                };
+            }
         }))
     }
 
     fn edit(&mut self, fields: &[&str], dir: &Path) -> Res<()> {
+        self.edit_prepared(fields, dir, None)
+    }
+    fn edit_prepared(
+        &mut self,
+        fields: &[&str],
+        dir: &Path,
+        built: Option<Res<Arc<Mesh>>>,
+    ) -> Res<()> {
         // Unknown and future commands invalidate by default. Never reuse the
         // result across replacement, deletion, UV edits or a new instance.
         if !matches!(
@@ -884,6 +1115,8 @@ impl Scene {
                 | "maps"
                 | "pbr"
                 | "subsurface"
+                | "emission"
+                | "finish"
                 | "wear"
                 | "lighting"
                 | "camera"
@@ -916,6 +1149,15 @@ impl Scene {
                 _ => return Err("viewpoint eyeX,Y,Z targetX,Y,Z fovDegrees | off".into()),
             };
             return Ok(());
+        }
+        if matches!(fields[0], "finish" | "emission") {
+            return finishes::apply(self, fields, dir);
+        }
+        if matches!(
+            fields[0],
+            "layer" | "layerbake" | "heightnormal" | "microdisplace"
+        ) {
+            return layers::edit(self, fields, dir);
         }
         if let ["pbr", args @ ..] = fields {
             return pbr::apply(self, args, dir);
@@ -1007,9 +1249,13 @@ impl Scene {
                 let texture = atlas::bake(&items, &meshes, size, padding)?;
                 let mut items = items;
                 atlas::repack_maps(&mut items, &meshes, size, padding)?;
+                atlas::repack_finish(&mut items, &meshes, size, padding)?;
                 for ((id, _), m) in items.iter().zip(meshes) {
                     self.replace(id, Arc::new(m))?;
                 }
+                // Triplanar finishes sample in world space. Keep their source
+                // maps intact when only the UV layout changes.
+                items.retain(|(_, d)| d.mat.finish.as_ref().is_none_or(|f| f.triplanar == 0.));
                 self.apply_atlas(&items, texture)?;
             }
             ("uvflip", [axis, selected @ ..]) if matches!(*axis, "u" | "v" | "both") => {
@@ -1141,7 +1387,7 @@ impl Scene {
                     .map(|i| format!("bake_{i}"))
                     .find(|s| !self.materials.contains_key(s))
                     .ok_or("512 material limit")?;
-                self.materials.insert(key.clone(), mat);
+                Arc::make_mut(&mut self.materials).insert(key.clone(), mat);
                 self.atlas_mats.insert(key.clone());
                 Arc::make_mut(&mut self.objects).get_mut(name).unwrap().mat = key;
                 self.texture_budget()?;
@@ -1151,7 +1397,7 @@ impl Scene {
                 if self.cameras.len() >= 128 && !self.cameras.contains_key(name) {
                     return Err("128 camera limit".into());
                 }
-                self.cameras
+                Arc::make_mut(&mut self.cameras)
                     .insert(name.to_owned(), crate::view::Saved::parse(args)?);
             }
             ("subsurface", [w, r, opts @ ..]) if opts.len() <= 1 => {
@@ -1163,7 +1409,9 @@ impl Scene {
                     );
                 }
                 let tint = surface::material(&[opts.first().unwrap_or(&"FFFFFF")], dir)?.color;
-                let m = self.materials.get_mut(name).ok_or("unknown material")?;
+                let m = Arc::make_mut(&mut self.materials)
+                    .get_mut(name)
+                    .ok_or("unknown material")?;
                 m.subsurface = if weight == 0. {
                     Default::default()
                 } else {
@@ -1175,12 +1423,16 @@ impl Scene {
                 };
             }
             ("maps", [normal, rough, metal]) => {
-                let m = self.materials.get_mut(name).ok_or("unknown material")?;
+                let m = Arc::make_mut(&mut self.materials)
+                    .get_mut(name)
+                    .ok_or("unknown material")?;
                 surface::maps(m, dir, [normal, rough, metal])?;
                 self.texture_budget()?;
             }
             ("wear", [seed, size, amount]) => {
-                let m = self.materials.get_mut(name).ok_or("unknown material")?;
+                let m = Arc::make_mut(&mut self.materials)
+                    .get_mut(name)
+                    .ok_or("unknown material")?;
                 surface::wear(
                     m,
                     seed.parse().map_err(|_| "expected unsigned seed")?,
@@ -1194,10 +1446,15 @@ impl Scene {
                 if self.materials.len() >= MAX_MATERIALS && !self.materials.contains_key(name) {
                     return Err("512 material limit".into());
                 }
-                let mat = surface::material(args, dir)?;
+                let mut mat = surface::material(args, dir)?;
+                mat.name = Some(Arc::from(name));
+                let adds_texture = mat.texture.is_some();
                 self.atlas_mats.remove(name);
-                self.materials.insert(name.into(), mat);
-                self.texture_budget()?;
+                Arc::make_mut(&mut self.materials).insert(name.into(), mat);
+                // A scalar replacement can only release image storage.
+                if adds_texture {
+                    self.texture_budget()?;
+                }
             }
             ("region", [object, axis, level, seed @ ..]) if seed.len() <= 1 => {
                 id(name)?;
@@ -1247,7 +1504,7 @@ impl Scene {
                 self.insert(dest, o)?;
                 if op == "link" {
                     self.independent(name)?;
-                    self.linked.insert(dest.to_string(), name.into());
+                    Arc::make_mut(&mut self.linked).insert(dest.to_string(), name.into());
                 }
             }
             ("socket", [label, kind, f @ ..]) => self.socket(name, label, kind, vec3(f)?)?,
@@ -1258,7 +1515,7 @@ impl Scene {
                     .ok_or("expected a snapped child")?;
             }
             ("unlink", []) => {
-                self.linked
+                Arc::make_mut(&mut self.linked)
                     .remove(name)
                     .ok_or("expected a linked instance")?;
             }
@@ -1379,15 +1636,11 @@ impl Scene {
                 let m = surface::shade(&self.get(name)?.mesh, angle)?;
                 self.replace(name, Arc::new(m))?;
             }
-            (
-                "box" | "sphere" | "cylinder" | "cone" | "torus" | "extrude" | "lathe" | "tube"
-                | "loft" | "taper" | "leaf" | "mesh" | "text" | "sweep",
-                args,
-            ) => {
+            (op, args) if is_shape(op) => {
                 let (args, opts) = split_suffix(args);
                 let mut o = Object {
                     sockets: Arc::default(),
-                    mesh: shape(op, args)?,
+                    mesh: built.unwrap_or_else(|| shape(op, args))?,
                     mat: "default".into(),
                     position: Vec3::ZERO,
                     rotation: Quat::IDENTITY,
@@ -1397,6 +1650,14 @@ impl Scene {
                 self.insert(name, o)?;
             }
             _ => {
+                if let Some(h) = capabilities::handler(op)
+                    && (h.edit)(self, fields, dir)?
+                {
+                    if !self.attachments.is_empty() {
+                        self.solve_sockets()?;
+                    }
+                    return Ok(());
+                }
                 return Err(format!(
                     "unknown command or arguments for {op:.40}, use help"
                 ));
@@ -1425,11 +1686,29 @@ impl Scene {
 
     /// Stage edits on a cheap copy. Queries see earlier edits. Nothing is applied on failure.
     pub fn batch(&self, code: &str, dir: &Path) -> Res<(Option<Self>, String, String)> {
+        self.evaluate_batch(code, dir, true)
+    }
+
+    pub(crate) fn replay(code: &str, dir: &Path) -> Res<Self> {
+        let scene = Self::default();
+        let (next, _, _) = scene.evaluate_batch(code, dir, false)?;
+        Ok(next.unwrap_or(scene))
+    }
+
+    fn evaluate_batch(
+        &self,
+        code: &str,
+        dir: &Path,
+        record: bool,
+    ) -> Res<(Option<Self>, String, String)> {
         let mut next = None;
-        let mut log = String::with_capacity(code.len().min(4 << 20));
+        let mut log = String::with_capacity(if record { code.len().min(4 << 20) } else { 0 });
+        let mut primitives = validation::Primitives::default();
         let mut fields = Vec::with_capacity(12);
         let mut result = String::new();
         let mut count = 0;
+        crate::operation::checkpoint()?;
+        let mut generated = validation::prepare(code);
         for line in code.lines() {
             for cmd in line
                 .split("//")
@@ -1440,36 +1719,86 @@ impl Scene {
                 .filter(|c| !c.is_empty())
             {
                 count += 1;
+                if count % 32 == 1 {
+                    crate::operation::checkpoint()?;
+                }
                 if count > MAX_COMMANDS {
                     return Err("too many commands".into());
                 }
+                if count == 1 {
+                    crate::operation::stage("parse");
+                }
                 fields.clear();
                 fields.extend(cmd.split_whitespace());
+                if count == 1 {
+                    crate::operation::stage("evaluate");
+                }
                 let error = |s: String| format!("command {count} ({cmd:.70}): {s:.256}");
-                if let Some(s) = next
-                    .as_ref()
-                    .unwrap_or(self)
-                    .query(&fields)
-                    .map_err(error)?
+                if !direct_edit(fields[0])
+                    && let Some(s) = next
+                        .as_ref()
+                        .unwrap_or(self)
+                        .query(&fields)
+                        .map_err(error)?
                 {
                     if !result.is_empty() {
                         result.push('\n')
                     }
                     result += &s;
-                    if result.len() > 32768 {
+                    if result.len() > QUERY_LIMIT {
                         return Err("query output exceeds 32 KiB, narrow your query".into());
                     }
                 } else {
-                    next.get_or_insert_with(|| self.clone())
-                        .edit(&fields, dir)
+                    let working = next.get_or_insert_with(|| self.clone());
+                    let prepared = generated
+                        .remove(&count)
+                        .or_else(|| primitives.build(&fields));
+                    working
+                        .edit_prepared(&fields, dir, prepared)
                         .map_err(error)?;
-                    if !log.is_empty() {
-                        log.push(';')
+                    if assemblies::active(working) {
+                        assemblies::refresh(working, &fields).map_err(error)?;
                     }
-                    log += cmd;
+                    if paths::active(working) {
+                        paths::refresh(working, &fields).map_err(error)?;
+                    }
+                    if texturing::active(working) {
+                        texturing::refresh(working, &fields).map_err(error)?;
+                    }
+                    if topology::active(working) {
+                        topology::refresh(working, &fields).map_err(error)?;
+                    }
+                    if lighting::active(working) {
+                        lighting::refresh(working, &fields).map_err(error)?;
+                    }
+                    if record {
+                        if !log.is_empty() {
+                            log.push(';')
+                        }
+                        log += cmd;
+                    }
                 }
             }
         }
+        // Detach only changed bind inputs. The old checkpoint retains its
+        // warm weights even after exporting or posing a replacement mesh.
+        if let Some(s) = &mut next
+            && !Arc::ptr_eq(&s.objects, &self.objects)
+        {
+            s.rig.detach_changed(&self.rig, |id| {
+                match (self.objects.get(id), s.objects.get(id)) {
+                    (Some(a), Some(b)) => {
+                        !Arc::ptr_eq(&a.mesh, &b.mesh)
+                            || a.position != b.position
+                            || a.scale != b.scale
+                            || a.rotation != b.rotation
+                    }
+                    _ => true,
+                }
+            });
+        }
+        #[cfg(feature = "command-audit")]
+        observe_commands(code);
         Ok((next, log, result))
     }
 }

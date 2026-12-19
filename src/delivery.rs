@@ -13,12 +13,13 @@ pub fn safe(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
-struct Output<'a> {
+pub(crate) struct Output<'a> {
     path: &'a Path,
     bytes: usize,
 }
 impl Output<'_> {
-    fn put(&mut self, name: &str, data: &[u8]) -> Res<()> {
+    pub(crate) fn put(&mut self, name: &str, data: &[u8]) -> Res<()> {
+        crate::operation::checkpoint()?;
         if !safe(name) {
             return Err("invalid output name".into());
         }
@@ -34,7 +35,7 @@ impl Output<'_> {
         f.write_all(data).and_then(|_| f.sync_all()).map_err(err)
     }
 }
-fn bundle(dir: &Path, build: impl FnOnce(&mut Output) -> Res<String>) -> Res<String> {
+pub(crate) fn bundle(dir: &Path, build: impl FnOnce(&mut Output) -> Res<String>) -> Res<String> {
     if dir.try_exists().map_err(err)? || dir.file_name().is_none() {
         return Err("choose an unused folder".into());
     }
@@ -55,6 +56,8 @@ fn bundle(dir: &Path, build: impl FnOnce(&mut Output) -> Res<String>) -> Res<Str
         if dir.try_exists().map_err(err)? {
             return Err("folder created concurrently".into());
         }
+        crate::operation::stage("publish");
+        crate::operation::checkpoint()?;
         fs::rename(&stage, dir).map_err(err)?;
         Ok(format!(
             "{} {report}, {} bytes",
@@ -124,16 +127,8 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
         let extras = crate::studio_bridge::files(scene, &plan)?;
         let mut note = String::new();
         if !extras.is_empty() {
-            let missing = scene
-                .effects
-                .images()
-                .into_iter()
-                .filter(|(name, _)| !scene.effects.assets.contains_key(*name))
-                .count();
-            note = format!(
-                ", Effects.json ({} FX, {missing} unmapped PNGs)",
-                scene.effects.items.len()
-            );
+            let (count, missing) = scene.fx_studio_stats();
+            note = format!(", Effects.json ({count} FX, {missing} unmapped PNGs)");
         }
         for (name, bytes) in extras {
             out.put(&name, &bytes)?;
@@ -176,6 +171,8 @@ pub fn uvkit(scene: &Scene, selector: &str, dir: &Path, opts: &[&str]) -> Res<St
     })
 }
 pub fn frames(scene: &Scene, clip: &str, dir: &Path, opts: &[&str]) -> Res<String> {
+    let mapped = scene.fx_frames();
+    let scene = mapped.as_ref();
     if !matches!(opts.len(), 0 | 1 | 3 | 5) {
         return Err("frames clip folder [fps [width height [az el]]]".into());
     }
@@ -230,7 +227,8 @@ pub fn frames(scene: &Scene, clip: &str, dir: &Path, opts: &[&str]) -> Res<Strin
             } else {
                 scene.pose(clip, t)?
             };
-            let png = view::render_pose(scene, &draws, t, (w, h), (az, el), &reference)?;
+            let timed = scene.fx_frame(t, fx.is_none().then_some(clip))?;
+            let png = view::render_pose(timed.as_ref(), &draws, t, (w, h), (az, el), &reference)?;
             out.put(&format!("{i:04}.png"), &png)?;
         }
         Ok(format!("{count} frames at {fps} fps"))
@@ -240,6 +238,8 @@ pub fn frames(scene: &Scene, clip: &str, dir: &Path, opts: &[&str]) -> Res<Strin
 /// A single camera track uses the saved playback, including animated effects.
 /// The reference bounds are computed just once for the whole sequence.
 pub fn shots(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
+    let mapped = scene.fx_frames();
+    let scene = mapped.as_ref();
     let [fps, w, h, keys @ ..] = opts else {
         return Err("expected fps width height and camera keys".into());
     };
