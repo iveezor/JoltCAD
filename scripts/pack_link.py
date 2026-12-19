@@ -18,10 +18,18 @@ RUST_SYMBOL = re.compile(r"^_[RZ][a-zA-Z0-9_.$]+$")
 
 
 def uses_lld(args):
-    linker_flags = [a for a in args if a.startswith(("-fuse-ld=", "-B", "--ld-path="))]
-    for i, arg in enumerate(args[:-1]):
-        if arg == "-B":
+    linker_flags = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "-B" and i + 1 < len(args):
             linker_flags.extend((arg, args[i + 1]))
+            i += 2
+        elif arg.startswith(("-fuse-ld=", "-B", "--ld-path=")):
+            linker_flags.append(arg)
+            i += 1
+        else:
+            i += 1
     try:
         proc = subprocess.run(
             ["cc", *linker_flags, "-Wl,--version"],
@@ -37,7 +45,7 @@ def uses_lld(args):
 
 def collect_weights(report, weights):
     sym_table = {}
-    current = callee = None
+    current = None
     in_call = False
     pos_count = 1
     for line in report.splitlines():
@@ -58,11 +66,9 @@ def collect_weights(report, weights):
             if name and not RUST_SYMBOL.match(name):
                 name = None
             if is_call:
-                callee = name
                 in_call = False
             else:
                 current = name
-                callee = None
                 in_call = False
             if name is not None:
                 weights.setdefault(name, 0)
@@ -80,6 +86,8 @@ def collect_weights(report, weights):
 
 def link(args):
     if not uses_lld(args):
+        if os.environ.get("JOLTCAD_LAYOUT") == "on":
+            raise SystemExit("LLD required for JOLTCAD_LAYOUT=on")
         subprocess.run(["cc", *args], check=True)
         return
     with TemporaryDirectory(prefix="jolt-layout-") as tmp:

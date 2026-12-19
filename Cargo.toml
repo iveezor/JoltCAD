@@ -106,9 +106,6 @@ opt-level = "z"
 [profile.distribution.package.gpu-allocator]
 opt-level = "z"
 
-[profile.distribution.package.x11-dl]
-opt-level = "z"
-
 [profile.distribution.package.ttf-parser]
 opt-level = "z"
 

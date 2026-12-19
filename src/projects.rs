@@ -81,19 +81,24 @@ impl Window {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        let mut lock = opts.open(&temp).ok()?;
-        let published = (|| -> std::io::Result<()> {
-            lock.write_all(&data)?;
-            lock.sync_all()?;
-            // Hold the shared lock BEFORE publishing so active() never sees an unlocked record.
+        let mut tmp_file = opts.open(&temp).ok()?;
+        let _guard = presence::probe_lock(&dir);
+        let lock = (|| -> std::io::Result<File> {
+            tmp_file.write_all(&data)?;
+            tmp_file.sync_all()?;
+            // Close before renaming so Windows never hits sharing violations on open handles,
+            // while holding probe_lock so active() never observes an unlocked record.
+            drop(tmp_file);
+            fs::rename(&temp, &record)?;
+            let lock = File::open(&record)?;
             lock.lock_shared()?;
-            fs::rename(&temp, &record)
+            Ok(lock)
         })();
-        if published.is_err() {
-            drop(lock);
+        let Ok(lock) = lock else {
             let _ = fs::remove_file(&temp);
+            let _ = fs::remove_file(&record);
             return None;
-        }
+        };
         Some(Self {
             record,
             lock: Some(lock),
