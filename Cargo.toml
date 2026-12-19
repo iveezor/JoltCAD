@@ -41,3 +41,6 @@ path = "benchmarks/island/sunward.rs"
 [[example]]
 name = "material_edit"
 path = "benchmarks/island/material_edit.rs"
+
+[profile.release]
+strip = "symbols"

@@ -47,6 +47,7 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
         roughness,
         texture,
         maps: Default::default(),
+        subsurface: Default::default(),
     })
 }
 

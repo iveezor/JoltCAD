@@ -23,6 +23,7 @@ const MAX_MATERIALS: usize = 512;
 pub const COMMANDS: &str = "append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
 pbr material|@S rough.png|- metal.png|- normal.png|-
 pbrcheck S [strict]
+subsurface material weight radius_m [RRGGBB=FFFFFF]
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|mossTeal|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
 camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]
@@ -32,6 +33,7 @@ maps mat normal.png rough.png metal.png (use - to omit a channel)
 wear mat seed size amount (seeded brushed wear on plain material)
 paint id mat
 uv id u v [du dv] (relative)
+bevel id radius [segments=3] (convex solids, 1..16)
 deform id bend|twist degrees (along local Z)
 shade id angle_degrees (0 flat)
 reshape id shape args...
@@ -97,6 +99,8 @@ Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. //
 pub fn help(op: Option<&str>) -> Res<String> {
     match op {
         Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB includes panels as stills. Use studio for live effects.".into()),
+        Some("bevel")=>return Ok("bevel id radius [segments=3]. Convex low-poly solid, three planes per corner. 1 chamfers, 2..16 rounds. Rebuilds UVs, use before unwrap. Edit link source.".into()),
+        Some("subsurface")=>return Ok("subsurface material weight radius_m [RRGGBB=FFFFFF]. 0..1, .0001..100m. 0 disables. Wrapped preview, thickness-based backlighting in trace. GLB extras only. For subdivision see help catmull.".into()),
         Some("camera")=>return Ok(r#"camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]. preview="review:id" for a comparison. MCP preview={"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}. World XYZ meters, Z up. Use a distinct target off the vertical axis. Vertical field of view 5..150 degrees. Studio light for this preview only. Save a desktop camera via viewpoint 0,-3.45,1.5 0,2,1.9 55 or clear with viewpoint off. V recalls, Home exits. MCP preview="view" uses the saved viewpoint."#.into()),
         Some("mossbell")=>return Ok("mat NAME FFFFFF 0 .6 mossTeal. Built-in image textures: mossTeal mossBrass mossIvory mossWood mossPile mossKnit mossShoe mossCarpet mossTicket mossPoster mossSign mossValley. Use uv ID 3 2 on a fresh box to show a whole image per face.".into()),
         Some("craft")=>return Ok("Model: block large shapes first. Check a distinct silhouette in preview=model, refine bends before UVs. Motion: pose extremes, test strain, match a pack, joinclip, check contacts in a timing sheet. FX: one main cue, stagger support, fxcheck at impact. Map: link bays, vary wear, light the goal. Mascot: exaggerate one feature, share the rig. Texture: paint fixed UVs, check seams, reuse trim, test PBR. help model|acting|clarity|map|mascot|texture|trim|pbr.".into()),
@@ -110,7 +114,7 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("texture")=>return Ok(paintcraft::PAINT_GUIDE.into()),
         Some("kit")=>return Ok(crate::kits::HELP.into()),
         Some("fx")=>return Ok(effects::DESIGN.into()),
-        Some("start"|"fast"|"accept"|"trial")=>return Ok("MCP: start BATCH checks for a blank file and appends require. On project=ask, ask the user to continue or start fresh and wait. Example: start kit arch portal;fx aura gate 0 0 0;lighting studio 18. For a draft use trial BATCH and send accept TOKEN once satisfied. Keep the same project and revision. New trial, saved edit, done or cancel discards the token. For options use help kit or help fx.".into()),
+        Some("start"|"fast"|"accept"|"trial")=>return Ok("MCP: preview=quick returns a 320x256 draft at [32,22]. start BATCH checks for a blank file and appends require. On project=ask, ask the user to continue or start fresh and wait. Example: start kit arch portal;fx aura gate 0 0 0;lighting studio 18. For a draft use trial BATCH and send accept TOKEN once satisfied. Keep the same project and revision. New trial, saved edit, done or cancel discards the token. For options use help kit or help fx.".into()),
         Some("pattern")=>return Ok("pattern src|prefix* dest LAYOUT. Layouts: line total dx dy dz | grid nx ny dx dy | ring total [arc=360 [cx,cy,cz]] | path total x,y,z ... . Original kit is placement 0. Path offsets from 0,0,0, equally spaced through final point, no rotation. Ring rotates around Z, end excluded. pattern kit.* row grid 4 2 3 5 creates row.1.part through row.7.part. Edit kit.part to update linked meshes. No copied rig, effects or snaps.".into()),
         Some("export"|"glb_check")=>return Ok("export NEW.glb [clip|@pack] [panels=SECONDS|panels=off]. Embeds PBR maps and static RGBA panels. Default panels=0, use panels=off to omit panels. Use studio for live flipbooks, holograms, lighting and particles.".into()),
         Some("shots")=>return Ok("shots NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ... . Example: shots Film 24 960 720 0,35,16,1 3,65,12,1.4. Stable perspective, plays the document with effects. Pan by fractions of the frame (+right,+down). Start at 0s, linear keys, repeat a time for a cut. End time exclusive, 1..600 PNGs. CLI: joltcad shots IN.forge NEW_FOLDER ...".into()),
@@ -209,6 +213,7 @@ pub struct Scene {
     regions: BTreeMap<String, region::Region>,
     materials: BTreeMap<String, Material>,
     tris: usize,
+    audit: std::sync::OnceLock<(usize, String)>,
 }
 
 impl Default for Scene {
@@ -233,9 +238,11 @@ impl Default for Scene {
                     roughness: 0.48,
                     texture: None,
                     maps: Default::default(),
+                    subsurface: Default::default(),
                 },
             )]),
             tris: 0,
+            audit: Default::default(),
         }
     }
 }
@@ -350,6 +357,7 @@ impl Scene {
                 || o.rotation != prev.rotation
                 || o.scale != prev.scale
                 || a.color != b.color
+                || a.subsurface != b.subsurface
                 || a.roughness != b.roughness
                 || a.metallic != b.metallic
                 || a.channels().map(|im| im.map(Arc::as_ptr))
@@ -418,6 +426,8 @@ impl Scene {
                 d.mat.metallic.to_bits(),
                 d.mat.roughness.to_bits(),
                 d.mat.maps.keys(),
+                d.mat.maps.fixed_uv,
+                d.mat.subsurface.key(),
             );
             let mat = names.entry(key).or_insert_with(|| {
                 let mut i = 1;
@@ -441,8 +451,9 @@ impl Scene {
         self.prune_generated()
     }
     fn prune_generated(&mut self) -> Res<()> {
+        let used: std::collections::HashSet<_> = self.objects.values().map(|o| &o.mat).collect();
         self.atlas_mats.retain(|id| {
-            if self.objects.values().any(|o| o.mat == *id) {
+            if used.contains(id) {
                 true
             } else {
                 self.materials.remove(id);
@@ -656,23 +667,28 @@ impl Scene {
         self.report(budget).0
     }
     fn report(&self, budget: usize) -> (String, bool) {
-        let mut cache = HashMap::new();
-        let mut bad = 0;
-        let mut detail = String::new();
-        for (id, o) in self.objects.iter() {
-            let issues = *cache
-                .entry(Arc::as_ptr(&o.mesh))
-                .or_insert_with(|| surface::audit(&o.mesh));
-            if issues != [0; 3] {
-                bad += 1;
-                if bad <= 8 {
-                    detail += &format!(
-                        "\n{id} edges={} degenerate={} uv0={}",
-                        issues[0], issues[1], issues[2]
-                    );
+        // Only mesh topology and UVs affect the structural audit. Recompute
+        // the budget and object/material counts for each request.
+        let (bad, detail) = self.audit.get_or_init(|| {
+            let mut cache = HashMap::new();
+            let mut bad = 0;
+            let mut detail = String::new();
+            for (id, o) in self.objects.iter() {
+                let issues = *cache
+                    .entry(Arc::as_ptr(&o.mesh))
+                    .or_insert_with(|| surface::audit(&o.mesh));
+                if issues != [0; 3] {
+                    bad += 1;
+                    if bad <= 8 {
+                        detail += &format!(
+                            "\n{id} edges={} degenerate={} uv0={}",
+                            issues[0], issues[1], issues[2]
+                        );
+                    }
                 }
             }
-        }
+            (bad, detail)
+        });
         (
             format!(
                 "{} flagged={} over_budget={}{detail}",
@@ -680,7 +696,7 @@ impl Scene {
                 bad,
                 self.tris.saturating_sub(budget)
             ),
-            bad == 0 && self.tris <= budget,
+            *bad == 0 && self.tris <= budget,
         )
     }
     pub(crate) fn enforce(&self, budget: usize) -> Res<String> {
@@ -763,6 +779,12 @@ impl Scene {
                     "{name} linear={:?} metal={} rough={} texture={tex}",
                     m.color, m.metallic, m.roughness
                 );
+                if m.subsurface.weight > 0. {
+                    report.push_str(&format!(
+                        " subsurface={} radius_m={} tint_linear={:?}",
+                        m.subsurface.weight, m.subsurface.radius, m.subsurface.tint
+                    ));
+                }
                 for (channel, map) in [
                     ("rough", &m.maps.roughness),
                     ("metal", &m.maps.metallic),
@@ -849,6 +871,29 @@ impl Scene {
     }
 
     fn edit(&mut self, fields: &[&str], dir: &Path) -> Res<()> {
+        // Unknown and future commands invalidate by default. Never reuse the
+        // result across replacement, deletion, UV edits or a new instance.
+        if !matches!(
+            fields[0],
+            "move"
+                | "rotate"
+                | "at"
+                | "scale"
+                | "paint"
+                | "mat"
+                | "maps"
+                | "pbr"
+                | "subsurface"
+                | "wear"
+                | "lighting"
+                | "camera"
+                | "viewpoint"
+                | "play"
+                | "pose"
+                | "rest"
+        ) {
+            self.audit.take();
+        }
         if fields == ["rest"] {
             self.playback = None;
             return Ok(());
@@ -1109,6 +1154,26 @@ impl Scene {
                 self.cameras
                     .insert(name.to_owned(), crate::view::Saved::parse(args)?);
             }
+            ("subsurface", [w, r, opts @ ..]) if opts.len() <= 1 => {
+                let weight = scalar(w)?;
+                let radius = scalar(r)?;
+                if !(0.0..=1.).contains(&weight) || !(0.0001..=100.).contains(&radius) {
+                    return Err(
+                        "subsurface requires weight 0..1 and radius .0001..100 meters".into(),
+                    );
+                }
+                let tint = surface::material(&[opts.first().unwrap_or(&"FFFFFF")], dir)?.color;
+                let m = self.materials.get_mut(name).ok_or("unknown material")?;
+                m.subsurface = if weight == 0. {
+                    Default::default()
+                } else {
+                    crate::Subsurface {
+                        weight,
+                        radius,
+                        tint,
+                    }
+                };
+            }
             ("maps", [normal, rough, metal]) => {
                 let m = self.materials.get_mut(name).ok_or("unknown material")?;
                 surface::maps(m, dir, [normal, rough, metal])?;
@@ -1291,6 +1356,16 @@ impl Scene {
                 }
                 self.update_mesh(name, m)?;
             }
+            ("bevel", [radius, opts @ ..]) if opts.len() <= 1 => {
+                self.independent(name)?;
+                let steps = opts
+                    .first()
+                    .unwrap_or(&"3")
+                    .parse()
+                    .map_err(|_| "expected bevel segments")?;
+                let m = geometry::bevel(&self.get(name)?.mesh, scalar(radius)?, steps)?;
+                self.replace(name, Arc::new(m))?;
+            }
             ("deform", [kind, angle]) => {
                 let mut m = (*self.get(name)?.mesh).clone();
                 geometry::deform(&mut m, kind, scalar(angle)?)?;
@@ -1332,6 +1407,7 @@ impl Scene {
                 op,
                 "snap"
                     | "offset"
+                    | "bevel"
                     | "deform"
                     | "reshape"
                     | "boolean"

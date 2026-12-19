@@ -21,6 +21,8 @@
 
 ## JoltCAD 1.1.0
 
+Try `{"code":"start cylinder cap .3 .18 32;bevel cap .025 4","preview":"quick"}` for a first draft. See [bevel limits](docs/geometry.md#bevel-an-existing-solid), [subsurface light](docs/pbr.md#subsurface-light) and [the release notes](RELEASE.md).
+
 **Headless 3D CAD for AI agents.** Describe a model to your AI. JoltCAD’s Rust engine builds it locally from short commands and keeps the scene in memory. Ask for a different color, another row of lights or a new pose. Follow the edits in the live viewer or work entirely through MCP and the command line.
 
 <!-- film:start -->

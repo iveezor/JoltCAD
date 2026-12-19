@@ -244,6 +244,16 @@ async def main():
             r=await request("mat wall EECCAA;pbr wall rough.png - normal.png;materials wall")
             assert "roughMap=8x8 normalMap=8x8" in r[0].text
             await request("done")
+            quick=await request("stats", preview="quick")
+            assert base64.b64decode(quick[1].data)[16:24]==bytes.fromhex("0000014000000100")
+            assert (await request("check",preview="quick"))[1].data==quick[1].data
+            trial=await request("trial rotate tile 45 10 0",preview="quick")
+            assert quick[1].data!=trial[1].data
+            assert (await request("stats",preview="quick"))[1].data==quick[1].data
+            saved=await request("rotate tile 45 10 0",preview="quick")
+            assert saved[1].data==trial[1].data
+            assert (await request("stats",preview="quick"))[1].data==saved[1].data
+            await request("done")
             print("MCP",server.protocolVersion, "SDK smoke passed")
 if __name__=="__main__":
     asyncio.run(main())

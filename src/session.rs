@@ -10,7 +10,9 @@ type Res<T> = Result<T, String>;
 const MAX: usize = 4 * 1024 * 1024;
 const SEPARATOR: &str = "// forge:batch\n";
 const NO_EOL: &str = "// forge:no-eol\n";
+#[derive(Clone, Debug, PartialEq)]
 enum Sheet {
+    Quick,
     Review(String),
     Model,
     Material,
@@ -25,7 +27,14 @@ struct Draft {
     code: String,
     artwork: ring::digest::Digest,
 }
+#[derive(PartialEq)]
+struct PreviewKey {
+    frame: (u32, u32, f32, f32),
+    time: f32,
+    sheet: Option<Sheet>,
+}
 pub struct Session {
+    last_preview: Option<(PreviewKey, Vec<u8>)>,
     draft: Option<Draft>,
     baseline: Option<(String, Vec<u32>)>,
     path: PathBuf,
@@ -166,6 +175,7 @@ impl Session {
         let source = read(path)?;
         let scene = compile(path, &source)?;
         Ok(Self {
+            last_preview: None,
             draft: None,
             baseline: None,
             path: path.into(),
@@ -218,6 +228,10 @@ impl Session {
         end: Option<f32>,
     ) -> Res<Response> {
         self.apply_inner(req, seconds, allow_existing, true, end.map(Sheet::Timing))
+    }
+    pub fn apply_quick(&mut self, mut req: Request<'_>, allow_existing: bool) -> Res<Response> {
+        req.preview = Some((320, 256, 32., 22.));
+        self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Quick))
     }
     pub fn apply_review(
         &mut self,
@@ -290,6 +304,7 @@ impl Session {
         if source != self.source {
             self.discard_draft();
             self.baseline = None;
+            self.last_preview = None;
             self.scene = compile(&self.path, &source)?;
             self.revision = revision(&source);
             self.source.clone_from(&source);
@@ -381,6 +396,7 @@ impl Session {
             if fresh.artwork_digest().as_ref() != self.scene.artwork_digest().as_ref() {
                 self.discard_draft();
                 self.baseline = None;
+                self.last_preview = None;
                 self.scene = fresh;
                 return Err("draft artwork changed. Retry trial to review the new images".into());
             }
@@ -511,45 +527,64 @@ impl Session {
             self.discard_draft();
             return Err("draft artwork changed. Retry trial to review the new images".into());
         }
-        let png = req
+        // Only cache a committed render. Comparison sheets also read a
+        // reference file and report a delta, so always recompute those.
+        let key = req
             .preview
-            .map(|(w, h, az, el)| match sheet {
-                Some(Sheet::Review(spec)) => {
-                    let (name, file) = spec
-                        .split_once(':')
-                        .map_or((spec.as_str(), None), |(n, f)| (n, Some(f)));
-                    let reference = file
-                        .map(|s| crate::surface::read_texture(dir, s))
-                        .transpose()?;
-                    let (png, report) = view::comparison(
-                        &self.scene,
-                        scene,
-                        name,
-                        reference.as_ref(),
-                        &mut self.baseline,
-                    )?;
-                    text += &format!(
-                        "\n{report} {} {}",
-                        scene.differences(&self.scene),
-                        scene.check(crate::scene::MAX_TRIS)
-                    );
-                    Ok(png)
-                }
-                Some(Sheet::Model) => view::model_sheet(scene),
-                Some(Sheet::Material) => view::material_sheet(scene),
-                Some(Sheet::Saved) => {
-                    let (eye, target, fov) = scene
-                        .viewpoint()
-                        .ok_or("set viewpoint first. See help camera")?;
-                    view::render_camera(scene, seconds, w, h, eye, target, fov)
-                }
-                Some(Sheet::Camera(eye, target, fov)) => {
-                    view::render_camera(scene, seconds, w, h, eye, target, fov)
-                }
-                Some(Sheet::Timing(end)) => view::timing_sheet(scene, seconds, end, az, el),
-                None => view::render_scene(scene, seconds, w, h, az, el),
-            })
-            .transpose()?;
+            .filter(|_| !trial && !matches!(sheet, Some(Sheet::Review(_))))
+            .map(|frame| PreviewKey {
+                frame,
+                time: seconds,
+                sheet: sheet.clone(),
+            });
+        let cached = self
+            .last_preview
+            .as_ref()
+            .filter(|(k, _)| !saved && Some(k) == key.as_ref());
+        let png = if let Some((_, image)) = cached {
+            Some(image.clone())
+        } else {
+            req.preview
+                .map(|(w, h, az, el)| match sheet {
+                    Some(Sheet::Review(spec)) => {
+                        let (name, file) = spec
+                            .split_once(':')
+                            .map_or((spec.as_str(), None), |(n, f)| (n, Some(f)));
+                        let reference = file
+                            .map(|s| crate::surface::read_texture(dir, s))
+                            .transpose()?;
+                        let (png, report) = view::comparison(
+                            &self.scene,
+                            scene,
+                            name,
+                            reference.as_ref(),
+                            &mut self.baseline,
+                        )?;
+                        text += &format!(
+                            "\n{report} {} {}",
+                            scene.differences(&self.scene),
+                            scene.check(crate::scene::MAX_TRIS)
+                        );
+                        Ok(png)
+                    }
+                    Some(Sheet::Quick) => view::quick(scene),
+                    Some(Sheet::Model) => view::model_sheet(scene),
+                    Some(Sheet::Material) => view::material_sheet(scene),
+                    Some(Sheet::Saved) => {
+                        let (eye, target, fov) = scene
+                            .viewpoint()
+                            .ok_or("set viewpoint first. See help camera")?;
+                        view::render_camera(scene, seconds, w, h, eye, target, fov)
+                    }
+                    Some(Sheet::Camera(eye, target, fov)) => {
+                        view::render_camera(scene, seconds, w, h, eye, target, fov)
+                    }
+                    Some(Sheet::Timing(end)) => view::timing_sheet(scene, seconds, end, az, el),
+                    None => view::render_scene(scene, seconds, w, h, az, el),
+                })
+                .transpose()?
+        };
+        let remember = cached.is_none();
         let notes = if mcp && update.is_some() {
             scene.craft_notes()
         } else {
@@ -590,7 +625,14 @@ impl Session {
             };
             self.source = new;
             self.baseline = None;
+            self.last_preview = None;
             self.scene = scene;
+        }
+        if remember
+            && let (Some(key), Some(bytes)) = (key, &png)
+            && bytes.len() <= 1024 * 1024
+        {
+            self.last_preview = Some((key, bytes.clone()));
         }
         if text.is_empty() {
             text = self.scene.stats();

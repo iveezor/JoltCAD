@@ -1,0 +1,156 @@
+//! Convex fillets. Offset the supporting planes, then sweep a sphere over
+//! the resulting faces, edges and corners. Triangulation diagonals disappear.
+use super::*;
+use glam::{DMat3, DVec3};
+use std::collections::BTreeMap;
+
+type Sample = (Vec3, Vec3);
+
+pub(crate) fn bevel(src: &Mesh, radius: f32, steps: usize) -> Result<Mesh, String> {
+    const SHAPE: &str = "bevel needs a closed convex solid with three planes at each corner";
+    const LARGE: &str = "bevel radius collapses a face, use a smaller radius";
+    if !(1..=16).contains(&steps) || radius <= 0. || !radius.is_finite() {
+        return Err("bevel id positive_radius [segments=3, 1..16]".into());
+    }
+    if src.indices.len() > 4096 * 3 || crate::surface::audit(src)[..2] != [0, 0] {
+        return Err("bevel needs a closed low-poly mesh up to 4096 triangles".into());
+    }
+    let mut planes: Vec<(DVec3, f64)> = Vec::new();
+    let mut points = BTreeMap::new();
+    for tri in src.indices.as_chunks::<3>().0 {
+        let [a, b, c] = tri.map(|i| {
+            let p = src.positions[i as usize];
+            *points
+                .entry(crate::surface::key(p))
+                .or_insert(Vec3::from(p).as_dvec3())
+        });
+        let n = (b - a).cross(c - a).try_normalize().ok_or(SHAPE)?;
+        if !planes.iter().any(|(m, _)| m.distance_squared(n) < 1e-12) {
+            if planes.len() >= 258 {
+                return Err("bevel supports at most 258 planes".into());
+            }
+            planes.push((n, n.dot(a)));
+        }
+    }
+    let mut faces = vec![Vec::new(); planes.len()];
+    let mut edges = BTreeMap::<(usize, usize), Vec<usize>>::new();
+    let mut corners = Vec::new();
+    let r = radius as f64;
+    let lo = points.values().copied().fold(DVec3::INFINITY, DVec3::min);
+    let span = points
+        .values()
+        .copied()
+        .fold(DVec3::NEG_INFINITY, DVec3::max)
+        - lo;
+    let eps = span.max_element() * 2e-7;
+    for p in points.into_values() {
+        let mut adjacent = Vec::new();
+        for (i, (n, h)) in planes.iter().enumerate() {
+            let d = h - n.dot(p);
+            if d < -eps {
+                return Err(SHAPE.into());
+            }
+            if d <= eps {
+                adjacent.push(i);
+            }
+        }
+        // Ignore vertices in the interior of a flat cap or a straight edge.
+        if adjacent.len() < 3 {
+            continue;
+        }
+        let [a, b, c] = adjacent[..] else {
+            return Err(SHAPE.into());
+        };
+        let m = DMat3::from_cols(planes[a].0, planes[b].0, planes[c].0);
+        if m.determinant().abs() < 1e-9 {
+            return Err(SHAPE.into());
+        }
+        let center = p - m.transpose().inverse() * DVec3::splat(r);
+        if !center.is_finite()
+            || planes
+                .iter()
+                .enumerate()
+                .any(|(i, (n, h))| !adjacent.contains(&i) && n.dot(center) + r >= h - eps)
+        {
+            return Err(LARGE.into());
+        }
+        for i in adjacent {
+            faces[i].push(corners.len());
+        }
+        for pair in [(a, b), (b, c), (a, c)] {
+            edges.entry(pair).or_default().push(corners.len());
+        }
+        corners.push((center.as_vec3(), [a, b, c]));
+    }
+    if corners.len() < 4 || faces.iter().any(|f| f.len() < 3) {
+        return Err(SHAPE.into());
+    }
+    let mut out = Mesh::default();
+    let normal = |i: usize| planes[i].0.as_vec3();
+    let point = |i: usize, n: Vec3| -> Sample {
+        let n = n.normalize();
+        (corners[i].0 + radius * n, n)
+    };
+    let mut emit = |mut tri: [Sample; 3]| {
+        let [(a, x), (b, y), (c, z)] = tri;
+        let mut n = (b - a).cross(c - a).normalize_or_zero();
+        if n.dot(x + y + z) < 0. {
+            tri.swap(1, 2);
+            n = -n;
+        }
+        let axis = n.abs().max_position();
+        for (p, dir) in tri {
+            let q = ((p.as_dvec3() - lo) / span).as_vec3();
+            let uv = vec2(q[(axis + 1) % 3], q[(axis + 2) % 3]);
+            let v = vertex(&mut out, p, if steps == 1 { n } else { dir }, uv);
+            out.indices.push(v);
+        }
+    };
+    for (i, face) in faces.iter_mut().enumerate() {
+        let n = normal(i);
+        let center = face.iter().map(|&j| corners[j].0).sum::<Vec3>() / face.len() as f32;
+        let x = n.any_orthonormal_vector();
+        let y = n.cross(x);
+        face.sort_by(|&a, &b| {
+            let angle = |j: usize| {
+                let q = corners[j].0 - center;
+                q.dot(y).atan2(q.dot(x))
+            };
+            angle(a).total_cmp(&angle(b))
+        });
+        for pair in face[1..].windows(2) {
+            emit([face[0], pair[0], pair[1]].map(|j| point(j, n * steps as f32)));
+        }
+    }
+    for ((a, b), ends) in edges {
+        let [i, j] = ends[..] else {
+            return Err(SHAPE.into());
+        };
+        let at = |k: usize| normal(a) * (steps - k) as f32 + normal(b) * k as f32;
+        for k in 0..steps {
+            let (u, v) = (at(k), at(k + 1));
+            emit([point(i, u), point(j, u), point(j, v)]);
+            emit([point(i, u), point(j, v), point(i, v)]);
+        }
+    }
+    for (i, &(_, [a, b, c])) in corners.iter().enumerate() {
+        let at = |j: usize, k: usize| {
+            point(
+                i,
+                normal(a) * (steps - j - k) as f32 + normal(b) * j as f32 + normal(c) * k as f32,
+            )
+        };
+        for j in 0..steps {
+            for k in 0..steps - j {
+                emit([at(j, k), at(j + 1, k), at(j, k + 1)]);
+                if j + k + 1 < steps {
+                    emit([at(j + 1, k), at(j + 1, k + 1), at(j, k + 1)]);
+                }
+            }
+        }
+    }
+    if crate::surface::audit(&out) != [0; 3] {
+        return Err("bevel created a degenerate patch, adjust radius or segments".into());
+    }
+    Ok(out)
+}

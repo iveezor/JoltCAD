@@ -164,7 +164,7 @@ impl Buffer {
 // Arcs remain alive throughout export. Pointer identity is only a cache key,
 // never written to the file. Dense indices follow first-use order.
 type ImageKey = Option<*const Texture>;
-type MaterialKey = ([u32; 5], [ImageKey; 4]);
+type MaterialKey = ([u32; 5], [ImageKey; 4], [u32; 5]);
 #[derive(Default)]
 struct Export {
     buffer: Buffer,
@@ -240,6 +240,7 @@ impl Export {
         let key = (
             factors.map(f32::to_bits),
             material.channels().map(|t| t.map(Arc::as_ptr)),
+            material.subsurface.key(),
         );
         if let Some(&i) = self.material_ids.get(&key) {
             return Ok(i);
@@ -278,6 +279,11 @@ impl Export {
             });
             value["extras"] =
                 json!({"joltMaps":{"color":base,"rough":rough,"metal":metal,"normal":normal}});
+        }
+        let s = material.subsurface;
+        if s.weight > 0. {
+            value["extras"]["joltSubsurface"] =
+                json!({"weight":s.weight,"radiusMeters":s.radius,"tintLinear":s.tint});
         }
         let i = self.materials.len();
         self.materials.push(value);
@@ -422,6 +428,7 @@ mod tests {
                         roughness,
                         texture: Some(texture.clone()),
                         maps: Default::default(),
+                        subsurface: Default::default(),
                     },
                 },
             )

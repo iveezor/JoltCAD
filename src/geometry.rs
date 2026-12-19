@@ -1,4 +1,6 @@
 //! Closed, indexed, right-handed Z-up triangle meshes with split UV and normal seams.
+mod bevel;
+pub(crate) use bevel::bevel;
 mod forms;
 mod lettering;
 use crate::Mesh;

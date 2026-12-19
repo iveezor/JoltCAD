@@ -35,8 +35,22 @@ impl SurfaceMaps {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Subsurface {
+    pub weight: f32,
+    pub radius: f32,
+    pub tint: [f32; 3],
+}
+impl Subsurface {
+    pub(crate) fn key(self) -> [u32; 5] {
+        let [r, g, b] = self.tint;
+        [self.weight, self.radius, r, g, b].map(f32::to_bits)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Material {
+    pub subsurface: Subsurface,
     pub color: [f32; 3],
     pub metallic: f32,
     pub roughness: f32,

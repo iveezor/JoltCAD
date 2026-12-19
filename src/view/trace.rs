@@ -66,6 +66,32 @@ impl World<'_> {
             let diffuse = base * (1. - metal);
             let direct = |dir: Vec3, distance: f32, energy: Vec3| {
                 let cosine = n.dot(dir);
+                // Single-scattering approximation. Walk from just inside the
+                // shell to the far surface, then check for external blockers.
+                let s = mat.subsurface;
+                if cosine < 0. && geometric.dot(dir) < 0. && s.weight > 0. && metal < 1. {
+                    let inside = o - geometric * 0.0001;
+                    let Some(exit) =
+                        self.tree
+                            .cast(self.items, inside, dir, distance.min(12. * s.radius))
+                    else {
+                        return Vec3::ZERO;
+                    };
+                    let travel = exit.distance + 0.0001;
+                    if exit.object != hit.object
+                        || travel >= distance
+                        || self
+                            .tree
+                            .cast(self.items, inside + dir * travel, dir, distance - travel)
+                            .is_some()
+                    {
+                        return Vec3::ZERO;
+                    }
+                    return energy
+                        * diffuse
+                        * Vec3::from(s.tint)
+                        * ((-cosine) * s.weight * (-exit.distance / s.radius).exp());
+                }
                 if cosine <= 0. || self.tree.cast(self.items, o, dir, distance).is_some() {
                     return Vec3::ZERO;
                 }

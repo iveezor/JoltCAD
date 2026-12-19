@@ -23,6 +23,12 @@ loft     id z:x,y:x,y:x,y z:x,y:x,y:x,y ...
 
 Lengths are positive unless a zero is explicitly allowed. Coordinates can be negative. Inputs are finite 32-bit floats with absolute value at most 1,000,000. Counts are integers. Every `sides` value is 3–512. Model near the origin with dimensions large enough to survive rounding. The builder rejects collapsed triangles, triangles facing against their average normal, and collapsed or flipped UV triangles.
 
+## Bevel an existing solid
+
+Use `bevel id radius [segments=3]` before painting. The radius is in local meters. One segment gives a flat chamfer and 2–16 segments round the edges. For example, `cylinder cap .3 .18 32;bevel cap .025 4;require` softens the rim and the vertical edges. On a link family, edit the source. The operation preserves transforms and materials, rebuilds normals and planar UVs, and updates linked copies. Run `unwrap` for a unique atlas.
+
+The tool offsets face planes on closed convex meshes with three planes meeting at each corner. It accepts up to 4,096 input triangles and 258 planes. Concave shapes, oversized radii, collapsed patches, pinned weights and active regions can prevent a bevel. For a new rectangular part, the built-in box radius is cheaper and has a dedicated UV layout. For subdivision surfaces, use `catmull` or `subdivide` instead.
+
 ## Working examples
 
 These lines can be submitted together on an empty scene. Their nominal triangle counts total **2,860**.

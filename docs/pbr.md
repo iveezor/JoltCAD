@@ -28,10 +28,16 @@ All images use the same opaque 8-bit PNG rules as `mat`. Finish geometry and unw
 
 `"preview":"material"` produces a 640 × 512 sheet from one angle. The top row shows the same model at 13:00 and 18:30 with scene effects hidden. Below are grayscale roughness and metalness views, left to right. Check reflected highlights on worn edges. The preview leaves the saved scene unchanged. Solid mode ignores material detail.
 
+## Subsurface light
+
+Use `subsurface material weight radius_m [RRGGBB=FFFFFF]` on wax, resin or other translucent dielectrics. Try `mat wax FFD6A1;subsurface wax .6 .04 FF9966;box tile .5 .03 .5 :wax;light rim 0 .2 0 FFFFFF 1 2;lighting studio 17`. Weight ranges from 0 to 1. Radius ranges from 0.0001 to 100 meters. A zero weight disables the effect. Redefining the material resets it.
+
+Classic and Studio preview use approximate backlighting. Solid ignores it. For `trace`, a ray measures the distance through the same closed object toward a light and attenuates the tinted light exponentially with thickness. This approximates single scattering. It does not simulate multiple scattering or refraction. The GLB material stores settings in `extras.joltSubsurface` for custom readers. Standard viewers and Roblox use the ordinary PBR material.
+
 ## Export and verify
 
 The [glTF metallic-roughness specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#metallic-roughness-material) uses green for roughness and blue for metalness. JoltCAD packs both in one embedded PNG. A missing channel is white with its scalar factor preserved. The normal map travels separately. Viewers generate their own tangents, so check seams on mirrored parts.
 
 The Studio package includes individual PNGs for the [Roblox surface channels](https://create.roblox.com/docs/art/modeling/surface-appearance). The manifest identifies color and the optional `maps` for each part. In a static preview, check the [SurfaceAppearance service](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) result and the fallback count. Verify the look in the destination place with its actual lighting.
 
-Rust callers constructing `Material` directly should include `maps: Default::default()` for a material with no data maps.
+Rust callers constructing `Material` directly should include `maps: Default::default(), subsurface: Default::default()` for a material with no data maps.

@@ -76,6 +76,19 @@ def check_plate(folder):
     print("Plate material channels, saved camera, deterministic trace and rollback passed")
 
 
+def check_scattering(folder):
+    path = folder/"wax.forge"
+    call("run", path, "mat wax FFFFFF;box plate 1 .04 1 :wax;bevel plate .01;"
+         "camera front 0 -2 0 0 0 0 45 36 80 80;lighting studio 0 0;"
+         "light back 0 .5 0 FF4400 2 4;require")
+    for name, radius in [("thin", .2), ("short", .001)]:
+        call("run", path, f"subsurface wax 1 {radius}")
+        call("run", path, f"trace front {name}.png 2 17 0")
+    with Image.open(folder/"thin.png") as thin, Image.open(folder/"short.png") as short:
+        assert thin.getpixel((40,40))[0] > short.getpixel((40,40))[0] + 25
+    print("Thickness-dependent transmission and bevel passed")
+
+
 def check_workshop(folder):
     scene=folder/"working.forge"
     scene.write_bytes((ROOT/"examples/workshop.forge").read_bytes())
@@ -98,3 +111,4 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory(prefix="JoltCAD release ") as tmp:
         check_plate(Path(tmp))
         check_workshop(Path(tmp))
+        check_scattering(Path(tmp))

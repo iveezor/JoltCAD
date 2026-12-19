@@ -603,8 +603,8 @@ pub(crate) fn sample_map(tex: &Texture, uv: Vec2, srgb: bool) -> Vec3 {
             srgb_to_linear(rgb[2]),
         )
     };
-    let nx = (x + 1) % a;
-    let ny = (y + 1) % b;
+    let nx = if x + 1 == a { 0 } else { x + 1 };
+    let ny = if y + 1 == b { 0 } else { y + 1 };
     sample(x, y)
         .lerp(sample(nx, y), d.x)
         .lerp(sample(x, ny).lerp(sample(nx, ny), d.x), d.y)
@@ -1186,7 +1186,16 @@ fn shade_frame(
                     + 0.10 * (1. - n.dot(f.eye)).powi(3)),
             ),
         };
-        let direct = lights.local(relative, n, mode == Mode::Studio);
+        let mut direct = lights.local(relative, n, mode == Mode::Studio);
+        // Fast wrap preview. The offline tracer measures actual thickness.
+        let s = mat.subsurface;
+        if s.weight > 0. && metal < 1. && mode != Mode::Solid {
+            let back = lights.local(relative, -n, mode == Mode::Studio)
+                + lights.sun * (-n.dot(key)).max(0.);
+            direct += Vec3::from(s.tint)
+                * back
+                * (s.weight * (1. - metal) * s.radius / (s.radius + 0.02));
+        }
         if mode == Mode::Studio {
             // Inside rooms the ceiling often blocks the sun. Local light
             // should still reveal seams, contact and the weight of props.
@@ -1247,6 +1256,22 @@ fn shade_frame(
 }
 
 /// Snapshot of the live viewport, including timed layers. Time is in seconds.
+pub(crate) fn quick(scene: &Scene) -> Result<Vec<u8>, String> {
+    let base = frame(
+        &scene.display(0.)?,
+        (320, 256),
+        Camera {
+            elevation: 22.,
+            ..Camera::default()
+        },
+        Some(&mut SkyCache::default()),
+        &[],
+        Some(scene),
+        scene.effects.mode,
+    );
+    encode_png(base.flatten(0.), 320, 256)
+}
+
 pub fn render_scene(
     scene: &Scene,
     time: f32,
@@ -1439,6 +1464,7 @@ fn encode_png(pixels: Vec<u32>, width: u32, height: u32) -> Result<Vec<u8>, Stri
     {
         let mut encoder = png::Encoder::new(&mut png, width, height);
         encoder.set_color(png::ColorType::Rgb);
+        encoder.set_compression(png::Compression::Fast);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
         writer.write_image_data(&bytes).map_err(|e| e.to_string())?;
@@ -2015,6 +2041,7 @@ mod tests {
                 roughness: 0.45,
                 texture: None,
                 maps: Default::default(),
+                subsurface: Default::default(),
             },
         };
         let objects = [obj(-2., [1., 0., 0.]), obj(2., [0., 1., 0.])];

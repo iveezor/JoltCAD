@@ -32,6 +32,8 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 
 ### First result in one call
 
+For an early proportion check, send `{"code":"start box seat 1 .6 .1;bevel seat .02","preview":"quick"}`. The 320 × 256 draft uses interactive shading at [32,22] with fewer shadow samples. Use the full preview for final appearance. The session remembers one committed preview up to 1 MiB. Changing the scene or preview parameters forces a new render. Trials and reference comparisons always render separately. Repeated checks reuse topology validation while still applying the requested triangle budget.
+
 A fresh build can use `{"code":"start kit arch portal palette=dusk;fx glow gate 0 0 0;lighting studio 18","preview":[18,12,0,1.5]}`. The server checks for a blank document under the write lock and appends `require`. This works with any ordinary edit batch. It cannot replace a document or run standalone operations. If the user confirms an existing project, drop `start` and include `require` in your normal revision-checked edit.
 
 The hall recipe is described under Modular game environments. For the other three kits use `kit ID tower|portal|bridge [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB]`. Options use literal `key=value` tokens in any order. Tower takes `tiers=2` (1–4). Its foot has radius 2.5 m with a floor at 0.6 m and tiers 2.4 m tall. Portal takes `radius=1.5` (1–5 m) and faces −Y. Its opening spans twice the radius with an apex 2 m plus radius above the base. Bridge takes `spans=2` (1–6). Its deck runs along X at height zero with length 5 m per span and width 2.6 m. Piers descend 2.4 m. Scale 0.05–100, rotate around Z and translate, in that order. Default origin and yaw are zero. The default palette is dawn. Use a new ID of up to 32 characters. The kit adds named `ID.*` parts, links and five materials. An occupied part or material prefix aborts the batch. Edit generated parts with ordinary commands and inspect actual IDs with `list ID.`.
@@ -107,6 +109,7 @@ assets [offset]
 append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
 pbr material|@S rough.png|- metal.png|- normal.png|-
 pbrcheck S [strict]
+subsurface material weight radius_m [RRGGBB=FFFFFF]
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|mossTeal|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
 camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]
@@ -116,6 +119,7 @@ maps mat normal.png rough.png metal.png (use - to omit a channel)
 wear mat seed size amount (seeded brushed wear on plain material)
 paint id mat
 uv id u v [du dv] (relative)
+bevel id radius [segments=3] (convex solids, 1..16)
 deform id bend|twist degrees (along local Z)
 shade id angle_degrees (0 flat)
 reshape id shape args...
@@ -209,7 +213,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `preview` | Optional `"quick"` for a 320 × 256 orbit at [32,22], `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review, `"material"` for day, dusk and data maps, `"view"` for the saved viewpoint, `{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}` for a fixed camera, or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for quick and comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -446,6 +450,12 @@ loft     id z:x,y:x,y:x,y z:x,y:x,y:x,y ...
 ```
 
 Lengths are positive unless a zero is explicitly allowed. Coordinates can be negative. Inputs are finite 32-bit floats with absolute value at most 1,000,000. Counts are integers. Every `sides` value is 3–512. Model near the origin with dimensions large enough to survive rounding. The builder rejects collapsed triangles, triangles facing against their average normal, and collapsed or flipped UV triangles.
+
+### Bevel an existing solid
+
+Use `bevel id radius [segments=3]` before painting. The radius is in local meters. One segment gives a flat chamfer and 2–16 segments round the edges. For example, `cylinder cap .3 .18 32;bevel cap .025 4;require` softens the rim and the vertical edges. On a link family, edit the source. The operation preserves transforms and materials, rebuilds normals and planar UVs, and updates linked copies. Run `unwrap` for a unique atlas.
+
+The tool offsets face planes on closed convex meshes with three planes meeting at each corner. It accepts up to 4,096 input triangles and 258 planes. Concave shapes, oversized radii, collapsed patches, pinned weights and active regions can prevent a bevel. For a new rectangular part, the built-in box radius is cheaper and has a dedicated UV layout. For subdivision surfaces, use `catmull` or `subdivide` instead.
 
 ### Working examples
 
@@ -797,13 +807,19 @@ All images use the same opaque 8-bit PNG rules as `mat`. Finish geometry and unw
 
 `"preview":"material"` produces a 640 × 512 sheet from one angle. The top row shows the same model at 13:00 and 18:30 with scene effects hidden. Below are grayscale roughness and metalness views, left to right. Check reflected highlights on worn edges. The preview leaves the saved scene unchanged. Solid mode ignores material detail.
 
+### Subsurface light
+
+Use `subsurface material weight radius_m [RRGGBB=FFFFFF]` on wax, resin or other translucent dielectrics. Try `mat wax FFD6A1;subsurface wax .6 .04 FF9966;box tile .5 .03 .5 :wax;light rim 0 .2 0 FFFFFF 1 2;lighting studio 17`. Weight ranges from 0 to 1. Radius ranges from 0.0001 to 100 meters. A zero weight disables the effect. Redefining the material resets it.
+
+Classic and Studio preview use approximate backlighting. Solid ignores it. For `trace`, a ray measures the distance through the same closed object toward a light and attenuates the tinted light exponentially with thickness. This approximates single scattering. It does not simulate multiple scattering or refraction. The GLB material stores settings in `extras.joltSubsurface` for custom readers. Standard viewers and Roblox use the ordinary PBR material.
+
 ### Export and verify
 
 The [glTF metallic-roughness specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#metallic-roughness-material) uses green for roughness and blue for metalness. JoltCAD packs both in one embedded PNG. A missing channel is white with its scalar factor preserved. The normal map travels separately. Viewers generate their own tangents, so check seams on mirrored parts.
 
 The Studio package includes individual PNGs for the [Roblox surface channels](https://create.roblox.com/docs/art/modeling/surface-appearance). The manifest identifies color and the optional `maps` for each part. In a static preview, check the [SurfaceAppearance service](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) result and the fallback count. Verify the look in the destination place with its actual lighting.
 
-Rust callers constructing `Material` directly should include `maps: Default::default()` for a material with no data maps.
+Rust callers constructing `Material` directly should include `maps: Default::default(), subsurface: Default::default()` for a material with no data maps.
 
 ## Skeletons, skinning and animation packs
 

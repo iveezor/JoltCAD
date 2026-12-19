@@ -19,13 +19,13 @@ fn instructions() -> String {
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ;. help camera for review:ID. maps, wear, bake, mesh, sweep, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. help VERB or map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
+        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ; and preview=quick for blocking. help camera for review:ID. bevel, catmull, subsurface, maps, wear, bake, mesh, sweep, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. help VERB or map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"description":"PNG: review:CAMERA[:reference.png], model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
-                {"type":"string","enum":["model","material","view"]},
+            "preview":{"description":"PNG: quick (320x256), review:CAMERA[:reference.png], model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
+                {"type":"string","enum":["quick","model","material","view"]},
                 {"type":"string","pattern":"^review:.+"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4},
                 {"type":"object","required":["eye","target","fov"]}
             ]}
@@ -93,11 +93,13 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
             ))
         })
         .transpose()?;
-    let preview = if review.is_some() || model || material || saved_view || camera.is_some() {
+    let preview = if args["preview"] == "quick" {
+        Some((320, 256, 32., 22.))
+    } else if review.is_some() || model || material || saved_view || camera.is_some() {
         Some((640, 512, 32., 22.))
     } else if let Some(p) = a.get("preview") {
         let p = p.as_array().filter(|p| matches!(p.len(), 2..=4)).ok_or(
-            "preview is model, material, view, {eye,target,fov} or [azimuth,elevation, optional seconds, optional endSeconds]",
+            "preview is quick, model, material, view, {eye,target,fov} or [azimuth,elevation, optional seconds, optional endSeconds]",
         )?;
         if let Some(t) = p.get(2) {
             seconds = t.as_f64().ok_or("expected seconds")? as f32;
@@ -165,7 +167,9 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         replace,
         preview,
     };
-    let result = if let Some(spec) = review {
+    let result = if args["preview"] == "quick" {
+        session.apply_quick(request, peer.authorized)
+    } else if let Some(spec) = review {
         session.apply_review(request, peer.authorized, spec)
     } else if model {
         session.apply_model(request, peer.authorized)
@@ -217,7 +221,10 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     if let Some(png) = response.png {
         blocks.push(json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(png)}))
     }
-    Ok(json!({"content":blocks}))
+    Ok(Value::Object(serde_json::Map::from_iter([(
+        "content".into(),
+        Value::Array(blocks),
+    )])))
 }
 fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
@@ -287,7 +294,9 @@ fn handle(peer: &mut Peer, r: &Value) -> Option<Value> {
         "tools/call" => return Some(error(id, -32602, "Unknown tool")),
         _ => return Some(error(id, -32601, "Method not found")),
     };
-    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+    let mut reply = json!({"jsonrpc":"2.0","id":id});
+    reply["result"] = result;
+    Some(reply)
 }
 pub fn serve(path: &std::path::Path, follow: bool) -> Result<(), String> {
     let mut peer = Peer {
@@ -322,7 +331,8 @@ pub fn serve(path: &std::path::Path, follow: bool) -> Result<(), String> {
             }
         };
         if let Some(r) = reply {
-            writeln!(out, "{r}")
+            serde_json::to_writer(&mut out, &r).map_err(|e| e.to_string())?;
+            writeln!(out)
                 .and_then(|_| out.flush())
                 .map_err(|e| e.to_string())?;
         }
