@@ -134,6 +134,8 @@ require 20000
 
 `quillwing id` makes 1–16 asymmetric feathers in one mesh. `hand=left|right`, `spread` in degrees and `overlap` control the fan. `layer` is the depth spacing between feathers. Adjust it for large bends. `asym` shifts the tapered spine, `bend` curves it sideways and `arc` curves it in depth. `marks` and `markwidth` cut fine chases across the vane. Assign `crest`, `trough` and `chase` materials. Each feather is closed.
 
+The full package includes a feather study in `benchmarks/design/README.md`. It compares two detail levels with matched front, clay, profile and close views.
+
 `gemcut id` takes `diameter`, polygon `sides`, crown and pavilion angles in degrees, a fractional `table`, girdle thickness and bezel width. `gap` measures downward from the lower girdle to the contact lip. Set `prongs`, claw radius `claw` and `metal`. The prongs contact actual facet midpoints and follow the crown slope. `fallback=material opaque=on` assigns an opaque stone finish while keeping the facets. The bezel, stone and claws are separate closed shells. The claw roots engage the bezel.
 
 `gripwrap id` makes a closed leather surface on an oval taper with a rolled helical overlap. `taper` is the end-to-start scale. `pitch` follows the mean slant, `overlap` adds strip width, `roll` sets relief height and `seam` rotates the hidden UV seam. `stitch` gives target surface spacing. Each usable turn fits a whole number of stitches by measured 3D travel. Use `stitch=0` for plain leather. `thread` and `hole` are radii. Thread ends enter real recessed holes. Use `threadmat`, `holemat` and `edgemat` for finish slots. The overlap is relief on the continuous leather shell. Thread and claw contacts can appear in `intersections` reports.

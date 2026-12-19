@@ -33,6 +33,16 @@ python3 tests/operation.py
 
 The [platform checks](../../docs/BUILDING.md) cover the packaged executable, MCP SDK and optional workers. Precision, interchange, visual review and physical adapters have separate prerequisites. Failed or unavailable observations stay separate from successful tests.
 
+## Check existing documents
+
+The catalog test checks all 130 original commands against a fixed list as well as exercising the current signatures. The [compatibility driver](compatibility.py) takes the original integrated Linux 1.1.0 binary and a candidate binary. It copies the example documents and sidecars to a fresh output folder, checks the CLI forms, original bytes, bounds and counts, then compares the exported data and three CPU views. The comparison resolves material indices per primitive. A legacy export can merge identical finishes which now have independent names. New static tangent streams are checked for shape, unit length and handedness before comparing the original data.
+
+```sh
+python3 -I benchmarks/design/compatibility.py "$BEFORE/joltcad" "$AFTER/joltcad" target/compatibility
+```
+
+All 17 original examples retained their 56,110,052 bytes of GLB binary payload. All 51 PNGs at 320×256 matched byte for byte. The new metadata supplied 317 named material identities across the exports. The Workshop example also gained four tangent streams. Overall GLB files can therefore differ. The [three large project checks](#compare-large-documents) use a stricter comparison that allows only added names and IDs.
+
 ## Compare small edits
 
 The [comparison guide](../../docs/evaluation.md) describes the Switch fixture, cold launches, local acceptance and blind review. Pin the machine, GPU setting, worker count, compiler and storage device. Keep the two build trees and all outputs separate. The CLI, library and dependency directory must come from the same build. Set `BEFORE` and `AFTER` to absolute build directories, with their corresponding dependency roots in `DEPS_BEFORE` and `DEPS_AFTER`. For a standard release these are the respective `target/release` directories. On Linux the following commands replay each version in a new folder.

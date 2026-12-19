@@ -50,7 +50,7 @@ Block in large shapes first. Check whether gaps, limbs and the outline still rea
 
 ### Core verbs at a glance
 
-Ask `capabilities` for the current build's groups, target fallbacks and workload limits. Use `capabilities GROUP` for the extended signatures or `help COMMAND` for one operation. See [sessions and retries](docs/sessions.md) for request IDs, deadlines, cancellation, timing and paged changes.
+Ask `capabilities` for the current build's groups, target fallbacks and workload limits. Use `capabilities GROUP` for the extended signatures or `help COMMAND` for one operation. See [sessions and retries](#discover-commands-recover-edits-and-measure-latency) for request IDs, deadlines, cancellation, timing and paged changes.
 
 Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
 
@@ -224,8 +224,8 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `op_id` | Optional retry ID for this operation. Use `receipt ID` to recover a result. |
 | `deadline_ms` | Optional integer wall time from receipt, from 1 to 3,600,000 milliseconds. |
 | `metrics` | Optional boolean. Returns stage durations in `structuredContent.timings`. |
-| `client_ms` | Optional object containing measured generation, transport, queue, return or user-to-send durations. See [timing fields](docs/sessions.md). |
-| `preview` | Optional `"draft:CAMERA:SECONDS"` for [low-cost shading](docs/rendering.md), `"inspect:LOCK:PASS"` for a [locked inspection](docs/inspection.md), `"quick"` for a 320 × 256 orbit at [32,22], `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review, `"material"` for day, dusk and data maps, `"view"` for the saved viewpoint, `{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}` for a fixed camera, or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for quick, draft, inspection and comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `client_ms` | Optional object containing measured generation, transport, queue, return or user-to-send durations. See [timing fields](#discover-commands-recover-edits-and-measure-latency). |
+| `preview` | Optional `"draft:CAMERA:SECONDS"` for [low-cost shading](#choose-a-preview-a-reference-render-or-a-lower-detail-model), `"inspect:LOCK:PASS"` for a [locked inspection](#locked-inspection-views-and-visual-feedback), `"quick"` for a 320 × 256 orbit at [32,22], `"review:CAMERA"` or `"review:CAMERA:reference.png"` for a comparison strip (see Saved views), `"model"` for a model review, `"material"` for day, dusk and data maps, `"view"` for the saved viewpoint, `{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}` for a fixed camera, or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512 except for quick, draft, inspection and comparison strips, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -445,7 +445,7 @@ The same design reasoning carries over. Blender Python, modifiers, training data
 
 ## Discover commands, recover edits and measure latency
 
-Use the [project handshake](docs/contract.md) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
+Use the [project handshake](#joltcad-110--ai-modeling-api) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
 
 ### Ask the running build
 
@@ -945,6 +945,8 @@ require 20000
 ```
 
 `quillwing id` makes 1–16 asymmetric feathers in one mesh. `hand=left|right`, `spread` in degrees and `overlap` control the fan. `layer` is the depth spacing between feathers. Adjust it for large bends. `asym` shifts the tapered spine, `bend` curves it sideways and `arc` curves it in depth. `marks` and `markwidth` cut fine chases across the vane. Assign `crest`, `trough` and `chase` materials. Each feather is closed.
+
+The full package includes a feather study in `benchmarks/design/README.md`. It compares two detail levels with matched front, clay, profile and close views.
 
 `gemcut id` takes `diameter`, polygon `sides`, crown and pavilion angles in degrees, a fractional `table`, girdle thickness and bezel width. `gap` measures downward from the lower girdle to the contact lip. Set `prongs`, claw radius `claw` and `metal`. The prongs contact actual facet midpoints and follow the crown slope. `fallback=material opaque=on` assigns an opaque stone finish while keeping the facets. The bezel, stone and claws are separate closed shells. The claw roots engage the bezel.
 
@@ -1964,7 +1966,7 @@ finish_info etched
 require
 ```
 
-Use `emission NAME RRGGBB STRENGTH [file.png|-]` for a luminous surface. Strength ranges from 0 to 10,000. The optional sRGB map multiplies the color in linear light. `emission NAME off` disables only the emitter. To cast light from a mesh use the [offline renderer](docs/rendering.md). An interactive bright surface alone does not illuminate nearby parts in every viewer.
+Use `emission NAME RRGGBB STRENGTH [file.png|-]` for a luminous surface. Strength ranges from 0 to 10,000. The optional sRGB map multiplies the color in linear light. `emission NAME off` disables only the emitter. To cast light from a mesh use the [offline renderer](#choose-a-preview-a-reference-render-or-a-lower-detail-model). An interactive bright surface alone does not illuminate nearby parts in every viewer.
 
 `finish NAME key=value ...` updates just the specified settings. Each key can occur once per command. `finish NAME off` removes the optical settings and retains emission. A dash removes a map. Use sibling PNGs, keep color inputs in sRGB and supply scalar, vector and normal data without a display transform.
 
@@ -2698,7 +2700,7 @@ The timeline is half-open. Frame `i` samples `t + i × duration / frames`, so th
 
 ### A fast change check
 
-For a framing check use `"preview":"quick"`. To inspect a moving part in a saved camera, request `"preview":"draft:CAMERA"` or `"preview":"draft:CAMERA:SECONDS"`. The draft follows the scene's displayed pose at the requested time. Its simplified shading omits effects, full material optics and shadows. Use regular saved views and [inspection](docs/inspection.md) for surface approval.
+For a framing check use `"preview":"quick"`. To inspect a moving part in a saved camera, request `"preview":"draft:CAMERA"` or `"preview":"draft:CAMERA:SECONDS"`. The draft follows the scene's displayed pose at the requested time. Its simplified shading omits effects, full material optics and shadows. Use regular saved views and [inspection](#locked-inspection-views-and-visual-feedback) for surface approval.
 
 The draft works at the saved camera resolution up to 1,048,576 pixels. It keeps frames below 65,536 pixels on the CPU. For larger frames it measures the first warmed GPU result for that size range against the CPU, including upload and readback. The GPU result must be finite, faster and within 0.001 per channel. The choice is cached for that worker and size range. Driver failure falls back to the CPU. Set `JOLTCAD_GPU=off` before starting JoltCAD to force CPU execution.
 
@@ -2751,7 +2753,7 @@ motionlod wing WingLevels 12000,8000 Hover samples=17 cameras=Front,Side error_m
 - `error_mm=2`, `pixels=1` and `pop_mm=2` bound sampled surface distance, projected error and motion discontinuity. Passing a finite sample set cannot rule out artifacts between samples.
 - `keep=letters*,gem` exempts those parts from reduction. Editable cages, emitting finishes and triangle-bound effect anchors require retention if their reduction would change protected data. The per-level work budget is 48 million samples.
 
-Inspect `levels.json` for retained parts, locked vertices, measured maxima, times, full-scene triangle counts and bytes. Check the resulting `Level0.glb`, `Level1.glb` and later files in the destination viewer. For dense deformation, review [animated GLB sampling](docs/exchange.md) separately.
+Inspect `levels.json` for retained parts, locked vertices, measured maxima, times, full-scene triangle counts and bytes. Check the resulting `Level0.glb`, `Level1.glb` and later files in the destination viewer. For dense deformation, review [animated GLB sampling](#glb-and-blender-handoff) separately.
 
 ## Lighting, signs and effects
 
@@ -3076,7 +3078,7 @@ Use the plugin included with 0.10.0 or newer for beam and wave effects. Preview 
 
 ### Preview versus saved game assets
 
-The temporary model is marked `Archivable = false`. Its geometry and local image references are for visual inspection in this editing session. **Preview does not save assets for play or publishing.** Remove the model or undo the insert. For durable assets use [Studio's native importer](https://create.roblox.com/docs/studio/importer) and the [effects workflow](docs/bridge.md). Map permanent images before applying them. Test the motion player in Play mode.
+The temporary model is marked `Archivable = false`. Its geometry and local image references are for visual inspection in this editing session. **Preview does not save assets for play or publishing.** Remove the model or undo the insert. For durable assets use [Studio's native importer](https://create.roblox.com/docs/studio/importer) and the [effects workflow](#editable-effects-in-roblox-studio). Map permanent images before applying them. Test the motion player in Play mode.
 
 The preview decoder accepts the flat static GLB layout generated by JoltCAD. It reads triangle indices, normals, UVs, material tint, texture references and transforms. Local axes convert from Z-up meters to Y-up studs at 0.28 meters per stud. It recenters mesh vertices, corrects winding for mirrors, and preserves named instances. The temporary parts are anchored with collisions disabled. The preview creates [SurfaceAppearance](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) objects with an sRGB tint and linear, 8-bit normal, metallic and roughness maps where available. Include every Texture*.png, including the R and M files. A missing required file fails preview. A warning reports any parts that fall back to SmoothPlastic. Temporary signs and holograms animate in Edit mode. Permanent effects use the client script in Play mode. Check reflected light and materials in the destination place. The decoder limits input to 100 MiB and two million triangles. Use the native importer for skinned models or if Studio reaches its editable mesh memory limit.
 
@@ -4044,7 +4046,7 @@ The text briefs include visual details outside the numeric checks. For example, 
 
 #### A measured tradeoff during development
 
-The [later measurements](benchmarks/design/README.md) use the optimized distribution build, check the original large assets and interleave old and new JoltCAD processes. The results below describe the earlier development snapshot.
+The later measurements in the full package’s `benchmarks/design/README.md` use the optimized distribution build, check the original large assets and interleave old and new JoltCAD processes. The results below describe the earlier development snapshot.
 
 In a separate model-only run, each of the nine new briefs had five fresh paired trials and 20 resident edits per tool on both snapshots. Both builds completed all 45 pairs. The development snapshot restored GLB material names on all nine cases. Its executable grew from 14,300,544 to 20,446,400 bytes, and its per-task median peak RAM grew by 39.7–50.2%. The unchanged Blender control stayed within 0.6% for median peak RAM. Four JoltCAD cases exceeded the 10% resident allocation-count margin. They were the adze, flask, vise and switch. The footprint gate failed.
 
@@ -4161,7 +4163,7 @@ python3 -I benchmarks/comparison/evaluation.py score --key target/eval-ballots/p
 
 An external study can use `blind --study study.json` in place of `--run`. Provide `schema` equal to `joltcad.visual.v1`, one `route`, `size` as [width, height] with each side at most 1024 pixels and 1–100 `briefs`. Each brief has an anonymous `id`, `category`, `split` (`heldout` or `development`), a neutral text `reference` and a boolean `motion`. Place matched 8-bit RGB or RGBA PNGs under `art/<id>/<tool>/` beside the JSON. Set a brief's `reference_png` to `true` to include a common, same-size `art/<id>/reference.png`. Remove identifying watermarks before registration. The tool folders are `joltcad` and `blender`. Include `clay.png`, `profile.png`, `lit.png`, `grazing.png` and, when moving, `motion-00.png` through `motion-11.png` for one second. The packet cap is 64 MiB of input pictures and 512 MiB across copies. Register one primary category in the study with `primary_category` before collection. A single-category study selects it automatically. In a multi-category study without that field, every result stays exploratory. Each key freezes the selected category, route and protocol hash. The scorer rejects protocol drift. Keep unrelated categories exploratory or adjust for multiple comparisons externally.
 
-To compare two detail levels from the same tool, set `schema` to `joltcad.detail.v1`. Keep the other fields and use `art/<id>/master/` and `art/<id>/reduced/`. Omit variant labels from the reference. See the [feather study](benchmarks/design/README.md#compare-feather-detail) for a working example. The resulting `reduced_score` gives a point when a reviewer prefers the reduced variant and half a point for a tie. This study is always descriptive. It cannot establish a preference between tools.
+To compare two detail levels from the same tool, set `schema` to `joltcad.detail.v1`. Keep the other fields and use `art/<id>/master/` and `art/<id>/reduced/`. Omit variant labels from the reference. See the feather study in `benchmarks/design/README.md` in the full package for a working example. The resulting `reduced_score` gives a point when a reviewer prefers the reduced variant and half a point for a tie. This study is always descriptive. It cannot establish a preference between tools.
 
 The primary visual endpoint is **reference likeness**. A JoltCAD preference scores 1, a tie 0.5 and a Blender preference 0. Average the ratings within each brief, then give briefs equal weight. The percentile 95% interval uses 10,000 seeded bootstrap resamples of whole briefs within a category and split. With one brief there is no interval. The primary rule requires all assignments, at least three independent reviewers and 30 independent external held-out briefs in that category. A lower bound above 0.5 favors JoltCAD. An upper bound below 0.5 favors Blender. Other cases are inconclusive. Other dimensions are descriptive. Public pilot fixtures cannot qualify. A visual preference alone supplies no engineering, resource or latency claim.
 

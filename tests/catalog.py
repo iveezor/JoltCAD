@@ -12,6 +12,21 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+# Freeze the original integrated command surface independently of the current
+# help generator. Removing a verb from both the parser and help must still fail.
+ORIGINAL = frozenset("""
+accept array asset assets at bake beam bevel bind boolean bounds box build camera cameras catmull
+character check clear clip clips cone copy cylinder decimate deform delete drift effects export
+extrude frames fx fxcheck fxedit fxfocus glb_check help hologram inspect joinclip joint key keys kit
+lathe leaf light lighting link links list lod loft loops maps mascot mat match materials mesh mirror
+move offset origin pack packs paint paintmap panel particles pattern pbr pbrcheck pin play pose
+project radial reduce region region_info require reshape rest rig rotate scale seamcheck shade shots
+skin snap socket sockets source sphere start stats strain studio studio_check subdivide subsurface
+sweep taper text torus trace track trial trim tube unbind undo unfx unkey unlink unpin unregion
+unsnap unwrap uv uvflip uvkit viewpoint wave wear weights workspace
+""".split())
+
+
 def check_design_index(verbs, binary, env):
     docs = Path(__file__).resolve().parents[1] / "docs"
     index = (docs / "design-status.md").read_text(encoding="utf-8")
@@ -70,6 +85,8 @@ def main():
             for line in page["signatures"]:
                 expected.update(line.split(" ", 1)[0].split("|"))
             offset = page["next"]
+    if ORIGINAL - expected:
+        raise SystemExit("Missing original commands: " + ", ".join(sorted(ORIGINAL - expected)))
     print(f"Executed {len(seen & expected)} of {len(expected)} advertised commands successfully")
     if expected - seen:
         raise SystemExit("Missing command smokes for " + ", ".join(sorted(expected - seen)))

@@ -17,6 +17,12 @@ def link(match):
     path = match[1]
     if path.startswith(("#", "/", "mailto:")) or "://" in path:
         return match[0]
+    # The compact install ships this assembled reference without source chapters.
+    # Internal links must work when the reader opens API.md on its own.
+    if path.endswith(".md") and path[:-3] in CHAPTERS:
+        heading = (BASE / "docs" / path).read_text(encoding="utf-8").splitlines()[0]
+        anchor = re.sub(r"[^a-z0-9 _-]", "", heading.lstrip("# ").lower()).replace(" ", "-")
+        return "](#" + anchor + ")"
     return "](" + (path[3:] if path.startswith("../") else "docs/" + path) + ")"
 
 

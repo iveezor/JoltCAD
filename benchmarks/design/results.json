@@ -3029,5 +3029,232 @@
         }
       }
     }
+  },
+  "compatibility": {
+    "original_cli": [
+      "--version",
+      "build",
+      "export",
+      "frames",
+      "gpu",
+      "help",
+      "mcp",
+      "proof",
+      "render",
+      "run",
+      "shots",
+      "studio",
+      "update",
+      "uvkit",
+      "view",
+      "workspace"
+    ],
+    "examples": {
+      "arcade.forge": {
+        "retained_bin_bytes": 5429784,
+        "added_tangents": 0,
+        "previous_slots": 34,
+        "current_slots": 34,
+        "new_material_labels": 34,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "character.forge": {
+        "retained_bin_bytes": 1614924,
+        "added_tangents": 0,
+        "previous_slots": 10,
+        "current_slots": 10,
+        "new_material_labels": 10,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "heliarch.forge": {
+        "retained_bin_bytes": 2229648,
+        "added_tangents": 0,
+        "previous_slots": 22,
+        "current_slots": 22,
+        "new_material_labels": 22,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "highpoly.forge": {
+        "retained_bin_bytes": 1482708,
+        "added_tangents": 0,
+        "previous_slots": 1,
+        "current_slots": 1,
+        "new_material_labels": 1,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "lamp.forge": {
+        "retained_bin_bytes": 1459584,
+        "added_tangents": 0,
+        "previous_slots": 8,
+        "current_slots": 8,
+        "new_material_labels": 8,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "mossbell-night.forge": {
+        "retained_bin_bytes": 6145068,
+        "added_tangents": 0,
+        "previous_slots": 30,
+        "current_slots": 30,
+        "new_material_labels": 30,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "mossbell.forge": {
+        "retained_bin_bytes": 6128044,
+        "added_tangents": 0,
+        "previous_slots": 33,
+        "current_slots": 33,
+        "new_material_labels": 33,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "observatory.forge": {
+        "retained_bin_bytes": 427444,
+        "added_tangents": 0,
+        "previous_slots": 6,
+        "current_slots": 16,
+        "new_material_labels": 16,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "parcel.forge": {
+        "retained_bin_bytes": 2747348,
+        "added_tangents": 0,
+        "previous_slots": 1,
+        "current_slots": 1,
+        "new_material_labels": 1,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "planks.forge": {
+        "retained_bin_bytes": 7336,
+        "added_tangents": 0,
+        "previous_slots": 1,
+        "current_slots": 1,
+        "new_material_labels": 1,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "prism/Station.forge": {
+        "retained_bin_bytes": 1434960,
+        "added_tangents": 0,
+        "previous_slots": 19,
+        "current_slots": 19,
+        "new_material_labels": 18,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "racer.forge": {
+        "retained_bin_bytes": 4434288,
+        "added_tangents": 0,
+        "previous_slots": 15,
+        "current_slots": 15,
+        "new_material_labels": 15,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "radio.forge": {
+        "retained_bin_bytes": 2276304,
+        "added_tangents": 0,
+        "previous_slots": 11,
+        "current_slots": 11,
+        "new_material_labels": 11,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "rotunda.forge": {
+        "retained_bin_bytes": 275056,
+        "added_tangents": 0,
+        "previous_slots": 9,
+        "current_slots": 9,
+        "new_material_labels": 9,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "starwell.forge": {
+        "retained_bin_bytes": 264824,
+        "added_tangents": 0,
+        "previous_slots": 8,
+        "current_slots": 8,
+        "new_material_labels": 8,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "sunward/SunwardReach.forge": {
+        "retained_bin_bytes": 18106156,
+        "added_tangents": 0,
+        "previous_slots": 83,
+        "current_slots": 85,
+        "new_material_labels": 85,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      },
+      "workshop.forge": {
+        "retained_bin_bytes": 1646576,
+        "added_tangents": 4,
+        "previous_slots": 11,
+        "current_slots": 15,
+        "new_material_labels": 15,
+        "identical_png": {
+          "0": true,
+          "32": true,
+          "90": true
+        }
+      }
+    },
+    "scope": "Local Linux packages, prior integration and candidate. Compare static tangent additions and material IDs separately. CPU views are azimuth 0, 32 and 90 degrees."
   }
 }

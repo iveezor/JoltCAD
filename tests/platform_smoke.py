@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import struct
 import subprocess
 import sys
@@ -15,6 +16,13 @@ from PIL import Image, ImageStat
 
 def main(binary, compact=False):
     binary = Path(binary).resolve(strict=True)
+    if compact:
+        # On every OS, the compact CLI launcher lives beside the API.
+        api = (binary.parent / "API.md").read_text(encoding="utf-8")
+        for link in re.findall(r"\]\(([^)]+)\)", api):
+            local = link.split("#", 1)[0]
+            if local and "://" not in local:
+                assert (binary.parent / local).is_file(), f"missing compact link {local}"
     with tempfile.TemporaryDirectory(prefix="JoltCAD São Paulo ") as scratch:
         root = Path(scratch)
         project = root / "Vérification 山"
