@@ -592,6 +592,9 @@ pub(crate) fn sample_map(tex: &Texture, uv: Vec2, srgb: bool) -> Vec3 {
     let x = (px.x as isize).rem_euclid(a as isize) as usize;
     let y = (px.y as isize).rem_euclid(b as isize) as usize;
     let sample = |x: usize, y: usize| {
+        if !srgb && tex.is_grayscale() {
+            return Vec3::splat(tex.rgb[y * a + x] as f32 / 255.);
+        }
         let i = (y * a + x) * 3;
         let rgb = &tex.rgb[i..i + 3];
         if !srgb {
@@ -1168,7 +1171,13 @@ fn shade_frame(
                 metal = linear_data(tex, uv).x;
             }
             if let Some(tex) = &mat.maps.normal {
-                n = perturb(obj, [a, b, c], n, linear_data(tex, uv));
+                let sample = linear_data(tex, uv);
+                n = if mat.maps.fixed_uv {
+                    perturb(obj, [a, b, c], n, sample)
+                } else {
+                    let basis = tangent_frame(mesh, index / 3, n, Mat3::from_mat4(obj.matrix));
+                    (basis * (sample * 2. - 1.)).normalize_or(n)
+                };
             }
         }
         let local = vec3(n.dot(f.right), -n.dot(f.up), n.dot(f.eye));
@@ -1255,7 +1264,7 @@ fn shade_frame(
     Backdrop::new(visible, original, f, pixels, hits, (width, height), ss)
 }
 
-/// Snapshot of the live viewport, including timed layers. Time is in seconds.
+/// Small framing draft using interactive shading.
 pub(crate) fn quick(scene: &Scene) -> Result<Vec<u8>, String> {
     let base = frame(
         &scene.display(0.)?,
@@ -1272,6 +1281,7 @@ pub(crate) fn quick(scene: &Scene) -> Result<Vec<u8>, String> {
     encode_png(base.flatten(0.), 320, 256)
 }
 
+/// Snapshot of the live viewport, including timed layers. Time is in seconds.
 pub fn render_scene(
     scene: &Scene,
     time: f32,

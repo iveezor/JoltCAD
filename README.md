@@ -56,7 +56,7 @@ Open [Mossbell Station](examples/mossbell.forge) or ask your AI to build a [modu
 
 ### Desktop downloads
 
-Choose the archive for your computer below or [build from source](docs/BUILDING.md#build-from-source).
+For this 1.1.0 test branch, download the matching artifact from a successful [manual CI run](https://github.com/iveezor/JoltCAD/actions/workflows/ci.yml?query=branch%3Aintegration%2F1.1.0) or [build from source](docs/BUILDING.md#build-from-source). Extract the artifact first to find the archive and checksum. The [latest stable release](https://github.com/iveezor/JoltCAD/releases/latest) may be an earlier version.
 
 Ask your AI to **check the silhouette, test how a joint bends or blend two animations**. It can also measure which effect stands out in a shot. See [the review tools](docs/contract.md#review-a-design) or ask for `help craft`.
 
@@ -64,12 +64,12 @@ Ask your AI to **check the silhouette, test how a joint bends or blend two anima
 
 | Your computer | Desktop preview | Open after extracting |
 |---|---|---|
-| Windows · Intel or AMD 64-bit | [Windows ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-1.1.0-windows-x86_64.zip) | `JoltCAD.exe` |
-| Mac · Apple silicon | [Mac ARM64 ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-1.1.0-macos-arm64.zip) | `JoltCAD.app` |
-| Mac · Intel | [Mac Intel ZIP](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-1.1.0-macos-x86_64.zip) | `JoltCAD.app` |
-| Linux · x86-64 | [Linux archive](https://github.com/iveezor/JoltCAD/releases/latest/download/JoltCAD-1.1.0-linux-x86_64.tar.gz) | `./joltcad` |
+| Windows · Intel or AMD 64-bit | `JoltCAD-1.1.0-windows-x86_64.zip` | `JoltCAD.exe` |
+| Mac · Apple silicon | `JoltCAD-1.1.0-macos-arm64.zip` | `JoltCAD.app` |
+| Mac · Intel | `JoltCAD-1.1.0-macos-x86_64.zip` | `JoltCAD.app` |
+| Linux · x86-64 | `JoltCAD-1.1.0-linux-x86_64.tar.gz` | `./joltcad` |
 
-[Setup and verification](docs/BUILDING.md) · [Checksums and source](https://github.com/iveezor/JoltCAD/releases/latest) · [License](LICENSE)
+[Setup and verification](docs/BUILDING.md) · [Stable downloads](https://github.com/iveezor/JoltCAD/releases/latest) · [License](LICENSE)
 
 **Free to use for personal and commercial projects.** [Your creations are yours.](LICENSE) The bundled artwork and code remain proprietary.
 

@@ -14,20 +14,17 @@ fn gray(dir: &Path, name: &str, strict: bool) -> Res<Option<Arc<Texture>>> {
         return Ok(None);
     }
     let mut tex = surface::read_texture(dir, name)?;
-    if !strict {
-        for p in tex.rgb.as_chunks_mut::<3>().0 {
-            *p = [p[0]; 3];
-        }
-    }
-    if tex
-        .rgb
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .any(|[r, g, b]| r != g || r != b)
+    if strict
+        && tex
+            .rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .any(|[r, g, b]| r != g || r != b)
     {
         return Err(format!("{name} needs a grayscale data map"));
     }
+    tex.compact_red();
     Ok(Some(Arc::new(tex)))
 }
 
@@ -124,8 +121,8 @@ pub(super) fn check(scene: &Scene, selector: &str, opts: &[&str]) -> Res<String>
         {
             if let Some(t) = map {
                 if seen[i].insert(Arc::as_ptr(t)) {
-                    for c in t.rgb.as_chunks::<3>().0 {
-                        spans[i].take(c[0]);
+                    for &c in &t.rgb {
+                        spans[i].take(c);
                     }
                 }
             } else {

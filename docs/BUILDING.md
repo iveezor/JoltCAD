@@ -1,6 +1,6 @@
 # Build and verify JoltCAD
 
-[Choose your download](../README.md#desktop-downloads) and get its matching `.sha256` file from the [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
+[Choose your download](../README.md#desktop-downloads) and get its matching `.sha256` file from the same artifact or [release](https://github.com/iveezor/JoltCAD/releases/latest). Extract into a new folder. Keep the folder together. No Rust or Python installation is needed to use the viewport or MCP server. The command line and MCP work without a display.
 
 ## Windows x64
 
@@ -138,7 +138,7 @@ cd "$work/JoltCAD"
 
 The script checks the assembled API, version and third-party notices. It rejects symlinks and paths pointing into the builder’s home directory or checkout embedded in staged files. It uses a separate build directory in `target/bundle` and prints the highest glibc symbol version required by the executable to stderr. The binary bundle, source archive and SHA-256 files are in `dist/`. Both archives omit the hosted trailer and its download links. The source archive omits the compiled executable, working scene and Git history. The package test verifies that the remaining files match byte for byte. Verify the runtime requirement on the actual artifact, since linking on newer Linux distributions may raise it.
 
-The [CI workflow](../.github/workflows/ci.yml) tests the source checkout and then runs the launchers and Python MCP SDK against an extracted bundle. For pushes to `main` and manual runs on `main`, it saves both checked archives and checksums as a seven-day [workflow artifact](https://github.com/actions/upload-artifact). Successful pushes to main in the official repository also run a separate publishing job. The workflow run number is the monotonic release build. Keep the workflow identity stable. The first build of a version uses its version tag. Later pushes use a build suffix. The job signs a manifest with the repository secret `JOLTCAD_UPDATE_SIGNING_KEY`, checks the signature against `scripts/update-public.pem` and compares the uploaded digests before publishing. Stale builds cannot replace a newer main commit. Pull requests and manual runs do not publish.
+The [CI workflow](../.github/workflows/ci.yml) tests the source checkout and then runs the launchers and Python MCP SDK against an extracted bundle. For pushes to `main` and manual runs on any branch, it saves checked archives and checksums as a seven-day [workflow artifact](https://github.com/actions/upload-artifact). Successful pushes to main in the official repository also run a separate publishing job. Manual runs outside `main` use build zero so the updater stays disabled. On `main` the workflow run number is the monotonic release build. Keep the workflow identity stable. The first build of a version uses its version tag. Later pushes use a build suffix. The job signs a manifest with the repository secret `JOLTCAD_UPDATE_SIGNING_KEY`, checks the signature against `scripts/update-public.pem` and compares the uploaded digests before publishing. Stale builds cannot replace a newer main commit. Pull requests and manual runs do not publish.
 
 ## Measure motion on your project
 

@@ -40,4 +40,6 @@ The [glTF metallic-roughness specification](https://registry.khronos.org/glTF/sp
 
 The Studio package includes individual PNGs for the [Roblox surface channels](https://create.roblox.com/docs/art/modeling/surface-appearance). The manifest identifies color and the optional `maps` for each part. In a static preview, check the [SurfaceAppearance service](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) result and the fallback count. Verify the look in the destination place with its actual lighting.
 
+The engine keeps roughness and metalness at one byte per pixel. Use `Texture::is_grayscale()` before interpreting a channel buffer in Rust.
+
 Rust callers constructing `Material` directly should include `maps: Default::default(), subsurface: Default::default()` for a material with no data maps.

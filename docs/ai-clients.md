@@ -67,6 +67,12 @@ Use the local process transport described in the [Claude Code MCP documentation]
 claude mcp add --transport stdio joltcad -- "$PWD/joltcad" mcp
 ```
 
+## Reduce time to the first useful result
+
+Keep one MCP connection open for the project. Batch related edits and `require` in one call. Ask for `"preview":"quick"` on that call when you need a framing check. It returns a 320 × 256 draft with interactive shading. Omit images on intermediate edits and request a full view or material sheet before delivery. Send only changes by name. A separate export writes the accepted project to disk.
+
+To time the engine after the prompt is translated, run `python3 benchmarks/latency.py target/release/joltcad --quick` from a release checkout. For a cold and warm GLB comparison with Blender on PATH, run `python3 benchmarks/planks_glb.py`. The two plank recipes use different bevel tessellation and array storage. Timings exclude language generation, network delay and human review.
+
 ## Try the same edit
 
 Check the server list in your client. Ask the agent to read [API.md](../API.md), inspect the scene with `stats;list` and use its current revision before editing. Choose File → Open demo to try the car example.

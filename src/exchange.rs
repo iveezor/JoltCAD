@@ -211,16 +211,16 @@ impl Export {
         let mut rgb = vec![255; len];
         for (channel, tex) in [(1, &maps.roughness), (2, &maps.metallic)] {
             if let Some(t) = tex {
-                if t.width != w || t.height != h || t.rgb.len() != len {
+                if t.width != w || t.height != h || (!t.is_grayscale() && t.rgb.len() != len) {
                     return Err("data texture shape mismatch".into());
                 }
                 for (dst, source) in rgb
                     .as_chunks_mut::<3>()
                     .0
                     .iter_mut()
-                    .zip(t.rgb.as_chunks::<3>().0)
+                    .zip(t.rgb.iter().step_by(if t.is_grayscale() { 1 } else { 3 }))
                 {
-                    dst[channel] = source[0];
+                    dst[channel] = *source;
                 }
             }
         }

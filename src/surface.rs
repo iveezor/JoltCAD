@@ -349,12 +349,12 @@ pub(crate) fn wear(mat: &mut Material, seed: u32, size: u32, amount: f32) -> Res
         (a ^ (a >> 16)) as f32 / u32::MAX as f32
     };
     let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-    let tex = || Texture {
+    let tex = |channels| Texture {
         width: size,
         height: size,
-        rgb: Vec::with_capacity((size * size * 3) as usize),
+        rgb: Vec::with_capacity((size * size * channels) as usize),
     };
-    let (mut base, mut rough, mut metal, mut normal) = (tex(), tex(), tex(), tex());
+    let (mut base, mut rough, mut metal, mut normal) = (tex(3), tex(1), tex(1), tex(3));
     for y in 0..size {
         for x in 0..size {
             let grain = noise(x, y) - 0.5;
@@ -369,10 +369,10 @@ pub(crate) fn wear(mat: &mut Material, seed: u32, size: u32, amount: f32) -> Res
             let dirt =
                 amount * (v.powi(4) * 0.6 + noise(x / 9, y / 9) * 0.16 + grain * 0.12).max(0.);
             base.rgb.extend([byte(1. - dirt * 0.6 + scratch * 0.15); 3]);
-            rough.rgb.extend(
-                [byte(mat.roughness + dirt * 0.65 - scratch * 0.35 + grain * amount * 0.1); 3],
-            );
-            metal.rgb.extend([byte(mat.metallic * (1. - dirt)); 3]);
+            rough.rgb.push(byte(
+                mat.roughness + dirt * 0.65 - scratch * 0.35 + grain * amount * 0.1,
+            ));
+            metal.rgb.push(byte(mat.metallic * (1. - dirt)));
             let n = Vec3::new(
                 grain * amount * 0.12,
                 (noise(x / 10, y) - 0.5) * (amount * 0.14 + scratch),

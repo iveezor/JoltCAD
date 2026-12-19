@@ -398,14 +398,6 @@ impl Prepared {
             .map(Arc::as_ref)
             .collect()
     }
-    pub(crate) fn is_scalar_channel(&self, t: &crate::Texture) -> bool {
-        self.draws.iter().any(|(_, d)| {
-            [&d.mat.maps.roughness, &d.mat.maps.metallic]
-                .into_iter()
-                .flatten()
-                .any(|p| std::ptr::eq(t, p.as_ref()))
-        })
-    }
     pub fn manifest(&self, files: &[String]) -> Res<Vec<u8>> {
         let textures = self.textures();
         let parts:Vec<_>=self.draws.iter().zip(&self.sources).map(|((id,d),source)|{

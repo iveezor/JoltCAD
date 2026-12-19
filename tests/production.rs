@@ -64,13 +64,13 @@ fn packed_channels_survive_atlas_reprojection() {
     assert!(mat.maps.normal.is_some());
     let map = mat.maps.roughness.as_ref().unwrap();
     let metal = mat.maps.metallic.as_ref().unwrap();
+    assert_eq!(map.rgb.len(), 128 * 128);
+    assert_eq!(metal.rgb.len(), 128 * 128);
     assert!(
         map.rgb
-            .as_chunks::<3>()
-            .0
             .iter()
-            .zip(metal.rgb.as_chunks::<3>().0)
-            .any(|(r, m)| m[0] > 150 && r[0] < 120)
+            .zip(&metal.rgb)
+            .any(|(&r, &m)| m > 150 && r < 120)
     );
     assert_eq!(scene.glb(None).unwrap(), build(code).glb(None).unwrap());
     assert_ne!(

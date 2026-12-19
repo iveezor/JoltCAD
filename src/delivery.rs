@@ -105,9 +105,7 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
             let mut data = Vec::new();
             {
                 let mut encoder = png::Encoder::new(&mut data, tex.width, tex.height);
-                let gray;
-                let scalar = plan.is_scalar_channel(tex);
-                encoder.set_color(if scalar {
+                encoder.set_color(if tex.is_grayscale() {
                     png::ColorType::Grayscale
                 } else {
                     png::ColorType::Rgb
@@ -116,12 +114,7 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
                 encoder.set_compression(png::Compression::Fast);
                 let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
                 writer
-                    .write_image_data(if scalar {
-                        gray = tex.rgb.iter().step_by(3).copied().collect::<Vec<u8>>();
-                        &gray
-                    } else {
-                        &tex.rgb
-                    })
+                    .write_image_data(&tex.rgb)
                     .map_err(|e| e.to_string())?;
                 writer.finish().map_err(|e| e.to_string())?;
             }

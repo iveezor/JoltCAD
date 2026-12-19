@@ -740,6 +740,9 @@ pub(crate) fn repack_maps(
             px[i] = v.to_array().map(|s| (s * 255.).round() as u8);
         })?;
         bleed(&mut dst, mask, padding);
+        if !is_normal {
+            dst.compact_red();
+        }
         let shared = std::sync::Arc::new(dst);
         for (_, d) in items.iter_mut() {
             let channel = match slot {

@@ -12,7 +12,17 @@ pub struct Mesh {
 pub struct Texture {
     pub width: u32,
     pub height: u32,
+    /// RGB bytes, or one byte per pixel for scalar surface channels.
     pub rgb: Vec<u8>,
+}
+impl Texture {
+    pub fn is_grayscale(&self) -> bool {
+        self.rgb.len() == self.width as usize * self.height as usize
+    }
+    /// Compact a decoded scalar map, retaining the red component.
+    pub(crate) fn compact_red(&mut self) {
+        self.rgb = self.rgb.iter().step_by(3).copied().collect();
+    }
 }
 
 /// Linear data channels, independent of the sRGB albedo. A map replaces
