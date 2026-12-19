@@ -179,14 +179,23 @@ fn run() -> Result<(), String> {
             }
             let session = Session::open(path)?;
             let get = |i: usize, default: &str| opts.get(i).copied().unwrap_or(default).to_owned();
-            let bytes = view::render_scene(
-                session.scene(),
-                get(4, "0").parse().map_err(|_| "seconds")?,
-                get(0, "1280").parse().map_err(|_| "width")?,
-                get(1, "960").parse().map_err(|_| "height")?,
-                get(2, "32").parse().map_err(|_| "azimuth")?,
-                get(3, "25").parse().map_err(|_| "elevation")?,
-            )?;
+            let scene = session.scene();
+            let width = get(0, "1280").parse().map_err(|_| "width")?;
+            let height = get(1, "960").parse().map_err(|_| "height")?;
+            let bytes = if opts.len() <= 2
+                && let Some((eye, target, fov)) = scene.viewpoint()
+            {
+                view::render_camera(scene, 0., width, height, eye, target, fov)?
+            } else {
+                view::render_scene(
+                    scene,
+                    get(4, "0").parse().map_err(|_| "seconds")?,
+                    width,
+                    height,
+                    get(2, "32").parse().map_err(|_| "azimuth")?,
+                    get(3, "25").parse().map_err(|_| "elevation")?,
+                )?
+            };
             session::write_atomic(Path::new(out), &bytes, false)
         }
         ["help", op] => {

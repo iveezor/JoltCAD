@@ -1,4 +1,4 @@
-# JoltCAD 0.11.0 · AI modeling API
+# JoltCAD 0.12.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -34,11 +34,11 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 
 A fresh build can use `{"code":"start kit arch portal palette=dusk;fx glow gate 0 0 0;lighting studio 18","preview":[18,12,0,1.5]}`. The server checks for a blank document under the write lock and appends `require`. This works with any ordinary edit batch. It cannot replace a document or run standalone operations. If the user confirms an existing project, drop `start` and include `require` in your normal revision-checked edit.
 
-Use `kit ID tower|portal|bridge [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB]`. Options use literal `key=value` tokens in any order. Tower takes `tiers=2` (1–4). Its foot has radius 2.5 m with a floor at 0.6 m and tiers 2.4 m tall. Portal takes `radius=1.5` (1–5 m) and faces −Y. Its opening spans twice the radius with an apex 2 m plus radius above the base. Bridge takes `spans=2` (1–6). Its deck runs along X at height zero with length 5 m per span and width 2.6 m. Piers descend 2.4 m. Scale 0.05–100, rotate around Z and translate, in that order. Default origin and yaw are zero. The default palette is dawn. Use a new ID of up to 32 characters. The kit adds named `ID.*` parts, links and five materials. An occupied part or material prefix aborts the batch. Edit generated parts with ordinary commands and inspect actual IDs with `list ID.`.
+The hall recipe is described under Modular game environments. For the other three kits use `kit ID tower|portal|bridge [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB]`. Options use literal `key=value` tokens in any order. Tower takes `tiers=2` (1–4). Its foot has radius 2.5 m with a floor at 0.6 m and tiers 2.4 m tall. Portal takes `radius=1.5` (1–5 m) and faces −Y. Its opening spans twice the radius with an apex 2 m plus radius above the base. Bridge takes `spans=2` (1–6). Its deck runs along X at height zero with length 5 m per span and width 2.6 m. Piers descend 2.4 m. Scale 0.05–100, rotate around Z and translate, in that order. Default origin and yaw are zero. The default palette is dawn. Use a new ID of up to 32 characters. The kit adds named `ID.*` parts, links and five materials. An occupied part or material prefix aborts the batch. Edit generated parts with ordinary commands and inspect actual IDs with `list ID.`.
 
 ### Review a design
 
-Initialization and the tool description contain a short art checklist. Ask for `help craft` or one area with `help model`, `help acting`, `help clarity` or `help texture`. MCP edits and trials can append tips for a mesh above 20,000 triangles, a looping track whose explicit end pose differs from its start, or effects hidden in Solid. The loop test compares absolute quaternion dot below 0.99999 or translation over 1 mm, allowing root travel. Tips leave the scene untouched. Revision and accept tokens stay on the first line.
+Initialization and the tool description contain a short art checklist. Ask for `help craft` or one area with `help model`, `help acting`, `help clarity`, `help map`, `help mascot`, `help texture`, `help trim` or `help pbr`. MCP edits and trials can append tips for a mesh above 20,000 triangles, a looping track whose explicit end pose differs from its start, or effects hidden in Solid. The loop test compares absolute quaternion dot below 0.99999 or translation over 1 mm, allowing root travel. Tips leave the scene untouched. Revision and accept tokens stay on the first line.
 
 Use `{"code":"stats","preview":"model"}` for one 640 × 512 PNG. The upper row shows orthographic front and right silhouettes without shadows or effects. The lower row pairs a solid three-quarter view with the saved lighting mode from the same direction. Studio perspective and effects may change the framing. The pose follows `pose`, or samples `play` at zero. A model sheet requires geometry. A failed preview rolls back the edit.
 
@@ -101,7 +101,9 @@ unfx id|prefix*|*
 effects [id]
 assets [offset]
 append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
-mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
+pbr material|@S rough.png|- metal.png|- normal.png|-
+pbrcheck S [strict]
+mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|mossTeal|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
 paint id mat
 uv id u v [du dv] (relative)
@@ -109,7 +111,9 @@ shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
-kit id tower|portal|bridge [key=value ...]
+kit id tower|portal|bridge|hall [key=value ...]
+mascot id [restyle] [key=value ...]
+viewpoint eyeX,Y,Z targetX,Y,Z fovDegrees | off
 pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
@@ -135,9 +139,11 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/texture)
+help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/map/mascot/texture/trim/pbr/mossbell/camera)
 unwrap S [size=1024 [padding=4]]
-paintmap S texture.png [padding=4]
+paintmap S texture.png [padding=4 [size]]
+seamcheck S [max_delta]
+trim S|@id material row rows [repeat=1 [padding=2]]
 uvflip id u|v|both [island index...]
 play clip
 pose clip second
@@ -191,7 +197,7 @@ Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is res
 | `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
-| `preview` | Optional `"model"` for a model review or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
+| `preview` | Optional `"view"` for the saved camera, `"model"` for a model review, `"material"` for day, dusk and data maps, `{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}` for a fixed camera, or [azimuth, elevation] in degrees or [azimuth, elevation, seconds] with a finite, nonnegative time. Use [azimuth, elevation, start, end] for four equally spaced samples on a 2 × 2 sheet, left to right, top to bottom, including endpoints. Require 0 ≤ start < end. Otherwise time defaults to zero. Adds one opaque PNG, 640 × 512, after staging and before publication. Default is text only. Invalid angles or time cancel the batch. |
 
 A successful scene call returns `result.content[0].text` containing `rev=HEX` and either query output or stats. The optional second block has `type=image`, `mimeType=image/png` and base64 `data`. Render this using the client's image channel. Feeding base64 back as plain text is wasteful. Tool failures return `isError=true` with text. RPC errors include −32700 for bad JSON, −32600 for invalid requests, −32601 for unknown methods and −32602 for unknown tool. Use string or integer request IDs. Omit the ID for notifications, which do not execute edits. Keep each frame within 1 MiB including the newline. An oversized line is discarded through the next newline with error −32600. The session stays open. Don't assume a timed-out write failed. Read the revision and source before replaying a relative operation.
 
@@ -352,7 +358,7 @@ require 2000
 | `uv id u v [du dv]` | Set each existing UV to (oldU × u + du, oldV × v + dv). Both offsets default to zero. Repeated operations compound. Negative multipliers flip. Zero collapses a dimension. Results must stay within ±100,000,000. |
 | `shade id degrees` | Rebuild split normals from local geometry. Zero makes flat faces. Up to 180 blends incident triangles at exactly coincident points whose normal is within the threshold of the current face. Corner angles weight the sum. Maximum 1,024 incident corners. Preserves UVs and triangle count. |
 
-Texture is `oak`, `linen`, `checker`, `brushed` or a sibling PNG basename. Procedural patterns are deterministic 512 × 512 grayscale color multipliers. Oak has lengthwise grain, linen has a woven pattern, checker has 8 × 8 squares and brushed has fine striations. Patterns do not create displacement or normal maps. PNG input must be a regular, nonsymlink file up to 64 MiB with each side ≤4,096. Use opaque 8-bit RGB, opaque RGBA or grayscale. Palette inputs expand before checking. Animated PNGs are unsupported. Basenames use the ID character set, ≤128 bytes, may not start with a dot and must end with lowercase .png. Sampling repeats. Use white `FFFFFF` to preserve image albedo. Color tint multiplies decoded texture in linear light. Preview lighting is approximate.
+Texture is one of the twelve built-in images from `help mossbell`, `oak`, `linen`, `checker`, `brushed` or a sibling PNG basename. Procedural patterns are deterministic 512 × 512 grayscale color multipliers. Oak has lengthwise grain, linen has a woven pattern, checker has 8 × 8 squares and brushed has fine striations. Patterns do not create displacement or normal maps. PNG input must be a regular, nonsymlink file up to 64 MiB with each side ≤4,096. Use opaque 8-bit RGB, opaque RGBA or grayscale. Palette inputs expand before checking. Animated PNGs are unsupported. Basenames use the ID character set, ≤128 bytes, may not start with a dot and must end with lowercase .png. Sampling repeats. Use white `FFFFFF` to preserve image albedo. Color tint multiplies decoded texture in linear light. Preview lighting is approximate.
 
 ## Queries and quality gates
 
@@ -364,7 +370,7 @@ Queries see all preceding edits in a batch. They are silent on replay of a saved
 | `list [prefix [offset=0]]` | Up to 32 lexicographically sorted IDs starting with prefix. Use `list * 32` for page two. Ellipsis means more. Empty pages say (empty). |
 | `inspect id` | Name, material, triangle count, world origin, XYZ Euler decomposition, scale and exact sampled world bounds. Equivalent Euler triples can differ around singularities. |
 | `bounds [id or prefix*]` | World axis-aligned minimum, maximum and size over transformed mesh vertices. Defaults to all. An empty selection fails. |
-| `materials [name]` | All material names or one linear color, metallic, roughness and texture dimensions. Use source for the image name. |
+| `materials [name]` | All material names or one linear color, metallic, roughness and texture dimensions including the active data maps. Use source for the image name. |
 | `check [budget=2000000]` | Stats plus flagged object count, number of triangles over budget and the first eight offending objects. Reports only. |
 | `require [budget=2000000]` | Same checks, but a flag or excess triangles rejects the entire batch. Put it last. |
 | `glb_check [panels=SECONDS]` | Report embedded panels, frozen sheets and omitted effects by ID. Defaults to zero seconds. Use `panels=off` to omit all panel quads. |
@@ -396,7 +402,7 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 | Extrude, spin, screw, skin and bridge loops | Extrude a planar outline, revolve a height profile with lathe, sweep a tube or connect matched sections with loft. There is no arbitrary edit-mode selection. |
 | Linked duplicate, Array, Mirror | copy, array, radial and mirror are snapshots. Later mesh edits detach. Named materials remain shared. |
 | Set Origin, Object transforms | origin, at, move, rotate and scale. A global mirror plane passes through world zero. |
-| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. The local shader supports base color, scalar metallic and scalar roughness. |
+| Smooth by angle, UV Mapping node, Principled BSDF | shade, uv, mat. Use a checker before authored textures. The local shader supports base color, mapped or scalar metallic and roughness, and tangent-space normals. |
 | Subdivision Surface and Decimate | Use `catmull` or `subdivide`, then `character` or `decimate`. JoltCAD keeps triangles. |
 | UV unwrap, layout export and image texture | `unwrap`, `uvkit`, `paintmap`. Review with a preview before exporting. |
 | Armature, weight groups, actions, keyframes | `joint`, `bind` or `skin`, `clip`, `key` or `track`, `pack`, `play`. |
@@ -496,6 +502,56 @@ UV origin is the top-left of the image. U increases rightward, V downward. Norma
 - Extrude, lathe, tube and loft reserve V from 0 to 0.25 for caps, with the lower or starting end on the left. Side walls use V from 1 to 0.25. Extrude U follows perimeter from the first vertex, counterclockwise. Lathe and tube U follow section angle, with V proportional to profile or path distance. Loft U advances equally per edge and V follows height.
 - These are deterministic starter charts with no padding for texture baking. Check seams and texel scale with a checker material. Use `uv` for tiling and offset. For authored textures that require a particular unwrap, inspect the exported model before relying on the mapping.
 
+## Modular game environments
+
+**Build the route first.** Leave space to move, frame one destination and check its silhouette from player height. Repeat structural bays, then vary a few of them. Use a clue twice, once in a picture and once as a prop the player can find. Contrast warm, familiar shapes with a dark recess for an eerie scene.
+
+### Enter Mossbell Station
+
+On a blank project this MCP call builds a three-bay amusement railway station and returns the view from the entrance.
+
+```json
+{"code":"start kit lobby hall theme=play wear=2;lighting studio 19","preview":{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}}
+```
+
+After framing the entrance use `viewpoint 0,-3.45,1.5 0,2,1.9 55` and `"preview":"view"` to keep this camera as the room changes. Open `examples/mossbell.forge` or `examples/mossbell-night.forge` for a complete scene. Press V to return to the entrance.
+
+The runner leads through a lit arch toward a carriage across the platform. A toy version of the train on the poster sits below the ticket window. Look closely at the torn tickets, bell and clock with a second call.
+
+```json
+{"code":"bounds lobby.booth.*","preview":{"eye":[-0.84,-0.97,1.2],"target":[-1.87,2.34,1.47],"fov":62}}
+```
+
+`kit ID hall` accepts the standard `at`, `yaw`, `scale`, `palette` and `accent` kit options. Use a new prefix of up to 32 characters. A collision with `ID.*` objects, materials or effects rejects the batch. The saved history stores just the kit statement for the entire assembly.
+
+| Option | Result |
+|---|---|
+| `bays=3` | Choose 1–8 linked bays, each 2.4 m long and 6 m wide. The hall runs along +Y from an open entrance at −1.2 × bays to the goal at +1.2 × bays. The slab top is at Z = 0. |
+| `theme=plain` | An open-top corridor with wall panels, inset windows, exterior vents, a marked runway and a framed exit. Use `palette` to set the finishes. |
+| `theme=play` | Mossbell Station adds a ribbed vault, fluted columns, pendants, an illustrated marquee, ticket booth, luggage, toy train and a 2.4 m platform beyond the arch. Built-in textures set the main finishes. The palette accent colors the entry light and platform lamps. Use `help mossbell` for materials. |
+| `wear=0` | No extra damage. `wear=1` adds localized paint chips and dropped tickets. `wear=2` also boards selected windows and adds loose trim and hanging wire. The layout is deterministic. |
+| `lights=on` | Both themes include `ID.goal` and `ID.entry`. Play also adds `ID.window`, `ID.art`, `ID.beyond` and one `ID.globeN` per bay. Total point lights are 2 for plain or 5 + bays for play. Ranges scale up to 16.8 m. `lights=off` omits point lights. The kit leaves the scene lighting mode unchanged. |
+
+A 2 m wide central path has 2.5 m of clearance above the floor markings before scaling. In play it continues 1.9 m beyond the arch to the stationary carriage. The platform opens on both sides. Doors, lamps and props are static meshes. Verify player collision and movement in the game engine. To join equal three-bay **plain** halls end to end, offset the next center by 7.2 m along +Y before rotation and scale.
+
+### Edit a single bay
+
+- `links lobby.b0.left.panel` identifies panels sharing that source mesh. Reshape the source to change the entire run. Use `unlink` on a copy before changing its geometry independently.
+- `trial delete lobby.b0.left.wear.*;require` clears the first left damage cluster. Each cluster has independent links.
+- Replace the poster with a portrait PNG beside the document using `mat travel FFFFFF 0 .65 travel.png;paint lobby.exit.poster travel`. The artwork boxes already show a full image per face. Apply `uv ID 3 2` once on a new sharp box for the same layout.
+- `fxcheck lobby.goal .5 0 15` estimates the exit light's visibility from a fitted shot. Change one light with `fxedit lobby.entry tint 719BFF`. When translating the assembled kit, move lights separately with `fxedit lobby.* move DX DY DZ`.
+- Use `studio_check` before `studio Folder`. The Studio package includes local lights. A standalone GLB carries the geometry and materials.
+
+### How the artwork travels
+
+The two Mossbell examples use twelve original image textures. Gemini in Antigravity CLI generated the source artwork with its native Nano Banana tool. The surface atlases are split into individual images. The images are compiled into the program and decoded on first use. Reopening, rendering and exporting require no network calls or API key.
+
+- `mossTeal`, `mossBrass`, `mossIvory`, `mossWood` and `mossCarpet` finish the building and its props.
+- `mossSign`, `mossPoster`, `mossTicket` and `mossValley` provide the handoff ticket, lettering, illustration and window landscape. A fresh, sharp box has a 3 × 2 layout. Use `uv sign 3 2` to fill each face with the complete image.
+- `mossPile`, `mossKnit` and `mossShoe` give Moss a soft coat, knitted scarf and worn leather. Tint the pile and knit with the `mat` color. For example, use `mat scarf B93316 0 .8 mossKnit`.
+
+The example textures are part of JoltCAD's project materials. For your own published game, use your own artwork or obtain permission under the project license.
+
 ## Surface refinement and triangle budgets
 
 Use `catmull` on box-like control cages, `subdivide` on triangle meshes and `shade` for a shading change alone. Build the detailed source before reducing it. Review the reduced silhouette and UVs, then unwrap, paint, bind and animate. Separate files for the master and the export variant make it easy to revisit the budget. JoltCAD operates in local mesh space, so design at the final proportions before a nonuniform scale.
@@ -565,7 +621,7 @@ Compare the front, back and seam locations. Use a fresh filename when revising t
 | `uvflip id u\|v\|both [index ...]` | Reflect the specified UV islands about the centers of their individual UV bounding boxes. U mirrors left to right, V mirrors top to bottom. Omit indices to reflect every island of this one object. |
 | `uvkit S folder [size=1024 [padding=4]]` | Standalone. Write a new sibling directory with the seven files below, without changing the document. Uses current UVs. Does not perform an implicit unwrap. |
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Same output from the CLI. Replace S with an ID or selector. Quote any wildcard for the shell. |
-| `paintmap S texture.png [padding=4]` | Replace base color on selected objects with the painted image using their current UVs. Clip to the selected islands, then extend their edge colors. Preserve geometry, transforms, metallic and roughness. Texture must be a sibling of the document. |
+| `paintmap S texture.png [padding=4 [size]]` | Supply size to reject a resized image. Replace base color on selected objects with the painted image using their current UVs. Clip to the selected islands, then extend their edge colors. Preserve geometry, transforms, metallic and roughness. Texture must be a sibling of the document. |
 
 S is an exact ID, a prefix ending in a star, or `*` for all objects. Every selected instance receives separate space in the atlas. For intentionally repeated textures, unwrap one object before copying it. Select that source alone when generating a kit. Copies remain separate objects, so a later paint operation on one object does not automatically propagate to the others.
 
@@ -598,6 +654,108 @@ The baker reads original UVs at matching barycentric coordinates. It samples rep
 Finish subdivision, decimation, shape edits and boolean cuts before creating the kit. Changing the UVs or repeating the unwrap after painting may invalidate alignment. Save the original high-resolution scene separately. Repacking and resampling cannot preserve unlimited detail. Unwrap detailed parts separately if the shared atlas gives them too few pixels.
 
 Overlapping texel centers, UVs outside 0–1, collapsed UV faces and objects with no covered pixels cause an error. Subpixel overlaps can still escape a raster check. Review `unsampled_islands` and tiny island bounds in the manifest. Increase resolution for fine lettering. AI image editors can move or redraw details inside the mask. JoltCAD clips the background but cannot infer the correct position of a misaligned design. Check seams on the rendered model and again in the target engine.
+
+## Paint a unique prop or reuse a wall texture
+
+Use `help texture` for a fixed layout and `help trim` for a repeating strip. Choose the representation before making copies. A unique prop gets individual space for each face. Repeating trim deliberately reuses UV space, so keep a separate source if you also need a unique atlas.
+
+### Check an AI-painted texture
+
+For a single prop named `parcel`, send each line separately. Supply the current revision on writes.
+
+```json
+{"code":"unwrap parcel 1024 4;require"}
+{"code":"uvkit parcel Kit 1024 4"}
+```
+
+Use an external image editor such as Nano Banana 3 with `Kit/base.png` as the image to edit. Provide the kit's prompt, guide and mask. Keep the islands in place and the guide lines out of the result. Request a flat color image with no highlights or shadows. Save the original-size opaque PNG as `paper-v1.png` alongside the scene. No image generation service is invoked by these commands.
+
+```json
+{"code":"trial paintmap parcel paper-v1.png 4 1024;seamcheck parcel;require","preview":"model"}
+```
+
+The last argument of `paintmap S image.png [padding=4 [size]]` optionally requires a square image of that exact side in pixels. This catches resizing. Inspect the printed motif for shifts and backwards lettering as well. Review the side and back before accepting the trial.
+
+`seamcheck S [max_delta]` is read-only. For each matching pair of geometric edges with different UV endpoints, it compares corresponding colors on both sides of the cut. It samples just inside the triangles, up to one texel from the edge. The sampler uses the viewport's repeating bilinear filter, base color and tint. It excludes lights and surface response maps.
+
+- `seams` counts UV cuts between triangles. `samples` counts paired points, 3–32 per edge based on the longer side in pixels.
+- Each sample compares the largest absolute difference across red, green and blue in 8-bit sRGB. `peak` and `mean` summarize those differences. A nonzero peak includes the object, two zero-based island IDs and two top-left-origin pixel locations to inspect. The island IDs match the kit when the UV layout is unchanged.
+- Optional `max_delta` is an integer from 0 to 255. A higher peak rejects the batch. Use a guard on a known continuous surface, for example `seamcheck parcel 20`. Intentional borders, shadows painted into the source and fine patterns can all produce high readings. Sampling can miss a narrow flaw.
+- Select textured, closed meshes with valid UVs. The query rejects open, non-manifold or inconsistently wound edges, collapsed UV triangles and selections without comparable cuts. It measures within objects. Copies with identical mesh storage and material are scanned once. The limits are 262,144 triangles across distinct mesh and material combinations and two million paired samples.
+
+### Reuse architectural trim
+
+Make a sheet of horizontal strips that tile left to right. Use the same strip layout for clean and worn versions, with matching borders for all associated surface maps. This example needs two sibling PNGs with four equal rows. Map the second row to a wall, repeat three times per UV island, then change the finish on one linked copy.
+
+```text
+mat clean FFFFFF 0 .6 clean.png
+mat worn FFFFFF 0 .7 worn.png
+box wall 3 .25 1
+trim wall clean 1 4 3
+link wall bay @3,0,0
+paint bay worn
+require
+```
+
+`trim S material row rows [repeat=1 [padding=2]]` assigns the material and remaps each current UV island's bounds independently. U spans zero through `repeat` (0.01–4096). V spans the selected row, counted from zero at the top. The base texture height must divide evenly by the number of rows. Padding specifies the unused pixels on each vertical side of the row. Leave at least two usable pixels. The extremes land on texel centers so linear filtering stays inside the band. Use extra gutters for lower-resolution mip levels.
+
+The same UVs drive all surface maps. Set the horizontal repeat for the asset proportions and check corners at game distance. Remapping replaces the previous UV scale and offset, keeping mesh positions, normals, indices, sockets and skin data intact. Change just the material with `paint` to switch finishes. Use `trim` before linking, or select each complete linked family with a prefix such as `wall*`. An incomplete family fails before any edits. Up to 262,144 unique source triangles are mapped per call.
+
+#### Trim an entire linked hall in one edit
+
+Use `@id` in place of the selection to target a source and every object linked to it. Name either the source or a linked copy. `links id` lists the affected members. Independent copies, unlinked parts and neighboring geometry keep their old materials and UVs. This selector needs an exact ID. The family receives one shared mapping and material, so apply individual finish variations afterward.
+
+In a blank project, with matching two-row clean and worn sheets beside the scene, this maps the second band onto all six lower wall panels and weathers only the middle left panel.
+
+```text
+kit H hall
+mat clean FFFFFF 0 .6 clean.png
+mat worn FFFFFF 0 .7 worn.png
+trim @H.b0.left.panel clean 1 2
+paint H.b1.left.panel worn
+links H.b0.left.panel
+require
+```
+
+For a production example of interchangeable trim sheets, see [Roblox Creator Hub’s Beyond the Dark architecture study](https://create.roblox.com/docs/resources/beyond-the-dark/building-architecture). The JoltCAD hall is original geometry. Supply texture sheets you own or have permission to use.
+
+## Review a surface under changing light
+
+Keep color, relief and reflections separate. Light that is painted onto a surface stays still when the camera moves. For glazed timber, start with painted color and a high roughness value. Use a darker roughness map where hands rub the finish smooth. Keep paint and timber nonmetallic. Reserve a white metal mask for exposed metal. Use the same UV layout on each map.
+
+### Try a material
+
+Save the four images next to a blank project. Send the following calls separately. Use the returned revision on writes.
+
+```json
+{"code":"start mat varnish FFFFFF 0 .68 color.png;box desk 1.6 .8 .06 :varnish"}
+{"code":"trial pbr varnish rough.png metal.png normal.png;pbrcheck desk strict","preview":"material"}
+```
+
+Inspect the brightest and darkest areas and the orientation of bumps. Confirm a satisfactory draft with `accept TOKEN`. Try `pbr @desk rough.png - -` for roughness only on this object.
+
+| Command | Result |
+|---|---|
+| `pbr material rough.png metal.png normal.png` | Replace the three maps on a named material. All objects using it change. Each `-` clears that channel, falling back to the stored scalar or geometric shading normal. Redefining the material with `mat` clears maps. |
+| `pbr @S rough.png metal.png normal.png` | Give just the selection its own materials. S is an object, prefix followed by `*`, or `*`. Linked mesh data stays shared. One override per distinct source material. |
+| `materials name` | Reports the fallback factors, color texture size and the active map sizes. |
+| `pbrcheck S [strict]` | Counts materials, reports the byte ranges `rough8` and `metal8` including fallback values, and checks normal maps and their UVs. The strict option aborts a batch with bad normal texels or collapsed UV triangles. |
+
+All images use the same opaque 8-bit PNG rules as `mat`. Finish geometry and unwrap first. Clear the data maps before a new unwrap and recreate them for the new layout. Repainting the color with `paintmap` preserves the data maps. Keep source images together and use new filenames for revisions. Accepting a draft checks the referenced images again.
+
+- **Color** uses sRGB. Light, shadow and highlights belong in the lighting pass.
+- **Roughness and metalness** use linear grayscale data with 0 for smooth or dielectric and 255 for rough or fully metallic. If both images are supplied, dimensions must match. They replace the scalar factors.
+- **Normal** uses tangent-space RGB with positive Y. A flat sample is `128,128,255`. Flip green for a negative-Y source. A world-space UV kit reference cannot serve as a tangent-space normal map. The check flags blue below 127 or a decoded length outside 0.9–1.1. It cannot detect all reversed details.
+
+`"preview":"material"` produces a 640 × 512 sheet from one angle. The top row shows the same model at 13:00 and 18:30 with scene effects hidden. Below are grayscale roughness and metalness views, left to right. Check reflected highlights on worn edges. The preview leaves the saved scene unchanged. Solid mode ignores material detail.
+
+### Export and verify
+
+The [glTF metallic-roughness specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#metallic-roughness-material) uses green for roughness and blue for metalness. JoltCAD packs both in one embedded PNG. A missing channel is white with its scalar factor preserved. The normal map travels separately. Viewers generate their own tangents, so check seams on mirrored parts.
+
+The Studio package includes individual PNGs for the [Roblox surface channels](https://create.roblox.com/docs/art/modeling/surface-appearance). The manifest identifies color and the optional `maps` for each part. In a static preview, check the [SurfaceAppearance service](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) result and the fallback count. Verify the look in the destination place with its actual lighting.
+
+Rust callers constructing `Material` directly should include `maps: Default::default()` for a material with no data maps.
 
 ## Skeletons, skinning and animation packs
 
@@ -726,6 +884,47 @@ Try this in a copy of `examples/character.forge`. The trial searches the courier
 
 This is an offline adaptation of [Epic's pose search approach](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine). Search the actions that make sense for the shot. Preview contacts, foot drift, root direction and loop seams. The tool has no runtime trajectory predictor or foot constraint solver.
 
+## Original mascot characters
+
+**Design for recognition in motion.** Pick a single feature that still reads across a room. Compare both silhouettes in the model preview, check hand reach from the player's angle and preserve the pivot locations when testing another look. Give a variant a different contour or gaze before adding fine detail.
+
+### Try two looks on one rig
+
+Use `help mascot` for the short recipe. The first call makes Moss, a wind-up plush who hands out tickets at Mossbell Station. The tilted cap, leaf tufts and brass bell make the silhouette recognizable even after the trial changes the face, fingers and outline. Both looks use the same joints and animations.
+
+```json
+{"code":"start mascot Moss head=1.1 color=278E87;play Moss.idle","preview":"model"}
+{"code":"trial mascot Moss restyle look=eerie tuft=1.4;play Moss.reach;require","preview":[5,10,0,1]}
+```
+
+At one second the left hand offers the ticket toward the camera. Check the print with `"preview":[5,10,1]` and `play Moss.reach`. Use `accept TOKEN` to save a trial you like. To keep both versions, export `export bright.glb @Moss` before the trial and `export eerie.glb @Moss` after accepting. Each export contains the scene with both selected clips. The costume change itself is a modeling edit.
+
+### Options
+
+`mascot ID [look=bright|eerie] [color=RRGGBB] [head=1] [tuft=1] [reach=1] [scale=1] [at=x,y,z]` takes a fresh prefix up to 32 characters. Use each option at most once.
+
+| Option | Behavior |
+|---|---|
+| `look=bright` | Cream face, layered teal eyes and rounded tufts. `look=eerie` gives Moss a dark mask, a sewn-shut eye, a toothy grin, narrower tufts and longer fingers. |
+| `head=1`, `tuft=1` | Head scale 0.8–1.35 around the neck. Tuft length 0.35–1.65 relative to head size. |
+| `color=278E87` | Six hex digits for the bright coat of fur and the gloves on the eerie costume. |
+| `reach=1` | Vertical arm length 0.75–1.3. This moves the elbow and wrist pivots. |
+| `scale=1`, `at=0,0,0` | Uniform scale 0.1–10, then place the point between the soles at the given coordinates in meters. Default height is about 2.1 m. The front faces −Y. |
+
+`mascot ID restyle` takes one or more of `look`, `head` and `tuft`. Omitted values persist. Restyle before individual mesh, paint, socket, transform or UV edits. Changed, missing or unbound generated pieces reject the swap. Additional custom objects, material definitions, joint keys and playback survive it.
+
+### Customize the uniform
+
+The base model has 19,212 triangles and six embedded image maps. The hood and face share `mossPile` with different tints. The scarf uses `mossKnit`, the patterned cap and waistcoat use `mossCarpet`, the hardware uses `mossBrass` and the shoes use `mossShoe`. Both sides of `Moss.HandL.pass` carry the full `mossTicket` print. These textures travel inside the GLB without sibling files.
+
+Try `mat Moss.scarf 79BBEF 0 .79 mossKnit` to keep the weave in a new color. Swap in your own opaque 16∶9 PNG with `mat Moss.paper FFFFFF 0 .68 pass.png`. Keep it beside the project for replay. Leave a clear left margin for the thumb.
+
+### Animate and customize
+
+- The first mascot requires an empty rig and creates `Root`. Additional IDs can share that root, for example `mascot Reed at=2,0,0 look=eerie`. Each actor has its own twelve-joint branch, two clips and a pack. Global root keys affect the whole cast.
+- `Moss.idle` loops every 2.8 seconds. `Moss.reach` holds the feet still for a two-second anticipation, reach and recovery. `@Moss` selects both. Use `rig Moss.Head`, `keys Moss.reach Moss.ArmL` or `list Moss.Head.` to find edit targets.
+- Parts have rigid joint bindings. Add a scarf pin or feather with a fresh name and `bind` it to the body or head. For a distinctly different species, replace the head and ear geometry, keeping a common shoulder and neck layout for shared motion. Check gaps and collisions from several viewpoints before export.
+
 ## Roblox Studio delivery
 
 JoltCAD targets general game meshes. Roblox's [general mesh rules](https://create.roblox.com/docs/art/modeling/specifications) allow **20,000 triangles per individual mesh**. A 20,000-triangle mesh passes unchanged. Two such meshes in a model also pass unchanged. Avatar bodies, accessories and cages have their own requirements. JoltCAD does not certify Marketplace eligibility.
@@ -754,7 +953,7 @@ With no clips there is one `Model.glb`. With clips JoltCAD writes one complete G
 3. The parent Model holds aligned MeshParts. Select the Model to move the assembly by its pivot. Retain the separate pieces so each stays within budget. Verify orientation, bounds, lighting, seams, collision and motion. Check scale against [Roblox's unit reference](https://create.roblox.com/docs/physics/units). One stud corresponds to 0.28 m under the standard conversion.
 4. For fixed scenery keep the parts anchored. If a multi-piece static prop should move as one physical assembly, select only the freshly imported Model in edit mode, inspect the included `WeldStatic.luau` and run it in the Studio Command Bar. It chooses the PrimaryPart or largest part by size magnitude, anchors that root, welds all others to it and unanchors them in one undo recording. It rejects rigs, constraints and non-mesh parts. Only unanchor the root if physics is intended. Skip this step for skinned assets.
 
-The exporter is local. It never inserts into an active place, creates asset IDs or publishes. `Import.txt` travels with every export. `manifest.json` records the source-to-part mapping, triangle/vertex counts and base-color factors in **linear** RGB, metallic, roughness and image name. `Texture001.png` and subsequent files are lossless backups of the embedded base images before material tint. Check each assignment in Studio and use these for repair. For a pre-tinted base map use `unwrap` before delivery. See [Roblox texture specifications](https://create.roblox.com/docs/art/modeling/texture-specifications). JoltCAD supports one material per mesh, opaque albedo and scalar metallic and roughness. It does not transfer arbitrary Blender shader nodes or guarantee the same appearance under different lighting.
+The exporter is local. It never inserts into an active place, creates asset IDs or publishes. `Import.txt` travels with every export. `manifest.json` records the source-to-part mapping, triangle/vertex counts and base-color factors in **linear** RGB, metallic, roughness and image name. `Texture001.png` and subsequent files are the individual color images before tint and any separate roughness, metalness and normal maps. The manifest lists filenames under `texture` and `maps`. Check each assignment in Studio and use these for repair. For a pre-tinted base map use `unwrap` before delivery. See [Roblox texture specifications](https://create.roblox.com/docs/art/modeling/texture-specifications). JoltCAD supports one material per mesh, opaque albedo, scalar or mapped metalness and roughness and tangent-space normals. It does not transfer arbitrary Blender shader nodes or guarantee the same appearance under different lighting.
 
 ### What happens above budget
 
@@ -781,6 +980,7 @@ When a local MCP client connects to this file, **Connect your AI** changes to **
 | Wheel or Ctrl + middle drag | Zoom, 0.05× to 40× |
 | Numpad 1, 3, 7 | Front, right and top in orthographic view. Hold Ctrl for the opposite side. |
 | Numpad 5 or P | Switch between perspective and orthographic projection |
+| V | Recall the saved viewpoint |
 | Tab | Hide or restore the controls |
 | Space | Pause or resume the rig, flipbooks and particles together in this window |
 | 1 | Solid · neutral clay to inspect shapes without paint or effects |
@@ -833,7 +1033,17 @@ The CLI equivalent starts with `joltcad shots model.forge Tour` followed by the 
 
 ### Headless previews
 
-`joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` writes a new opaque RGB PNG. The defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only. Seconds must be finite and nonnegative. For example, `./joltcad render room.forge still.png 960 720 12 20 1.5` captures the viewport at 1.5 seconds.
+#### Place a camera inside a room
+
+```json
+{"code":"viewpoint 0,-3.45,1.5 0,2,1.9 55","preview":"view"}
+```
+
+`viewpoint eyeX,Y,Z targetX,Y,Z fovDegrees` saves the eye and a point to look at in world meters. The vertical field of view is 5–150°. Use a different target off the vertical axis. The window starts at this viewpoint. Orbit, pan, zoom or press Home to leave it. Press V to recall it. `viewpoint off` removes it. The camera does not enter GLB or Studio exports.
+
+MCP `"preview":"view"` uses the saved camera or reports an error if absent. For a single preview without changing the document use `"preview":{"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}`. Both use Studio lighting at time zero. Use `pose` to choose a moment. The placed camera clips at 3 cm and uses CPU rendering, including an approximate soft shadow over the dominant floor. Named views and angle arrays keep their own framing.
+
+`joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` writes a new opaque RGB PNG. With no explicit angles it uses the saved viewpoint in Studio lighting when present. Otherwise the defaults are 1280 × 960 and angles 32°, 25°. Dimensions are integers from 1 through 4096 with a combined limit of 8,388,608 pixels. The output path must be unused. Camera parameters apply to this image only. Seconds must be finite and nonnegative. For example, `./joltcad render room.forge still.png 960 720 12 20 1.5` captures the viewport at 1.5 seconds.
 
 MCP calls can include `"preview":[32,25]` to return one 640 × 512 PNG with the text response. Supply `"preview":[32,25,1.5]` to inspect motion at 1.5 seconds. Omit it for text alone. Use `"code":"stats"` with a preview to inspect the current model without edits.
 
@@ -1067,7 +1277,7 @@ Use the plugin included with 0.10.0 or newer for beam and wave effects. Preview 
 
 The temporary model is marked `Archivable = false`. Its geometry and local image references are for visual inspection in this editing session. **Preview does not save assets for play or publishing.** Remove the model or undo the insert. For durable assets use [Studio's native importer](https://create.roblox.com/docs/studio/importer) and the [effects workflow](docs/bridge.md). Map permanent images before applying them. Test the motion player in Play mode.
 
-The preview decoder accepts the flat static GLB layout generated by JoltCAD. It reads triangle indices, normals, UVs, material tint, texture references and transforms. Local axes convert from Z-up meters to Y-up studs at 0.28 meters per stud. It recenters mesh vertices, corrects winding for mirrors, and preserves named instances. The temporary parts are anchored with collisions disabled. The preview creates [SurfaceAppearance](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) objects with an sRGB tint and shared linear, 8-bit metallic and roughness maps. A warning reports any parts that fall back to SmoothPlastic. Temporary signs and holograms animate in Edit mode. Permanent effects use the client script in Play mode. Check reflected light and materials in the destination place. The decoder limits input to 100 MiB and two million triangles. Use the native importer for skinned models or if Studio reaches its editable mesh memory limit.
+The preview decoder accepts the flat static GLB layout generated by JoltCAD. It reads triangle indices, normals, UVs, material tint, texture references and transforms. Local axes convert from Z-up meters to Y-up studs at 0.28 meters per stud. It recenters mesh vertices, corrects winding for mirrors, and preserves named instances. The temporary parts are anchored with collisions disabled. The preview creates [SurfaceAppearance](https://create.roblox.com/docs/reference/engine/classes/AssetService#CreateSurfaceAppearanceAsync) objects with an sRGB tint and shared linear, 8-bit metalness and roughness maps. Static preview uses the separate PNGs named by the material’s one-based `extras.joltMaps` indices, including positive-Y normals. Keep all textures with the bundle. A warning reports any parts that fall back to SmoothPlastic. Temporary signs and holograms animate in Edit mode. Permanent effects use the client script in Play mode. Check reflected light and materials in the destination place. The decoder limits input to 100 MiB and two million triangles. Use the native importer for skinned models or if Studio reaches its editable mesh memory limit.
 
 Studio's [EditableMesh](https://create.roblox.com/docs/reference/engine/classes/EditableMesh) and [local file handles](https://create.roblox.com/docs/reference/engine/classes/File) allow this preview without an asset upload. No external web service, browser or API key is required. Save each exported folder intact. Only install plugin code from a build you trust.
 
@@ -1099,6 +1309,8 @@ For the included example, use a fresh export folder. Substitute the session ID f
 studio_id='REPLACE_WITH_SESSION_ID'
 .venv/bin/python scripts/studio_agent.py --server "$server" --studio-id "$studio_id" --bundle Prism
 ```
+
+Keep each `TextureNNN.png` with the bundle. When `extras.joltTextureCount` is present, it counts the separate Studio images. Roughness and metalness can share a single embedded GLB image.
 
 The helper confirms Edit mode, builds a detached Model in Studio, counts its instances and destroys the test model. The result includes `parts`, `triangles`, `localImages`, `instances`, `materials` and `inserted`. Check `materials.pbr` and `materials.fallback` for material coverage. A successful check reports `"inserted": false`. Inspect the totals against the bundle's `manifest.json`.
 
@@ -1165,6 +1377,7 @@ Keep the JoltCAD source and texture inputs for editable parameters. A GLB stores
 | Indexed triangles, split normals and UV seams | Float32 position, unit normal and TEXCOORD_0. Unsigned 16-bit indices up to 65,535 vertices, 32-bit beyond. | Keep Merge Vertices disabled to preserve splits. |
 | UV origin top left, repeat | Same UVs and repeat wrapping | Blender converts V to `1-v` on import. |
 | Linear RGB tint, metallic and roughness in [0,1] | Opaque metallic-roughness material with scalar factors | Principled BSDF. The active lighting and view transform affect appearance. |
+| Linear data maps | Optional packed roughness (G) and metalness (B), plus a separate +Y normal texture | Check as non-color data with the same UVs as base color. |
 | Optional RGB texture | Embedded lossless 8-bit sRGB PNG, multiplied by linear tint after decoding | Packed image texture. Verify with Material Preview or Rendered shading. |
 | Face panel | Outward UV quad named `panel:ID` with an embedded RGBA PNG, alpha and `KHR_materials_unlit` | A separate static surface that leaves the original mesh and material unchanged. Check orientation and opacity in Material Preview. |
 

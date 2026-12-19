@@ -1,4 +1,7 @@
+mod mascot;
+mod paintcraft;
 mod pattern;
+mod pbr;
 mod sockets;
 use crate::{
     Draw, Material, Mesh, Texture, atlas, effects, geometry, optimize, region, rig, studio, surface,
@@ -17,7 +20,9 @@ pub(crate) const MAX_OBJECTS: usize = 32_768;
 pub(crate) const MAX_COMMANDS: usize = 65_536;
 const MAX_MATERIALS: usize = 512;
 pub const COMMANDS: &str = "append @x,y,z ^rx,ry,rz :mat to shapes/copy. Z up, m, XYZ degrees
-mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|file.png]]]
+pbr material|@S rough.png|- metal.png|- normal.png|-
+pbrcheck S [strict]
+mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|mossTeal|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
 paint id mat
 uv id u v [du dv] (relative)
@@ -25,7 +30,9 @@ shade id angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
-kit id tower|portal|bridge [key=value ...]
+kit id tower|portal|bridge|hall [key=value ...]
+mascot id [restyle] [key=value ...]
+viewpoint eyeX,Y,Z targetX,Y,Z fovDegrees | off
 pattern src|prefix* dest line|grid|ring|path args...
 links id
 unlink instance
@@ -51,9 +58,11 @@ origin id x y z (world pivot, bake local offset)
 require [triangle_budget] (abort if check flags issues)
 check [triangle_budget]
 stats
-help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/texture)
+help [command] (also preview/run/view/workspace/workflow/shots/mcp/game/motion/atlas/optimize/effects/craft/model/acting/clarity/map/mascot/texture/trim/pbr/mossbell/camera)
 unwrap S [size=1024 [padding=4]]
-paintmap S texture.png [padding=4]
+paintmap S texture.png [padding=4 [size]]
+seamcheck S [max_delta]
+trim S|@id material row rows [repeat=1 [padding=2]]
 uvflip id u|v|both [island index...]
 play clip
 pose clip second
@@ -79,11 +88,17 @@ Use prefix* with at/move/rotate/scale/paint/delete. Separate by ; or newline. //
 pub fn help(op: Option<&str>) -> Res<String> {
     match op {
         Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB includes panels as stills. Use studio for live effects.".into()),
-        Some("craft")=>return Ok("Model: block large shapes first. Check a distinct silhouette in preview=model, refine bends before UVs. Motion: pose extremes, test strain, match a pack, joinclip, check contacts in a timing sheet. FX: one main cue, stagger support, fxcheck at impact. See help model, help acting, help clarity or help texture.".into()),
+        Some("camera")=>return Ok(r#"MCP preview={"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}. World XYZ meters, Z up. Use a distinct target off the vertical axis. Vertical field of view 5..150 degrees. Studio light for this preview only. Save a desktop camera via viewpoint 0,-3.45,1.5 0,2,1.9 55 or clear with viewpoint off. V recalls, Home exits. MCP preview="view" uses the saved viewpoint."#.into()),
+        Some("mossbell")=>return Ok("mat NAME FFFFFF 0 .6 mossTeal. Built-in image textures: mossTeal mossBrass mossIvory mossWood mossPile mossKnit mossShoe mossCarpet mossTicket mossPoster mossSign mossValley. Use uv ID 3 2 on a fresh box to show a whole image per face.".into()),
+        Some("craft")=>return Ok("Model: block large shapes first. Check a distinct silhouette in preview=model, refine bends before UVs. Motion: pose extremes, test strain, match a pack, joinclip, check contacts in a timing sheet. FX: one main cue, stagger support, fxcheck at impact. Map: link bays, vary wear, light the goal. Mascot: exaggerate one feature, share the rig. Texture: paint fixed UVs, check seams, reuse trim, test PBR. help model|acting|clarity|map|mascot|texture|trim|pbr.".into()),
         Some("model")=>return Ok("Block proportions with separate named masses. MCP preview=model shows front and right silhouettes over solid and saved 3/4 views. Read the gaps between limbs at small size. Fix proportions before detailing. Keep bend loops. Save a master before decimate. Finish geometry before unwrap, paintmap and skin. Use strain CLIP SECOND on extreme poses and inspect the reported edge before changing weights.".into()),
         Some("acting")=>return Ok("Block anticipation, contact and recovery. Hold planted feet. match SOURCE CUT @pack [FADE [FPS]] compares poses and movement. joinclip NEW SOURCE CUT @pack [FADE [FPS]] bakes the best transition. Check play NEW with preview=[32,20,START,END]. Inspect foot drift and root travel. Match looping endpoints before export.".into()),
         Some("clarity")=>return Ok("Give one cue the strongest shape and contrast. Lead into impact, follow with dimmer delayed waves and a short tail. Run fxcheck MAIN.* SECOND [AZ EL] at the reveal. If support overwhelms it try trial fxfocus MAIN.* SUPPORT.* .35 then fxcheck again. Review from gameplay distance. Keep signs legible.".into()),
-        Some("texture")=>return Ok("Lock geometry. unwrap * 1024 4 then uvkit * Paint 1024 4 alone. Edit base.png with guide.png and mask.png as references. Keep UV islands fixed, no outlines, shadows or highlights. Save opaque 1024-square skin.png beside the scene. trial paintmap * skin.png 4 with preview=model. Check seams in side and rear views.".into()),
+        Some("map")=>return Ok(crate::kits::MAP_GUIDE.into()),
+        Some("pbr")=>return Ok(pbr::GUIDE.into()),
+        Some("mascot")=>return Ok(mascot::GUIDE.into()),
+        Some("trim")=>return Ok(paintcraft::TRIM_GUIDE.into()),
+        Some("texture")=>return Ok(paintcraft::PAINT_GUIDE.into()),
         Some("kit")=>return Ok(crate::kits::HELP.into()),
         Some("fx")=>return Ok(effects::DESIGN.into()),
         Some("start"|"fast"|"accept"|"trial")=>return Ok("MCP: start BATCH checks for a blank file and appends require. On project=ask, ask the user to continue or start fresh and wait. Example: start kit arch portal;fx aura gate 0 0 0;lighting studio 18. For a draft use trial BATCH and send accept TOKEN once satisfied. Keep the same project and revision. New trial, saved edit, done or cancel discards the token. For options use help kit or help fx.".into()),
@@ -95,8 +110,8 @@ pub fn help(op: Option<&str>) -> Res<String> {
         Some("game")=>return Ok("Refine: help optimize. Finish UVs: help atlas. Rig: help motion. Lighting and VFX: help effects. Use studio_check for 20000 triangles per mesh. Standalone studio folder [limit [clip|@pack]] writes sealed parts in aligned GLBs. Studio: import with Meters, Merge Meshes off.".into()),
         Some("motion")=>return Ok(format!("{}\nplay clip | pose clip second | rest\nStandalone: frames clip|fx:SECONDS folder [fps [width height [az el]]]",rig::HELP)),
         Some("optimize")=>return Ok(format!("{}\nSmooth first, then reduce. character defaults to 20000 per object. For an unchanged master, use studio instead.",optimize::HELP)),
-        Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png [padding=4]. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
-        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]] defaults 1280 960 32 25. MCP preview=model shows four views. [az,el] or [az,el,seconds] is 640x512. [az,el,start,end] samples four frames in a 2x2 sheet. 0,0 from -Y, 90,0 from +X, 0,90 top. Studio perspective 50 degrees vertical. Solid and Classic orthographic.".into()),
+        Some("atlas")=>return Ok("unwrap S [size=1024 [padding=4]] then standalone uvkit S folder [size [padding]]. Edit base.png using guide.png and mask.png. Save an opaque square sibling PNG. paintmap S texture.png 4 1024;seamcheck S. See help trim for horizontal bands. Use uvflip id u|v|both [island...] for reversed motifs. S=id, prefix* or *.".into()),
+        Some("render"|"preview")=>return Ok("joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]] defaults 1280 960 32 25. With no angles render uses a saved viewpoint if set. MCP preview=view uses that viewpoint. preview=model shows four views. preview=material shows day, dusk, roughness and metalness. [az,el] or [az,el,seconds] is 640x512. [az,el,start,end] samples four frames in a 2x2 sheet. 0,0 from -Y, 90,0 from +X, 0,90 top. Studio perspective 50 degrees vertical. Solid and Classic orthographic.".into()),
         Some("proof")=>return Ok("joltcad proof IN.forge NATIVE.png [--check]. Use studio_agent.py --native in JoltCADStage.rbxlx. 1 Studio capture, 2 local, 3 mouse wipe. --check prints meanAbsoluteRgbError without a window.".into()),
         Some("run")=>return Ok("joltcad run SCENE.forge [--rev REV [--replace]] CODE. Quote the whole batch, or pass - for stdin.".into()),
         Some("mcp")=>return Ok("joltcad mcp [SCENE.forge] serves the joltcad tool on stdio. Arguments: code, optional rev, replace, preview.".into()),
@@ -173,8 +188,10 @@ impl Object {
 #[derive(Clone, Debug)]
 pub struct Scene {
     pub effects: effects::Effects,
+    pub(crate) viewpoint: Option<([f32; 3], [f32; 3], f32)>,
     pub(crate) rig: rig::Rig,
     playback: Option<(String, Option<f32>)>,
+    mascots: BTreeMap<String, mascot::Record>,
     atlas_mats: std::collections::BTreeSet<String>,
     objects: BTreeMap<String, Object>,
     linked: BTreeMap<String, String>,
@@ -188,12 +205,14 @@ impl Default for Scene {
     fn default() -> Self {
         Self {
             effects: effects::Effects::default(),
+            viewpoint: None,
             objects: BTreeMap::new(),
             linked: BTreeMap::new(),
             attachments: BTreeMap::new(),
             regions: BTreeMap::new(),
             rig: rig::Rig::default(),
             playback: None,
+            mascots: Default::default(),
             atlas_mats: Default::default(),
             materials: BTreeMap::from([(
                 "default".into(),
@@ -202,6 +221,7 @@ impl Default for Scene {
                     metallic: 0.,
                     roughness: 0.48,
                     texture: None,
+                    maps: Default::default(),
                 },
             )]),
             tris: 0,
@@ -262,6 +282,11 @@ impl Scene {
             .map(|(_, d)| d)
             .collect())
     }
+    /// Saved player camera in world space, if explicitly set.
+    pub fn viewpoint(&self) -> Option<([f32; 3], [f32; 3], f32)> {
+        self.viewpoint
+    }
+
     pub fn display(&self, t: f32) -> Res<Vec<Draw>> {
         match &self.playback {
             None => Ok(self.items()),
@@ -293,9 +318,12 @@ impl Scene {
         let mut hash = Context::new(&SHA256);
         let mut seen = std::collections::HashSet::new();
         for (name, mat) in &self.materials {
-            if let Some(tex) = &mat.texture
-                && seen.insert(Arc::as_ptr(tex))
-            {
+            for (i, tex) in mat.channels().iter().enumerate() {
+                let Some(tex) = tex else { continue };
+                if !seen.insert(Arc::as_ptr(tex)) {
+                    continue;
+                }
+                hash.update(&[i as u8]);
                 hash.update(name.as_bytes());
                 hash.update(&tex.width.to_le_bytes());
                 hash.update(&tex.height.to_le_bytes());
@@ -313,7 +341,7 @@ impl Scene {
         let total: usize = self
             .materials
             .values()
-            .filter_map(|m| m.texture.as_ref())
+            .flat_map(|m| m.channels().into_iter().flatten())
             .filter(|t| seen.insert(Arc::as_ptr(t)))
             .map(|t| t.rgb.len())
             .sum();
@@ -329,7 +357,11 @@ impl Scene {
         let tex = Arc::new(texture);
         let mut names = HashMap::new();
         for (id, d) in items {
-            let key = (d.mat.metallic.to_bits(), d.mat.roughness.to_bits());
+            let key = (
+                d.mat.metallic.to_bits(),
+                d.mat.roughness.to_bits(),
+                d.mat.maps.keys(),
+            );
             let mat = names.entry(key).or_insert_with(|| {
                 let mut i = 1;
                 while self.materials.contains_key(&format!("atlas_{i}")) {
@@ -349,6 +381,9 @@ impl Scene {
             });
             self.objects.get_mut(id).unwrap().mat = mat.clone();
         }
+        self.prune_generated()
+    }
+    fn prune_generated(&mut self) -> Res<()> {
         self.atlas_mats.retain(|id| {
             if self.objects.values().any(|o| o.mat == *id) {
                 true
@@ -589,6 +624,8 @@ impl Scene {
     }
     fn query(&self, fields: &[&str]) -> Res<Option<String>> {
         Ok(Some(match fields {
+            ["pbrcheck", selection, options @ ..] => pbr::check(self, selection, options)?,
+            ["seamcheck", args @ ..] => paintcraft::seamcheck(self, args)?,
             ["help"] => help(None)?,
             ["help", s] => help(Some(s))?,
             ["stats"] => self.stats(),
@@ -651,10 +688,20 @@ impl Scene {
                     .as_ref()
                     .map(|t| format!("{}x{}", t.width, t.height))
                     .unwrap_or_else(|| "none".into());
-                format!(
+                let mut report = format!(
                     "{name} linear={:?} metal={} rough={} texture={tex}",
                     m.color, m.metallic, m.roughness
-                )
+                );
+                for (channel, map) in [
+                    ("rough", &m.maps.roughness),
+                    ("metal", &m.maps.metallic),
+                    ("normal", &m.maps.normal),
+                ] {
+                    if let Some(t) = map {
+                        report.push_str(&format!(" {channel}Map={}x{}", t.width, t.height));
+                    }
+                }
+                report
             }
             ["bounds"] | ["bounds", _] => {
                 let mut lo = Vec3::splat(f32::INFINITY);
@@ -735,6 +782,34 @@ impl Scene {
             self.playback = None;
             return Ok(());
         }
+        if let ["viewpoint", args @ ..] = fields {
+            self.viewpoint = match args {
+                ["off"] => None,
+                [eye, target, fov] => {
+                    let eye = vec3(&eye.split(',').collect::<Vec<_>>())?;
+                    let target = vec3(&target.split(',').collect::<Vec<_>>())?;
+                    let fov = scalar(fov)?;
+                    let dir = (target - eye).try_normalize();
+                    if !(5.0..=150.0).contains(&fov)
+                        || dir.and_then(|d| d.cross(Vec3::Z).try_normalize()).is_none()
+                    {
+                        return Err("aim off the vertical axis, fov 5..150. See help camera".into());
+                    }
+                    Some((eye.to_array(), target.to_array(), fov))
+                }
+                _ => return Err("viewpoint eyeX,Y,Z targetX,Y,Z fovDegrees | off".into()),
+            };
+            return Ok(());
+        }
+        if let ["pbr", args @ ..] = fields {
+            return pbr::apply(self, args, dir);
+        }
+        if let ["mascot", args @ ..] = fields {
+            return mascot::build(self, args, dir);
+        }
+        if let ["trim", args @ ..] = fields {
+            return paintcraft::trim(self, args);
+        }
         if let ["kit", args @ ..] = fields {
             let commands = crate::kits::expand(args)?;
             let prefix = format!("{}.", args[0]);
@@ -743,6 +818,7 @@ impl Scene {
                 .keys()
                 .chain(self.objects.keys())
                 .any(|k| k.starts_with(&prefix))
+                || (args[1] == "hall" && self.effects.items.keys().any(|k| k.starts_with(&prefix)))
             {
                 return Err(format!("kit prefix {prefix} already in use"));
             }
@@ -805,6 +881,12 @@ impl Scene {
                     }
                 }
                 let (size, padding) = atlas_params(args)?;
+                if items.iter().any(|(_, d)| d.mat.maps.active()) {
+                    return Err(
+                        "finish unwrap before adding surface maps. Clear with pbr @S - - - first"
+                            .into(),
+                    );
+                }
                 let meshes = atlas::unwrap(&items, size, padding)?;
                 let texture = atlas::bake(&items, &meshes, size, padding)?;
                 for ((id, _), m) in items.iter().zip(meshes) {
@@ -854,7 +936,7 @@ impl Scene {
                 }
                 self.update_mesh(name, mesh)?;
             }
-            ("paintmap", [file, opts @ ..]) if opts.len() <= 1 => {
+            ("paintmap", [file, opts @ ..]) if opts.len() <= 2 => {
                 let items = self.selected(name)?;
                 let padding = opts
                     .first()
@@ -863,6 +945,17 @@ impl Scene {
                     .map_err(|_| "expected padding")?
                     .unwrap_or(4);
                 let t = surface::read_texture(dir, file)?;
+                if let Some(expected) = opts.get(1) {
+                    let n = expected
+                        .parse::<u32>()
+                        .map_err(|_| "expected square atlas size")?;
+                    if t.width != n || t.height != n {
+                        return Err(format!(
+                            "paintmap needs {n}x{n}, got {}x{}",
+                            t.width, t.height
+                        ));
+                    }
+                }
                 let texture = atlas::paint(&items, &t, padding)?;
                 self.apply_atlas(&items, texture)?;
             }

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = "x86_64-unknown-linux-gnu"
 INCLUDE = (".gitignore", "Cargo.toml", "Cargo.lock", "AGENTS.md", "API.md", "README.md", "PLAN.md",
            "SECURITY.md", "RELEASE.md", "THIRD_PARTY.txt", "joltcad", "codex-joltcad",
-           "docs", "examples", "src", "benchmarks", "samples", "scripts", "tests",
+           "docs", "examples", "assets/mossbell", "src", "benchmarks", "samples", "scripts", "tests",
            ".github/workflows", ".gitattributes", "LICENSE*", "NOTICE*")
 REQUIRED = (".gitignore", "LICENSE", "README.md", "API.md", "SECURITY.md", "RELEASE.md",
             "docs/BUILDING.md", "examples/racer.forge",

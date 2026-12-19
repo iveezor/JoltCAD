@@ -297,7 +297,7 @@ fn raster(
     Ok(())
 }
 
-fn srgb(c: Vec3) -> [u8; 3] {
+pub(crate) fn srgb(c: Vec3) -> [u8; 3] {
     c.to_array().map(|x| {
         let x = x.clamp(0., 1.);
         let v = if x <= 0.0031308 {

@@ -27,6 +27,8 @@ studio_id='REPLACE_WITH_SESSION_ID'
 .venv/bin/python scripts/studio_agent.py --server "$server" --studio-id "$studio_id" --bundle Prism
 ```
 
+Keep each `TextureNNN.png` with the bundle. When `extras.joltTextureCount` is present, it counts the separate Studio images. Roughness and metalness can share a single embedded GLB image.
+
 The helper confirms Edit mode, builds a detached Model in Studio, counts its instances and destroys the test model. The result includes `parts`, `triangles`, `localImages`, `instances`, `materials` and `inserted`. Check `materials.pbr` and `materials.fallback` for material coverage. A successful check reports `"inserted": false`. Inspect the totals against the bundle's `manifest.json`.
 
 To place a visible preview in the chosen Workspace, run one explicit insertion.

@@ -108,7 +108,7 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-Review silhouettes and materials in one PNG with `"preview":"model"`. Test skinned bends with `strain`. Find and bake a transition between your own clips with `match` and `joinclip`. Compare VFX layers with `fxcheck` and adjust supporting effects with `fxfocus`. Ask your AI for `help craft`. Try the exercises in [animation]({base}/blob/{tag}/docs/rig.md#review-and-join-authored-clips) and [effects]({base}/blob/{tag}/docs/effects.md#check-a-visual-cue).
+Explore [Mossbell Station]({base}/blob/{tag}/examples/mossbell.forge) at eye level. Build [linked rooms]({base}/blob/{tag}/docs/mapcraft.md), change the [bellhop]({base}/blob/{tag}/docs/mascot.md) on one rig, check [painted seams and trim]({base}/blob/{tag}/docs/paintcraft.md) and compare [surface maps]({base}/blob/{tag}/docs/pbr.md) in daylight and dusk. Connected AI clients get the short checklist with one tool. Ask for `help craft`.
 
 On 0.7.0 or later, check for updates in **File**. Reopen JoltCAD and restart the MCP server in your AI client to use the new commands. Linux downloads target Ubuntu 24.04 with glibc 2.39.
 

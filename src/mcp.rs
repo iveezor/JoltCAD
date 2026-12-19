@@ -8,17 +8,27 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 
 const ASK: &str = "Ask the user whether to continue this existing project or start a new one. Wait for their answer. Only after confirmation send project continue with the current rev, or project new.";
-const TASK_RULE: &str = "First call: code='start BATCH' for a new build (blank only, auto-checks) or code='workspace'. On project=ask, ask the user to continue or start fresh and wait. Then project continue with rev or project new. After all checks send code='done' alone once, or code='cancel' if abandoning. Block silhouette before detail, test bends with strain, match poses before joinclip, reserve contrast for one cue (fxcheck). See help craft.";
+// Some clients expose only tool descriptions. Keep the working rules in
+// both discovery paths, with extended recipes behind topic-specific help.
+const TASK_RULE: &str = "First 'workspace' or 'start BATCH' (blank). project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
+const CRAFT: &str = "Match brief. Link bays, localize wear, light route. Horror: playful landmark, dark recess. Mascot: exaggerate silhouette, reuse rig. AI paint: mask fixed UVs, seamcheck. Swap clean/worn trim. pbrcheck roughness, metal, normals. help craft.";
+fn instructions() -> String {
+    format!("{TASK_RULE} {CRAFT} Test bends (strain), transitions (match), focus (fxcheck).")
+}
 
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} Z up, meters. Batch with ;. Example: start kit arch portal;fx glow gate 0 0 0;lighting studio 18. kit ID tower|bridge|portal [at=x,y,z] [palette=dawn|jade|dusk]. fx ID gate|fountain|beacon|halo x y z [scale [RRGGBB]]. Custom: box ID 2 1 .5 .04 @0,0,.25;require. Draft: trial BATCH then accept TOKEN. Queries: stats, list, inspect ID, help VERB, help effects|game|workflow. Standalone: studio folder, export name.glb, undo (rev)."),
+        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. help VERB or map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"description":"PNG. model = front/side silhouettes, solid and saved view. Or [az,el] degrees, add seconds for one frame or start,end for four moments.","oneOf":[{"type":"string","enum":["model"]},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4}]}
+            "preview":{"description":"PNG: model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
+                {"type":"string","enum":["model","material","view"]},
+                {"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4},
+                {"type":"object","required":["eye","target","fov"]}
+            ]}
         }}
     })
 }
@@ -60,11 +70,30 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     let mut seconds = 0.;
     let mut end = None;
     let model = a.get("preview").and_then(Value::as_str) == Some("model");
-    let preview = if model {
+    let material = a.get("preview").and_then(Value::as_str) == Some("material");
+    let saved_view = a.get("preview").and_then(Value::as_str) == Some("view");
+    let camera = a
+        .get("preview")
+        .filter(|p| p.is_object())
+        .map(|p| {
+            const USAGE: &str = "expected preview {eye:[x,y,z], target:[x,y,z], fov:55}";
+            if p.as_object().unwrap().len() != 3 {
+                return Err(USAGE);
+            }
+            let point =
+                |key: &str| serde_json::from_value::<[f32; 3]>(p[key].clone()).map_err(|_| USAGE);
+            Ok((
+                point("eye")?,
+                point("target")?,
+                p["fov"].as_f64().ok_or(USAGE)? as f32,
+            ))
+        })
+        .transpose()?;
+    let preview = if model || material || saved_view || camera.is_some() {
         Some((640, 512, 32., 22.))
     } else if let Some(p) = a.get("preview") {
         let p = p.as_array().filter(|p| matches!(p.len(), 2..=4)).ok_or(
-            "preview is model or [azimuth,elevation, optional seconds, optional endSeconds]",
+            "preview is model, material, view, {eye,target,fov} or [azimuth,elevation, optional seconds, optional endSeconds]",
         )?;
         if let Some(t) = p.get(2) {
             seconds = t.as_f64().ok_or("expected seconds")? as f32;
@@ -134,6 +163,12 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     };
     let result = if model {
         session.apply_model(request, peer.authorized)
+    } else if saved_view {
+        session.apply_saved_view(request, peer.authorized)
+    } else if material {
+        session.apply_material(request, peer.authorized)
+    } else if let Some((eye, target, fov)) = camera {
+        session.apply_camera(request, peer.authorized, eye, target, fov)
     } else {
         session.apply_mcp(request, seconds, peer.authorized, end)
     };
@@ -230,7 +265,7 @@ fn handle(peer: &mut Peer, r: &Value) -> Option<Value> {
                 .as_str()
                 .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
                 .unwrap_or("2025-11-25");
-            json!({"protocolVersion":v,"instructions":TASK_RULE,"capabilities":{"tools":{}},"serverInfo":{"name":"joltcad","version":env!("CARGO_PKG_VERSION")}})
+            json!({"protocolVersion":v,"instructions":instructions(),"capabilities":{"tools":{}},"serverInfo":{"name":"joltcad","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
         "tools/list" => {

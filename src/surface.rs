@@ -35,6 +35,7 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
     let roughness = scalar(1, 0.48)?;
     let texture = match rest.get(2) {
         None => None,
+        Some(&name) if name.starts_with("moss") && !name.ends_with(".png") => Some(mossbell(name)?),
         Some(&name) => Some(Arc::new(match name {
             "oak" | "linen" | "checker" | "brushed" => pattern(name),
             _ => read_texture(dir, name)?,
@@ -45,6 +46,7 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
         metallic,
         roughness,
         texture,
+        maps: Default::default(),
     })
 }
 
@@ -67,9 +69,44 @@ pub(crate) fn read_texture(dir: &Path, name: &str) -> Res<Texture> {
     if !meta.is_file() || meta.len() > 64 << 20 {
         return Err("expected regular PNG <=64 MiB".into());
     }
-    let mut d = png::Decoder::new(std::io::BufReader::new(
+    decode_texture(std::io::BufReader::new(
         std::fs::File::open(path).map_err(|e| e.to_string())?,
-    ));
+    ))
+}
+
+// Share the same decoded artwork across linked rooms, costume variants and
+// documents. Only decode the maps a project actually uses.
+fn mossbell(name: &str) -> Res<Arc<Texture>> {
+    macro_rules! map {
+        ($id:literal) => {{
+            static SHARED: std::sync::OnceLock<Res<Arc<Texture>>> = std::sync::OnceLock::new();
+            SHARED
+                .get_or_init(|| {
+                    let png = include_bytes!(concat!("../assets/mossbell/", $id, ".png"));
+                    decode_texture(std::io::Cursor::new(png)).map(Arc::new)
+                })
+                .clone()
+        }};
+    }
+    match name {
+        "mossBrass" => map!("Brass"),
+        "mossCarpet" => map!("Carpet"),
+        "mossIvory" => map!("Ivory"),
+        "mossKnit" => map!("Knit"),
+        "mossPile" => map!("Pile"),
+        "mossPoster" => map!("Poster"),
+        "mossShoe" => map!("Shoe"),
+        "mossSign" => map!("Sign"),
+        "mossValley" => map!("Valley"),
+        "mossTeal" => map!("Teal"),
+        "mossTicket" => map!("Ticket"),
+        "mossWood" => map!("Wood"),
+        _ => Err("unknown Mossbell texture. See help mossbell".into()),
+    }
+}
+
+fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture> {
+    let mut d = png::Decoder::new(reader);
     d.set_transformations(png::Transformations::EXPAND);
     let mut r = d.read_info().map_err(|e| e.to_string())?;
     if r.info().width > 4096

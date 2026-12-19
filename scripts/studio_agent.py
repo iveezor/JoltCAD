@@ -93,7 +93,11 @@ def packet(bundle, view=None):
         require(total < LIMIT, TOO_LARGE)
         result["images"][name] = item
 
-    for i in range(len(doc.get("images", []))):
+    extras = doc.get("extras", {})
+    require(isinstance(extras, dict), "Invalid texture metadata")
+    count = extras.get("joltTextureCount", len(doc.get("images", [])))
+    require(type(count) is int and 0 <= count <= 2048, "Invalid texture count")
+    for i in range(count):
         add(f"Texture{i + 1:03}.png")
     path = bundle / "Effects.json"
     if path.exists() or path.is_symlink():

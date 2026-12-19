@@ -1,6 +1,6 @@
 //! Self-contained glTF 2.0. Draws can share their geometry even when their materials differ.
 mod panels;
-use crate::{Draw, Material, Mesh, Texture};
+use crate::{Draw, Material, Mesh, SurfaceMaps, Texture};
 use glam::{Mat4, Vec3, Vec4};
 pub(crate) use panels::Panel;
 use serde_json::{Value, json};
@@ -163,11 +163,15 @@ impl Buffer {
 
 // Arcs remain alive throughout export. Pointer identity is only a cache key,
 // never written to the file. Dense indices follow first-use order.
+type ImageKey = Option<*const Texture>;
+type MaterialKey = ([u32; 5], [ImageKey; 4]);
 #[derive(Default)]
 struct Export {
     buffer: Buffer,
     geometry: HashMap<*const Mesh, Value>,
-    material_ids: HashMap<([u32; 5], Option<usize>), usize>,
+    material_ids: HashMap<MaterialKey, usize>,
+    packed_ids: HashMap<[ImageKey; 2], usize>,
+    sidecars: Option<HashMap<*const Texture, usize>>,
     image_ids: HashMap<*const Texture, usize>,
     mesh_ids: HashMap<(*const Mesh, usize), usize>,
     nodes: Vec<Value>,
@@ -178,35 +182,105 @@ struct Export {
 }
 
 impl Export {
+    fn image_id(&mut self, tex: &Arc<Texture>) -> Result<usize, String> {
+        let key = Arc::as_ptr(tex);
+        if let Some(&i) = self.image_ids.get(&key) {
+            return Ok(i);
+        }
+        let i = self.images.len();
+        self.images.push(self.buffer.image(tex)?);
+        self.image_ids.insert(key, i);
+        Ok(i)
+    }
+    fn packed(&mut self, maps: &SurfaceMaps) -> Result<usize, String> {
+        let [rough, metal, _] = maps.keys();
+        let key = [rough, metal];
+        if let Some(&i) = self.packed_ids.get(&key) {
+            return Ok(i);
+        }
+        let src = maps
+            .roughness
+            .as_ref()
+            .or(maps.metallic.as_ref())
+            .ok_or("no material data")?;
+        let (w, h) = (src.width, src.height);
+        if w == 0 || h == 0 || w > 4096 || h > 4096 {
+            return Err("invalid data texture size".into());
+        }
+        let len = (w * h * 3) as usize;
+        let mut rgb = vec![255; len];
+        for (channel, tex) in [(1, &maps.roughness), (2, &maps.metallic)] {
+            if let Some(t) = tex {
+                if t.width != w || t.height != h || t.rgb.len() != len {
+                    return Err("data texture shape mismatch".into());
+                }
+                for (dst, source) in rgb
+                    .as_chunks_mut::<3>()
+                    .0
+                    .iter_mut()
+                    .zip(t.rgb.as_chunks::<3>().0)
+                {
+                    dst[channel] = source[0];
+                }
+            }
+        }
+        let i = self.images.len();
+        self.images
+            .push(self.buffer.png(w, h, png::ColorType::Rgb, &rgb)?);
+        self.packed_ids.insert(key, i);
+        Ok(i)
+    }
+
     fn material(&mut self, material: &Material) -> Result<usize, String> {
         let [r, g, b] = material.color;
         let factors = [r, g, b, material.metallic, material.roughness];
         if !factors.iter().all(|v| (0.0..=1.0).contains(v)) {
             return Err("invalid PBR factors, expected 0 to 1".into());
         }
-        let texture = if let Some(tex) = &material.texture {
-            let key = Arc::as_ptr(tex);
-            if let Some(&i) = self.image_ids.get(&key) {
-                Some(i)
-            } else {
-                let i = self.images.len();
-                self.images.push(self.buffer.image(tex)?);
-                self.image_ids.insert(key, i);
-                Some(i)
-            }
-        } else {
-            None
-        };
-        let key = (factors.map(f32::to_bits), texture);
+        let key = (
+            factors.map(f32::to_bits),
+            material.channels().map(|t| t.map(Arc::as_ptr)),
+        );
         if let Some(&i) = self.material_ids.get(&key) {
             return Ok(i);
         }
-        let mut pbr = json!({"baseColorFactor":[r,g,b,1.0],"metallicFactor":material.metallic,"roughnessFactor":material.roughness});
-        if let Some(i) = texture {
-            pbr["baseColorTexture"] = json!({"index":i});
+        let maps = &material.maps;
+        let metal = if maps.metallic.is_some() {
+            1.
+        } else {
+            material.metallic
+        };
+        let rough = if maps.roughness.is_some() {
+            1.
+        } else {
+            material.roughness
+        };
+        let mut pbr =
+            json!({"baseColorFactor":[r,g,b,1.0],"metallicFactor":metal,"roughnessFactor":rough});
+        if let Some(t) = &material.texture {
+            pbr["baseColorTexture"] = json!({"index":self.image_id(t)?});
+        }
+        if maps.roughness.is_some() || maps.metallic.is_some() {
+            pbr["metallicRoughnessTexture"] = json!({"index":self.packed(maps)?});
+        }
+        let mut value = json!({"pbrMetallicRoughness":pbr});
+        if let Some(t) = &maps.normal {
+            value["normalTexture"] = json!({"index":self.image_id(t)?});
+        }
+        // Studio consumes separate linear PNGs. Keep their first-use order
+        // independent of glTF's packed channels, including mixed scenes.
+        if let Some(ids) = &mut self.sidecars {
+            let [base, rough, metal, normal] = material.channels().map(|tex| {
+                tex.map(|arc| {
+                    let n = ids.len() + 1;
+                    *ids.entry(Arc::as_ptr(arc)).or_insert(n)
+                })
+            });
+            value["extras"] =
+                json!({"joltMaps":{"color":base,"rough":rough,"metal":metal,"normal":normal}});
         }
         let i = self.materials.len();
-        self.materials.push(json!({"pbrMetallicRoughness":pbr}));
+        self.materials.push(value);
         self.material_ids.insert(key, i);
         Ok(i)
     }
@@ -250,6 +324,9 @@ impl Export {
         root["nodes"] = Value::Array(self.nodes);
         root["meshes"] = Value::Array(self.meshes);
         root["materials"] = Value::Array(self.materials);
+        if let Some(files) = self.sidecars {
+            root["extras"] = json!({"joltTextureCount":files.len()});
+        }
         root["bufferViews"] = Value::Array(self.buffer.views);
         root["accessors"] = Value::Array(self.buffer.accessors);
         if !self.images.is_empty() {
@@ -303,7 +380,13 @@ pub(crate) fn with_panels(items: &[(String, Draw)], panels: &[Panel]) -> Result<
     if items.is_empty() {
         return Err("no geometry to export".into());
     }
-    let mut out = Export::default();
+    let mut out = Export {
+        sidecars: items
+            .iter()
+            .any(|(_, d)| d.mat.maps.active())
+            .then(HashMap::new),
+        ..Export::default()
+    };
     for (name, draw) in items {
         out.add(name, draw).map_err(|e| format!("{name}: {e}"))?;
     }
@@ -338,6 +421,7 @@ mod tests {
                         metallic: 0.25,
                         roughness,
                         texture: Some(texture.clone()),
+                        maps: Default::default(),
                     },
                 },
             )

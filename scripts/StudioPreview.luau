@@ -27,6 +27,8 @@ local function buildJoltPreview(model, raw, textures)
         check(type(n) == "number" and n % 1 == 0 and n >= 0 and n <= limit, "invalid index or count")
         return n
     end
+    local declared = if doc.extras then doc.extras.joltTextureCount else nil
+    local textureLimit = if declared == nil then 2048 else int(declared,2048)
     local function entry(list, index)
         return list[int(index, #list-1)+1]
     end
@@ -107,17 +109,26 @@ local function buildJoltPreview(model, raw, textures)
         return images[texture]
     end
     local function material(part, index)
-        local pbr = entry(doc.materials,index).pbrMetallicRoughness
+        local definition = entry(doc.materials,index)
+        local pbr = definition.pbrMetallicRoughness
+        local maps = definition.extras and definition.extras.joltMaps
         local color = pbr.baseColorFactor
         local metal, rough = number(pbr.metallicFactor), number(pbr.roughnessFactor)
         check(metal>=0 and metal<=1 and rough>=0 and rough<=1,"invalid material factors")
         part.Color = Color3.new(srgb(color[1]),srgb(color[2]),srgb(color[3]))
         part.Material = Enum.Material.SmoothPlastic
-        local texture
-        if pbr.baseColorTexture then
+        local function sidecar(id)
+            if id==nil then return nil end
+            check(int(id,textureLimit)>=1, "invalid texture index")
+            local name = string.format("Texture%03d.png",id)
+            return check(textures[name],"include "..name.." when picking files")
+        end
+        local texture, roughMap, metalMap, normalMap
+        if maps then
+            texture,roughMap,metalMap,normalMap=sidecar(maps.color),sidecar(maps.rough),sidecar(maps.metal),sidecar(maps.normal)
+        elseif pbr.baseColorTexture then
             local image = entry(doc.textures,pbr.baseColorTexture.index).source
-            local name = string.format("Texture%03d.png",int(image,#doc.images-1)+1)
-            texture = check(textures[name],"include "..name.." when picking files")
+            texture = sidecar(int(image,#doc.images-1)+1)
         end
         -- Cache failures as well as successes. A disabled API or exhausted
         -- image budget should preserve color and textures and be reported.
@@ -125,7 +136,10 @@ local function buildJoltPreview(model, raw, textures)
         if surface == nil then
             local ok, result = pcall(function()
                 return assert(service:CreateSurfaceAppearanceAsync({
-                    ColorMap=albedo(texture), MetalnessMap=scalar(metal), RoughnessMap=scalar(rough),
+                    ColorMap=albedo(texture),
+                    MetalnessMap=if metalMap then albedo(metalMap) else scalar(metal),
+                    RoughnessMap=if roughMap then albedo(roughMap) else scalar(rough),
+                    NormalMap=if normalMap then albedo(normalMap) else nil,
                 }), "Studio could not create a SurfaceAppearance")
             end)
             if not ok then materials.reason = materials.reason or tostring(result):sub(1,160) end

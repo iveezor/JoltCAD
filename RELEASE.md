@@ -1,6 +1,13 @@
-# JoltCAD 0.11.0 · Model, motion and effects review
+# JoltCAD 0.12.0 · Mossbell Station
 
 JoltCAD is a local mesh editor for AI-assisted game assets. Start with the [build guide](docs/BUILDING.md), then try the [client walkthrough](docs/ai-clients.md). Use `./joltcad --version` to check which binary is running.
+
+## New in 0.12.0
+
+- Open [Mossbell Station](examples/mossbell.forge) to see a hand-built modular hall and its animated bellhop. Reuse the [layout tools](docs/mapcraft.md) or change the [mascot](docs/mascot.md) while keeping its motions.
+- Connected assistants receive six short design cues through the existing MCP tool. Ask for `help craft` or one topic. Use `help camera` to look through the entrance at eye level.
+- Check an [AI-painted texture](docs/paintcraft.md) against a fixed UV layout, inspect seams, apply one band to a whole family of panels and [compare the finish](docs/pbr.md) in day and dusk lighting. Export color, metalness, roughness and normal textures.
+- Reopen the app and restart your MCP server after updating. Keep PNG originals beside your own project. The Mossbell artwork is embedded and works offline.
 
 ## New in 0.11.0
 
@@ -61,12 +68,12 @@ Existing scenes open without migration. A document saved with new commands needs
 - The live viewport starts in a perspective view based on Blender’s factory orientation and 50 mm lens. Middle-drag to orbit, Shift + middle-drag to pan, and scroll to zoom. Use **P** to switch to orthographic inspection. PNG, proof and Studio delivery cameras retain their existing behavior.
 - Use **File** to open a .forge scene, start a separate R42 demo, or check for updates. The window title follows the selected filename. Linux packages register the JoltCAD icon and launcher. Press **Tab** to hide or show the controls.
 - **Connect your AI** copies setup for the active scene. No client files are edited. Restart or reconnect the server after changing the configuration.
-- Desktop downloads check for signed updates in the background. Anyone on 0.6.1 or earlier needs [one new download](README.md#download-joltcad-0110). Read the [update and recovery instructions](docs/BUILDING.md#automatic-updates).
+- Desktop downloads check for signed updates in the background. Anyone on 0.6.1 or earlier needs [one new download](README.md#download-joltcad-0120). Read the [update and recovery instructions](docs/BUILDING.md#automatic-updates).
 
 ## New in 0.6.1
 
 - The [license](LICENSE) allows free personal and commercial use of JoltCAD. You can sell your original work. The source code, bundled examples and artwork remain proprietary.
-- [Get desktop downloads](README.md#download-joltcad-0110) for Windows x64, Mac with Apple silicon, Mac with Intel or Linux x86-64. Each includes the viewport, MCP server, Studio plugin, examples and command reference.
+- [Get desktop downloads](README.md#download-joltcad-0120) for Windows x64, Mac with Apple silicon, Mac with Intel or Linux x86-64. Each includes the viewport, MCP server, Studio plugin, examples and command reference.
 - Use `./joltcad workspace` or `.\joltcad-cli.exe workspace` to locate the active project.
 - The Linux launcher now selects the same default scene from any working directory. Give `view` and `mcp` an explicit path to follow a different file.
 - CI exercises the extracted downloads with the MCP SDK, a PNG preview and a Studio export. The Windows app has no publisher signature. Mac apps have local ad hoc signatures only. No Apple notarization is included.

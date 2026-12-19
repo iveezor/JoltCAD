@@ -393,7 +393,7 @@ impl Prepared {
         let mut seen = HashSet::new();
         self.draws
             .iter()
-            .filter_map(|(_, d)| d.mat.texture.as_ref())
+            .flat_map(|(_, d)| d.mat.channels().into_iter().flatten())
             .filter(|t| seen.insert(Arc::as_ptr(t)))
             .map(Arc::as_ref)
             .collect()
@@ -401,11 +401,15 @@ impl Prepared {
     pub fn manifest(&self, files: &[String]) -> Res<Vec<u8>> {
         let textures = self.textures();
         let parts:Vec<_>=self.draws.iter().zip(&self.sources).map(|((id,d),source)|{
-            let texture=d.mat.texture.as_ref().and_then(|tex|textures.iter().position(|v|std::ptr::eq(*v,tex.as_ref()))).map(|i|format!("Texture{:03}.png",i+1));
-            json!({
+            let [texture,roughness,metalness,normal]=d.mat.channels().map(|arc|arc.and_then(|tex|textures.iter().position(|v|std::ptr::eq(*v,tex.as_ref()))).map(|i|format!("Texture{:03}.png",i+1)));
+            let mut info=json!({
                 "node":id, "source":source, "triangles":d.mesh.indices.len()/3, "vertices":d.mesh.positions.len(),
                 "baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
-            })
+            });
+            if d.mat.maps.active(){
+                info["maps"]=json!({"roughness":roughness,"metalness":metalness,"normal":normal});
+            }
+            info
         }).collect();
         serde_json::to_vec_pretty(&json!({"generator":"JoltCAD","unit":"meter","mergeMeshes":false,"files":files,"maxTriangles":self.limit,
             "sourceTriangles":self.before,"trianglesIncludingCuts":self.after,"parts":parts})).map_err(|e|e.to_string())
