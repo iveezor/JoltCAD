@@ -63,7 +63,19 @@ impl Projection {
         let f = self.frame;
         let q = (pixel - f.origin) + jitter;
         let plane = f.right * q.x - f.up * q.y;
-        (f.center + f.eye / f.inv_distance, -f.toward_eye(plane))
+        if f.inv_distance == 0. {
+            return (f.center + plane / f.scale + f.eye * (f.extent + 1.), -f.eye);
+        }
+        let d = -f.toward_eye(plane);
+        let origin = f.center + f.eye / f.inv_distance;
+        if f.near > 0. {
+            (
+                origin + d * (f.near / f.inv_distance / (-d.dot(f.eye)).max(1e-8)),
+                d,
+            )
+        } else {
+            (origin, d)
+        }
     }
 
     pub fn project(self, point: Vec3) -> Option<Vec3> {
@@ -134,11 +146,12 @@ impl Projection {
         self,
         scene: &Scene,
         items: &[Draw],
-        film: (usize, usize),
         mut camera: Saved,
         ev: f32,
         time: f32,
+        overlays: bool,
     ) -> Vec<u32> {
+        let film = self.film;
         let (w, h) = film;
         let ss = if w * h <= MAX_AREA / 4 { 2 } else { 1 };
         let mut frame = self.full(film).frame;
@@ -153,6 +166,7 @@ impl Projection {
             Pass::Orbit {
                 interactive: false,
                 saved: Some(camera),
+                overlays,
             },
             Some(scene),
             scene.effects.mode,
@@ -208,10 +222,8 @@ pub(crate) fn size(saved: Saved) -> (usize, usize) {
 pub(crate) fn exposure(saved: Saved) -> f32 {
     saved.ev
 }
-pub(crate) fn same_camera(mut a: Saved, mut b: Saved) -> bool {
-    a.ev = 0.;
-    b.ev = 0.;
-    a.json() == b.json()
+pub(crate) fn same_camera(a: Saved, b: Saved) -> bool {
+    a.same_framing(b)
 }
 pub(crate) fn png(pixels: Vec<u32>, (w, h): (usize, usize)) -> Result<Vec<u8>, String> {
     if w * h != pixels.len() || w == 0 || h == 0 || w * h > MAX_AREA {
@@ -223,8 +235,7 @@ pub(crate) fn encode(linear: Vec3) -> u32 {
     fx::encode(linear)
 }
 pub(crate) fn decode(value: u32) -> Vec3 {
-    let [_, r, g, b] = value.to_be_bytes();
-    lighting::linear([r, g, b])
+    lighting::linear(crate::media::unpack_rgb(value))
 }
 pub(crate) fn linear(color: [u8; 3]) -> Vec3 {
     lighting::linear(color)
@@ -235,13 +246,10 @@ pub(crate) fn mapped_normal(draw: &Draw, face: usize, normal: Vec3, uv: Vec2) ->
         return normal;
     };
     let sample = linear_data(map, uv);
-    if draw.mat.maps.fixed_uv {
-        let idx = draw.mesh.indices.as_chunks::<3>().0[face].map(|j| j as usize);
-        perturb(draw, idx, normal, sample)
-    } else {
-        let frame = tangent_frame(&draw.mesh, face, normal, Mat3::from_mat4(draw.matrix));
-        (frame * (sample * 2. - 1.)).normalize_or(normal)
-    }
+    let frame = tangent_frame(&draw.mesh, face, normal, Mat3::from_mat4(draw.matrix));
+    let mut local = sample * 2. - Vec3::ONE;
+    local.z = local.z.max(0.);
+    (frame * local).normalize_or(normal)
 }
 
 // The desktop only consumes input after I. No project file is opened by
@@ -296,6 +304,9 @@ impl Inspector {
         let pressed = down && !self.previous_button;
         self.previous_button = down;
         let key = |k| window.is_key_pressed(k, KeyRepeat::No);
+        if u.consumed_key {
+            return false;
+        }
         if self.enabled && (key(Key::Tab) || key(Key::Escape)) {
             self.enabled = false;
             self.metric = 0;

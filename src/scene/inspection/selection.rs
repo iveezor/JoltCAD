@@ -251,7 +251,7 @@ impl Mark {
                 if local >= draw.mesh.indices.len() / 3 {
                     break;
                 }
-                let [a, b, c] = vertices(draw, local);
+                let [a, b, c] = draw.tri_world(local);
                 area += 0.5 * (b - a).as_dvec3().cross((c - a).as_dvec3()).length();
                 measured += 1;
             }
@@ -491,7 +491,7 @@ pub(super) fn pick(s: &Scene, lock: &Lock, kind: &str, args: &[&str]) -> Res<(Ma
             .ok_or("no surface at this pixel and layer")?;
         if kind == "edge" {
             let d = &world.items[hit.slot as usize];
-            let v = vertices(d, hit.face as usize);
+            let v = d.tri_world(hit.face as usize);
             let p = hit.pos(d);
             let mut best = f32::INFINITY;
             for j in 0..3 {

@@ -21,7 +21,7 @@ fn ao(i:u32, depth:f32)->f32 {
 }
 fn tonemap(c:vec3f)->vec3f{
     let x=c/(1.+c);
-    return select(1.055*pow(x,vec3f(1./2.4))-0.055,x*12.92,x<=vec3f(0.0031308));
+    return select(1.055*pow(max(x,vec3f(0.)),vec3f(1./2.4))-0.055,x*12.92,x<=vec3f(0.0031308));
 }
 @compute @workgroup_size(128)
 fn main(@builtin(global_invocation_id) gid:vec3u) {

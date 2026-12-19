@@ -23,31 +23,24 @@ impl Level {
             energy: Vec::new(),
         }
     }
-    fn add(&mut self, x: usize, y: usize, energy: Vec3) {
-        let (w, h) = self.size;
-        if self.energy.is_empty() {
-            self.energy.resize(w * h, Vec3::ZERO);
-        }
-        let step = self.step;
-        self.energy[x / step + y / step * w] += energy / (step * step) as f32;
-    }
     fn blur(&mut self) {
         if self.energy.is_empty() {
             return;
         }
         let (w, h) = self.size;
         let mut tmp = vec![Vec3::ZERO; w * h];
-        for (dx, dy) in [(1, 0), (0, 1)] {
-            for y in 0..h {
-                for x in 0..w {
+        for (dx, dy) in [(1isize, 0isize), (0, 1)] {
+            let src = &self.energy;
+            tmp.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+                for (x, out) in row.iter_mut().enumerate() {
                     let at = |i: isize| {
                         let a = (x as isize + i * dx).clamp(0, w as isize - 1) as usize;
                         let b = (y as isize + i * dy).clamp(0, h as isize - 1) as usize;
-                        self.energy[b * w + a]
+                        src[b * w + a]
                     };
-                    tmp[y * w + x] = (at(-2) + at(2) + (at(-1) + at(1)) * 4. + at(0) * 6.) / 16.;
+                    *out = (at(-2) + at(2) + (at(-1) + at(1)) * 4. + at(0) * 6.) / 16.;
                 }
-            }
+            });
             std::mem::swap(&mut tmp, &mut self.energy);
         }
     }
@@ -92,44 +85,9 @@ impl Hdr {
             },
         }
     }
-    fn deposit(&mut self, i: usize, light: Vec3, alpha: f32, settings: &Settings) {
-        let Settings {
-            gain,
-            focus,
-            knee,
-            bloom,
-            lo,
-            fraction,
-        } = *settings;
-        let c = light * gain;
-        // Define the mask from source coverage. Reducing exposure must
-        // never make the measured silhouette disappear from the report.
-        if focus && alpha > 0.08 && c.max_element() > 0. {
-            self.focus[i] = true;
-        }
-        let alpha = alpha * gain.min(1.);
-        if c.max_element() <= 0. && alpha <= 0. {
-            return;
-        }
-        let p = &mut self.cores[i];
-        p.rgb = p.rgb * (1. - alpha) + c;
-        p.alpha += (1. - p.alpha) * alpha;
-        p.knee = if p.knee == 0. { knee } else { p.knee.min(knee) };
-        if bloom > 0. {
-            let (x, y) = (i % self.size.0, i / self.size.0);
-            let lens = c * bloom;
-            if fraction < 1. {
-                self.levels[lo].add(x, y, lens * (1. - fraction));
-            }
-            if fraction > 0. {
-                self.levels[lo + 1].add(x, y, lens * fraction);
-            }
-        }
-    }
     fn display(&self, i: usize, background: u32, bloom: bool) -> (Vec3, Vec3) {
         let p = self.cores[i];
-        let [_, r, g, b] = background.to_be_bytes();
-        let base = linear([r, g, b]);
+        let base = linear(crate::media::unpack_rgb(background));
         let (x, y) = (i % self.size.0, i / self.size.0);
         let glare = if bloom {
             self.levels
@@ -141,22 +99,40 @@ impl Hdr {
         let raw = base * (1. - p.alpha) + p.rgb + glare;
         // Roll each linear channel into the shoulder separately. The hot
         // center can brighten past a saturated edge on a daylight plate.
-        let knee = if p.knee > 0. { p.knee } else { 0.68 };
+        let knee = if p.knee > 0. { p.knee.min(0.999) } else { 0.68 };
         let excess = (raw - knee).max(Vec3::ZERO);
         let display = raw.min(Vec3::splat(knee)) + excess / (1. + excess / (1. - knee));
         (raw, display.max(base * (1. - p.alpha)))
     }
     pub(super) fn resolve(&self, pixels: &mut [u32], bloom: bool) {
+        let has_bloom = bloom && !self.levels.is_empty();
         pixels.par_iter_mut().enumerate().for_each(|(i, p)| {
-            if self.cores[i].knee == 0. && (!bloom || self.levels.is_empty()) {
+            let has_core = self.cores[i].knee != 0.;
+            if !has_core && !has_bloom {
                 return;
             }
-            let (_, rgb) = self.display(i, *p, bloom);
-            if self.cores[i].knee != 0.
-                || rgb != linear([(*p >> 16) as u8, (*p >> 8) as u8, *p as u8])
-            {
-                *p = encode(rgb);
+            if !has_core {
+                let (x, y) = (i % self.size.0, i / self.size.0);
+                let glare = self
+                    .levels
+                    .iter()
+                    .fold(Vec3::ZERO, |sum, level| sum + level.read(x, y));
+                if glare == Vec3::ZERO {
+                    return;
+                }
+                let base = linear(crate::media::unpack_rgb(*p));
+                let raw = base + glare;
+                let knee = 0.68;
+                let excess = (raw - knee).max(Vec3::ZERO);
+                let rgb =
+                    (raw.min(Vec3::splat(knee)) + excess / (1. + excess / (1. - knee))).max(base);
+                if rgb != base {
+                    *p = encode(rgb);
+                }
+                return;
             }
+            let (_, rgb) = self.display(i, *p, has_bloom);
+            *p = encode(rgb);
         });
     }
 }
@@ -170,10 +146,56 @@ struct Settings {
     fraction: f32,
 }
 
+enum PreparedKind<'a> {
+    Beam(energy::Beam, bool),
+    Sprites(Vec<Sprite<'a>>),
+    Panel(u32, Quad, Tile<'a>, f32),
+    Light(Quad, Vec3),
+}
+
+struct BandLevels {
+    rows: [(usize, usize); 8],
+    widths: [usize; 8],
+    steps: [usize; 8],
+    energy: [Vec<Vec3>; 8],
+}
+impl BandLevels {
+    fn new(levels: &[Level], start: usize, end: usize) -> Self {
+        let mut rows = [(0, 0); 8];
+        let mut widths = [0; 8];
+        let mut steps = [1; 8];
+        for (k, level) in levels.iter().enumerate() {
+            let s = level.step;
+            let ly0 = start / s;
+            let ly1 = (end.saturating_sub(1)) / s;
+            rows[k] = (ly0, ly1 - ly0 + 1);
+            widths[k] = level.size.0;
+            steps[k] = s;
+        }
+        Self {
+            rows,
+            widths,
+            steps,
+            energy: std::array::from_fn(|_| Vec::new()),
+        }
+    }
+    fn add(&mut self, level: usize, x: usize, y: usize, energy: Vec3) {
+        let (ly0, lh) = self.rows[level];
+        let lw = self.widths[level];
+        let step = self.steps[level];
+        let buf = &mut self.energy[level];
+        if buf.is_empty() {
+            buf.resize(lw * lh, Vec3::ZERO);
+        }
+        let ly = y / step - ly0;
+        buf[x / step + ly * lw] += energy / (step * step) as f32;
+    }
+}
+
 impl Backdrop {
     pub(super) fn hdr(&self, time: f32, selector: Option<&str>) -> Hdr {
         let mut field = Hdr::new(self.size, selector.is_some());
-        let mut scratch = Vec::new();
+        let mut prepared = Vec::with_capacity(self.radiant.len());
         for item in &self.radiant {
             let style = item.style;
             let glow = style.glow.unwrap_or(Glow {
@@ -199,40 +221,29 @@ impl Backdrop {
                 lo: level.floor() as usize,
                 fraction: level.fract(),
             };
-            let mut write = |i, c, a| field.deposit(i, c, a, &settings);
-            let mut sprite = |s: Sprite| {
-                self.visit(0, self.size.1, s.quad, None, |i, uv| {
-                    let c = s.sample(uv);
-                    if c.w > 1. / 1024. {
-                        write(i, c.truncate(), c.w);
-                    }
-                });
-            };
-            match &item.fx {
+            let kind = match &item.fx {
                 Effect::Beam { .. } | Effect::Wave { .. } => {
-                    if let Some(beam) = energy::Beam::styled(&self.frame, &item.fx, style, time) {
-                        beam.visit(
-                            self,
-                            0,
-                            self.size.1,
-                            &mut scratch,
-                            style.glow.is_none(),
-                            write,
-                        );
-                    }
+                    let Some(beam) = energy::Beam::styled(&self.frame, &item.fx, style, time)
+                    else {
+                        continue;
+                    };
+                    PreparedKind::Beam(beam, style.glow.is_none())
                 }
                 Effect::Particles { .. } => {
-                    self.sprites(&item.fx, style.seed(&item.name), time, style.axes, sprite)
+                    let mut list = Vec::new();
+                    self.sprites(&item.fx, style.seed(&item.name), time, style.axes, |s| {
+                        list.push(s)
+                    });
+                    if list.is_empty() {
+                        continue;
+                    }
+                    PreparedKind::Sprites(list)
                 }
                 Effect::Panel { sheet, opacity, .. } => {
-                    if let (Some((id, q)), Some(tile)) = (item.panel, Tile::sheet(sheet, time)) {
-                        self.visit(0, self.size.1, q, Some(id), |i, uv| {
-                            let c = tile.sample(uv) * *opacity;
-                            if c.w > 1. / 1024. {
-                                write(i, c.truncate(), c.w);
-                            }
-                        });
-                    }
+                    let (Some((id, q)), Some(tile)) = (item.panel, Tile::sheet(sheet, time)) else {
+                        continue;
+                    };
+                    PreparedKind::Panel(id, q, tile, *opacity)
                 }
                 Effect::Hologram {
                     position,
@@ -244,39 +255,153 @@ impl Backdrop {
                     let phase = (f64::from(time) * 0.55).fract() * std::f64::consts::TAU;
                     let center =
                         *position + style.axes.z_axis * (0.055 * height * phase.sin() as f32);
-                    if let (Some(quad), Some(tile)) = (
+                    let (Some(quad), Some(tile)) = (
                         Quad::billboard(&self.frame, center, vec2(*width, *height), 0.),
                         Tile::sheet(sheet, time),
-                    ) {
-                        sprite(Sprite {
-                            quad,
-                            tile: Some(tile),
-                            tint: linear(*color),
-                            kind: None,
-                            age: time,
-                        });
-                    }
+                    ) else {
+                        continue;
+                    };
+                    PreparedKind::Sprites(vec![Sprite {
+                        quad,
+                        tile: Some(tile),
+                        tint: linear(*color),
+                        kind: None,
+                        age: time,
+                    }])
                 }
                 Effect::Light {
                     position, color, ..
                 } => {
-                    if let Some(q) =
-                        Quad::billboard(&self.frame, *position, Vec2::splat(glow.range * 0.075), 0.)
+                    let Some(q) = Quad::billboard(
+                        &self.frame,
+                        *position,
+                        Vec2::splat(glow.range * 0.075),
+                        0.,
+                    ) else {
+                        continue;
+                    };
+                    PreparedKind::Light(q, linear(*color))
+                }
+            };
+            prepared.push((settings, kind));
+        }
+        let (w, h) = self.size;
+        let rows = h
+            .div_ceil((rayon::current_num_threads() * 4).min(48))
+            .max(24);
+        let levels_meta = &field.levels;
+        let fill_band = |band: usize,
+                         cores_band: &mut [Pixel],
+                         mut focus_band: Option<&mut [bool]>| {
+            let start = band * rows;
+            let band_rows = cores_band.len() / w;
+            let end = start + band_rows;
+            let mut local_levels = BandLevels::new(levels_meta, start, end);
+            let mut scratch = Vec::new();
+            for (settings, kind) in &prepared {
+                let mut deposit = |local_i: usize, light: Vec3, alpha: f32| {
+                    let c = light * settings.gain;
+                    if let Some(focus) = focus_band.as_deref_mut()
+                        && settings.focus
+                        && alpha > 0.08
+                        && c.max_element() > 0.
                     {
-                        self.visit(0, self.size.1, q, None, |i, uv| {
+                        focus[local_i] = true;
+                    }
+                    let alpha = alpha * settings.gain.min(1.);
+                    if c.max_element() <= 0. && alpha <= 0. {
+                        return;
+                    }
+                    let p = &mut cores_band[local_i];
+                    p.rgb = p.rgb * (1. - alpha) + c;
+                    p.alpha += (1. - p.alpha) * alpha;
+                    p.knee = if p.knee == 0. {
+                        settings.knee
+                    } else {
+                        p.knee.min(settings.knee)
+                    };
+                    if settings.bloom > 0. {
+                        let x = local_i % w;
+                        let y = start + local_i / w;
+                        let lens = c * settings.bloom;
+                        if settings.fraction < 1. {
+                            local_levels.add(settings.lo, x, y, lens * (1. - settings.fraction));
+                        }
+                        if settings.fraction > 0. {
+                            local_levels.add(settings.lo + 1, x, y, lens * settings.fraction);
+                        }
+                    }
+                };
+                match kind {
+                    PreparedKind::Beam(beam, halo) => {
+                        beam.visit(self, start, band_rows, &mut scratch, *halo, deposit);
+                    }
+                    PreparedKind::Sprites(list) => {
+                        for s in list {
+                            self.visit(start, end, s.quad, None, |i, uv| {
+                                let c = s.sample(uv);
+                                if c.w > 1. / 1024. {
+                                    deposit(i, c.truncate(), c.w);
+                                }
+                            });
+                        }
+                    }
+                    PreparedKind::Panel(id, q, tile, opacity) => {
+                        self.visit(start, end, *q, Some(*id), |i, uv| {
+                            let c = tile.sample(uv) * *opacity;
+                            if c.w > 1. / 1024. {
+                                deposit(i, c.truncate(), c.w);
+                            }
+                        });
+                    }
+                    PreparedKind::Light(q, tint) => {
+                        self.visit(start, end, *q, None, |i, uv| {
                             let a = (1. - (uv * 2. - 1.).length_squared()).max(0.).powi(2);
                             if a > 1. / 1024. {
-                                write(i, linear(*color) * a, a);
+                                deposit(i, *tint * a, a);
                             }
                         });
                     }
                 }
             }
+            local_levels
+        };
+        let band_levels: Vec<BandLevels> = if selector.is_some() {
+            field
+                .cores
+                .par_chunks_mut(w * rows)
+                .zip(field.focus.par_chunks_mut(w * rows))
+                .enumerate()
+                .map(|(band, (cores_band, focus_band))| {
+                    fill_band(band, cores_band, Some(focus_band))
+                })
+                .collect()
+        } else {
+            field
+                .cores
+                .par_chunks_mut(w * rows)
+                .enumerate()
+                .map(|(band, cores_band)| fill_band(band, cores_band, None))
+                .collect()
+        };
+        for local in band_levels {
+            for (k, buf) in local.energy.into_iter().enumerate() {
+                if buf.is_empty() {
+                    continue;
+                }
+                let level = &mut field.levels[k];
+                let (lw, lh) = level.size;
+                if level.energy.is_empty() {
+                    level.energy.resize(lw * lh, Vec3::ZERO);
+                }
+                let offset = local.rows[k].0 * lw;
+                for (dst, src) in level.energy[offset..offset + buf.len()].iter_mut().zip(buf) {
+                    *dst += src;
+                }
+            }
         }
         field.levels.retain(|level| !level.energy.is_empty());
-        for level in &mut field.levels {
-            level.blur();
-        }
+        field.levels.par_iter_mut().for_each(Level::blur);
         field
     }
 }
@@ -292,7 +417,7 @@ impl Hdr {
         let mut mean_core = 0.;
         let mut peak = 0f32;
         let mut ring = vec![false; pixels.len()];
-        let luminance = |c: Vec3| c.dot(vec3(0.2126, 0.7152, 0.0722)) as f64;
+        let luminance = |c: Vec3| crate::media::luma(c) as f64;
         for (i, &is_core) in self.focus.iter().enumerate() {
             if !is_core {
                 continue;
@@ -494,19 +619,10 @@ impl Effect {
             // Destinations expect straight alpha. Reserve enough coverage for
             // the brightest halo channel before unpremultiplying.
             let alpha = hdr.cores[i].alpha.max(rgb.max_element()).clamp(0., 1.);
-            let [_, r, g, b] = encode(rgb / alpha.max(1e-8)).to_be_bytes();
+            let [r, g, b] = crate::media::unpack_rgb(encode(rgb / alpha.max(1e-8)));
             rgba.extend_from_slice(&[r, g, b, (alpha * 255. + 0.5) as u8]);
         }
-        let mut png = Vec::new();
-        {
-            let mut enc = png::Encoder::new(&mut png, N as u32, N as u32);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            enc.set_compression(png::Compression::Fast);
-            let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-            writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
-            writer.finish().map_err(|e| e.to_string())?;
-        }
+        let png = crate::media::encode_rgba_png(N as u32, N as u32, &rgba, true)?;
         let corners =
             [-right - up, right - up, right + up, -right + up].map(|d| center + d * (side * 0.5));
         Ok((corners, png))

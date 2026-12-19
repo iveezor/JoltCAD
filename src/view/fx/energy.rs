@@ -14,8 +14,7 @@ fn coverage(distance: f32, radius: f32, filter: f32) -> f32 {
 }
 
 fn background(pixel: u32) -> Vec3 {
-    let [_, r, g, b] = pixel.to_be_bytes();
-    linear([r, g, b])
+    linear(crate::media::unpack_rgb(pixel))
 }
 
 #[derive(Clone, Copy)]
@@ -91,11 +90,12 @@ impl Beam {
             let b = (path(t), t);
             let mut chord = [a, b];
             a = b;
-            if f.near > 0. {
+            if f.inv_distance != 0. {
                 // Cut each chord before projection. A curved beam can pass
                 // behind the eye and re-enter without a connecting streak.
+                let near = f.near.max(1e-5);
                 let [u, v] =
-                    chord.map(|(p, _)| 1. - (p - f.center).dot(f.eye) * f.inv_distance - f.near);
+                    chord.map(|(p, _)| 1. - (p - f.center).dot(f.eye) * f.inv_distance - near);
                 if u < 0. && v < 0. {
                     continue;
                 }
@@ -106,13 +106,20 @@ impl Beam {
                 }
             }
             let [(x, tx), (y, ty)] = chord;
-            segments.push([project(x, tx)?, project(y, ty)?]);
+            if let (Some(p0), Some(p1)) = (project(x, tx), project(y, ty)) {
+                segments.push([p0, p1]);
+            }
         }
         if segments.is_empty() {
             return None;
         }
+        let depth = if mid.is_finite() {
+            mid.z
+        } else {
+            segments[0][0].depth
+        };
         Some(Self {
-            depth: mid.z,
+            depth,
             segments,
             color: linear(color),
             end_color: linear(end_color),
@@ -254,10 +261,11 @@ impl Beam {
                 }
                 left = left.min(lo);
                 right = right.max(hi);
-                let inv_len2 = d.length_squared().max(1e-8).recip();
+                let len2 = d.length_squared();
+                let inv_len2 = len2.max(1e-8).recip();
                 for x in lo..hi {
                     let v = vec2(x as f32, y) - a.xy;
-                    let s = if d.length_squared() < 1e-8 {
+                    let s = if len2 < 1e-8 {
                         if a.depth > b.depth { 0. } else { 1. }
                     } else {
                         (v.dot(d) * inv_len2).clamp(0., 1.)
@@ -311,41 +319,16 @@ pub(super) struct Wave {
 
 impl Wave {
     pub fn new(f: &Frame, effect: &Effect, time: f32) -> Option<Self> {
-        let Effect::Wave {
-            position,
-            radius,
-            width,
-            duration,
-            delay,
-            period,
-            color,
-            opacity,
-        } = *effect
-        else {
+        let Effect::Wave { color, .. } = *effect else {
             return None;
         };
-        let mut local = f64::from(time) - f64::from(delay);
-        if local < 0. {
-            return None;
-        }
-        if period > 0. {
-            local %= f64::from(period);
-        }
-        let age = (local / f64::from(duration)) as f32;
-        if !(0.0..1.).contains(&age) {
-            return None;
-        }
-        let tail = 1. - age;
-        let alpha = opacity * (age / 0.045).min(1.) * tail * tail.sqrt();
-        if alpha < 1. / 1024. {
-            return None;
-        }
+        let (position, radius, width, alpha) = motion::wave_sample(effect, time)?;
         let center = (position - f.center) * f.scale;
         Some(Self {
             depth: center.dot(f.eye),
             center,
-            radius: radius * (1. - tail * tail) * f.scale,
-            half: width * (1. - 0.65 * age) * 0.5 * f.scale,
+            radius: radius * f.scale,
+            half: width * 0.5 * f.scale,
             color: linear(color),
             alpha,
         })
@@ -592,5 +575,43 @@ mod tests {
             let sum = coverage(d, 0.125, 1.) + coverage(1. - d, 0.125, 1.);
             assert!((sum - 0.25).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn beam_clips_behind_eye_segment_even_when_frame_near_is_zero() {
+        let scene = Scene::default()
+            .batch("box a 1 1 1", Path::new("."))
+            .unwrap()
+            .0
+            .unwrap();
+        let f = Frame::fit(
+            &scene.items(),
+            160,
+            120,
+            Camera {
+                azimuth: 0.,
+                elevation: 0.,
+                ..Camera::default()
+            },
+            None,
+            Mode::Studio,
+        );
+        assert_eq!(f.near, 0.);
+        assert!(f.inv_distance > 0.);
+        let eye = f.center + f.eye / f.inv_distance;
+        let fx = Effect::Beam {
+            from: eye + f.eye * 2.,
+            to: f.center,
+            width: 0.2,
+            end_width: 0.2,
+            color: [255, 128, 64],
+            end_color: [64, 128, 255],
+            opacity: 1.,
+            bend: 0.5,
+            speed: 0.,
+        };
+        let beam = Beam::new(&f, &fx, 0.).expect("clipped beam should remain visible");
+        assert!(!beam.segments.is_empty());
+        assert!(beam.depth.is_finite());
     }
 }

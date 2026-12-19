@@ -285,14 +285,7 @@ impl Random {
         if self.samples == 1 {
             return Vec2::splat(0.5);
         }
-        let scramble = |mut x: u32| {
-            x ^= x >> 16;
-            x = x.wrapping_mul(0x7feb352d);
-            x ^= x >> 15;
-            x = x.wrapping_mul(0x846ca68b);
-            x ^= x >> 16;
-            (x >> 8) as f32 / 16_777_216.
-        };
+        let scramble = |x: u32| (crate::parse::mix32(x) >> 8) as f32 / 16_777_216.;
         self.dimension += 1;
         let base = self.state ^ self.dimension.wrapping_mul(0x9e3779b9);
         let x = (self.sample as f32 + 0.5) / self.samples as f32;
@@ -338,15 +331,17 @@ pub(super) fn opacity(f: &crate::Finish) -> f32 {
 }
 
 impl<'a> Surface<'a> {
-    fn new(draw: &'a Draw, hit: Sample, eye: Vec3) -> Self {
+    fn new(world: &'a World, hit: Sample, eye: Vec3) -> Self {
+        let slot = hit.slot as usize;
+        let draw = &world.items[slot];
         let mat = &draw.mat;
         let p = hit.pos(draw);
         let uv = hit.uv(draw);
-        let mut g = face_normal(draw, hit.face as usize);
+        let mut g = world.face_normal(slot, hit.face as usize);
         if g.dot(eye) < 0. {
             g = -g;
         }
-        let mut n = hit.normal(draw);
+        let mut n = world.normal(hit);
         if n.dot(g) < 0. {
             n = -n;
         }
@@ -374,7 +369,7 @@ impl<'a> Surface<'a> {
                 tint: if f.thickness > 0. {
                     f.absorb(f.thickness)
                 } else {
-                    Vec3::ONE
+                    f.base
                 },
                 diffuse: f.base * (1. - f.metal) * (1. - transmission),
                 reflectance: f.f0(),
@@ -441,10 +436,10 @@ impl<'a> Surface<'a> {
         let h = (light + self.eye).normalize_or(self.n);
         let nh = self.n.dot(h).max(0.);
         let a2 = self.rough.max(0.07).powi(4);
-        let d = a2 / (PI * (nh * nh * (a2 - 1.) + 1.).powi(2)).max(1e-10);
+        let d = a2 / (nh * nh * (a2 - 1.) + 1.).powi(2).max(1e-10);
         let mask = |x: f32| 2. * x / (x + (a2 + (1. - a2) * x * x).sqrt());
         let f = self.fresnel(h.dot(self.eye));
-        self.diffuse * nl + f * (d * mask(nl) * mask(nv) / (4. * nv))
+        self.diffuse * (Vec3::ONE - f) * nl + f * (d * mask(nl) * mask(nv) / (4. * nv))
     }
 }
 
@@ -456,23 +451,52 @@ struct Shader<'a> {
 impl Shader<'_> {
     fn visibility(&self, mut origin: Vec3, d: Vec3, mut limit: f32) -> f32 {
         let mut energy = 1.;
+        let mut last = None;
         for _ in 0..8 {
             let Some(hit) = self.world.cast(origin, d, limit) else {
                 return energy;
             };
-            let draw = &self.world.items[hit.slot as usize];
+            let slot = hit.slot as usize;
+            let draw = &self.world.items[slot];
+            let point = hit.pos(draw);
+            let bias = epsilon(point);
+            if last == Some((hit.slot, hit.face)) {
+                origin = point + d * (bias * 8.);
+                limit -= hit.distance + bias * 8.;
+                if limit <= 0. {
+                    return energy;
+                }
+                continue;
+            }
+            last = Some((hit.slot, hit.face));
             let Some(f) = &draw.mat.finish else {
                 return 0.;
             };
+            let g = self.world.face_normal(slot, hit.face as usize);
+            let metal = draw
+                .mat
+                .maps
+                .metallic
+                .as_ref()
+                .map_or(draw.mat.metallic, |m| {
+                    if f.triplanar > 0. {
+                        crate::view::optics::triplanar(m, point * f.triplanar, g, false).x
+                    } else {
+                        crate::view::sample_map(m, hit.uv(draw), false).x
+                    }
+                });
             let through = f.transmission + (1. - f.transmission) * f.membrane;
-            energy *= 1. - opacity(f) * (1. - through * (1. - draw.mat.metallic));
+            energy *= 1. - opacity(f) * (1. - through * (1. - metal));
             if energy < 0.001 {
                 return 0.;
             }
-            let point = hit.pos(draw);
-            let bias = epsilon(point);
-            origin = point + d * bias;
-            limit -= hit.distance + bias;
+            let step = if g.length_squared() > 0. {
+                if d.dot(g) >= 0. { g } else { -g }
+            } else {
+                d
+            };
+            origin = point + step * bias;
+            limit -= hit.distance + bias * d.dot(step).max(0.);
             if limit <= 0. {
                 return energy;
             }
@@ -506,7 +530,7 @@ impl Shader<'_> {
                 if self.trace {
                     source = self.shade(next, r, rng, true, layers);
                 } else {
-                    let secondary = Surface::new(&self.world.items[next.slot as usize], next, -r);
+                    let secondary = Surface::new(self.world, next, -r);
                     let reflected = secondary.diffuse
                         * (rig.ambient + rig.sun * secondary.n.dot(rig.key).max(0.))
                         + secondary.reflectance * rig.background(r.reflect(secondary.n), true)
@@ -521,8 +545,27 @@ impl Shader<'_> {
         if !hit.present() {
             return self.rig.background(d, bounce);
         }
-        let draw = &self.world.items[hit.slot as usize];
-        let surface = Surface::new(draw, hit, -d);
+        let slot = hit.slot as usize;
+        let draw = &self.world.items[slot];
+        if draw.mat.finish.as_ref().is_some_and(|f| opacity(f) == 0.) {
+            if layers < 8 {
+                let p = hit.pos(draw);
+                let bias = epsilon(p).max(self.world.projection.extent() * 5e-7);
+                let g = self.world.face_normal(slot, hit.face as usize);
+                let step = if g.length_squared() > 0. {
+                    if d.dot(g) >= 0. { g } else { -g }
+                } else {
+                    d
+                };
+                let next = self
+                    .world
+                    .cast(p + step * bias, d, f32::INFINITY)
+                    .unwrap_or(Sample::MISS);
+                return self.shade(next, d, rng, bounce, layers + 1);
+            }
+            return self.rig.background(d, bounce);
+        }
+        let surface = Surface::new(self.world, hit, -d);
         let Surface {
             p,
             n,
@@ -576,25 +619,34 @@ impl Shader<'_> {
                 && let Some(exit) =
                     self.world
                         .cast(p - g * bias, dir, len.min(12. * subsurface.radius))
-                && exit.slot == hit.slot
+                && self.world.ranges[exit.slot as usize].0 == self.world.ranges[slot].0
                 && exit.distance < len
-                && self
-                    .world
-                    .cast(
-                        p - g * bias + dir * (exit.distance + bias),
-                        dir,
-                        len - exit.distance,
-                    )
-                    .is_none()
             {
-                let backlighting = if let Some(f) = &surface.finish {
-                    f.base * f.scatter(exit.distance)
+                let exit_p = p - g * bias + dir * exit.distance;
+                let exit_g = self
+                    .world
+                    .face_normal(exit.slot as usize, exit.face as usize);
+                let exit_step = if exit_g.length_squared() > 0. {
+                    if dir.dot(exit_g) >= 0. {
+                        exit_g
+                    } else {
+                        -exit_g
+                    }
                 } else {
-                    surface.diffuse
-                        * Vec3::from(subsurface.tint)
-                        * (subsurface.weight * (-exit.distance / subsurface.radius).exp())
+                    dir
                 };
-                direct += backlighting * energy * (-g.dot(dir) * (1. - q).powi(2));
+                let after = exit_p + exit_step * bias;
+                let rem = (point - after).dot(dir);
+                if rem <= 0. || self.world.cast(after, dir, rem).is_none() {
+                    let backlighting = if let Some(f) = &surface.finish {
+                        f.base * f.scatter(exit.distance)
+                    } else {
+                        surface.diffuse
+                            * Vec3::from(subsurface.tint)
+                            * (subsurface.weight * (-exit.distance / subsurface.radius).exp())
+                    };
+                    direct += backlighting * energy * (-g.dot(dir) * (1. - q).powi(2));
+                }
             }
         }
         for panel in &rig.panels {
@@ -617,7 +669,11 @@ impl Shader<'_> {
             if weight <= 0. {
                 continue;
             }
-            let solid_angle = 4. * panel.half.x * panel.half.y / (len * len);
+            let (rx, ry) = (
+                f64::from(panel.half.x) / f64::from(len),
+                f64::from(panel.half.y) / f64::from(len),
+            );
+            let solid_angle = (4. * (rx * ry / (1. + rx * rx + ry * ry).sqrt()).atan()) as f32;
             let mut diffuse = surface.diffuse;
             if let Some(f) = &surface.finish {
                 let vh = eye.dot((eye + dir).normalize_or(n)).clamp(0., 1.);
@@ -651,9 +707,14 @@ impl Shader<'_> {
             // Straight-through thin-sheet estimate. The reference renderer
             // handles full volumetric refraction. Bound stacked transparencies.
             let behind = if layers < 8 {
+                let next_origin = if g.length_squared() > 0. {
+                    p - g * bias
+                } else {
+                    p + d * bias
+                };
                 let next = self
                     .world
-                    .cast(p + d * bias, d, f32::INFINITY)
+                    .cast(next_origin, d, f32::INFINITY)
                     .unwrap_or(Sample::MISS);
                 self.shade(next, d, rng, bounce, layers + 1)
             } else {
@@ -758,7 +819,7 @@ pub(super) fn highlights(
     let mut peak = 0f32;
     let mut first_gap = None;
     let mut first_clip = None;
-    let y = |i: usize| colors[i].dot(vec3(0.2126, 0.7152, 0.0722));
+    let y = |i: usize| crate::media::luma(colors[i]);
     for (i, &hit) in hits.iter().enumerate() {
         if !hit.present() {
             continue;
@@ -773,9 +834,32 @@ pub(super) fn highlights(
         if saturated {
             clipped += 1;
             first_clip.get_or_insert([x, row]);
-            let (_, ray) = w.projection.ray(w.projection.pixel(i));
-            let finish = Surface::new(draw, hit, -ray);
-            if finish.metal >= 0.75 && finish.rough <= 0.35 && finish.coverage > 0. {
+            let mat = &draw.mat;
+            let coverage = mat.finish.as_ref().map_or(1., |f| opacity(f));
+            let sample = |tex: &Texture| {
+                if let Some(f) = &mat.finish
+                    && f.triplanar > 0.
+                {
+                    let n = w.normal(hit);
+                    crate::view::optics::triplanar(tex, hit.pos(draw) * f.triplanar, n, false).x
+                } else {
+                    crate::view::sample_map(tex, hit.uv(draw), false).x
+                }
+            };
+            let metal = mat
+                .maps
+                .metallic
+                .as_ref()
+                .map_or(mat.metallic, |t| sample(t));
+            let mut rough = mat
+                .maps
+                .roughness
+                .as_ref()
+                .map_or(mat.roughness, |t| sample(t));
+            if let Some(polish) = mat.finish.as_ref().and_then(|f| f.polish.as_ref()) {
+                rough *= 1. - 0.90 * sample(polish);
+            }
+            if metal >= 0.75 && rough.clamp(0.02, 1.) <= 0.35 && coverage > 0. {
                 chrome += 1;
                 color = 0xff2554;
             } else {
@@ -786,11 +870,11 @@ pub(super) fn highlights(
         // notch. Require two bright flanks on the very same surface.
         let gap = (1..=2).any(|r| {
             [
-                (x >= r && x + r < width, r),
-                (row >= r && row + r < height, r * width),
+                (x >= r && x + r < width, r, true),
+                (row >= r && row + r < height, r * width, false),
             ]
             .into_iter()
-            .any(|(ok, k)| {
+            .any(|(ok, k, horiz)| {
                 if !ok || hits[i - k].slot != hit.slot || hits[i + k].slot != hit.slot {
                     return false;
                 }
@@ -805,15 +889,15 @@ pub(super) fn highlights(
                 let outer = k + k / r;
                 if i < outer
                     || i + outer >= hits.len()
-                    || (k == r && (x <= r || x + r + 1 >= width))
+                    || (horiz && (x <= r || x + r + 1 >= width))
                     || hits[i - outer].slot != hit.slot
                     || hits[i + outer].slot != hit.slot
                     || y(i - outer).min(y(i + outer)) < 0.65 * flank
                 {
                     return false;
                 }
-                let left = hits[i - k].normal(draw);
-                let right = hits[i + k].normal(draw);
+                let left = w.normal(hits[i - k]);
+                let right = w.normal(hits[i + k]);
                 left.dot(right) > 0.96
             })
         });

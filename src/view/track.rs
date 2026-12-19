@@ -1,5 +1,5 @@
 //! Bounded, deterministic keyframed perspective shots.
-use super::{Camera, Draw, Scene, encode_png, frame, vec2};
+use super::{Camera, Draw, Scene, check_size, encode_png, frame, vec2};
 pub(crate) struct Track(Vec<(f32, Camera)>);
 impl Track {
     pub(crate) fn parse(args: &[&str]) -> Result<Self, String> {
@@ -58,7 +58,13 @@ impl Track {
     fn camera(&self, time: f32) -> Camera {
         // The last key at an instant wins, enabling hard cuts without a
         // zero-duration interpolation or resetting animation time.
+        if !time.is_finite() || time <= self.0[0].0 {
+            return self.0[0].1;
+        }
         let i = self.0.partition_point(|(t, _)| *t <= time);
+        if i == 0 {
+            return self.0[0].1;
+        }
         let (a, start) = self.0[i - 1];
         let Some(&(b, end)) = self.0.get(i) else {
             return start;
@@ -80,6 +86,10 @@ impl Track {
         (w, h): (u32, u32),
         reference: &[Draw],
     ) -> Result<Vec<u8>, String> {
+        check_size(w, h)?;
+        if !time.is_finite() || time < 0. {
+            return Err("shot time must be finite and nonnegative".into());
+        }
         let items = scene.display(time)?;
         let timed = scene.fx_frame(time, None)?;
         let base = frame(
@@ -110,6 +120,8 @@ mod tests {
         );
         assert_eq!(track.camera(1.).azimuth, 240.);
         assert_eq!(track.camera(1.5).azimuth, 300.);
+        assert_eq!(track.camera(-1.).azimuth, 0.);
+        assert_eq!(track.camera(f32::NAN).azimuth, 0.);
         for invalid in ["-1,0,0,1", "1,nan,0,1", "1,0,91,1", "1,0,0,0", "1,0,0,1,0"] {
             assert!(Track::parse(&["0,0,0,1", invalid]).is_err());
         }

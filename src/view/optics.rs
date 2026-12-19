@@ -29,8 +29,7 @@ pub(super) fn defaults() -> &'static Finish {
     PLAIN.get_or_init(Finish::default)
 }
 pub(super) fn coords(obj: &Draw, face: usize, weights: Vec3) -> Vec2 {
-    let [a, b, c] =
-        obj.mesh.indices.as_chunks::<3>().0[face].map(|i| Vec2::from(obj.mesh.uvs[i as usize]));
+    let [a, b, c] = obj.tri_uvs(face);
     a * weights.x + b * weights.y + c * weights.z
 }
 pub(super) fn offset(p: Vec3) -> f32 {
@@ -54,10 +53,8 @@ pub(crate) fn triplanar(tex: &Texture, p: Vec3, n: Vec3, srgb: bool) -> Vec3 {
 }
 fn hash(v: Vec3) -> f32 {
     let [x, y, z] = v.floor().to_array().map(|f| f as i32 as u32);
-    let mut a = x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791);
-    a = (a ^ (a >> 16)).wrapping_mul(0x7feb352d);
-    a = (a ^ (a >> 15)).wrapping_mul(0x846ca68b);
-    (a ^ (a >> 16)) as f32 / u32::MAX as f32
+    let a = x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791);
+    crate::parse::mix32(a) as f32 / u32::MAX as f32
 }
 impl<'a> Surface<'a> {
     pub fn sample(obj: &'a Draw, face: usize, uv: Vec2, p: Vec3, geometric: Vec3) -> Self {
@@ -169,8 +166,8 @@ impl<'a> Surface<'a> {
         media::absorb(self.f, length)
     }
     pub fn scatter(&self, length: f32) -> Vec3 {
-        let lengths = if self.f.scatter[0] > 0. {
-            Vec3::from(self.f.scatter)
+        let lengths = if self.f.scatter.iter().any(|&v| v > 0.) {
+            Vec3::from(self.f.scatter).max(Vec3::splat(1e-6))
         } else {
             Vec3::splat(self.sss.radius.max(1e-6))
         };
@@ -193,7 +190,7 @@ impl<'a> Surface<'a> {
         let h = (v + l).normalize_or(self.n);
         let nv = self.n.dot(v).max(1e-5);
         let nl = self.n.dot(l).max(0.);
-        let vh = v.dot(h).max(0.);
+        let vh = v.dot(h).clamp(0., 1.);
         let f = fresnel(self.f0(), vh) * self.film(vh);
         let diffuse = self.base * (1. - self.metal) * (1. - self.through()) * (1. - f) / PI;
         let spec = if nl <= 0. {
@@ -201,7 +198,11 @@ impl<'a> Surface<'a> {
         } else {
             f * self.distribution(h) / (4. * nv * (1. + self.lambda(v) + self.lambda(l)))
         };
-        let sheen = Vec3::from(self.f.sheen) * (1. - vh).powf(1. + 4. * (1. - self.f.sheen_rough));
+        let sheen = if self.f.sheen == [0.; 3] {
+            Vec3::ZERO
+        } else {
+            Vec3::from(self.f.sheen) * (1. - vh).powf(1. + 4. * (1. - self.f.sheen_rough))
+        };
         let response = (diffuse + sheen) * nl + spec;
         if self.coat <= 0. {
             return response;
@@ -231,12 +232,13 @@ pub(super) fn shadow(tree: &Tree, items: &[Draw], mut p: Vec3, d: Vec3, mut max:
         let Some(f) = obj.mat.finish.as_deref().filter(|f| f.transparent()) else {
             return Vec3::ZERO;
         };
-        let step = hit.distance + offset(p);
-        p += d * step;
-        max -= step;
+        let hit_p = p + d * hit.distance;
+        let eps = offset(hit_p);
+        p = hit_p + d * eps;
+        max -= hit.distance + eps;
         let uv = coords(obj, hit.face, hit.weights);
         let facing = hit.normal.dot(d);
-        let surf = Surface::sample(obj, hit.face, uv, p, hit.normal);
+        let surf = Surface::sample(obj, hit.face, uv, hit_p, hit.normal);
         if facing <= 0. {
             let tint = if f.thickness == 0. {
                 surf.base
@@ -248,6 +250,9 @@ pub(super) fn shadow(tree: &Tree, items: &[Draw], mut p: Vec3, d: Vec3, mut max:
         path.through(hit.object, &surf, facing <= 0.);
         if transmission.max_element() < 1e-4 {
             return Vec3::ZERO;
+        }
+        if max <= 0. {
+            return transmission;
         }
     }
     Vec3::ZERO

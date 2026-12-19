@@ -30,9 +30,9 @@ impl Contact {
                 }
                 let plane = frame.image_plane(vec2(x as f32, y as f32));
                 let z = frame.relative(plane, hit.z).z + frame.center.z;
-                let i = ((z - center.z) / band + 512.).round() as usize;
-                if i < floor.len() {
-                    floor[i] += 1;
+                let raw = ((z - center.z) / band + 512.).round();
+                if raw >= 0. && raw < floor.len() as f32 {
+                    floor[raw as usize] += 1;
                 }
             }
         }
@@ -65,7 +65,7 @@ impl Contact {
         blur(&mut tight, 2);
         blur(&mut low, 7);
         for (a, b) in low.iter_mut().zip(tight) {
-            *a = *a * 0.51 + b * 0.67;
+            *a = (*a * 0.51 + b * 0.67).min(1.);
         }
         Some(Self {
             shade: Shade {
@@ -82,6 +82,6 @@ impl Contact {
         if dz >= self.fade || nz <= 0. {
             return 1.;
         }
-        1. - self.shade.sample(pos.truncate()) * nz * (1. - dz / self.fade)
+        (1. - self.shade.sample(pos.truncate()) * nz * (1. - dz / self.fade)).max(0.)
     }
 }

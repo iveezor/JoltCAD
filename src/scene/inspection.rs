@@ -352,3 +352,46 @@ impl Scene {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn run(code: &str) -> Scene {
+        Scene::default()
+            .batch(code, Path::new("."))
+            .unwrap()
+            .0
+            .unwrap()
+    }
+
+    #[test]
+    fn fx_off_preserves_locked_light_controllers_and_huge_panel_stays_finite() {
+        let s = run(
+            "box stage 1 1 1;camera c 0 -3 0 0 0 0 40 36 48 48;light lamp 0 -1 .2 FFFFFF 4 2;fxpulse lamp 7 0 0 .8 .5 1;fxglow lamp 2 5 1 12 .65 1 3;lockview v c full frames=4 duration=1 fx=off",
+        );
+        let locked = lock(&s, "v").unwrap();
+        let prepared = locked.apply(&s).unwrap();
+        let t0 = prepared.fx_frame(0.0, None).unwrap();
+        let t1 = prepared.fx_frame(0.25, None).unwrap();
+        let power = |sc: &Scene| match sc.effects.items.get("lamp") {
+            Some(effects::Effect::Light {
+                brightness, range, ..
+            }) => (*brightness, *range),
+            other => panic!("expected lamp light, got {other:?}"),
+        };
+        let (b0, r0) = power(&t0);
+        let (b1, r1) = power(&t1);
+        assert_eq!(r0, 3.);
+        assert_eq!(r1, 3.);
+        assert_ne!(b0, b1, "fx=off must preserve locked light pulse controller");
+
+        // Close huge area panel must not blow up solid_angle to Inf/NaN.
+        let close = run(
+            "box panel 2 2 2;camera c 0 -4 0 0 0 0 40 36 32 32;lookdev big scene area=0,0,0.001,1000,1000,100,FFFFFF;lockview h c full look=@big samples=2 temporal=4 shutter=.5",
+        );
+        assert!(close.inspection_preview("h:highlights").is_ok());
+        assert!(close.inspection_preview("h:trace").is_ok());
+    }
+}

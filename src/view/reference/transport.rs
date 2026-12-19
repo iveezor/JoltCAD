@@ -31,9 +31,6 @@ impl Random {
         (n + (x * c * a.x + y * s * a.y) * (u / (1. - u)).sqrt()).normalize_or(n)
     }
 }
-fn luminance(v: Vec3) -> f32 {
-    v.dot(vec3(0.2126, 0.7152, 0.0722))
-}
 fn mis(a: f32, b: f32) -> f32 {
     if a <= 0. {
         0.
@@ -41,17 +38,11 @@ fn mis(a: f32, b: f32) -> f32 {
         1. / (1. + (b / a).powi(2))
     }
 }
-fn triangle(d: &Draw, i: usize) -> [Vec3; 3] {
-    d.mesh.indices.as_chunks::<3>().0[i].map(|j| {
-        d.matrix
-            .transform_point3(d.mesh.positions[j as usize].into())
-    })
-}
 fn brightness(d: &Draw) -> f32 {
     d.mat
         .finish
         .as_ref()
-        .map_or(0., |f| luminance(f.emission.into()) * f.strength)
+        .map_or(0., |f| crate::media::luma(f.emission.into()) * f.strength)
 }
 
 struct Luminaire {
@@ -147,7 +138,7 @@ impl<'a> World<'a> {
                 continue;
             }
             for face in 0..d.mesh.indices.len() / 3 {
-                let [a, b, c] = triangle(d, face);
+                let [a, b, c] = d.tri_world(face);
                 let area = (b - a).cross(c - a).length() * 0.5;
                 if area > 1e-15 {
                     total += area as f64 * power as f64;
@@ -193,17 +184,18 @@ impl<'a> World<'a> {
         };
         let cos = (-s.n.dot(d)).clamp(0., 1.);
         let fresnel = fresnel(s.f0(), cos) * s.film(cos);
-        let transmit = (s.through() * (1. - luminance(fresnel))).clamp(0., 0.98);
+        let luma_f = crate::media::luma(fresnel);
+        let transmit = (s.through() * (1. - luma_f)).clamp(0., 0.98);
         let base = (1. - s.metal) * (1. - s.through());
         let volume = if self.cfg.walk {
-            (base * s.sss.weight * (1. - luminance(fresnel))).min(0.94 * (1. - transmit))
+            (base * s.sss.weight * (1. - luma_f)).min(0.94 * (1. - transmit))
         } else {
             0.
         };
         let mut probs = vec3(
-            luminance(fresnel).max(0.05),
+            luma_f.max(0.05),
             base * if volume > 0. { 1. - s.sss.weight } else { 1. }
-                + 0.1 * luminance(s.f.sheen.into()),
+                + 0.1 * crate::media::luma(s.f.sheen.into()),
             s.coat * 0.14,
         );
         probs *= (1. - transmit - volume) / probs.element_sum();
@@ -263,7 +255,7 @@ impl<'a> World<'a> {
             return Vec3::ZERO;
         };
         let item = &self.items[em.object];
-        let [a, x, y] = triangle(item, em.face);
+        let [a, x, y] = item.tri_world(em.face);
         let u = rng.next().sqrt();
         let v = rng.next() * u;
         let w = vec3(1. - u, u - v, v);
@@ -332,8 +324,12 @@ impl<'a> World<'a> {
         let cos = axis.dot(l);
         if v.dot(h) > 0. && cos > 0. && cos * cos * (1. + slope * slope) >= 1. {
             let (p, q) = densities(l);
-            let w = mis(q, p) * (p / q.max(1e-18));
-            c += self.lighting(b, l, distance / cos, energy * w);
+            if q > 0. {
+                let w = mis(q, p) * (p / q);
+                if w.is_finite() {
+                    c += self.lighting(b, l, distance / cos, energy * w);
+                }
+            }
         }
         c
     }
@@ -427,7 +423,7 @@ impl<'a> World<'a> {
             if s.emission.max_element() > 0. {
                 let w = if last_pdf > 0. && self.total > 0. {
                     let obj = &self.items[hit.object];
-                    let [a, x, y] = triangle(obj, hit.face);
+                    let [a, x, y] = obj.tri_world(hit.face);
                     let facing = (x - a)
                         .cross(y - a)
                         .normalize_or_zero()

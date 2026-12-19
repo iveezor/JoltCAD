@@ -5,23 +5,19 @@ use std::{env, fs, path::PathBuf};
 use x11_dl::xlib;
 
 pub fn identify(window: &mut Window) {
-    let reader = png::Decoder::new(&include_bytes!("assets/JoltCAD-128.png")[..]);
-    if let Ok(mut png) = reader.read_info() {
-        let mut bytes = vec![0; png.output_buffer_size()];
-        if let Ok(info) = png.next_frame(&mut bytes)
-            && info.color_type == png::ColorType::Rgba
-        {
-            let mut icon = vec![info.width as u64, info.height as u64];
-            icon.extend(
-                bytes
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|c| u32::from_be_bytes([c[3], c[0], c[1], c[2]]) as u64),
-            );
-            if let Ok(data) = minifb::Icon::try_from(icon.as_slice()) {
-                window.set_icon(data)
-            }
+    if let Ok((w, h, png::ColorType::Rgba, bytes)) =
+        crate::media::decode_png(include_bytes!("assets/JoltCAD-128.png"), 512, 262_144)
+    {
+        let mut icon = vec![w as u64, h as u64];
+        icon.extend(
+            bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| u32::from_be_bytes([c[3], c[0], c[1], c[2]]) as u64),
+        );
+        if let Ok(data) = minifb::Icon::try_from(icon.as_slice()) {
+            window.set_icon(data)
         }
     }
     let Ok(lib) = xlib::Xlib::open() else { return };

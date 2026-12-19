@@ -257,10 +257,7 @@ impl Run {
 }
 fn surfaces(items: &[Draw], f: &Frame, film: (usize, usize)) -> Vec<Record> {
     let hits = visibility(items, f, film);
-    let normal: Vec<_> = items
-        .iter()
-        .map(|d| Mat3::from_mat4(d.matrix).inverse().transpose())
-        .collect();
+    let normal: Vec<_> = items.iter().map(Draw::normal_matrix).collect();
     hits.into_par_iter()
         .enumerate()
         .map(|(i, hit)| {
@@ -309,7 +306,11 @@ pub(crate) fn check(scene: &Scene, args: &[&str]) -> Res<String> {
     let (clip, t, opts) = match opts {
         [action, second, more @ ..] if !action.contains('=') => (
             Some(*action),
-            second.parse::<f32>().map_err(|_| HELP)?,
+            second
+                .parse::<f32>()
+                .ok()
+                .filter(|v| v.is_finite() && *v >= 0.)
+                .ok_or(HELP)?,
             more,
         ),
         _ => (None, 0., opts),
@@ -566,7 +567,7 @@ pub(crate) fn draft(scene: &Scene, spec: &str) -> Res<Vec<u8>> {
         .into_iter()
         .map(|p| {
             let [r, g, b, _] = p.map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
-            u32::from_be_bytes([0, r, g, b])
+            crate::media::pack_rgb(r, g, b)
         })
         .collect();
     inspection::png(pixels, film)

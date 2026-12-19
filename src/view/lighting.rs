@@ -1,10 +1,13 @@
 //! Studio preview lighting. Directions stay in world space as the camera moves.
-use super::{Frame, srgb_to_linear};
-use crate::effects::{Effect, Effects, Mode};
+use super::Frame;
+use crate::{
+    effects::{Effect, Effects, Mode},
+    media::srgb_to_linear_u8,
+};
 use glam::{Vec2, Vec3, vec2, vec3};
 
 pub(super) fn linear(color: [u8; 3]) -> Vec3 {
-    Vec3::from(color.map(srgb_to_linear))
+    Vec3::from(color.map(srgb_to_linear_u8))
 }
 
 struct Point {
@@ -157,20 +160,9 @@ impl Lights {
     // Distance falls to zero at each light's range, without a singularity at the emitter.
     pub fn local(&self, p: Vec3, n: Vec3, studio: bool) -> Vec3 {
         let mut sum = Vec3::ZERO;
-        for light in &self.points {
-            let delta = light.relative - p;
-            let d2 = delta.length_squared();
-            let q = d2 * light.inv_range_sq;
-            if q < 1. {
-                let cosine = n.dot(delta).max(0.) / d2.max(1e-10).sqrt();
-                let attenuation = if studio {
-                    1.78 * (1. - q.powi(4)) / (1. + 2.4 * q)
-                } else {
-                    (1. - q).powi(2) / (1. + 4. * q)
-                };
-                sum += light.energy * (cosine * attenuation);
-            }
-        }
+        self.for_each_light(p, studio, |dir, energy, _| {
+            sum += energy * n.dot(dir).max(0.);
+        });
         sum
     }
 

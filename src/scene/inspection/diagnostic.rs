@@ -17,6 +17,89 @@ pub(crate) enum Metric {
     Aliasing,
     Budget,
 }
+const META: [(&str, &str, [&str; 2]); 10] = [
+    (
+        "stretch",
+        "axis_ratio",
+        [
+            "Unwrap with a seam near the long edge",
+            "Straighten or split the distorted island",
+        ],
+    ),
+    (
+        "density",
+        "texels/m",
+        [
+            "Rescale the island to match the adjacent density",
+            "Allocate more atlas space to the feature",
+        ],
+    ),
+    (
+        "flipped",
+        "backface_or_inverted",
+        [
+            "Check winding and vertex normals on this triangle",
+            "Check for an open shell or a camera inside the part",
+        ],
+    ),
+    (
+        "thickness",
+        "m",
+        [
+            "Move the opposing surface outward",
+            "Close openings or adjust the section before measuring",
+        ],
+    ),
+    (
+        "curvature",
+        "degrees",
+        [
+            "Add bevel segments along the abrupt edge",
+            "Inspect the smooth shading angle and neighboring faces",
+        ],
+    ),
+    (
+        "strain",
+        "percent",
+        [
+            "Adjust joint influences near the stretched edge",
+            "Insert support loops or reduce the bend angle",
+        ],
+    ),
+    (
+        "overdraw",
+        "layers",
+        [
+            "Remove hidden duplicate or interior layers",
+            "Split opaque occluders from detailed shells",
+        ],
+    ),
+    (
+        "seams",
+        "uv_split",
+        [
+            "Move the seam behind the feature",
+            "Match adjacent UV borders and increase padding",
+        ],
+    ),
+    (
+        "aliasing",
+        "texels/pixel",
+        [
+            "Use a lower-frequency texture or filtered mip level",
+            "Increase output resolution or sampling",
+        ],
+    ),
+    (
+        "budget",
+        "percent",
+        [
+            "Reduce this source mesh or create a lower level of detail",
+            "Partition the mesh at material or rigid boundaries",
+        ],
+    ),
+];
+
 impl Metric {
     pub const ALL: [Self; 10] = [
         Self::Stretch,
@@ -31,82 +114,13 @@ impl Metric {
         Self::Budget,
     ];
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Stretch => "stretch",
-            Self::Density => "density",
-            Self::Flipped => "flipped",
-            Self::Thickness => "thickness",
-            Self::Curvature => "curvature",
-            Self::Strain => "strain",
-            Self::Overdraw => "overdraw",
-            Self::Seams => "seams",
-            Self::Aliasing => "aliasing",
-            Self::Budget => "budget",
-        }
+        META[self as usize].0
     }
     pub fn parse(s: &str) -> Res<Self> {
         Self::ALL
             .into_iter()
             .find(|m| m.name() == s)
             .ok_or_else(|| format!("unknown diagnostic {s:.40}"))
-    }
-    fn unit(self) -> &'static str {
-        match self {
-            Self::Stretch => "axis_ratio",
-            Self::Density => "texels/m",
-            Self::Flipped => "backface_or_inverted",
-            Self::Thickness => "m",
-            Self::Curvature => "degrees",
-            Self::Strain => "percent",
-            Self::Overdraw => "layers",
-            Self::Seams => "uv_split",
-            Self::Aliasing => "texels/pixel",
-            Self::Budget => "percent",
-        }
-    }
-    fn advice(self) -> [&'static str; 2] {
-        match self {
-            Self::Stretch => [
-                "Unwrap with a seam near the long edge",
-                "Straighten or split the distorted island",
-            ],
-            Self::Density => [
-                "Rescale the island to match the adjacent density",
-                "Allocate more atlas space to the feature",
-            ],
-            Self::Flipped => [
-                "Check winding and vertex normals on this triangle",
-                "Check for an open shell or a camera inside the part",
-            ],
-            Self::Thickness => [
-                "Move the opposing surface outward",
-                "Close openings or adjust the section before measuring",
-            ],
-            Self::Curvature => [
-                "Add bevel segments along the abrupt edge",
-                "Inspect the smooth shading angle and neighboring faces",
-            ],
-            Self::Strain => [
-                "Adjust joint influences near the stretched edge",
-                "Insert support loops or reduce the bend angle",
-            ],
-            Self::Overdraw => [
-                "Remove hidden duplicate or interior layers",
-                "Split opaque occluders from detailed shells",
-            ],
-            Self::Seams => [
-                "Move the seam behind the feature",
-                "Match adjacent UV borders and increase padding",
-            ],
-            Self::Aliasing => [
-                "Use a lower-frequency texture or filtered mip level",
-                "Increase output resolution or sampling",
-            ],
-            Self::Budget => [
-                "Reduce this source mesh or create a lower level of detail",
-                "Partition the mesh at material or rigid boundaries",
-            ],
-        }
     }
     fn threshold(self, p: &Parameters) -> (&'static str, f32) {
         match self {
@@ -122,8 +136,9 @@ impl Metric {
         }
     }
     fn describe(self, p: &Parameters) -> Value {
+        let (name, unit, repairs) = META[self as usize];
         let (op, limit) = self.threshold(p);
-        json!({"metric":self.name(),"unit":self.unit(),"test":op,"threshold":limit,"repairs":self.advice()})
+        json!({"metric":name,"unit":unit,"test":op,"threshold":limit,"repairs":repairs})
     }
 }
 
@@ -191,12 +206,12 @@ fn build_edges(w: &World, rest: &[Draw], slots: &[usize], count: usize) -> Vec<L
         let slot = slots[slots.partition_point(|&i| w.ranges[i].1 <= face) - 1];
         let local = face - w.ranges[slot].1;
         let draw = &w.items[slot];
-        let uv = uv_coords(draw, local);
+        let uv = draw.tri_uvs(local);
         let (mut a, mut b) = (uv[side], uv[(side + 1) % 3]);
         if key % 2 == 1 {
             std::mem::swap(&mut a, &mut b);
         }
-        (a, b, face_normal(draw, local))
+        (a, b, w.face_normal(slot, local))
     };
     for pair in edges.chunk_by(|a, b| a.0 == b.0 && a.1 == b.1) {
         let [(_, _, first), (_, _, second)] = pair else {
@@ -218,9 +233,11 @@ fn build_edges(w: &World, rest: &[Draw], slots: &[usize], count: usize) -> Vec<L
 }
 
 pub(super) struct Diagnostics<'a> {
+    scene: &'a Scene,
     world: &'a World,
-    rest: Vec<Draw>,
+    rest: OnceLock<Vec<Draw>>,
     edges: Vec<OnceLock<Vec<LocalEdges>>>,
+    map_sizes: Vec<Vec2>,
     source_tris: Vec<usize>,
     slots: Vec<Vec<usize>>,
     p: Parameters,
@@ -264,7 +281,7 @@ impl Reading {
         let f = self.severity * 4.;
         let k = (f as usize).min(3);
         let c = scale[k].lerp(scale[k + 1], f - k as f32).round();
-        (c.x as u32) << 16 | (c.y as u32) << 8 | c.z as u32
+        crate::media::pack_rgb(c.x as u8, c.y as u8, c.z as u8)
     }
 }
 
@@ -292,31 +309,37 @@ fn axes(x: Vec2, y: Vec2) -> (f32, f32) {
 }
 
 impl<'a> Diagnostics<'a> {
-    pub fn new(s: &Scene, world: &'a World, p: Parameters) -> Self {
+    pub fn new(s: &'a Scene, world: &'a World, p: Parameters) -> Self {
         let mut slots = vec![Vec::new(); s.objects.len()];
         for (i, (source, _, _)) in world.ranges.iter().copied().enumerate() {
             slots[source].push(i);
         }
+        let map_sizes = world
+            .items
+            .iter()
+            .map(|d| dimensions(d, p.texels))
+            .collect();
         Self {
+            scene: s,
             world,
             p,
-            rest: s.items(),
+            rest: OnceLock::new(),
+            map_sizes,
             slots,
             source_tris: s.objects.values().map(|o| o.tris()).collect(),
             edges: (0..s.objects.len()).map(|_| OnceLock::new()).collect(),
         }
+    }
+    fn rest(&self) -> &[Draw] {
+        self.rest.get_or_init(|| self.scene.items())
     }
     fn measure(&self, metric: Metric, hit: Sample, pixel: Vec2) -> Reading {
         let w = self.world;
         let obj = hit.slot as usize;
         let face = hit.face as usize;
         let draw = &w.items[obj];
-        let rest = &self.rest[obj];
         let projection = w.projection;
-        let (a, b, c) = {
-            let [a, b, c] = vertices(draw, face);
-            (a, b, c)
-        };
+        let [a, b, c] = draw.tri_world(face);
         let (e, f) = (b - a, c - a);
         let area = e.cross(f).length();
         if area <= 1e-20 {
@@ -324,8 +347,8 @@ impl<'a> Diagnostics<'a> {
         }
         let value = match metric {
             Metric::Stretch | Metric::Density | Metric::Aliasing => {
-                let resolution = dimensions(draw, self.p.texels);
-                let [u, v, z] = uv_coords(draw, face).map(|v| v * resolution);
+                let resolution = self.map_sizes[obj];
+                let [u, v, z] = draw.tri_uvs(face).map(|v| v * resolution);
                 let (s, t) = (v - u, z - u);
                 if metric == Metric::Density {
                     (s.perp_dot(t).abs() / area).sqrt()
@@ -340,52 +363,79 @@ impl<'a> Diagnostics<'a> {
                     // triangle plane, including minification at grazing views.
                     let point = hit.pos(draw);
                     let normal = e.cross(f) / area;
-                    let derivative = |offset: Vec2| {
+                    let (_, primary_dir) = projection.ray(pixel);
+                    let primary_dot = primary_dir.dot(normal);
+                    if primary_dot.abs() <= 1e-12 {
+                        return Reading::missing();
+                    }
+                    let derivative = |offset: Vec2| -> Option<Vec2> {
                         let (origin, direction) = projection.ray(pixel + offset);
-                        let distance = (point - origin).dot(normal) / direction.dot(normal);
+                        let denom = direction.dot(normal);
+                        if denom * primary_dot <= 0. || denom.abs() <= 1e-12 {
+                            return None;
+                        }
+                        let distance = (point - origin).dot(normal) / denom;
+                        if !distance.is_finite() || distance <= 0. {
+                            return None;
+                        }
                         let q = origin + direction * distance - point;
                         let b = q.cross(f).dot(normal) / area;
                         let c = e.cross(q).dot(normal) / area;
-                        s * b + t * c
+                        Some(s * b + t * c)
                     };
-                    axes(derivative(Vec2::X), derivative(Vec2::Y)).0
+                    let (Some(dx), Some(dy)) = (derivative(Vec2::X), derivative(Vec2::Y)) else {
+                        return Reading::missing();
+                    };
+                    axes(dx, dy).0
                 }
             }
             Metric::Flipped => {
-                let geometric = face_normal(draw, face);
+                let geometric = w.face_normal(obj, face);
                 let (_, dir) = projection.ray(pixel);
-                f32::from(geometric.dot(hit.normal(draw)) <= 0. || geometric.dot(dir) >= 0.)
+                f32::from(geometric.dot(w.normal(hit)) <= 0. || geometric.dot(dir) >= 0.)
             }
             Metric::Thickness => {
-                let inward = -face_normal(draw, face);
+                let face_n = w.face_normal(obj, face);
+                let (_, dir) = projection.ray(pixel);
                 let p = hit.pos(draw);
-                let mut distance = epsilon(p);
-                for _ in 0..32 {
-                    let Some(next) = w.cast(p + inward * distance, inward, f32::INFINITY) else {
-                        break;
-                    };
-                    distance += next.distance;
-                    let next_slot = next.slot as usize;
-                    if w.ranges[next_slot].0 == w.ranges[obj].0
-                        && (next.slot != hit.slot || next.face != hit.face)
-                    {
-                        if face_normal(&w.items[next_slot], next.face as usize).dot(inward) <= 0. {
-                            return Reading::missing();
+                let march = |inward: Vec3| -> Option<f32> {
+                    let mut distance = epsilon(p);
+                    for _ in 0..32 {
+                        let next = w.cast(p + inward * distance, inward, f32::INFINITY)?;
+                        distance += next.distance;
+                        let next_slot = next.slot as usize;
+                        if w.ranges[next_slot].0 == w.ranges[obj].0
+                            && (next.slot != hit.slot || next.face != hit.face)
+                        {
+                            if w.face_normal(next_slot, next.face as usize).dot(inward) <= 0. {
+                                return None;
+                            }
+                            return Some(distance);
                         }
-                        return Reading::new(
-                            distance,
-                            1. - distance / (2. * self.p.thin),
-                            distance < self.p.thin,
-                        );
+                        distance += epsilon(p + inward * distance);
                     }
-                    distance += epsilon(p + inward * distance);
-                }
-                return Reading::missing();
+                    None
+                };
+                let measured = march(-face_n)
+                    .or_else(|| (face_n.dot(dir) > 0.).then(|| march(face_n)).flatten());
+                return match measured {
+                    Some(distance) => Reading::new(
+                        distance,
+                        1. - distance / (2. * self.p.thin),
+                        distance < self.p.thin,
+                    ),
+                    None => Reading::missing(),
+                };
             }
             Metric::Curvature | Metric::Seams => {
                 let (source, first, _) = w.ranges[obj];
                 let edge_data = self.edges[source].get_or_init(|| {
-                    build_edges(w, &self.rest, &self.slots[source], self.source_tris[source])
+                    build_edges(
+                        w,
+                        self.rest(),
+                        &self.slots[source],
+                        self.source_tris[source],
+                    )
                 })[first + face];
                 if metric == Metric::Curvature {
                     edge_data.bend
@@ -407,10 +457,11 @@ impl<'a> Diagnostics<'a> {
                 }
             }
             Metric::Strain => {
+                let rest = &self.rest()[obj];
                 if face >= rest.mesh.indices.len() / 3 {
                     return Reading::missing();
                 }
-                let mut before = vertices(rest, face);
+                let mut before = rest.tri_world(face);
                 if rest.mesh.indices[face * 3 + 1] == draw.mesh.indices[face * 3 + 2] {
                     before.swap(1, 2);
                 }
@@ -492,8 +543,8 @@ impl<'a> Diagnostics<'a> {
         result["anchor"] = Anchor::from_hit(s, self.world, hit)?.json();
         result["world_m"] = json!(hit.pos(draw).to_array());
         result["uv"] = json!(hit.uv(draw).to_array());
-        result["map_size"] = json!(dimensions(draw, self.p.texels).to_array());
-        result["normal"] = json!(hit.normal(draw).to_array());
+        result["map_size"] = json!(self.map_sizes[index].to_array());
+        result["normal"] = json!(self.world.normal(hit).to_array());
         Ok(result)
     }
     pub fn heat(&self, metric: Metric, hits: &[Sample]) -> Res<(Vec<u32>, Value)> {

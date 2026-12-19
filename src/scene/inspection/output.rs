@@ -34,7 +34,7 @@ fn reference(dir: &Path, name: &str, size: (usize, usize)) -> Res<Vec<u32>> {
         .as_chunks::<3>()
         .0
         .iter()
-        .map(|&[r, g, b]| u32::from_be_bytes([0, r, g, b]))
+        .map(|&[r, g, b]| crate::media::pack_rgb(r, g, b))
         .collect())
 }
 
@@ -43,13 +43,9 @@ fn difference(before: &[u32], after: &[u32]) -> Vec<u32> {
         .iter()
         .zip(after)
         .map(|(&a, &b)| {
-            let diff = |shift: u32| {
-                ((a >> shift) & 255u32)
-                    .abs_diff((b >> shift) & 255)
-                    .saturating_mul(4)
-                    .min(255)
-            };
-            diff(16) << 16 | diff(8) << 8 | diff(0)
+            let (ax, by) = (crate::media::unpack_rgb(a), crate::media::unpack_rgb(b));
+            let d = |k: usize| ax[k].abs_diff(by[k]).saturating_mul(4);
+            crate::media::pack_rgb(d(0), d(1), d(2))
         })
         .collect()
 }

@@ -97,26 +97,22 @@ impl Work {
         let (w, h) = lock.size();
         let area = w * h;
         let native = passes.contains(&Pass::Native);
-        if native
-            && (lock.cut.is_some()
-                || lock.isolate.is_some()
-                || lock.look.base != "scene"
-                || !lock.look.panels.is_empty()
-                || lock.look.rotate != 0.)
-        {
-            return Err("native uses the saved scene lights without inspection panels, rotation, isolation or cut".into());
+        if native {
+            lock.require_scene_only("native uses the saved scene lights without inspection panels, rotation, isolation or cut")?;
         }
         let quick = passes
             .iter()
             .any(|p| matches!(p, Pass::Quick | Pass::Markup(_)));
-        let traced = passes
-            .iter()
-            .any(|p| matches!(p, Pass::Trace | Pass::Highlights));
+        let trace = passes.contains(&Pass::Trace);
+        let highlights = passes.contains(&Pass::Highlights);
+        let traced = trace || highlights;
         let color_count = usize::from(quick)
-            + usize::from(traced)
+            + usize::from(trace)
             + usize::from(native)
             + usize::from(passes.contains(&Pass::Fx));
-        if area * (passes.len() + color_count * 4) + retained > 64 * 1024 * 1024 {
+        if area * (passes.len() + (color_count + usize::from(highlights && !trace)) * 4) + retained
+            > 64 * 1024 * 1024
+        {
             return Err("review working set too large, use fewer passes or a crop".into());
         }
         self.pixels += frames as u64 * area as u64 * passes.len() as u64;
@@ -126,8 +122,13 @@ impl Work {
                     .into(),
             );
         }
-        let ray_samples =
-            area as u64 * (u64::from(quick) + u64::from(traced) * lock.samples as u64);
+        let temporal_rays =
+            area as u64 * (u64::from(quick) + u64::from(trace) * lock.samples as u64);
+        let single_rays = if highlights && !trace {
+            area as u64 * lock.samples as u64
+        } else {
+            0
+        };
         let composites = if uses_overlay(s, lock, passes) {
             color_count - usize::from(native)
         } else {
@@ -135,7 +136,8 @@ impl Work {
         };
         let screen_samples =
             (u64::from(native) + composites as u64) * (lock.film.0 * lock.film.1) as u64;
-        self.samples += frames as u64 * (ray_samples + screen_samples) * lock.temporal as u64;
+        self.samples +=
+            frames as u64 * ((temporal_rays + screen_samples) * lock.temporal as u64 + single_rays);
         if self.samples > 64 * 1024 * 1024 {
             return Err(
                 "review exceeds 64M color samples, reduce samples, crop, temporal or frames".into(),
@@ -149,8 +151,10 @@ impl Work {
                 .filter(|(id, _)| s.rig.is_bound(id))
                 .map(|(_, o)| o.tris())
                 .sum::<usize>();
-            let evaluations = 1 + if lock.shutter > 0. && (color_count > 0 || traced) {
+            let evaluations = 1 + if lock.shutter > 0. && color_count > 0 {
                 lock.temporal
+            } else if lock.shutter > 0. && traced {
+                1
             } else {
                 0
             };
@@ -278,8 +282,8 @@ fn average(
 
 fn overlay(base: &[u32], mask: &[u32], width: usize) -> Vec<u32> {
     let accent = view::linear([255, 153, 40]);
-    base.iter()
-        .zip(mask)
+    base.par_iter()
+        .zip(mask.par_iter())
         .enumerate()
         .map(|(i, (&p, &m))| {
             if m == 0 {
@@ -311,6 +315,56 @@ pub(super) fn frame(
     operation::checkpoint()?;
     operation::stage("inspection_geometry");
     let (time, phase) = lock.instant(index);
+    let sample_times = lock.samples_at(index);
+    if passes.iter().all(|p| matches!(p, Pass::Native)) {
+        let (w, h) = lock.size();
+        let mut acc = Accumulate::new(w * h);
+        let mut base_items = None;
+        for &(t, sample_phase) in &sample_times {
+            operation::checkpoint()?;
+            operation::stage("inspection_sample");
+            let items = if lock.shutter == 0. {
+                if base_items.is_none() {
+                    let mut posed_items = posed(s, lock.clip.as_deref(), time)?;
+                    lock.apply_overrides(s, &mut posed_items);
+                    base_items = Some(posed_items);
+                }
+                base_items.as_deref().unwrap()
+            } else {
+                let mut posed_items = posed(s, lock.clip.as_deref(), t)?;
+                lock.apply_overrides(s, &mut posed_items);
+                base_items = Some(posed_items);
+                base_items.as_deref().unwrap()
+            };
+            let timed = s.fx_frame(t, lock.clip.as_deref())?;
+            let image = lock.projection(sample_phase).native(
+                &timed,
+                items,
+                lock.camera,
+                lock.look.ev,
+                t,
+                lock.fx,
+            );
+            acc.add_rgb(image, lock.temporal);
+        }
+        let report = json!({
+            "frame": index,
+            "time": time,
+            "phase": phase,
+            "static_triangles": 0,
+            "dynamic_triangles": 0,
+            "static_tree_reused": false,
+            "static_hits_reused": false,
+            "full_film_fx": false,
+            "active_objects": s.objects.len(),
+            "sample_times": sample_times.iter().map(|pair| pair.0).collect::<Vec<_>>(),
+            "passes": {"native": Value::Null}
+        });
+        return Ok(ResultFrame {
+            images: vec![acc.finish(lock)],
+            report,
+        });
+    }
     let world = World::at(s, lock, time, phase, cache)?;
     let overlay_present = uses_overlay(s, lock, passes);
     let visibility = Visibility::capture(&world, lock, overlay_present)?;
@@ -321,7 +375,7 @@ pub(super) fn frame(
         "static_tree_reused":world.reused_tree,"static_hits_reused":visibility.reused,
         "full_film_fx":visibility.full.is_some(),
         "active_objects":world.active.iter().take(s.objects.len()).filter(|&&v|v).count(),
-        "sample_times":lock.samples_at(index).into_iter().map(|pair|pair.0).collect::<Vec<_>>(),
+        "sample_times":sample_times.iter().map(|pair|pair.0).collect::<Vec<_>>(),
         "passes":{}});
     let mut quick = passes
         .iter()
@@ -331,10 +385,11 @@ pub(super) fn frame(
     let mut native = passes.contains(&Pass::Native).then(|| Accumulate::new(n));
     let mut fx = passes.contains(&Pass::Fx).then(|| Accumulate::new(n));
     let highlights = passes.contains(&Pass::Highlights);
+    let temporal_color = quick.is_some() || traced.is_some() || native.is_some() || fx.is_some();
     let mut heat = None;
     let mut first = true;
-    if quick.is_some() || traced.is_some() || native.is_some() || fx.is_some() || highlights {
-        for (t, phase) in lock.samples_at(index) {
+    if temporal_color || highlights {
+        for (t, phase) in sample_times {
             operation::checkpoint()?;
             operation::stage("inspection_sample");
             let posed;
@@ -351,7 +406,7 @@ pub(super) fn frame(
             if let Some(a) = &mut native {
                 let image =
                     w.projection
-                        .native(&timed, &w.items, lock.film, lock.camera, lock.look.ev, t);
+                        .native(&timed, &w.items, lock.camera, lock.look.ev, t, lock.fx);
                 a.add_rgb(image, lock.temporal);
             }
             if let Some(a) = &mut fx {
@@ -383,12 +438,15 @@ pub(super) fn frame(
                 }
                 average(&mut traced, &timed, lock, w, visible, t, &linear);
             }
+            if !temporal_color {
+                break;
+            }
             first = false;
         }
     }
-    let quick = quick.map(|a| a.finish(lock));
-    let traced = traced.map(|a| a.finish(lock));
-    let native = native.map(|a| a.finish(lock));
+    let mut quick = quick.map(|a| a.finish(lock));
+    let mut traced = traced.map(|a| a.finish(lock));
+    let mut native = native.map(|a| a.finish(lock));
     if let (Some(a), Some(b)) = (&quick, &traced) {
         report["quick_trace_delta"] = rgb_delta(a, b);
     }
@@ -396,6 +454,7 @@ pub(super) fn frame(
         report["native_trace_delta"] = rgb_delta(a, b);
     }
     let mut fx = fx.map(|a| a.finish(lock));
+    let has_markup = passes.iter().any(|p| matches!(p, Pass::Markup(_)));
     let diagnostics = passes
         .iter()
         .any(|p| matches!(p, Pass::Diagnostic(_)))
@@ -406,9 +465,15 @@ pub(super) fn frame(
         operation::stage("inspection_pass");
         let mut stats = Value::Null;
         let pixels = match pass {
-            Pass::Quick => quick.clone().unwrap(),
-            Pass::Trace => traced.clone().unwrap(),
-            Pass::Native => native.clone().unwrap(),
+            Pass::Quick => {
+                if has_markup {
+                    quick.as_ref().unwrap().clone()
+                } else {
+                    quick.take().unwrap()
+                }
+            }
+            Pass::Trace => traced.take().unwrap(),
+            Pass::Native => native.take().unwrap(),
             Pass::Fx => fx.take().unwrap(),
             Pass::Highlights => heat.take().unwrap(),
             Pass::Diagnostic(metric) => {
@@ -417,7 +482,7 @@ pub(super) fn frame(
                 pixels
             }
             Pass::Ids => base
-                .iter()
+                .par_iter()
                 .map(|hit| {
                     if hit.present() {
                         world.ranges[hit.slot as usize].0 as u32 + 1
@@ -432,7 +497,7 @@ pub(super) fn frame(
                     .iter()
                     .map(|id| effects::selected(id, sel))
                     .collect();
-                base.iter()
+                base.par_iter()
                     .map(|hit| {
                         if hit.present() && active[hit.slot as usize] {
                             0xffffff
@@ -458,14 +523,14 @@ pub(super) fn frame(
                 }
             }
             Pass::Normal => base
-                .iter()
+                .par_iter()
                 .map(|&hit| {
                     if !hit.present() {
                         return 0;
                     }
-                    let normal = hit.normal(&world.items[hit.slot as usize]);
+                    let normal = world.normal(hit);
                     let [r, g, b] = normal.to_array().map(|c| (c * 127.5 + 127.5).round() as u8);
-                    u32::from_be_bytes([0, r, g, b])
+                    crate::media::pack_rgb(r, g, b)
                 })
                 .collect(),
             Pass::Depth => {
@@ -476,7 +541,7 @@ pub(super) fn frame(
                     .fold(0f32, f32::max)
                     .max(1e-10);
                 stats = json!({"range_m":[0.,far],"background":0,"encoding":"1+round(254*distance/far)"});
-                base.iter()
+                base.par_iter()
                     .map(|hit| {
                         if hit.present() {
                             (1 + (hit.distance / far * 254.).round() as u32) * 0x010101

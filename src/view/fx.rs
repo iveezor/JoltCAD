@@ -1,10 +1,11 @@
 //! Depth-tested animation over cached opaque pixels. No simulation history is
 //! required: playing, seeking or exporting at the same time gives the same frame.
-use super::{Draw, Frame, Hit, Scene, lighting::linear, srgb_to_linear};
+use super::{Draw, Frame, Hit, Scene, lighting::linear};
 use crate::effects::{
     Effect, Effects, Face, Image, Kind, Sheet,
     lighting::{self as motion, Lens, Style},
 };
+use crate::media::{linear_to_srgb_u8, pack_rgb, srgb_to_linear_u8, unpack_rgb};
 use glam::{Mat2, Vec2, Vec3, Vec4, vec2, vec3};
 use rayon::prelude::*;
 use std::{collections::HashMap, f32::consts::TAU, sync::LazyLock};
@@ -415,8 +416,13 @@ impl Backdrop {
                     let w = 1. - rel.dot(q.slope);
                     let tap = |offset| {
                         let delta = rel + (inv * offset) * w;
-                        let coord = delta / (w + q.slope.dot(delta)) + q.pivot;
-                        tile.sample(coord.clamp(Vec2::ZERO, Vec2::ONE))
+                        let denom = w + q.slope.dot(delta);
+                        let coord = if denom > 1e-6 {
+                            (delta / denom + q.pivot).clamp(Vec2::ZERO, Vec2::ONE)
+                        } else {
+                            uv
+                        };
+                        tile.sample(coord)
                     };
                     (tap(vec2(-0.25, -0.25))
                         + tap(vec2(0.25, -0.25))
@@ -552,8 +558,8 @@ impl Backdrop {
                 if color.w < 1. / 1024. {
                     return;
                 }
-                let [_, r, g, b] = pixels[i].to_be_bytes();
-                let out = color.truncate() + linear([r, g, b]) * (1. - color.w * (1. - emission));
+                let out = color.truncate()
+                    + linear(unpack_rgb(pixels[i])) * (1. - color.w * (1. - emission));
                 pixels[i] = encode(out);
             },
         );
@@ -631,10 +637,15 @@ impl Backdrop {
         let center = self.frame.project(position);
         let tile = sprite.as_deref().and_then(Tile::whole);
         let count = (rate * lifetime).ceil().min(2048.) as u32;
-        let span = size * self.frame.scale / (1. - center.z * self.frame.inv_focal());
+        let w = 1. - center.z * self.frame.inv_focal();
         // Limit pathological overdraw when the camera is inside an emitter.
-        let coverage = (span * span / (self.size.0 * self.size.1) as f32).min(1.);
-        let stride = ((coverage * count as f32 / 24.).ceil() as usize).max(1);
+        let stride = if w > self.frame.near.max(0.05) {
+            let span = size * self.frame.scale / w;
+            let coverage = (span * span / (self.size.0 * self.size.1) as f32).min(1.);
+            ((coverage * count as f32 / 24.).ceil() as usize).max(1)
+        } else {
+            1
+        };
         motion::particles(fx, axes, seed, time, stride, |p| {
             if let Some(quad) =
                 Quad::billboard(&self.frame, p.position, Vec2::splat(p.diameter), p.rotation)
@@ -654,21 +665,12 @@ impl Backdrop {
 // Cache sRGB encoding for the translucent layers. Most affected pixels
 // receive several samples per frame near a fire or smoke emitter.
 pub(super) fn encode(v: Vec3) -> u32 {
-    static TABLE: LazyLock<[u8; 4096]> = LazyLock::new(|| {
-        std::array::from_fn(|i| {
-            let a = i as f32 / 4095.;
-            let b = if a <= 0.0031308 {
-                a * 12.92
-            } else {
-                1.055 * a.powf(1. / 2.4) - 0.055
-            };
-            (b * 255. + 0.5) as u8
-        })
-    });
+    static TABLE: LazyLock<[u8; 4096]> =
+        LazyLock::new(|| std::array::from_fn(|i| linear_to_srgb_u8(i as f32 / 4095.)));
     let [r, g, b] = v
         .to_array()
         .map(|c| TABLE[(c.clamp(0., 1.) * 4095. + 0.5) as usize]);
-    u32::from_be_bytes([0, r, g, b])
+    pack_rgb(r, g, b)
 }
 
 struct Sprite<'a> {
@@ -786,9 +788,9 @@ impl<'a> Tile<'a> {
             let i = (((y + self.origin.1) * self.image.width + x + self.origin.0) * 4) as usize;
             let a = &self.image.rgba[i..];
             vec3(
-                srgb_to_linear(a[0]),
-                srgb_to_linear(a[1]),
-                srgb_to_linear(a[2]),
+                srgb_to_linear_u8(a[0]),
+                srgb_to_linear_u8(a[1]),
+                srgb_to_linear_u8(a[2]),
             )
             .extend(1.)
                 * (a[3] as f32 / 255.)

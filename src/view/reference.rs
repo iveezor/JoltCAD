@@ -110,8 +110,11 @@ fn filter(mut src: Vec<Vec3>, guide: &[Guide], (w, h): (usize, usize), spp: u32)
                         if g.id != b.id {
                             continue;
                         }
-                        let d = src[i].distance_squared(src[j])
-                            / (0.1 + src[i].length_squared() + src[j].length_squared());
+                        let (a, b_col) = (src[i], src[j]);
+                        let scale = a.abs().max_element().max(b_col.abs().max_element()).max(1.);
+                        let (sa, sb) = (a / scale, b_col / scale);
+                        let d = sa.distance_squared(sb)
+                            / (0.1 / (scale * scale) + sa.length_squared() + sb.length_squared());
                         let spatial = (u * u + v * v) as f32 * 0.32;
                         let e = spatial
                             + 8. * g.albedo.distance_squared(b.albedo)
@@ -120,10 +123,10 @@ fn filter(mut src: Vec<Vec3>, guide: &[Guide], (w, h): (usize, usize), spp: u32)
                             + d * (spp as f32).sqrt().min(16.);
                         let weight = (-e).exp();
                         total += weight;
-                        sum += src[j] * weight;
+                        sum += b_col * weight;
                     }
                 }
-                Ok(sum / total)
+                Ok(if total > 0. { sum / total } else { src[i] })
             })
             .collect::<Res<Vec<_>>>()?;
     }

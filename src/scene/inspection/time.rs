@@ -136,7 +136,13 @@ fn effect_depth(world: &World, p: Projection, i: usize, mut hit: Sample) -> Opti
             return Some((world.ranges[slot].0 as u32, p.depth(point)));
         }
         let (_, dir) = p.ray(p.pixel(i));
-        hit = world.cast(point + dir * epsilon(point), dir, f32::INFINITY)?;
+        let g = world.face_normal(slot, hit.face as usize);
+        let step = if g.length_squared() > 0. {
+            if dir.dot(g) >= 0. { g } else { -g }
+        } else {
+            dir
+        };
+        hit = world.cast(point + step * epsilon(point), dir, f32::INFINITY)?;
     }
     None
 }
@@ -177,8 +183,9 @@ pub(super) fn rgb_delta(a: &[u32], b: &[u32]) -> Value {
     let mut peak = 0;
     for (&x, &y) in a.iter().zip(b) {
         changed += usize::from(x != y);
-        for k in [0, 8, 16] {
-            let d = ((x >> k) & 255u32).abs_diff((y >> k) & 255);
+        let (ax, by) = (crate::media::unpack_rgb(x), crate::media::unpack_rgb(y));
+        for k in 0..3 {
+            let d = ax[k].abs_diff(by[k]);
             peak = peak.max(d);
             sum += d as u64;
         }
@@ -330,14 +337,9 @@ impl Scene {
         if !(setup.time..setup.instant(setup.frames).0).contains(&time) {
             return Err("reference sample outside inspection timeline".into());
         }
-        if setup.look.base != "scene"
-            || !setup.look.panels.is_empty()
-            || setup.look.rotate != 0.
-            || setup.cut.is_some()
-            || setup.isolate.is_some()
-        {
-            return Err("reference requires scene lighting, no inspection panels, rotation, cut or isolation".into());
-        }
+        setup.require_scene_only(
+            "reference requires scene lighting, no inspection panels, rotation, cut or isolation",
+        )?;
         let prepared = setup.apply(self)?;
         let mut items = posed(&prepared, setup.clip.as_deref(), time)?;
         setup.apply_overrides(&prepared, &mut items);

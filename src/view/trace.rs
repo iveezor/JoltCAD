@@ -34,9 +34,7 @@ impl World<'_> {
             };
             let obj = &self.items[hit.object];
             let mat = &obj.mat;
-            let m = &obj.mesh;
-            let [u, v, w] =
-                m.indices.as_chunks::<3>().0[hit.face].map(|i| Vec2::from(m.uvs[i as usize]));
+            let [u, v, w] = obj.tri_uvs(hit.face);
             let b = hit.weights;
             let uv = u * b.x + v * b.y + w * b.z;
             let base =
@@ -56,12 +54,10 @@ impl World<'_> {
             } else {
                 hit.normal
             };
-            let mut n = geometric;
-            if let Some(t) = &mat.maps.normal {
-                let frame = tangent_frame(m, hit.face, n, Mat3::from_mat4(obj.matrix));
-                n = (frame * (sample_map(t, uv, false) * 2. - 1.)).normalize_or(n);
-            }
-            o += d * hit.distance + geometric * 0.00005;
+            let n = inspection::mapped_normal(obj, hit.face, geometric, uv);
+            let hit_p = o + d * hit.distance;
+            let eps = optics::offset(hit_p).max(5e-5);
+            o = hit_p + geometric * eps;
             let spec = Vec3::splat(0.04).lerp(base, metal);
             let diffuse = base * (1. - metal);
             let direct = |dir: Vec3, distance: f32, energy: Vec3| {
@@ -70,14 +66,14 @@ impl World<'_> {
                 // shell to the far surface, then check for external blockers.
                 let s = mat.subsurface;
                 if cosine < 0. && geometric.dot(dir) < 0. && s.weight > 0. && metal < 1. {
-                    let inside = o - geometric * 0.0001;
+                    let inside = o - geometric * (2. * eps);
                     let Some(exit) =
                         self.tree
                             .cast(self.items, inside, dir, distance.min(12. * s.radius))
                     else {
                         return Vec3::ZERO;
                     };
-                    let travel = exit.distance + 0.0001;
+                    let travel = exit.distance + 2. * eps;
                     if exit.object != hit.object
                         || travel >= distance
                         || self

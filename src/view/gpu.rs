@@ -228,16 +228,13 @@ impl Target {
             read,
         }
     }
-    fn copy<T: bytemuck::Pod>(&self) -> Res<Vec<T>> {
+    fn copy_mapped<T: bytemuck::Pod>(&self) -> Res<Vec<T>> {
         let w = self.texture.width() as usize;
         let mut out = Vec::with_capacity(w * self.texture.height() as usize);
-        {
-            let view = self.read.get_mapped_range(..).map_err(|e| e.to_string())?;
-            for row in view.chunks_exact(self.pitch as usize) {
-                out.extend_from_slice(bytemuck::cast_slice(&row[..w * size_of::<T>()]));
-            }
+        let view = self.read.get_mapped_range(..).map_err(|e| e.to_string())?;
+        for row in view.chunks_exact(self.pitch as usize) {
+            out.extend_from_slice(bytemuck::cast_slice(&row[..w * size_of::<T>()]));
         }
-        self.read.unmap();
         Ok(out)
     }
 }
@@ -429,27 +426,60 @@ impl Gpu {
         }
         let submission = q.submit([encoder.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
-        for target in targets {
+        for (i, target) in targets.iter().enumerate() {
             let tx = tx.clone();
             target.read.map_async(w::MapMode::Read, .., move |r| {
-                let _ = tx.send(r);
+                let _ = tx.send((i, r));
             });
         }
         drop(tx);
-        d.poll(w::PollType::Wait {
+        struct Unmap<'a> {
+            targets: &'a [Target; 2],
+            mapped: [bool; 2],
+        }
+        impl Drop for Unmap<'_> {
+            fn drop(&mut self) {
+                for (target, &is_mapped) in self.targets.iter().zip(&self.mapped) {
+                    if is_mapped {
+                        target.read.unmap();
+                    }
+                }
+            }
+        }
+        let mut guard = Unmap {
+            targets,
+            mapped: [false; 2],
+        };
+        if let Err(e) = d.poll(w::PollType::Wait {
             submission_index: Some(submission),
             timeout: Some(Duration::from_secs(5)),
-        })
-        .map_err(|e| e.to_string())?;
-        for _ in targets {
-            rx.try_recv()
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())?;
+        }) {
+            while let Ok((i, Ok(()))) = rx.try_recv() {
+                guard.mapped[i] = true;
+            }
+            return Err(e.to_string());
+        }
+        let mut map_err = None;
+        for _ in 0..2 {
+            match rx.try_recv() {
+                Ok((i, Ok(()))) => guard.mapped[i] = true,
+                Ok((_, Err(e))) => {
+                    map_err.get_or_insert_with(|| e.to_string());
+                }
+                Err(e) => {
+                    map_err.get_or_insert_with(|| e.to_string());
+                }
+            }
+        }
+        if let Some(e) = map_err {
+            return Err(e);
         }
         if self.failed.load(Ordering::Acquire) {
             return Err("GPU submission failed".into());
         }
-        Ok((targets[0].copy()?, targets[1].copy()?))
+        let vis = targets[0].copy_mapped()?;
+        let shd = targets[1].copy_mapped()?;
+        Ok((vis, shd))
     }
 }
 
@@ -461,10 +491,10 @@ pub(super) fn sample(
     shadow: &KeyShadow,
     repeated: bool,
 ) -> Option<Samples> {
-    let pref = std::env::var("JOLTCAD_GPU").unwrap_or_default();
+    let pref = std::env::var_os("JOLTCAD_GPU");
     if items.is_empty()
-        || pref == "off"
-        || (pref != "on"
+        || pref.as_deref() == Some(std::ffi::OsStr::new("off"))
+        || (pref.as_deref() != Some(std::ffi::OsStr::new("on"))
             && (!repeated || items.iter().map(|o| o.mesh.indices.len()).sum::<usize>() < 60000))
     {
         return None;
@@ -472,11 +502,14 @@ pub(super) fn sample(
     ENGINE.with_borrow_mut(|engine| {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let gpu = engine.get_or_insert_with(Gpu::open).as_mut().ok()?;
-            Some(gpu.sample(items, f, (size.0 as u32, size.1 as u32), shadow))
+            let res = gpu.sample(items, f, (size.0 as u32, size.1 as u32), shadow);
+            let fatal = gpu.failed.load(Ordering::Acquire);
+            Some((res, fatal))
         }));
         match result {
-            Ok(Some(Ok(data))) => Some(data),
+            Ok(Some((Ok(data), _))) => Some(data),
             Ok(None) => None,
+            Ok(Some((Err(_), false))) => None,
             _ => {
                 eprintln!("JoltCAD: GPU unavailable, using CPU");
                 *engine = Some(Err("unavailable".into()));

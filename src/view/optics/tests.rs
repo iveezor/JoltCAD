@@ -147,3 +147,24 @@ fn nested_refraction_uses_the_surrounding_index_until_the_matching_exit() {
     path.through(0, &a, false);
     assert_eq!(path.ratio(1, &b, true), 1.33);
 }
+
+#[test]
+fn retroreflection_sheen_and_distant_glass_shadow_stay_finite_and_transmissive() {
+    // Non-integer sheen exponent at exact retroreflection must never produce NaN.
+    let draws = items(
+        "mat a 808080 0 .5;finish a sheen_rough=.3;mat b 808080 0 .5;finish b sheen=FFFFFF sheen_rough=.3;box p 1 1 1 :a;box q 1 1 1 :b",
+    );
+    let v = vec3(0.3, -0.4, 0.8660254).normalize();
+    for d in &draws {
+        let s = top(d);
+        assert!(s.direct(v, v).is_finite());
+        assert!(s.direct(Vec3::Z, Vec3::Z).is_finite());
+    }
+    // Distant clear glass pane (> 32 m from ray origin) must not self-intersect into black.
+    let far = items(
+        "mat glass FFFFFF;finish glass transmission=1 thickness=.1;box pane 4 .1 4 @0,100,0 :glass",
+    );
+    let tree = Tree::new(&far).unwrap();
+    let t = shadow(&tree, &far, Vec3::ZERO, Vec3::Y, 200.);
+    assert!(t.min_element() > 0.9, "distant glass turned opaque: {t}");
+}

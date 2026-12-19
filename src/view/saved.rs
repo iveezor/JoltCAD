@@ -51,6 +51,14 @@ impl Saved {
             ev,
         })
     }
+    pub(super) fn same_framing(self, other: Self) -> bool {
+        self.eye == other.eye
+            && self.target == other.target
+            && self.lens == other.lens
+            && self.sensor == other.sensor
+            && self.width == other.width
+            && self.height == other.height
+    }
     pub(crate) fn json(self) -> String {
         serde_json::json!({"eye":self.eye.to_array(),"target":self.target.to_array(),"lens":self.lens,"sensor":self.sensor,"width":self.width,"height":self.height,"ev":self.ev}).to_string()
     }
@@ -119,15 +127,21 @@ pub(crate) fn comparison(
     let key = c.json();
     let cached = reference.is_none() && cache.as_ref().is_some_and(|(id, _)| id == &key);
     let before = if let Some(t) = reference {
-        if t.width * c.height != t.height * c.width {
+        if u64::from(t.width) * u64::from(c.height) != u64::from(t.height) * u64::from(c.width) {
             return Err("reference PNG aspect must match saved view".into());
         }
+        let gray = t.is_grayscale();
         (0..w * h)
             .map(|i| {
-                let k = ((i / w * t.height as usize / h) * t.width as usize
-                    + i % w * t.width as usize / w)
-                    * 3;
-                u32::from_be_bytes([0, t.rgb[k], t.rgb[k + 1], t.rgb[k + 2]])
+                let idx = (i / w * t.height as usize / h) * t.width as usize
+                    + i % w * t.width as usize / w;
+                if gray {
+                    let v = t.rgb[idx];
+                    crate::media::pack_rgb(v, v, v)
+                } else {
+                    let k = idx * 3;
+                    crate::media::pack_rgb(t.rgb[k], t.rgb[k + 1], t.rgb[k + 2])
+                }
             })
             .collect()
     } else {

@@ -1,17 +1,26 @@
 use super::Rect;
-use ab_glyph::{Font, FontRef, ScaleFont, point};
+use ab_glyph::{Font, ScaleFont, point};
 use glam::{Vec2, vec2};
-use std::sync::LazyLock;
+use std::{cell::RefCell, collections::HashMap};
 pub const WHITE: u32 = 0xf6f6f9;
 pub const DIM: u32 = 0xb6bac6;
 pub const LIME: u32 = 0xb3ff50;
 pub const HOVER: u32 = 0x2c2e38;
-static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
-    FontRef::try_from_slice(include_bytes!("../assets/Inter-Medium.otf")).unwrap()
-});
+
+struct CachedGlyph {
+    ox: i32,
+    oy: i32,
+    w: usize,
+    cov: Vec<u8>,
+}
+
+thread_local! {
+    static GLYPHS: RefCell<HashMap<(u16, u32, u8), Option<CachedGlyph>>> =
+        RefCell::new(HashMap::new());
+}
 
 pub fn width(s: &str, size: f32) -> f32 {
-    let f = FONT.as_scaled(size);
+    let f = crate::media::inter_font().as_scaled(size);
     s.chars().map(|c| f.h_advance(f.glyph_id(c))).sum()
 }
 
@@ -77,25 +86,60 @@ impl Paint<'_> {
     }
     pub fn text(&mut self, txt: &str, x: f32, center: f32, size: f32, color: u32) {
         let s = self.scale;
-        let f = FONT.as_scaled(size * s);
-        let base = ((center * s) + (f.descent() + f.ascent()) / 2.).round();
+        let font = crate::media::inter_font();
+        let scaled = size * s;
+        let f = font.as_scaled(scaled);
+        let base = ((center * s) + (f.descent() + f.ascent()) / 2.).round() as i32;
         let mut cursor = x * s;
-        for ch in txt.chars() {
-            let id = f.glyph_id(ch);
-            let g = id.with_scale_and_position(f.scale(), point(cursor, base));
-            if let Some(outline) = FONT.outline_glyph(g) {
-                let b = outline.px_bounds();
-                outline.draw(|x, y, a| {
-                    self.blend(
-                        b.min.x as i32 + x as i32,
-                        b.min.y as i32 + y as i32,
-                        color,
-                        a,
-                    )
-                });
+        let size_key = scaled.to_bits();
+        GLYPHS.with_borrow_mut(|cache| {
+            if cache.len() > 2048 {
+                cache.clear();
             }
-            cursor += f.h_advance(id)
-        }
+            for ch in txt.chars() {
+                let id = f.glyph_id(ch);
+                let floor = cursor.floor();
+                let sub = ((cursor - floor) * 4.).round() as i32;
+                let (cell_x, sub_q) = if sub >= 4 {
+                    (floor as i32 + 1, 0u8)
+                } else {
+                    (floor as i32, sub as u8)
+                };
+                let entry = cache.entry((id.0, size_key, sub_q)).or_insert_with(|| {
+                    let g = id.with_scale_and_position(f.scale(), point(sub_q as f32 * 0.25, 0.));
+                    let outline = font.outline_glyph(g)?;
+                    let b = outline.px_bounds();
+                    let w = (b.max.x - b.min.x).ceil().max(0.) as usize;
+                    let h = (b.max.y - b.min.y).ceil().max(0.) as usize;
+                    let mut cov = vec![0u8; w * h];
+                    outline.draw(|gx, gy, a| {
+                        let (gx, gy) = (gx as usize, gy as usize);
+                        if gx < w && gy < h {
+                            cov[gy * w + gx] = (a.clamp(0., 1.) * 255.).round() as u8;
+                        }
+                    });
+                    Some(CachedGlyph {
+                        ox: b.min.x.floor() as i32,
+                        oy: b.min.y.floor() as i32,
+                        w,
+                        cov,
+                    })
+                });
+                if let Some(glyph) = entry {
+                    for (i, &c) in glyph.cov.iter().enumerate() {
+                        if c != 0 {
+                            self.blend(
+                                cell_x + glyph.ox + (i % glyph.w) as i32,
+                                base + glyph.oy + (i / glyph.w) as i32,
+                                color,
+                                c as f32 / 255.,
+                            );
+                        }
+                    }
+                }
+                cursor += f.h_advance(id);
+            }
+        });
     }
     pub fn path(&mut self, x: f32, y: f32, points: &[(f32, f32)], color: u32) {
         let s = self.scale;

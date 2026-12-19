@@ -6,30 +6,19 @@ use crate::view::Saved;
 use ring::digest::{Context, SHA256};
 
 pub(super) fn options<'a>(tokens: &'a [&str], keys: &[&str]) -> Res<BTreeMap<&'a str, &'a str>> {
-    let mut map = BTreeMap::new();
-    for token in tokens {
-        let (k, v) = token.split_once('=').ok_or("expected key=value")?;
-        if !keys.contains(&k) || v.is_empty() || map.insert(k, v).is_some() {
-            return Err(format!("invalid or duplicate option {k:.40}"));
-        }
+    let parsed = crate::parse::Options::parse(tokens, keys)?;
+    if parsed.0.values().any(|v| v.is_empty()) {
+        return Err("invalid or empty option value".into());
     }
-    Ok(map)
+    Ok(parsed.0)
 }
 
 pub(super) fn number(s: &str, min: f32, max: f32) -> Res<f32> {
-    scalar(s).and_then(|v| {
-        (min..=max)
-            .contains(&v)
-            .then_some(v)
-            .ok_or_else(|| format!("expected a number in {min}..{max}"))
-    })
+    crate::parse::bounded(s, min, max, "value")
 }
 
 pub(super) fn count(s: &str, min: usize, max: usize) -> Res<usize> {
-    s.parse::<usize>()
-        .ok()
-        .filter(|v| (min..=max).contains(v))
-        .ok_or_else(|| format!("expected integer in {min}..{max}"))
+    crate::parse::count(s, min, max, "count")
 }
 
 pub(super) fn split<const N: usize>(s: &str, delim: char) -> Res<[&str; N]> {
@@ -91,12 +80,10 @@ pub(super) struct Panel {
 impl Panel {
     fn parse(token: &str, kind: &str) -> Res<Self> {
         let [az, el, d, w, h, energy, color] = split(token, ',')?;
-        if color.len() != 6 || !color.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if color.starts_with('#') {
             return Err("panel needs RRGGBB".into());
         }
-        let rgb = u32::from_str_radix(color, 16)
-            .map_err(|_| "panel color")?
-            .to_be_bytes();
+        let rgb = crate::parse::hex_rgb(color)?;
         let width = number(w, 0.0001, 10000.)?;
         let height = number(h, 0.0001, 10000.)?;
         if kind == "strip" && width.max(height) < 3. * width.min(height) {
@@ -109,7 +96,7 @@ impl Panel {
             width,
             height,
             radiance: number(energy, 0., 1e4)?,
-            color: [rgb[1], rgb[2], rgb[3]],
+            color: rgb,
             card: kind == "card",
         })
     }
@@ -183,20 +170,12 @@ pub(super) struct Override {
     pub signature: String,
 }
 
-fn finish(ctx: Context) -> String {
-    ctx.finish()
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 pub(super) fn geometry_key(m: &Mesh) -> String {
     let mut hash = Context::new(&SHA256);
     hash.update(&(m.positions.len() as u64).to_le_bytes());
     hash.update(bytemuck::cast_slice(&m.positions));
     hash.update(bytemuck::cast_slice(&m.indices));
-    finish(hash)
+    crate::parse::sha256_finish(hash)
 }
 
 fn material_key(m: &Material) -> String {
@@ -230,7 +209,7 @@ fn material_signature(
             ctx.update(digest.as_ref());
         }
     }
-    finish(ctx)
+    crate::parse::sha256_finish(ctx)
 }
 
 #[derive(Clone, Debug)]
@@ -302,9 +281,9 @@ impl Snapshot {
         // reported independently from edits to the live effect recipes.
         effects.update(controller_key(&s.lighting.preserve_lights(&Default::default())).as_bytes());
         Self {
-            model: finish(model),
-            material: finish(material),
-            effects: finish(effects),
+            model: crate::parse::sha256_finish(model),
+            material: crate::parse::sha256_finish(material),
+            effects: crate::parse::sha256_finish(effects),
         }
     }
 }
@@ -324,7 +303,7 @@ fn pose_key(s: &Scene, clip: Option<&str>, time: f32) -> Res<Option<String>> {
         digest.update(bytemuck::cast_slice(&d.mesh.positions));
         digest.update(bytemuck::cast_slice(&d.mesh.normals));
     }
-    Ok(Some(finish(digest)))
+    Ok(Some(crate::parse::sha256_finish(digest)))
 }
 
 pub(super) fn light_values(fx: &Effects) -> Value {
@@ -347,7 +326,7 @@ fn controllers(s: &Scene) -> lighting::State {
 fn controller_key(lights: &lighting::State) -> String {
     let mut hash = Context::new(&SHA256);
     hash.update(format!("{lights:?}").as_bytes());
-    finish(hash)
+    crate::parse::sha256_finish(hash)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -747,6 +726,18 @@ impl Lock {
             "selection_changed":second.is_some_and(|b|self.isolate!=b.isolate||self.cut!=b.cut)})
     }
 
+    pub fn require_scene_only(&self, msg: &str) -> Res<()> {
+        if self.look.base != "scene"
+            || !self.look.panels.is_empty()
+            || self.look.rotate != 0.
+            || self.cut.is_some()
+            || self.isolate.is_some()
+        {
+            return Err(msg.into());
+        }
+        Ok(())
+    }
+
     /// Clone only the scene shell. Meshes, images, rigs and the inspection
     /// cache stay shared. A stored setup never mutates the live lamp list.
     pub fn apply<'a>(&self, s: &'a Scene) -> Res<Cow<'a, Scene>> {
@@ -761,7 +752,7 @@ impl Lock {
         copy.lighting = if self.fx {
             Arc::new(s.lighting.preserve_lights(&self.controllers))
         } else {
-            Arc::default()
+            self.controllers.clone()
         };
         if self.clip.is_none() {
             copy.playback = None;

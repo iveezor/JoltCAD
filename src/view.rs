@@ -143,10 +143,9 @@ pub(crate) fn studio_bounds(items: &[Draw], effects: Option<&Effects>) -> (Vec3,
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;
     for obj in items {
-        for &pos in &obj.mesh.positions {
-            let p = obj.matrix.transform_point3(pos.into());
-            lo = lo.min(p);
-            hi = hi.max(p);
+        if let Some((a, b)) = obj.world_bounds() {
+            lo = lo.min(a);
+            hi = hi.max(b);
         }
     }
     if let Some(fx) = effects {
@@ -516,7 +515,7 @@ fn blur(mask: &mut [f32], radius: usize) {
                 if x > r {
                     acc -= row[x - r - 1];
                 }
-                out[x * SIDE + y] = acc / (2 * r + 1) as f32;
+                out[x * SIDE + y] = (acc / (2 * r + 1) as f32).max(0.);
             }
         }
     }
@@ -543,9 +542,12 @@ impl Shade {
             |p| (p.truncate() * scale + origin).extend((p.z - f.floor) / f.extent),
             |d, _, _, z, _, _| *d = d.min(z),
         );
-        let mut contact = heights.iter().map(|h| (-h * 70.).exp()).collect::<Vec<_>>();
+        let mut contact = heights
+            .iter()
+            .map(|h| (-h.max(0.) * 70.).exp())
+            .collect::<Vec<_>>();
         for x in &mut heights {
-            *x = (-*x * 6.).exp();
+            *x = (-x.max(0.) * 6.).exp();
         }
         blur(&mut contact, 3);
         blur(&mut heights, 16);
@@ -571,20 +573,6 @@ impl Shade {
     }
 }
 
-fn srgb_to_linear(x: u8) -> f32 {
-    // One 8-bit decode LUT avoids twelve gamma evaluations per bilinear fetch.
-    static TABLE: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
-        std::array::from_fn(|v| {
-            let u = v as f32 / 255.;
-            if u <= 0.04045 {
-                u / 12.92
-            } else {
-                ((u + 0.055) / 1.055).powf(2.4)
-            }
-        })
-    });
-    TABLE[x as usize]
-}
 // Match the normal map, atlas bake and exported glTF handedness.
 pub(crate) fn tangent_frame(mesh: &crate::Mesh, face: usize, n: Vec3, transform: Mat3) -> Mat3 {
     crate::atlas::tangent::frame(mesh, face, n, transform)
@@ -595,58 +583,50 @@ pub(crate) fn texture(tex: &Texture, uv: Vec2) -> Vec3 {
 pub(crate) fn sample_map(tex: &Texture, uv: Vec2, srgb: bool) -> Vec3 {
     let a = tex.width as usize;
     let b = tex.height as usize;
+    if a == 0 || b == 0 || !uv.is_finite() {
+        return Vec3::ZERO;
+    }
     let p = (uv - uv.floor()) * vec2(a as f32, b as f32) - 0.5;
     let px = p.floor();
     let d = p - px;
     let x = (px.x as isize).rem_euclid(a as isize) as usize;
     let y = (px.y as isize).rem_euclid(b as isize) as usize;
-    let sample = |x: usize, y: usize| {
-        if !srgb && tex.is_grayscale() {
-            return Vec3::splat(tex.rgb[y * a + x] as f32 / 255.);
-        }
-        let i = (y * a + x) * 3;
-        let rgb = &tex.rgb[i..i + 3];
-        if !srgb {
-            return vec3(rgb[0] as f32, rgb[1] as f32, rgb[2] as f32) / 255.;
-        }
-        vec3(
-            srgb_to_linear(rgb[0]),
-            srgb_to_linear(rgb[1]),
-            srgb_to_linear(rgb[2]),
-        )
-    };
     let nx = if x + 1 == a { 0 } else { x + 1 };
     let ny = if y + 1 == b { 0 } else { y + 1 };
-    sample(x, y)
-        .lerp(sample(nx, y), d.x)
-        .lerp(sample(x, ny).lerp(sample(nx, ny), d.x), d.y)
+    let bilerp = |fetch: &dyn Fn(usize, usize) -> Vec3| {
+        fetch(x, y)
+            .lerp(fetch(nx, y), d.x)
+            .lerp(fetch(x, ny).lerp(fetch(nx, ny), d.x), d.y)
+    };
+    if tex.is_grayscale() {
+        if srgb {
+            bilerp(&|u, v| Vec3::splat(crate::media::srgb_to_linear_u8(tex.rgb[v * a + u])))
+        } else {
+            bilerp(&|u, v| Vec3::splat(tex.rgb[v * a + u] as f32 / 255.))
+        }
+    } else if srgb {
+        bilerp(&|u, v| {
+            let i = (v * a + u) * 3;
+            vec3(
+                crate::media::srgb_to_linear_u8(tex.rgb[i]),
+                crate::media::srgb_to_linear_u8(tex.rgb[i + 1]),
+                crate::media::srgb_to_linear_u8(tex.rgb[i + 2]),
+            )
+        })
+    } else {
+        bilerp(&|u, v| {
+            let i = (v * a + u) * 3;
+            vec3(
+                tex.rgb[i] as f32,
+                tex.rgb[i + 1] as f32,
+                tex.rgb[i + 2] as f32,
+            ) / 255.
+        })
+    }
 }
 
-// Compute a face tangent in the posed world mesh. Project it onto the
-// interpolated normal and recover handedness, including mirrored UV islands.
 fn linear_data(t: &Texture, uv: Vec2) -> Vec3 {
     sample_map(t, uv, false)
-}
-fn perturb(obj: &Draw, idx: [usize; 3], n: Vec3, sample: Vec3) -> Vec3 {
-    let [a, b, c] = idx.map(|j| Vec3::from(obj.mesh.positions[j]));
-    let [u, v, w] = idx.map(|j| Vec2::from(obj.mesh.uvs[j]));
-    let (x, y) = (v - u, w - u);
-    let det = x.perp_dot(y);
-    if !det.is_finite() || det.abs() <= 1e-12 {
-        return n;
-    }
-    let a1 = obj.matrix.transform_vector3(b - a);
-    let a2 = obj.matrix.transform_vector3(c - a);
-    let tangent = (a1 * y.y - a2 * x.y) * det.signum();
-    let Some(t) = (tangent - n * n.dot(tangent)).try_normalize() else {
-        return n;
-    };
-    let cross = n.cross(t);
-    let bitangent = cross * cross.dot((a1 * y.x - a2 * x.x) * det.signum()).signum();
-    let local = sample * 2. - Vec3::ONE;
-    (t * local.x + bitangent * local.y + n * local.z.max(0.))
-        .try_normalize()
-        .unwrap_or(n)
 }
 
 // Low-discrepancy spiral. Neighbors outside the local sphere or below the
@@ -955,6 +935,7 @@ enum Pass<'a> {
     Orbit {
         interactive: bool,
         saved: Option<Saved>,
+        overlays: bool,
     },
     Interior {
         clipped: &'a [Draw],
@@ -1022,6 +1003,7 @@ fn frame_with_bounds(
         Pass::Orbit {
             interactive: !reference.is_empty(),
             saved: camera.saved,
+            overlays: true,
         },
         scene,
         mode,
@@ -1038,7 +1020,11 @@ fn shade_frame(
     mode: Mode,
 ) -> Backdrop {
     let fast = motion.is_some();
-    let visible = scene.filter(|_| mode != Mode::Solid);
+    let overlays = match &pass {
+        Pass::Orbit { overlays, .. } => *overlays,
+        Pass::Interior { .. } => true,
+    };
+    let visible = scene.filter(|_| mode != Mode::Solid && overlays);
     let (w, h) = (width * ss, height * ss);
     let lights = Lights::new(&f, mode, scene.map(Scene::fx_lights).as_deref());
     let sky = motion
@@ -1057,7 +1043,9 @@ fn shade_frame(
         _ => 1.,
     };
     let (items, hits, depth, offset) = match pass {
-        Pass::Orbit { interactive, saved } => {
+        Pass::Orbit {
+            interactive, saved, ..
+        } => {
             let items = original;
             let (mut hits, depth) = gpu::sample(items, &f, (w, h), &shadows, fast || interactive)
                 .unwrap_or_else(|| cpu_samples(items, &f, (w, h), &shadows));
@@ -1109,10 +1097,7 @@ fn shade_frame(
     } else {
         None
     };
-    let nm = items
-        .iter()
-        .map(|obj| Mat3::from_mat4(obj.matrix).inverse().transpose())
-        .collect::<Vec<_>>();
+    let nm = items.iter().map(Draw::normal_matrix).collect::<Vec<_>>();
     let radius = (f.extent * f.scale * 0.08).clamp(3., w.max(h) as f32 + 3.);
     let count = if fast { 6 } else { 24 };
     let taps = (0..16)
@@ -1202,14 +1187,8 @@ fn shade_frame(
             if let Some(tex) = &mat.maps.metallic {
                 metal = linear_data(tex, uv).x;
             }
-            if let Some(tex) = &mat.maps.normal {
-                let sample = linear_data(tex, uv);
-                n = if mat.maps.fixed_uv {
-                    perturb(obj, [a, b, c], n, sample)
-                } else {
-                    let basis = tangent_frame(mesh, index / 3, n, Mat3::from_mat4(obj.matrix));
-                    (basis * (sample * 2. - 1.)).normalize_or(n)
-                };
+            if mat.maps.normal.is_some() {
+                n = inspection::mapped_normal(obj, index / 3, n, uv);
             }
         }
         let local = vec3(n.dot(f.right), -n.dot(f.up), n.dot(f.eye));
@@ -1220,9 +1199,7 @@ fn shade_frame(
         let visibility = if mode == Mode::Solid || visibility >= 0.99 {
             visibility
         } else {
-            advanced
-                .shadow(f.center + relative, n, visibility)
-                .dot(vec3(0.2126, 0.7152, 0.0722))
+            crate::media::luma(advanced.shadow(f.center + relative, n, visibility))
         };
         let shaded = match mode {
             Mode::Studio => lights.studio(eye, n, base, metal, rough, visibility),
@@ -1286,15 +1263,11 @@ fn shade_frame(
                     *pixel = fx::encode(rgb);
                     continue;
                 }
-                let encode = |x: f32| {
-                    let s = if x < 0.0031308 {
-                        x * 12.92
-                    } else {
-                        1.055 * x.powf(1. / 2.4) - 0.055
-                    };
-                    (255. * s + 0.5).clamp(0., 255.) as u32
-                };
-                *pixel = (encode(rgb.x) << 16) | (encode(rgb.y) << 8) | encode(rgb.z);
+                *pixel = crate::media::pack_rgb(
+                    crate::media::linear_to_srgb_u8(rgb.x),
+                    crate::media::linear_to_srgb_u8(rgb.y),
+                    crate::media::linear_to_srgb_u8(rgb.z),
+                );
             }
         });
     if fast {
@@ -1436,10 +1409,9 @@ fn sampled_bounds(
             fx::motion_envelopes(timed.as_ref(), &mut lo, &mut hi);
         }
         for item in scene.pose(clip, time)? {
-            for &p in &item.mesh.positions {
-                let q = item.matrix.transform_point3(p.into());
-                lo = lo.min(q);
-                hi = hi.max(q);
+            if let Some((a, b)) = item.world_bounds() {
+                lo = lo.min(a);
+                hi = hi.max(b);
             }
         }
     }
@@ -1514,21 +1486,7 @@ fn preview(
 }
 
 fn encode_png(pixels: Vec<u32>, width: u32, height: u32) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::with_capacity(pixels.len() * 3);
-    for p in pixels {
-        bytes.extend_from_slice(&p.to_be_bytes()[1..]);
-    }
-    let mut png = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut png, width, height);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_compression(png::Compression::Fast);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(&bytes).map_err(|e| e.to_string())?;
-        writer.finish().map_err(|e| e.to_string())?;
-    }
-    Ok(png)
+    crate::media::encode_u32_png(width, height, &pixels, true)
 }
 
 pub fn window(mut load: impl FnMut() -> Option<Vec<Draw>>) -> Result<(), String> {
@@ -1642,13 +1600,9 @@ fn open_window(
     while window.is_open() {
         let (w, h) = window.get_size();
         let (w, h) = (w.max(1), h.max(1));
-        let request = ui.as_mut().and_then(|u| u.input(&mut window, w, h));
-        if inspector.enabled
-            && window.is_key_pressed(Key::Escape, KeyRepeat::No)
-            && let Some(u) = ui.as_mut()
-        {
-            u.close = false;
-        }
+        let request = ui
+            .as_mut()
+            .and_then(|u| u.input(&mut window, w, h, inspector.enabled));
         if ui
             .as_ref()
             .map_or_else(|| window.is_key_down(Key::Escape), |u| u.close)
@@ -1715,27 +1669,28 @@ fn open_window(
         if let (Some(u), Some(scene)) = (ui.as_mut(), active.as_ref()) {
             redraw |= inspector.input(&window, u, scene, ctrl, shift);
         }
-        for key in window.get_keys_pressed(KeyRepeat::No) {
-            if key == Key::V
-                && !captured
-                && let Some(saved) = active.as_ref().and_then(|s| s.viewpoint)
-            {
-                viewpoint = Some(saved);
-                redraw = true;
-            } else if camera.key(key, ctrl) {
-                viewpoint = None;
-                redraw = true;
+        if !captured {
+            for key in window.get_keys_pressed(KeyRepeat::No) {
+                if key == Key::V
+                    && let Some(saved) = active.as_ref().and_then(|s| s.viewpoint)
+                {
+                    viewpoint = Some(saved);
+                    redraw = true;
+                } else if camera.key(key, ctrl) {
+                    viewpoint = None;
+                    redraw = true;
+                }
             }
-        }
-        for (key, mode) in [
-            (Key::Key1, Some(Mode::Solid)),
-            (Key::Key2, Some(Mode::Studio)),
-            (Key::Key3, Some(Mode::Classic)),
-            (Key::Key0, None),
-        ] {
-            if window.is_key_pressed(key, KeyRepeat::No) {
-                override_mode = mode;
-                redraw = true;
+            for (key, mode) in [
+                (Key::Key1, Some(Mode::Solid)),
+                (Key::Key2, Some(Mode::Studio)),
+                (Key::Key3, Some(Mode::Classic)),
+                (Key::Key0, None),
+            ] {
+                if window.is_key_pressed(key, KeyRepeat::No) {
+                    override_mode = mode;
+                    redraw = true;
+                }
             }
         }
         let mode = override_mode
@@ -2154,6 +2109,25 @@ mod tests {
         );
         let i = (32 * 96 + 48) * 3;
         assert!(rgb[i] > rgb[i + 1] + 60);
+    }
+
+    #[test]
+    fn shade_below_floor_stays_finite_without_nan_poisoning() {
+        let scene = Scene::default()
+            .batch("box deep 1 1 1 @0,0,-5", Path::new("."))
+            .unwrap()
+            .0
+            .unwrap();
+        let items = scene.items();
+        let mut f = Frame::fit(&items, 128, 128, Camera::default(), None, Mode::Classic);
+        f.floor = 0.;
+        let shade = Shade::new(&items, &f);
+        assert!(
+            shade
+                .mask
+                .iter()
+                .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+        );
     }
 }
 

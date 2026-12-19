@@ -69,11 +69,16 @@ fn shorten(text: &str, limit: f32) -> String {
     if width(text, 17.) <= limit {
         return text.to_owned();
     }
-    let mut name = text.strip_suffix(".forge").unwrap_or(text).to_owned();
-    while !name.is_empty() && width(&name, 17.) + width("….forge", 17.) > limit {
+    let (base, suffix) = match text.strip_suffix(".forge") {
+        Some(stem) => (stem, "….forge"),
+        None => (text, "…"),
+    };
+    let suffix_w = width(suffix, 17.);
+    let mut name = base.to_owned();
+    while !name.is_empty() && width(&name, 17.) + suffix_w > limit {
         name.pop();
     }
-    format!("{name}….forge")
+    format!("{name}{suffix}")
 }
 impl Layout {
     fn new(w: usize, h: usize, doc: &Path) -> Self {
@@ -153,6 +158,7 @@ pub(super) struct Overlay {
     layout: Layout,
     dirty: bool,
     pub capture: bool,
+    pub consumed_key: bool,
     pub close: bool,
     down: bool,
     hidden: bool,
@@ -177,6 +183,7 @@ impl Overlay {
             layout,
             dirty: true,
             capture: false,
+            consumed_key: false,
             close: false,
             down: false,
             hidden: false,
@@ -277,7 +284,14 @@ impl Overlay {
         }
         Ok(None)
     }
-    pub fn input(&mut self, window: &mut Window, w: usize, h: usize) -> Option<PathBuf> {
+    pub fn input(
+        &mut self,
+        window: &mut Window,
+        w: usize,
+        h: usize,
+        inspector_active: bool,
+    ) -> Option<PathBuf> {
+        self.consumed_key = false;
         if Instant::now() >= self.poll_project {
             self.poll_project = Instant::now() + Duration::from_millis(125);
             if let Some(path) = self.registration.as_ref().and_then(|r| r.requested()) {
@@ -323,9 +337,20 @@ impl Overlay {
         .iter()
         .any(|k| window.is_key_down(*k));
         let command = if pressed(Key::Escape) {
-            self.close = self.panel == Panel::None;
-            Hit::Close
+            if self.panel != Panel::None {
+                self.consumed_key = true;
+                Hit::Close
+            } else if inspector_active {
+                return None;
+            } else {
+                self.close = true;
+                Hit::Close
+            }
         } else if pressed(Key::Tab) {
+            if inspector_active && self.panel == Panel::None {
+                return None;
+            }
+            self.consumed_key = true;
             Hit::Hide
         } else if ctrl && pressed(Key::N) {
             Hit::New
@@ -508,5 +533,23 @@ impl Overlay {
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shorten;
+    #[test]
+    fn shorten_only_preserves_forge_suffix_for_forge_filenames() {
+        let toast = shorten(
+            "Projects · /home/user/very/long/path/to/projects/folder",
+            120.,
+        );
+        assert!(
+            toast.ends_with('…') && !toast.ends_with(".forge"),
+            "{toast}"
+        );
+        let file = shorten("very_long_project_scene_filename_for_testing.forge", 120.);
+        assert!(file.ends_with("….forge"), "{file}");
     }
 }

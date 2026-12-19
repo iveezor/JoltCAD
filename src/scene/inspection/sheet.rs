@@ -1,8 +1,7 @@
 //! A contact sheet is a separate deliverable. Original-resolution files
 //! contain only the requested pass, without labels, UI marks or legends.
 use super::*;
-use ab_glyph::{Font, FontRef, ScaleFont, point};
-use std::sync::LazyLock;
+use ab_glyph::{Font, ScaleFont};
 
 const PAPER: u32 = 0x202329;
 const WHITE: u32 = 0xf0f2f5;
@@ -11,10 +10,6 @@ const ACCENT: u32 = 0xb3ff50;
 const MARGIN: usize = 20;
 const HEADER: usize = 80;
 const FOOTER: usize = 48;
-static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
-    FontRef::try_from_slice(include_bytes!("../../view/assets/Inter-Medium.otf"))
-        .expect("bundled UI font")
-});
 
 pub(super) struct Sheet {
     width: usize,
@@ -109,40 +104,33 @@ impl Sheet {
     }
 
     fn label(&mut self, (x, y): (usize, usize), width: usize, size: f32, color: u32, text: &str) {
-        let f = FONT.as_scaled(size);
-        let mut cursor = x as f32;
-        let baseline = (y as f32 + (f.descent() + f.ascent()) * 0.5).round();
-        let fg = Vec3::from([
-            ((color >> 16) & 255) as f32,
-            ((color >> 8) & 255) as f32,
-            (color & 255) as f32,
-        ]);
-        for ch in text.chars() {
+        let f = crate::media::inter_font().as_scaled(size);
+        let mut cursor = 0f32;
+        let mut prev = None;
+        let mut end = text.len();
+        for (idx, ch) in text.char_indices() {
             let glyph = f.glyph_id(ch);
-            if cursor + f.h_advance(glyph) > (x + width) as f32 {
+            if let Some(p) = prev {
+                cursor += f.kern(p, glyph);
+            }
+            if cursor + f.h_advance(glyph) > width as f32 {
+                end = idx;
                 break;
             }
-            let g = glyph.with_scale_and_position(f.scale(), point(cursor, baseline));
-            if let Some(shape) = FONT.outline_glyph(g) {
-                let bounds = shape.px_bounds();
-                shape.draw(|i, j, a| {
-                    let u = (bounds.min.x as i32 + i as i32) as usize;
-                    let v = (bounds.min.y as i32 + j as i32) as usize;
-                    if u >= self.width || v >= self.height {
-                        return;
-                    }
-                    let px = &mut self.pixels[v * self.width + u];
-                    let bg = vec3(
-                        ((*px >> 16) & 255) as f32,
-                        ((*px >> 8) & 255) as f32,
-                        (*px & 255) as f32,
-                    );
-                    let [r, g, b] = bg.lerp(fg, a).to_array().map(|c| c.round() as u8);
-                    *px = u32::from_be_bytes([0, r, g, b]);
-                });
-            }
             cursor += f.h_advance(glyph);
+            prev = Some(glyph);
         }
+        let baseline = (y as f32 + (f.descent() + f.ascent()) * 0.5).round();
+        crate::media::draw_text_u32(
+            &mut self.pixels,
+            self.width,
+            self.height,
+            x as f32,
+            baseline,
+            size,
+            color,
+            &text[..end],
+        );
     }
 
     pub fn add(&mut self, lock: &Lock, index: usize, pass: &str, pixels: &[u32], stats: &Value) {
@@ -181,14 +169,15 @@ impl Sheet {
                         } else {
                             c
                         };
-                        rgb[0] += ((c >> 16) & 255) as usize;
-                        rgb[1] += ((c >> 8) & 255) as usize;
-                        rgb[2] += (c & 255) as usize;
+                        let [r, g, b] = crate::media::unpack_rgb(c);
+                        rgb[0] += r as usize;
+                        rgb[1] += g as usize;
+                        rgb[2] += b as usize;
                     }
                 }
                 let n = (ex - sx) * (ey - sy);
                 let [r, g, b] = rgb.map(|v| ((v + n / 2) / n) as u8);
-                self.pixels[(y0 + dy) * self.width + x0 + dx] = u32::from_be_bytes([0, r, g, b]);
+                self.pixels[(y0 + dy) * self.width + x0 + dx] = crate::media::pack_rgb(r, g, b);
             }
         }
         self.label((x, y + ch + 17), cw - 105, 18., WHITE, pass);

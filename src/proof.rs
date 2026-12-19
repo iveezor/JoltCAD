@@ -51,7 +51,7 @@ fn pixels(rgb: &[u8]) -> Vec<u32> {
     rgb.as_chunks::<3>()
         .0
         .iter()
-        .map(|v| u32::from_be_bytes([0, v[0], v[1], v[2]]))
+        .map(|v| joltcad::media::pack_rgb(v[0], v[1], v[2]))
         .collect()
 }
 
@@ -138,6 +138,7 @@ fn compare(
     let mut wipe = native.clone();
     let mut mode = Key::Key1;
     let mut edge = w / 2;
+    let mut wipe_edge = usize::MAX;
     while window.is_open() && !window.is_key_down(Key::Escape) {
         for (key, title) in [
             (Key::Key1, title),
@@ -160,9 +161,12 @@ fn compare(
                         edge = ((dx + w as f32 * 0.5).round() as usize).min(w);
                     }
                 }
-                for (i, row) in wipe.chunks_exact_mut(w).enumerate() {
-                    row[..edge].copy_from_slice(&native[i * w..i * w + edge]);
-                    row[edge..].copy_from_slice(&local[i * w + edge..(i + 1) * w]);
+                if wipe_edge != edge {
+                    for (i, row) in wipe.chunks_exact_mut(w).enumerate() {
+                        row[..edge].copy_from_slice(&native[i * w..i * w + edge]);
+                        row[edge..].copy_from_slice(&local[i * w + edge..(i + 1) * w]);
+                    }
+                    wipe_edge = edge;
                 }
                 &wipe
             }

@@ -18,19 +18,6 @@ pub(super) fn vertex(d: &Draw, i: u32) -> Vec3 {
         .transform_point3(d.mesh.positions[i as usize].into())
 }
 
-pub(super) fn vertices(d: &Draw, face: usize) -> [Vec3; 3] {
-    d.mesh.indices.as_chunks::<3>().0[face].map(|i| vertex(d, i))
-}
-
-pub(super) fn uv_coords(d: &Draw, face: usize) -> [Vec2; 3] {
-    d.mesh.indices.as_chunks::<3>().0[face].map(|i| Vec2::from(d.mesh.uvs[i as usize]))
-}
-
-pub(super) fn face_normal(d: &Draw, face: usize) -> Vec3 {
-    let [a, b, c] = vertices(d, face);
-    (b - a).cross(c - a).normalize_or_zero() * d.matrix.determinant().signum()
-}
-
 pub(super) fn epsilon(p: Vec3) -> f32 {
     (p.abs().max_element() * 8. * f32::EPSILON).max(1e-7)
 }
@@ -55,18 +42,12 @@ impl Sample {
         self.slot != u32::MAX
     }
     pub fn pos(self, d: &Draw) -> Vec3 {
-        let [a, b, c] = vertices(d, self.face as usize);
+        let [a, b, c] = d.tri_world(self.face as usize);
         a + (b - a) * self.b + (c - a) * self.c
     }
     pub fn uv(self, d: &Draw) -> Vec2 {
-        let [a, b, c] = uv_coords(d, self.face as usize);
+        let [a, b, c] = d.tri_uvs(self.face as usize);
         a + (b - a) * self.b + (c - a) * self.c
-    }
-    pub fn normal(self, d: &Draw) -> Vec3 {
-        let [a, b, c] = d.mesh.indices.as_chunks::<3>().0[self.face as usize]
-            .map(|i| Vec3::from(d.mesh.normals[i as usize]));
-        let smooth = a + (b - a) * self.b + (c - a) * self.c;
-        (Mat3::from_mat4(d.matrix).inverse().transpose() * smooth).normalize_or(Vec3::Z)
     }
 }
 impl From<Contact> for Sample {
@@ -198,6 +179,8 @@ pub(super) struct World {
     pub reused_tree: bool,
     pub dynamic_tris: usize,
     pub static_tris: usize,
+    normal_mats: Vec<Mat3>,
+    det_signs: Vec<f32>,
     fixed: Option<Layer>,
     moving: Option<Layer>,
     cut: Option<Cut>,
@@ -307,11 +290,18 @@ impl World {
         };
         let fixed = layer(fixed, true)?;
         let moving = layer(moving, false)?;
+        let normal_mats = items.iter().map(Draw::normal_matrix).collect();
+        let det_signs = items
+            .iter()
+            .map(|d| d.matrix.determinant().signum())
+            .collect();
         Ok(Self {
             items,
             names,
             ranges,
             projection,
+            normal_mats,
+            det_signs,
             fixed,
             moving,
             static_tris,
@@ -321,6 +311,19 @@ impl World {
             cache,
             reused_tree,
         })
+    }
+
+    pub fn normal(&self, hit: Sample) -> Vec3 {
+        let slot = hit.slot as usize;
+        let d = &self.items[slot];
+        let [a, b, c] = d.mesh.indices.as_chunks::<3>().0[hit.face as usize]
+            .map(|i| Vec3::from(d.mesh.normals[i as usize]));
+        let smooth = a + (b - a) * hit.b + (c - a) * hit.c;
+        (self.normal_mats[slot] * smooth).normalize_or(Vec3::Z)
+    }
+
+    pub fn face_normal(&self, slot: usize, face: usize) -> Vec3 {
+        self.items[slot].face_normal(face) * self.det_signs[slot]
     }
 
     /// Static opaque shading can be reused under a moving sprite, beam or
@@ -431,15 +434,33 @@ impl World {
 
     pub fn layers(&self, pixel: Vec2, max: usize, mut emit: impl FnMut(Sample)) {
         let (o, d) = self.projection.ray(pixel);
-        let mut distance = 0.;
-        for _ in 0..max {
-            let Some(mut hit) = self.cast(o + d * distance, d, f32::INFINITY) else {
+        let mut origin = o;
+        let mut last = None;
+        let mut emitted = 0;
+        for _ in 0..max.saturating_mul(2) {
+            if emitted >= max {
+                break;
+            }
+            let Some(mut hit) = self.cast(origin, d, f32::INFINITY) else {
                 break;
             };
-            hit.distance += distance;
+            let p = origin + d * hit.distance;
+            hit.distance = (p - o).dot(d).max(0.);
+            let eps = epsilon(p).max(hit.distance * 4. * f32::EPSILON);
+            if last == Some((hit.slot, hit.face)) {
+                origin = p + d * (eps * 8.);
+                continue;
+            }
+            last = Some((hit.slot, hit.face));
             emit(hit);
-            let p = o + d * hit.distance;
-            distance = hit.distance + epsilon(p).max(hit.distance * 4. * f32::EPSILON);
+            emitted += 1;
+            let g = self.face_normal(hit.slot as usize, hit.face as usize);
+            let step = if g.length_squared() > 0. {
+                if d.dot(g) >= 0. { g } else { -g }
+            } else {
+                d
+            };
+            origin = p + step * eps;
         }
     }
     pub fn pick(&self, pixel: Vec2, depth: usize) -> Option<Sample> {
