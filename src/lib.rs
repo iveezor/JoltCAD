@@ -167,37 +167,6 @@ impl Draw {
         let [a, b, c] = self.tri_world(tri);
         (b - a).cross(c - a).normalize_or_zero()
     }
-    pub(crate) fn bake_world_mesh(&self) -> Mesh {
-        let nm = self.normal_matrix();
-        let flip = self.matrix.determinant() < 0.;
-        let positions = self
-            .mesh
-            .positions
-            .iter()
-            .map(|&p| self.matrix.transform_point3(glam::Vec3::from(p)).to_array())
-            .collect();
-        let normals = self
-            .mesh
-            .normals
-            .iter()
-            .map(|&n| {
-                let v = (nm * glam::Vec3::from(n)).normalize_or_zero();
-                (if flip { -v } else { v }).to_array()
-            })
-            .collect();
-        let mut indices = self.mesh.indices.clone();
-        if flip {
-            for tri in indices.chunks_exact_mut(3) {
-                tri.swap(1, 2);
-            }
-        }
-        Mesh {
-            positions,
-            normals,
-            uvs: self.mesh.uvs.clone(),
-            indices,
-        }
-    }
 }
 
 #[doc(hidden)]

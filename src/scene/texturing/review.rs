@@ -18,10 +18,8 @@ impl Image {
     fn text(&mut self, x: usize, baseline: usize, label: &str, size: f32, color: [u8; 3]) {
         crate::media::draw_text_rgb(
             self.pixels.as_flattened_mut(),
-            self.width,
-            self.height,
-            x as f32,
-            baseline as f32,
+            (self.width, self.height),
+            (x as f32, baseline as f32),
             size,
             color,
             label,

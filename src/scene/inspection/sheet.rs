@@ -123,10 +123,8 @@ impl Sheet {
         let baseline = (y as f32 + (f.descent() + f.ascent()) * 0.5).round();
         crate::media::draw_text_u32(
             &mut self.pixels,
-            self.width,
-            self.height,
-            x as f32,
-            baseline,
+            (self.width, self.height),
+            (x as f32, baseline),
             size,
             color,
             &text[..end],

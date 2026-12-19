@@ -13,23 +13,18 @@ pub fn inter_font() -> &'static FontRef<'static> {
     &INTER_FONT
 }
 
-/// Draw UTF-8 text into a packed `0x00RRGGBB` framebuffer (top-left baseline origin).
-pub fn draw_text_u32(
-    pixels: &mut [u32],
-    w: usize,
-    h: usize,
-    x: f32,
-    y: f32,
+fn draw_text_with(
+    (w, h): (usize, usize),
+    (x, y): (f32, f32),
     size: f32,
-    color: u32,
     text: &str,
+    mut plot: impl FnMut(usize, f32),
 ) {
     let font = inter_font();
     let scale = PxScale::from(size);
     let scaled = font.as_scaled(scale);
     let mut pen = x;
     let mut prev = None;
-    let fg = unpack_rgb(color);
     for ch in text.chars() {
         let id = font.glyph_id(ch);
         if let Some(p) = prev {
@@ -49,16 +44,7 @@ pub fn draw_text_u32(
                 let px = ox + gx as i32;
                 let py = oy + gy as i32;
                 if px >= 0 && py >= 0 && (px as usize) < w && (py as usize) < h {
-                    let i = py as usize * w + px as usize;
-                    let bg = unpack_rgb(pixels[i]);
-                    let blend = |b: u8, f: u8| {
-                        (b as f32 * (1. - a) + f as f32 * a).round().clamp(0., 255.) as u8
-                    };
-                    pixels[i] = pack_rgb(
-                        blend(bg[0], fg[0]),
-                        blend(bg[1], fg[1]),
-                        blend(bg[2], fg[2]),
-                    );
+                    plot(py as usize * w + px as usize, a);
                 }
             });
         }
@@ -66,52 +52,45 @@ pub fn draw_text_u32(
     }
 }
 
+/// Draw UTF-8 text into a packed `0x00RRGGBB` framebuffer (top-left baseline origin).
+pub fn draw_text_u32(
+    pixels: &mut [u32],
+    dims: (usize, usize),
+    pos: (f32, f32),
+    size: f32,
+    color: u32,
+    text: &str,
+) {
+    let fg = unpack_rgb(color);
+    draw_text_with(dims, pos, size, text, |i, a| {
+        let bg = unpack_rgb(pixels[i]);
+        let blend =
+            |b: u8, f: u8| (b as f32 * (1. - a) + f as f32 * a).round().clamp(0., 255.) as u8;
+        pixels[i] = pack_rgb(
+            blend(bg[0], fg[0]),
+            blend(bg[1], fg[1]),
+            blend(bg[2], fg[2]),
+        );
+    });
+}
+
 /// Draw UTF-8 text into an interleaved RGB24 buffer (`3 * w * h`).
 pub fn draw_text_rgb(
     pixels: &mut [u8],
-    w: usize,
-    h: usize,
-    x: f32,
-    y: f32,
+    dims: (usize, usize),
+    pos: (f32, f32),
     size: f32,
     fg: [u8; 3],
     text: &str,
 ) {
-    let font = inter_font();
-    let scale = PxScale::from(size);
-    let scaled = font.as_scaled(scale);
-    let mut pen = x;
-    let mut prev = None;
-    for ch in text.chars() {
-        let id = font.glyph_id(ch);
-        if let Some(p) = prev {
-            pen += scaled.kern(p, id);
+    draw_text_with(dims, pos, size, text, |idx, a| {
+        let i = idx * 3;
+        for c in 0..3 {
+            pixels[i + c] = (pixels[i + c] as f32 * (1. - a) + fg[c] as f32 * a)
+                .round()
+                .clamp(0., 255.) as u8;
         }
-        prev = Some(id);
-        let glyph = id.with_scale_and_position(scale, ab_glyph::point(pen, y));
-        if let Some(outlined) = font.outline_glyph(glyph) {
-            let bb = outlined.px_bounds();
-            let ox = bb.min.x.floor() as i32;
-            let oy = bb.min.y.floor() as i32;
-            outlined.draw(|gx, gy, cov| {
-                let a = cov.clamp(0., 1.);
-                if a <= 0. {
-                    return;
-                }
-                let px = ox + gx as i32;
-                let py = oy + gy as i32;
-                if px >= 0 && py >= 0 && (px as usize) < w && (py as usize) < h {
-                    let i = (py as usize * w + px as usize) * 3;
-                    for c in 0..3 {
-                        pixels[i + c] = (pixels[i + c] as f32 * (1. - a) + fg[c] as f32 * a)
-                            .round()
-                            .clamp(0., 255.) as u8;
-                    }
-                }
-            });
-        }
-        pen += scaled.h_advance(id);
-    }
+    });
 }
 
 pub fn encode_png(w: u32, h: u32, color: png::ColorType, data: &[u8], fast: bool) -> Res<Vec<u8>> {
@@ -191,28 +170,14 @@ pub fn srgb_to_linear_u8(c: u8) -> f32 {
 }
 
 #[inline]
-pub fn srgb_to_linear(c: f32) -> f32 {
+pub fn linear_to_srgb_u8(c: f32) -> u8 {
     let x = c.clamp(0., 1.);
-    if x <= 0.04045 {
-        x / 12.92
-    } else {
-        ((x + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-#[inline]
-pub fn linear_to_srgb(c: f32) -> f32 {
-    let x = c.clamp(0., 1.);
-    if x <= 0.0031308 {
+    let s = if x <= 0.0031308 {
         x * 12.92
     } else {
         1.055 * x.powf(1. / 2.4) - 0.055
-    }
-}
-
-#[inline]
-pub fn linear_to_srgb_u8(c: f32) -> u8 {
-    (linear_to_srgb(c) * 255.).round().clamp(0., 255.) as u8
+    };
+    (s * 255.).round().clamp(0., 255.) as u8
 }
 
 #[inline]
@@ -275,7 +240,8 @@ pub fn base64_decode(text: &str) -> Res<Vec<u8>> {
         }
     };
     let mut out = Vec::with_capacity(raw.len() / 4 * 3);
-    for (i, chunk) in raw.chunks_exact(4).enumerate() {
+    let (chunks, _) = raw.as_chunks::<4>();
+    for (i, chunk) in chunks.iter().enumerate() {
         let last = i + 1 == raw.len() / 4;
         let pad = chunk.iter().rev().take_while(|&&b| b == b'=').count();
         if pad > 2 || (pad > 0 && !last) {

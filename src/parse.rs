@@ -126,7 +126,7 @@ pub fn sha256_finish(ctx: Context) -> String {
     encode_hex(ctx.finish().as_ref())
 }
 
-pub fn encode_hex(bytes: &[u8]) -> String {
+fn encode_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut s = String::with_capacity(bytes.len() * 2);
     for &b in bytes {
@@ -163,11 +163,6 @@ pub fn euler_xyz_deg(deg: Vec3) -> Quat {
 #[inline]
 pub fn y_up(v: Vec3) -> Vec3 {
     Vec3::new(v.x, v.z, -v.y)
-}
-
-#[inline]
-pub fn z_up(v: Vec3) -> Vec3 {
-    Vec3::new(v.x, -v.z, v.y)
 }
 
 pub fn map_history_cost<K: Ord, V>(
