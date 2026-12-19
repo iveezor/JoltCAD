@@ -21,7 +21,7 @@ fn push(list: &mut Value, value: Value) -> Res<usize> {
 }
 
 fn y_up(p: Vec3) -> [f32; 3] {
-    [p.x, p.z, -p.y]
+    crate::parse::y_up(p).to_array()
 }
 
 #[derive(Clone, Copy)]
@@ -30,6 +30,7 @@ struct Timing {
     duration: f32,
     count: usize,
     repeat: bool,
+    hide_end: bool,
 }
 impl Timing {
     fn new(fx: &Effect, mapping: Mapping) -> Res<Self> {
@@ -39,18 +40,22 @@ impl Timing {
                 duration,
                 count: (duration * fps as f32).ceil() as usize,
                 repeat: false,
+                hide_end: matches!(fx, Effect::Wave { .. }),
             }),
             Mapping::Flipbook => {
                 let (Effect::Panel { sheet, .. } | Effect::Hologram { sheet, .. }) = fx else {
                     return Err("expected a sheet".into());
                 };
-                validate_sheet(sheet)?;
+                if sheet.fps < 0.01 || sheet.cols * sheet.rows == 0 {
+                    return Err("invalid FX sheet for GLB".into());
+                }
                 let count = (sheet.rows * sheet.cols) as usize;
                 Ok(Self {
                     fps: sheet.fps,
                     duration: count as f32 / sheet.fps,
                     count,
                     repeat: true,
+                    hide_end: false,
                 })
             }
             _ => Ok(Self {
@@ -58,27 +63,10 @@ impl Timing {
                 duration: 0.,
                 count: 1,
                 repeat: false,
+                hide_end: false,
             }),
         }
     }
-}
-
-fn validate_sheet(sheet: &effects::Sheet) -> Res<()> {
-    let img = &sheet.image;
-    if !(1..=256).contains(&sheet.rows)
-        || !(1..=256).contains(&sheet.cols)
-        || sheet.rows * sheet.cols > 256
-        || !(1..=4096).contains(&img.width)
-        || !(1..=4096).contains(&img.height)
-        || !img.width.is_multiple_of(sheet.cols)
-        || !img.height.is_multiple_of(sheet.rows)
-        || img.rgba.len() != img.width as usize * img.height as usize * 4
-        || !(0.0..=60.).contains(&sheet.fps)
-        || (sheet.cols * sheet.rows > 1 && sheet.fps < 0.01)
-    {
-        return Err("invalid FX sheet for GLB".into());
-    }
-    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -269,7 +257,9 @@ impl Writer {
                 .as_u64()
                 .ok_or("missing rest transform buffer")?
                 as usize];
-            let offset = view["byteOffset"].as_u64().unwrap_or(0) as usize + index * 64;
+            let offset = view["byteOffset"].as_u64().unwrap_or(0) as usize
+                + accessor["byteOffset"].as_u64().unwrap_or(0) as usize
+                + index * 64;
             let bytes = self
                 .file
                 .bin
@@ -354,7 +344,8 @@ impl Writer {
                 if start > 0. {
                     keys.push((start, true));
                 }
-                if end < duration && (timing.repeat || frame + 1 < timing.count) {
+                if end < duration && (timing.repeat || timing.hide_end || frame + 1 < timing.count)
+                {
                     keys.push((end, false));
                 }
                 if !timing.repeat || offset + period >= duration as f64 {
@@ -396,28 +387,17 @@ impl Writer {
 
 /// Capped copies of actual sheet cells for the separate-texture sequence route.
 fn cell_png(sheet: &effects::Sheet, index: u32) -> Res<Vec<u8>> {
-    validate_sheet(sheet)?;
     let (w, h) = (
         sheet.image.width / sheet.cols,
         sheet.image.height / sheet.rows,
     );
     let (ox, oy) = (index % sheet.cols * w, index / sheet.cols * h);
-    let mut bytes = Vec::new();
-    {
-        let mut enc = png::Encoder::new(&mut bytes, w, h);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.set_compression(png::Compression::Fast);
-        let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-        let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-        for y in oy..oy + h {
-            let start = ((y * sheet.image.width + ox) * 4) as usize;
-            rgba.extend_from_slice(&sheet.image.rgba[start..start + (w * 4) as usize]);
-        }
-        writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
-        writer.finish().map_err(|e| e.to_string())?;
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in oy..oy + h {
+        let start = ((y * sheet.image.width + ox) * 4) as usize;
+        rgba.extend_from_slice(&sheet.image.rgba[start..start + (w * 4) as usize]);
     }
-    Ok(bytes)
+    crate::media::encode_rgba_png(w, h, &rgba, true)
 }
 
 struct Plan<'a> {
@@ -448,6 +428,12 @@ impl Plan<'_> {
         let smooth = binding.is_some_and(|b| b.smooth(s));
         let mut rest = Pose::new(s, None);
         let (base, style) = rest.sample(id, fx)?;
+        let rest_joints: BTreeMap<String, Mat4> = if (smooth || static_sample) && !clips.is_empty()
+        {
+            s.rig.fx_joints(None)?.into_iter().collect()
+        } else {
+            BTreeMap::new()
+        };
         if mapping == Mapping::Native {
             return out.light(id, &base, style, parent);
         }
@@ -472,7 +458,7 @@ impl Plan<'_> {
                 } else {
                     s.fx_playback(time, None)
                 };
-                Pose::new(s, playback).sample(id, fx)?
+                Pose::with_rest(s, playback, rest_joints.clone()).sample(id, fx)?
             } else {
                 (base.clone(), style)
             };
@@ -492,7 +478,6 @@ impl Plan<'_> {
                 }
                 (Effect::Panel { sheet, .. }, _)
                 | (Effect::Hologram { sheet, .. }, Mapping::Flipbook) => {
-                    validate_sheet(sheet)?;
                     let (tint, opacity) = match &effect {
                         Effect::Panel { opacity, .. } => (Vec3::ONE, *opacity),
                         Effect::Hologram { color, .. } => (linear(*color), 0.7),
@@ -564,9 +549,11 @@ impl Scene {
     }
 
     fn fx_glb_plans(&self, clips: &[String], panels: bool) -> Res<Vec<Plan<'_>>> {
-        let max_clip = clips
+        let (min_clip, max_clip) = clips
             .iter()
-            .try_fold(0.0f32, |max, id| self.rig.duration(id).map(|d| max.max(d)))?;
+            .try_fold((f32::INFINITY, 0.0f32), |(min, max), id| {
+                self.rig.duration(id).map(|d| (min.min(d), max.max(d)))
+            })?;
         let mut plans = Vec::new();
         let mut samples = 0usize;
         let mut vertices = 0usize;
@@ -622,7 +609,7 @@ impl Scene {
             samples += timing.count;
             if timing.count > 1 {
                 tracks += timing.count * clips.len().max(1);
-                if !clips.is_empty() && max_clip * timing.fps <= 1. {
+                if !clips.is_empty() && min_clip * timing.fps <= 1. {
                     return Err(format!(
                         "{id} clip shorter than two FX samples, increase FPS or use still"
                     ));

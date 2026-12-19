@@ -106,13 +106,7 @@ impl State {
         let (mut flips, mut high) = (0usize, 0usize);
         let mut first_flip = None;
         let mut widest = None;
-        let mut representatives = HashMap::new();
-        let welded = rest
-            .positions
-            .iter()
-            .enumerate()
-            .map(|(i, &p)| *representatives.entry(surface::key(p)).or_insert(i))
-            .collect::<Vec<_>>();
+        let welded = weld_indices(&rest);
         let mut edges = BTreeSet::new();
         for &t in rest.indices.as_chunks::<3>().0 {
             for k in 0..3 {
@@ -122,7 +116,11 @@ impl State {
         }
         let mut peaks = edges
             .into_iter()
-            .map(|edge| (edge, 0f32, 0f32))
+            .map(|edge| {
+                let rest_len = Vec3::from(rest.positions[edge[0]])
+                    .distance(Vec3::from(rest.positions[edge[1]]));
+                (edge, rest_len, 0f32, 0f32)
+            })
             .collect::<Vec<_>>();
         for pose in &frames {
             let seconds = pose.as_ref().map_or(0., |p| p.1);
@@ -133,11 +131,12 @@ impl State {
             }
             for (j, spar) in web.spars.iter().enumerate() {
                 let path = self.get::<Spar>(spar)?.centers(&draws[j + 1])?;
+                let rail = Polyline::new(&path, false)?;
                 for k in 0..=web.along {
                     let i = k * width + j * web.across;
                     let center =
                         (Vec3::from(m.positions[i]) + Vec3::from(m.positions[i + size])) * 0.5;
-                    let target = along(&path, k as f32 / web.along as f32, false)?.0;
+                    let target = rail.sample(k as f32 / web.along as f32).0;
                     let separation = center.distance(target);
                     if separation > gap {
                         gap = separation;
@@ -160,11 +159,10 @@ impl State {
                     flips += 1;
                 }
             }
-            for (edge, max_strain, at) in &mut peaks {
+            for (edge, rest_len, max_strain, at) in &mut peaks {
                 let [i, j] = *edge;
-                let len =
-                    |m: &Mesh| Vec3::from(m.positions[i]).distance(Vec3::from(m.positions[j]));
-                let signed = len(&m) / len(&rest) - 1.;
+                let cur_len = Vec3::from(m.positions[i]).distance(Vec3::from(m.positions[j]));
+                let signed = cur_len / *rest_len - 1.;
                 if !signed.is_finite() {
                     return Err("invalid web edge length".into());
                 }
@@ -195,10 +193,10 @@ impl State {
         if let Some((face, t)) = first_flip {
             report.push_str(&format!(" first_inversion={face},{t:.6}"));
         }
-        peaks.retain(|(_, v, _)| v.abs() > limit);
-        peaks.sort_unstable_by(|a, b| b.1.abs().total_cmp(&a.1.abs()).then(a.0.cmp(&b.0)));
+        peaks.retain(|(_, _, v, _)| v.abs() > limit);
+        peaks.sort_unstable_by(|a, b| b.2.abs().total_cmp(&a.2.abs()).then(a.0.cmp(&b.0)));
         report.push_str(&format!(" unique_high={}", peaks.len()));
-        for ([i, j], value, t) in peaks.iter().take(8) {
+        for ([i, j], _, value, t) in peaks.iter().take(8) {
             report.push_str(&format!(
                 "\nedge={i},{j} signed_pct={:.5} time={t:.6}",
                 value * 100.
@@ -247,15 +245,18 @@ impl Generator for Spar {
         let rows = path
             .iter()
             .zip(basis)
-            .map(|(&p, [x, y, _])| {
-                (0..SIDES)
-                    .map(|i| {
-                        let (s, c) = (TAU * i as f32 / SIDES as f32).sin_cos();
-                        p + (x * c + y * s) * self.radius
-                    })
-                    .collect::<Vec<_>>()
-            })
+            .map(|(&p, [x, y, _])| ring_section(p, x * self.radius, y * self.radius, SIDES))
             .collect::<Vec<_>>();
+        for j in 1..rows.len() {
+            let axis = path[j] - path[j - 1];
+            for i in 0..SIDES {
+                if (rows[j][i] - rows[j - 1][i]).dot(axis) <= 0. {
+                    return Err(format!(
+                        "spar folds at station {j}, widen the bend or reduce radius"
+                    ));
+                }
+            }
+        }
         let m = loft(&rows, None)?;
         let w = self
             .joint
@@ -282,7 +283,7 @@ impl Generator for Web {
         if 4 * (nx * ny + nx + ny) > MAX_SURFACE {
             return Err("web grid exceeds triangle limit".into());
         }
-        let mut paths = vec![];
+        let mut rails = Vec::with_capacity(self.spars.len());
         let mut influences = vec![];
         for id in &self.spars {
             st.current(s, id)?;
@@ -291,15 +292,12 @@ impl Generator for Web {
             if spar.radius * object.scale.abs().min_element() < self.thickness * 0.5 {
                 return Err(format!("web is thicker than finger {id}"));
             }
-            paths.push(spar.centers(&object.draw(s))?);
-            if let Some(w) = skin(s, id)? {
-                if !w.iter().all(|&x| x == w[0]) {
-                    return Err("each spar needs one uniform binding".into());
-                }
-                influences.push(w[0]);
+            rails.push(Polyline::new(&spar.centers(&object.draw(s))?, false)?);
+            if let Some(w) = uniform_skin(s, id, "each spar needs one uniform binding")? {
+                influences.push(w);
             }
         }
-        if !influences.is_empty() && influences.len() != paths.len() {
+        if !influences.is_empty() && influences.len() != rails.len() {
             return Err("bind all spars or none".into());
         }
         let width = nx + 1;
@@ -311,7 +309,7 @@ impl Generator for Web {
         for j in 0..=ny {
             let v = j as f32 / ny as f32;
             for i in 0..=nx {
-                let bay = (i / self.across).min(paths.len() - 2);
+                let bay = (i / self.across).min(rails.len() - 2);
                 let u = (i - bay * self.across) as f32 / self.across as f32;
                 let envelope = if u == 0. || u == 1. {
                     0.
@@ -319,8 +317,8 @@ impl Generator for Web {
                     (PI * u).sin()
                 };
                 let station = v * (1. - self.scallop * envelope);
-                let (p, a) = along(&paths[bay], station, false)?;
-                let (q, b) = along(&paths[bay + 1], station, false)?;
+                let (p, a) = rails[bay].sample(station);
+                let (q, b) = rails[bay + 1].sample(station);
                 let normal = unit((q - p).cross(a.lerp(b, u)), "crossed web spars")?;
                 let fold = self.fold * (TAU * (self.ribs + 1) as f32 * u).sin() * (PI * v).sin();
                 let sag =
@@ -381,9 +379,9 @@ impl Generator for Web {
         let skin = (!influences.is_empty()).then(|| mapping.iter().map(|&k| weights[k]).collect());
         let report = format!(
             "wingweb spars={} ribs={} veins={} grid={nx}x{ny} thickness_m={} camber_m={} pretension={} scallop={} fold_m={} bound={}",
-            paths.len(),
-            self.ribs * (paths.len() - 1),
-            self.veins * (paths.len() - 1),
+            rails.len(),
+            self.ribs * (rails.len() - 1),
+            self.veins * (rails.len() - 1),
             self.thickness,
             self.camber,
             self.pretension,

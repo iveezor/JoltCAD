@@ -116,11 +116,10 @@ impl<'a> Mapping<'a> {
             if m.follow.contains(src) && !m.locks.contains_key(src) {
                 joint = joint.and_then(|i| rig.joints[i].parent);
             }
-            while let Some(i) = joint {
-                if fixed.contains(&i) {
-                    return Err("follow cannot rotate another endpoint's ancestor".into());
-                }
-                joint = rig.joints[i].parent;
+            if let Some(start) = joint
+                && rig.ancestors(start).any(|i| fixed.contains(&i))
+            {
+                return Err("follow cannot rotate another endpoint's ancestor".into());
             }
         }
         Ok(m)
@@ -147,8 +146,7 @@ impl<'a> Mapping<'a> {
         }
         let mut times = sample_times(b, (self.fps * 2).min(240), true)?;
         times.extend(a.tracks.values().flatten().map(|k| k.t));
-        times.sort_by(f32::total_cmp);
-        times.dedup();
+        sort_dedup_times(&mut times);
         if times.len() > rig.budget()? {
             return Err("retarget validation exceeds 2M joint samples".into());
         }
@@ -284,8 +282,12 @@ impl Rig {
         }
         let mut keep = m.bones.values().copied().collect::<BTreeSet<_>>();
         keep.insert(0);
+        let mut lock_order: Vec<(usize, &str)> =
+            m.locks.iter().map(|(&src, &pole)| (src, pole)).collect();
+        // Sort by ascending destination joint index (topological parent-before-child order).
+        lock_order.sort_by_key(|&(src, _)| m.bones[&src]);
         let mut active = BTreeSet::new();
-        for (&src, &pole) in &m.locks {
+        for (src, pole) in lock_order {
             let dst = m.bones[&src];
             let mid = self.joints[dst].parent.unwrap();
             let first = self.joints[mid]

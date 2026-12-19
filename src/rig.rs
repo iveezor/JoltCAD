@@ -1,4 +1,5 @@
 //! Bind-space hierarchical animation. Geometry never depends on a sampled frame.
+use crate::parse::{bounded, euler_xyz_deg, f32_key, y_up};
 use crate::{Draw, Mesh};
 mod kinematics;
 mod matching;
@@ -8,6 +9,10 @@ use glam::{EulerRot, Mat3, Mat4, Quat, Vec3};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
+
+const MAX_KEYS: usize = 65_536;
+const MAX_TOTAL_KEYS: usize = 1_048_576;
+const PAINT_CACHE_LIMIT: usize = 16;
 
 type Res<T> = Result<T, String>;
 pub const HELP: &str = "joint id parent|- x y z (first root at 0 0 0)
@@ -63,13 +68,14 @@ enum Binding {
     Smooth {
         radius: f32,
         joints: Arc<[usize]>,
-        cache: Arc<Mutex<Option<Cache>>>,
+        cache: Arc<Mutex<Vec<Cache>>>,
         pins: Arc<BTreeMap<[u32; 3], Weights>>,
     },
 }
 /// Snapshot of the complete authoring assignment, including automatic
 /// candidates and sparse pins. Restoring a muted layer must not freeze all
 /// vertices or change tied influence order.
+#[cfg(any(feature = "sculpt", test))]
 #[derive(Clone, Debug)]
 pub(crate) struct SurfaceBinding(Binding);
 
@@ -103,18 +109,11 @@ impl Key {
         let [time, x, y, z, translation @ ..] = values else {
             return Err("expected t rx ry rz [dx dy dz]".into());
         };
-        let t = number(time)?;
+        let t = canon_zero(number(time)?);
         if !(0.0..=seconds).contains(&t) {
             return Err("key time outside clip duration".into());
         }
-        let v = xyz(x, y, z)?;
-        let rot = Quat::from_euler(
-            EulerRot::XYZEx,
-            v.x.to_radians(),
-            v.y.to_radians(),
-            v.z.to_radians(),
-        )
-        .normalize();
+        let rot = euler_xyz_deg(xyz(x, y, z)?).normalize();
         let offset = match translation {
             [] => Vec3::ZERO,
             [x, y, z] => xyz(x, y, z)?,
@@ -177,6 +176,102 @@ pub struct Rig {
     kin: Arc<kinematics::State>,
 }
 
+#[inline]
+fn canon_zero(t: f32) -> f32 {
+    if t == 0. { 0. } else { t }
+}
+#[inline]
+fn smoothstep(u: f64) -> f64 {
+    u * u * (3. - 2. * u)
+}
+fn sort_dedup_times(times: &mut Vec<f32>) {
+    for t in times.iter_mut() {
+        *t = canon_zero(*t);
+    }
+    times.sort_by(f32::total_cmp);
+    times.dedup();
+}
+fn matches_pattern(id: &str, pattern: &str) -> bool {
+    pattern
+        .strip_suffix('*')
+        .map_or(id == pattern, |p| id.starts_with(p))
+}
+fn world_points(d: &Draw) -> Vec<Vec3> {
+    d.mesh
+        .positions
+        .iter()
+        .map(|&p| d.matrix.transform_point3(p.into()))
+        .collect()
+}
+#[inline]
+fn skin_matrix(pose: &[Mat4], w: &Weights, eval: Option<&kinematics::Eval<'_>>, mask: u32) -> Mat4 {
+    match eval {
+        Some(e) => e.layer(pose, w, mask),
+        None => w.blend(pose),
+    }
+}
+fn fill_skin_matrices(
+    pose: &[Mat4],
+    weights: &[Weights],
+    eval: Option<&kinematics::Eval<'_>>,
+    masks: Option<&[u32]>,
+    out: &mut Vec<Mat4>,
+) {
+    out.clear();
+    out.reserve(weights.len());
+    match (eval, masks) {
+        (Some(e), Some(ms)) => {
+            out.extend(weights.iter().zip(ms).map(|(w, &m)| e.layer(pose, w, m)));
+        }
+        (Some(e), None) => {
+            out.extend(weights.iter().map(|w| e.layer(pose, w, 0)));
+        }
+        (None, _) => {
+            out.extend(weights.iter().map(|w| w.blend(pose)));
+        }
+    }
+}
+impl Weights {
+    /// Sort descending by weight (tie-break ascending joint id), keep top 4,
+    /// and normalize in f64. If `strict`, error on f32 underflow; otherwise
+    /// omit underflowed influences.
+    fn from_pairs(pairs: &mut [(u8, f64)], strict: bool, empty_err: &str) -> Res<Self> {
+        pairs.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut ids = [0u8; 4];
+        let mut acc = [0f64; 4];
+        let mut count = 0;
+        for &(id, v) in pairs.iter() {
+            if v <= 0. || count == 4 {
+                break;
+            }
+            ids[count] = id;
+            acc[count] = v;
+            count += 1;
+        }
+        let sum: f64 = acc[..count].iter().sum();
+        if !sum.is_finite() || sum <= 0. {
+            return Err(empty_err.into());
+        }
+        let mut out = Self::default();
+        let mut k = 0;
+        for i in 0..count {
+            let value = (acc[i] / sum) as f32;
+            if value == 0. {
+                if strict {
+                    return Err("weight too small after normalization".into());
+                }
+                continue;
+            }
+            out.ids[k] = ids[i];
+            out.values[k] = value;
+            k += 1;
+        }
+        if k == 0 {
+            return Err(empty_err.into());
+        }
+        Ok(out)
+    }
+}
 fn identifier(s: &str) -> Res<()> {
     if s == "-"
         || s.is_empty()
@@ -190,10 +285,7 @@ fn identifier(s: &str) -> Res<()> {
     Ok(())
 }
 fn number(s: &str) -> Res<f32> {
-    s.parse::<f32>()
-        .ok()
-        .filter(|x| x.abs() <= 1e6)
-        .ok_or_else(|| format!("expected finite number in ±1e6, got {s:.30}"))
+    bounded(s, -1e6, 1e6, "number")
 }
 fn xyz(x: &str, y: &str, z: &str) -> Res<Vec3> {
     Ok(Vec3::new(number(x)?, number(y)?, number(z)?))
@@ -201,11 +293,7 @@ fn xyz(x: &str, y: &str, z: &str) -> Res<Vec3> {
 fn targets<'a>(pattern: &str, objects: &'a [String]) -> Res<Vec<&'a String>> {
     let ids: Vec<_> = objects
         .iter()
-        .filter(|id| {
-            pattern
-                .strip_suffix('*')
-                .map_or(id.as_str() == pattern, |p| id.starts_with(p))
-        })
+        .filter(|id| matches_pattern(id, pattern))
         .collect();
     if ids.is_empty() {
         Err(format!("no objects match {pattern:.64}"))
@@ -218,9 +306,11 @@ impl Rig {
     pub fn is_empty(&self) -> bool {
         self.joints.is_empty()
     }
+    #[cfg(any(feature = "sculpt", test))]
     pub(crate) fn save_surface_binding(&self, id: &str) -> Option<SurfaceBinding> {
         self.bindings.get(id).cloned().map(SurfaceBinding)
     }
+    #[cfg(any(feature = "sculpt", test))]
     pub(crate) fn restore_surface_binding(&mut self, id: &str, binding: &SurfaceBinding) {
         self.bindings.insert(id.into(), binding.0.clone());
     }
@@ -237,7 +327,7 @@ impl Rig {
             .position(|j| j.name == name)
             .ok_or_else(|| format!("unknown joint {name:.60}"))
     }
-    fn deform_joint(&self, name: &str) -> Res<usize> {
+    pub(crate) fn deform_joint(&self, name: &str) -> Res<usize> {
         let i = self.joint(name)?;
         if i == 0 {
             Err("root cannot influence vertices, bind to a child joint".into())
@@ -246,6 +336,9 @@ impl Rig {
         } else {
             Ok(i)
         }
+    }
+    fn ancestors(&self, start: usize) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(Some(start), |&i| self.joints[i].parent)
     }
     fn clip(&self, name: &str) -> Res<&Clip> {
         self.clips
@@ -424,8 +517,8 @@ impl Rig {
                         .collect::<Res<Vec<_>>>()?
                 };
                 self.joints[j].validate(&updates)?;
-                let clip = Arc::make_mut(self.clips.get_mut(*name).unwrap());
-                let track = clip.tracks.entry(j).or_default();
+                let old = self.clip(name)?;
+                let mut track = old.tracks.get(&j).cloned().unwrap_or_default();
                 if updates.len() == 1 {
                     let key = updates[0];
                     let i = track.partition_point(|k| k.t < key.t);
@@ -447,6 +540,16 @@ impl Rig {
                         }
                     })
                 }
+                let old_count = old.count();
+                let new_count = old_count - old.tracks.get(&j).map_or(0, Vec::len) + track.len();
+                let total =
+                    self.clips.values().map(|c| c.count()).sum::<usize>() - old_count + new_count;
+                if new_count > MAX_KEYS || total > MAX_TOTAL_KEYS {
+                    return Err("clip exceeds 65536 keys per clip or 1048576 total keys".into());
+                }
+                Arc::make_mut(self.clips.get_mut(*name).unwrap())
+                    .tracks
+                    .insert(j, track);
             }
             ["pack", name, clips @ ..] if !clips.is_empty() => {
                 identifier(name)?;
@@ -596,7 +699,10 @@ impl Rig {
             } else {
                 rot
             };
-            let parent = joint.parent.map_or(Mat4::IDENTITY, |p| transforms[p]);
+            let parent = joint.parent.map_or(Mat4::IDENTITY, |p| {
+                debug_assert!(p < i);
+                transforms[p]
+            });
             transforms.push(parent * Mat4::from_rotation_translation(rot, self.delta(i) + offset))
         }
         for (joint, world) in self.joints.iter().zip(&mut transforms) {
@@ -620,14 +726,23 @@ impl Rig {
         else {
             unreachable!()
         };
-        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         let source = Arc::downgrade(&draw.mesh);
-        if let Some(entry) = guard.as_ref()
-            && Arc::ptr_eq(&entry.rest, &self.rest)
-            && entry.mesh.ptr_eq(&source)
-            && entry.matrix == draw.matrix
+        let source_ptr = Weak::as_ptr(&source);
         {
-            return entry.weights.clone();
+            let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pos) = guard.iter().position(|entry| {
+                entry.mesh.strong_count() > 0
+                    && std::ptr::eq(Weak::as_ptr(&entry.mesh), source_ptr)
+                    && Arc::ptr_eq(&entry.rest, &self.rest)
+                    && entry.matrix == draw.matrix
+            }) {
+                let last = guard.len() - 1;
+                if pos != last {
+                    let item = guard.remove(pos);
+                    guard.push(item);
+                }
+                return guard[last].weights.clone();
+            }
         }
         let mut segments = vec![Vec::new(); self.joints.len()];
         for joint in &self.joints {
@@ -641,40 +756,79 @@ impl Rig {
             }
         }
         let inv = 0.5 / (*radius * *radius);
-        let weights: Arc<[Weights]> = draw
-            .mesh
-            .positions
-            .iter()
-            .map(|p| {
-                if !pins.is_empty()
-                    && let Some(w) = pins.get(&crate::surface::key(*p))
-                {
-                    return *w;
+        let compute = |p: &[f32; 3]| -> Weights {
+            if !pins.is_empty()
+                && let Some(w) = pins.get(&crate::surface::key(*p))
+            {
+                return *w;
+            }
+            let p = draw.matrix.transform_point3((*p).into());
+            let mut nearest = [(f32::INFINITY, 0u8); 4];
+            for &id in joints.iter() {
+                let v = p - self.joints[id].origin;
+                let mut d2 = v.length_squared();
+                for (dir, inv_len) in &segments[id] {
+                    let s = (v.dot(*dir) * inv_len).clamp(0., 1.);
+                    d2 = d2.min((v - s * *dir).length_squared());
                 }
-                let p = draw.matrix.transform_point3((*p).into());
-                let mut nearest = [(f32::INFINITY, 0u8); 4];
-                for &id in joints.iter() {
-                    let v = p - self.joints[id].origin;
-                    let mut d2 = v.length_squared();
-                    for (dir, inv_len) in &segments[id] {
-                        let s = (v.dot(*dir) * inv_len).clamp(0., 1.);
-                        d2 = d2.min((v - s * *dir).length_squared())
-                    }
-                    let k = nearest.partition_point(|e| e.0 <= d2);
-                    if k < 4 {
-                        nearest.copy_within(k..3, k + 1);
-                        nearest[k] = (d2, id as u8);
-                    }
+                if !d2.is_finite() || d2 >= nearest[3].0 {
+                    continue;
                 }
-                let raw = nearest.map(|(d, _)| ((nearest[0].0 - d) * inv).exp());
-                let total = raw.iter().sum::<f32>();
-                let values = raw.map(|w| w / total);
-                let ids = [0, 1, 2, 3].map(|i| if values[i] == 0. { 0 } else { nearest[i].1 });
-                Weights { ids, values }
-            })
-            .collect::<Vec<_>>()
-            .into();
-        *guard = Some(Cache {
+                let k = nearest.partition_point(|e| e.0 <= d2);
+                if k < 4 {
+                    nearest.copy_within(k..3, k + 1);
+                    nearest[k] = (d2, id as u8);
+                }
+            }
+            if !nearest[0].0.is_finite() {
+                return Weights {
+                    ids: [joints[0] as u8, 0, 0, 0],
+                    values: [1., 0., 0., 0.],
+                };
+            }
+            let raw = nearest.map(|(d, _)| {
+                if d.is_finite() {
+                    ((nearest[0].0 - d) * inv).exp()
+                } else {
+                    0.
+                }
+            });
+            let total = raw.iter().sum::<f32>();
+            let values = if total > 0. && total.is_finite() {
+                raw.map(|w| w / total)
+            } else {
+                [1., 0., 0., 0.]
+            };
+            let ids = [0, 1, 2, 3].map(|i| if values[i] == 0. { 0 } else { nearest[i].1 });
+            Weights { ids, values }
+        };
+        let weights: Arc<[Weights]> = if draw.mesh.positions.len() >= 4096 {
+            use rayon::prelude::*;
+            draw.mesh
+                .positions
+                .par_iter()
+                .map(compute)
+                .collect::<Vec<_>>()
+                .into()
+        } else {
+            draw.mesh
+                .positions
+                .iter()
+                .map(compute)
+                .collect::<Vec<_>>()
+                .into()
+        };
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.retain(|c| c.mesh.strong_count() > 0 && Arc::ptr_eq(&c.rest, &self.rest));
+        if let Some(existing) = guard.iter().find(|entry| {
+            std::ptr::eq(Weak::as_ptr(&entry.mesh), source_ptr) && entry.matrix == draw.matrix
+        }) {
+            return existing.weights.clone();
+        }
+        if guard.len() >= PAINT_CACHE_LIMIT {
+            guard.remove(0);
+        }
+        guard.push(Cache {
             rest: self.rest.clone(),
             mesh: source,
             matrix: draw.matrix,
@@ -725,15 +879,17 @@ impl Rig {
             return Ok(vec![transforms[*i] * d.matrix; d.mesh.positions.len()]);
         }
         let eval = self.deformation_eval(id, &transforms, c, t);
+        let masks = eval
+            .is_some()
+            .then(|| self.corrective_masks(id, d))
+            .flatten();
         Ok(self
             .paint(d, b)
             .iter()
             .enumerate()
             .map(|(i, w)| {
-                eval.as_ref().map_or_else(
-                    || w.blend(&transforms),
-                    |e| e.matrix(&transforms, w, d.mesh.positions[i]),
-                ) * d.matrix
+                let mask = masks.as_ref().map_or(0, |m| m[i]);
+                skin_matrix(&transforms, w, eval.as_ref(), mask) * d.matrix
             })
             .collect())
     }
@@ -755,6 +911,10 @@ impl Rig {
                         let mut mesh = world_mesh(draw)?;
                         let weights = self.paint(draw, binding);
                         let eval = self.deformation_eval(id, &transforms, clip, t);
+                        let masks = eval
+                            .is_some()
+                            .then(|| self.corrective_masks(id, draw))
+                            .flatten();
                         for (i, ((p, n), w)) in mesh
                             .positions
                             .iter_mut()
@@ -762,10 +922,8 @@ impl Rig {
                             .zip(weights.iter())
                             .enumerate()
                         {
-                            let sum = eval.as_ref().map_or_else(
-                                || w.blend(&transforms),
-                                |e| e.matrix(&transforms, w, draw.mesh.positions[i]),
-                            );
+                            let mask = masks.as_ref().map_or(0, |m| m[i]);
+                            let sum = skin_matrix(&transforms, w, eval.as_ref(), mask);
                             *p = sum.transform_point3((*p).into()).into();
                             *n = sum
                                 .transform_vector3((*n).into())
@@ -856,7 +1014,7 @@ impl Rig {
             if self.kin.oriented && j != 0 {
                 v.to_array()
             } else {
-                y_up(v)
+                y_up(v).to_array()
             }
         };
         let export_rotation = |j: usize, q: Quat| {
@@ -886,7 +1044,7 @@ impl Rig {
             "MAT4",
             false,
             self.joints.iter().map(|j| {
-                let t = Mat4::from_translation(-Vec3::from_array(y_up(j.origin)));
+                let t = Mat4::from_translation(-y_up(j.origin));
                 if self.kin.oriented {
                     let q = (basis * j.frame).normalize().conjugate();
                     (Mat4::from_quat(q) * t).to_cols_array()
@@ -900,35 +1058,55 @@ impl Rig {
             let Some(binding) = self.bindings.get(source) else {
                 continue;
             };
-            let weights = match binding {
-                Binding::Rigid(j) => vec![
-                    Weights {
-                        ids: [*j as u8, 0, 0, 0],
-                        values: [1., 0., 0., 0.]
-                    };
-                    draw.mesh.positions.len()
-                ]
-                .into(),
-                Binding::Smooth { .. } => skin.paint(draw, binding),
-            };
+            let count = draw.mesh.positions.len();
             let begin = out.bin.len();
-            for w in weights.iter() {
-                if matches!(binding, Binding::Smooth { .. }) {
-                    w.validate(&skin.joints)
-                        .map_err(|e| format!("{source}: {e}"))?;
-                }
-                if let Some(map) = &self.kin.export_map {
-                    let ids = w.ids.map(|j| map[j as usize] as u8);
-                    if ids.iter().zip(w.values).any(|(&j, v)| j == 0 && v > 0.) {
-                        return Err("weighted joint omitted from export".into());
+            let (joints, weights) = match binding {
+                Binding::Rigid(j) => {
+                    let mapped = match &self.kin.export_map {
+                        Some(map) => {
+                            let id = map[*j] as u8;
+                            if id == 0 {
+                                return Err("weighted joint omitted from export".into());
+                            }
+                            id
+                        }
+                        None => *j as u8,
+                    };
+                    let ids = [mapped, 0, 0, 0];
+                    out.bin
+                        .try_reserve(count * 4)
+                        .map_err(|_| "insufficient GLB memory")?;
+                    for _ in 0..count {
+                        out.bin.extend_from_slice(&ids);
                     }
-                    out.bin.extend_from_slice(&ids)
-                } else {
-                    out.bin.extend_from_slice(&w.ids)
+                    let joints = out.accessor(begin, "VEC4", 5121, count, true);
+                    let weights =
+                        out.floats("VEC4", true, std::iter::repeat_n([1., 0., 0., 0.], count))?;
+                    (joints, weights)
                 }
-            }
-            let joints = out.accessor(begin, "VEC4", 5121, weights.len(), true);
-            let weights = out.floats("VEC4", true, weights.iter().map(|w| w.values))?;
+                Binding::Smooth { .. } => {
+                    let weights = skin.paint(draw, binding);
+                    out.bin
+                        .try_reserve(weights.len() * 4)
+                        .map_err(|_| "insufficient GLB memory")?;
+                    for w in weights.iter() {
+                        w.validate(&skin.joints)
+                            .map_err(|e| format!("{source}: {e}"))?;
+                        if let Some(map) = &self.kin.export_map {
+                            let ids = w.ids.map(|j| map[j as usize] as u8);
+                            if ids.iter().zip(w.values).any(|(&j, v)| j == 0 && v > 0.) {
+                                return Err("weighted joint omitted from export".into());
+                            }
+                            out.bin.extend_from_slice(&ids)
+                        } else {
+                            out.bin.extend_from_slice(&w.ids)
+                        }
+                    }
+                    let joints = out.accessor(begin, "VEC4", 5121, weights.len(), true);
+                    let weights = out.floats("VEC4", true, weights.iter().map(|w| w.values))?;
+                    (joints, weights)
+                }
+            };
             let m = out.root["nodes"][i]["mesh"].as_u64().unwrap() as usize;
             let attributes = &mut out.root["meshes"][m]["primitives"][0]["attributes"];
             attributes["JOINTS_0"] = json!(joints);
@@ -997,11 +1175,11 @@ impl Rig {
                     }
                     remaining -= keys.len();
                 }
-                let times: Vec<_> = keys.iter().map(|k| k.t.to_bits()).collect();
+                let times: Vec<_> = keys.iter().map(|k| f32_key(k.t)).collect();
                 let input = if let Some(&i) = time_cache.get(&times) {
                     i
                 } else {
-                    let i = out.floats("SCALAR", false, keys.iter().map(|k| [k.t]))?;
+                    let i = out.floats("SCALAR", false, keys.iter().map(|k| [canon_zero(k.t)]))?;
                     out.root["accessors"][i]["min"] = json!([0.]);
                     out.root["accessors"][i]["max"] = json!([clip.seconds]);
                     time_cache.insert(times, i);
@@ -1049,10 +1227,6 @@ impl Rig {
         }
         out.finish()
     }
-}
-
-fn y_up(v: Vec3) -> [f32; 3] {
-    [v.x, v.z, -v.y]
 }
 
 // Skinning stores rest positions in world-space f32s. Translation can round
@@ -1146,14 +1320,18 @@ impl Binary {
         attribute: bool,
         values: impl Iterator<Item = [f32; N]>,
     ) -> Res<usize> {
+        self.bin.resize(self.bin.len().next_multiple_of(4), 0);
         let start = self.bin.len();
+        let hint = values.size_hint().0;
+        if hint > 0 {
+            let _ = self.bin.try_reserve(hint.saturating_mul(4 * N));
+        }
         for v in values {
-            for x in v {
-                if !x.is_finite() {
-                    return Err("non-finite skin attribute".into());
-                }
-                self.bin.extend_from_slice(&x.to_le_bytes())
+            if v.iter().any(|x| !x.is_finite()) {
+                return Err("non-finite skin attribute".into());
             }
+            let bytes = v.map(f32::to_le_bytes);
+            self.bin.extend_from_slice(bytes.as_flattened());
         }
         Ok(self.accessor(
             start,
@@ -1164,27 +1342,10 @@ impl Binary {
         ))
     }
     pub(crate) fn finish(mut self) -> Res<Vec<u8>> {
+        self.bin.resize(self.bin.len().next_multiple_of(4), 0);
         self.root["buffers"][0]["byteLength"] = json!(self.bin.len());
-        let mut header = serde_json::to_vec(&self.root).map_err(|e| e.to_string())?;
-        header.resize(header.len().next_multiple_of(4), b' ');
-        let len = self.bin.len();
-        let total =
-            u32::try_from(28 + header.len() + len).map_err(|_| "animated GLB exceeds 4 GiB")?;
-        let offset = 20 + header.len();
-        self.bin
-            .try_reserve_exact(offset + 8)
-            .map_err(|_| "insufficient GLB memory")?;
-        self.bin.resize(total as usize, 0);
-        self.bin.copy_within(0..len, offset + 8);
-        self.bin[..4].copy_from_slice(b"glTF");
-        self.bin[4..8].copy_from_slice(&2_u32.to_le_bytes());
-        self.bin[8..12].copy_from_slice(&total.to_le_bytes());
-        self.bin[12..16].copy_from_slice(&(header.len() as u32).to_le_bytes());
-        self.bin[16..20].copy_from_slice(b"JSON");
-        self.bin[20..offset].copy_from_slice(&header);
-        self.bin[offset..offset + 4].copy_from_slice(&(len as u32).to_le_bytes());
-        self.bin[offset + 4..offset + 8].copy_from_slice(b"BIN\0");
-        Ok(self.bin)
+        let header = serde_json::to_vec(&self.root).map_err(|e| e.to_string())?;
+        crate::exchange::pack_glb(header, self.bin)
     }
 }
 
@@ -1207,7 +1368,7 @@ impl Rig {
         }
         let mut peak = -1.;
         let mut worst = String::new();
-        for ((id, rest), (_, posed)) in items.iter().zip(self.pose(items, clip, t)?) {
+        for ((id, rest), (_, posed)) in items.iter().zip(self.pose_exact(items, clip, t)?) {
             if !matches!(self.bindings.get(id), Some(Binding::Smooth { .. })) {
                 continue;
             }
@@ -1291,8 +1452,10 @@ impl Rig {
                 }
                 if !matches!(other,Some(Binding::Smooth{cache:c,..}) if Arc::ptr_eq(c,cache)) {
                     total += joints.len() * 8;
-                    if let Some(c) = cache.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-                        total += std::mem::size_of_val(&*c.weights);
+                    for c in cache.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+                        if c.mesh.strong_count() > 0 {
+                            total += std::mem::size_of_val(&*c.weights);
+                        }
                     }
                 }
             }
@@ -1371,5 +1534,42 @@ mod binding_cache_tests {
                 "prior checkpoint lost {update}"
             );
         }
+    }
+
+    #[test]
+    fn lru_paint_cache_and_core_rig_regression_guards() {
+        let source = "box part .6 .4 2;joint Root - 0 0 0;joint A Root 0 0 -.5;joint B A 0 0 .5;controller Ctrl Root 0 1 0;skin part .3 A B;clip loop1 1 loop;key loop1 A 0 0 0 0;key loop1 B 0 0 0 0;key loop1 B 1 0 0 0 0 0 .5";
+        let s = edit(&Scene::default(), source);
+        let rig = s.rig();
+        assert_eq!(rig.deform_joint("A").unwrap(), 1);
+        assert!(rig.deform_joint("Root").is_err());
+        assert!(rig.deform_joint("Ctrl").is_err());
+        assert!(rig.deform_joint("Missing").is_err());
+
+        // Multi-mesh LRU cache: alternating two split meshes must not thrash.
+        let d1 = s.selected("part").unwrap().pop().unwrap().1;
+        let mut d2 = d1.clone();
+        d2.mesh = Arc::new((*d1.mesh).clone());
+        let w1 = rig.paint(&d1, &rig.bindings["part"]);
+        let w2 = rig.paint(&d2, &rig.bindings["part"]);
+        assert!(Arc::ptr_eq(&rig.paint(&d1, &rig.bindings["part"]), &w1));
+        assert!(Arc::ptr_eq(&rig.paint(&d2, &rig.bindings["part"]), &w2));
+
+        // Rig::strain at t == duration on a looping clip must evaluate t == 1, not wrap to 0.
+        let report = rig.strain(&s.draws(), "loop1", "1", &[]).unwrap();
+        let pct: f32 = report
+            .strip_prefix("strain=")
+            .unwrap()
+            .split('%')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(pct > 10., "expected terminal pose strain, got {report}");
+
+        // Negative zero timestamp is canonicalized to +0.0.
+        let nz = edit(&s, "key loop1 A -0.0 0 0 0");
+        assert_eq!(nz.rig().clip("loop1").unwrap().tracks[&1][0].t.to_bits(), 0);
+        nz.glb(Some("loop1")).unwrap();
     }
 }

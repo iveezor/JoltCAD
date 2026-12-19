@@ -1,5 +1,5 @@
 //! Small layered effects. The result consists entirely of editable Studio layers.
-use super::{Effect, Kind, Res, color, id, number, vec3};
+use super::{Effect, Kind, Res, color, id, number, selected, vec3};
 use glam::Vec3;
 use std::f32::consts::TAU;
 
@@ -26,14 +26,15 @@ pub(super) fn layers(args: &[&str]) -> Res<Vec<(String, Effect)>> {
     if origin.abs().max_element() + s * 6. > 1e6 {
         return Err("fx too close to coordinate limit".into());
     }
-    let default = match *kind {
-        "gate" => "47E7FF",
-        "beacon" => "FF9159",
-        "fountain" => "57BCFF",
-        "halo" => "DC8BFF",
+    // (hex, light_z, wave_r, period, contact_n, contact_r, contact_z, contact_spd, motes_z, motes_spd)
+    let (hex, height, radius, period, contacts, cr, cz, cspeed, mz, mspeed) = match *kind {
+        "gate" => ("47E7FF", 1.55, 1.73, 1.95, 2, 1.22, 0.1, 3.15, 0.14, 2.78),
+        "beacon" => ("FF9159", 0.64, 2.1, 1.65, 0, 0., 0., 0., 0.14, 2.78),
+        "fountain" => ("57BCFF", 0.26, 1.7, 1.43, 4, 1.55, 0.08, 1.52, 0.14, 2.78),
+        "halo" => ("DC8BFF", 1.64, 1.22, 2.25, 4, 1.13, 1.65, 1.52, 1.44, 0.74),
         _ => return Err("expected gate, beacon, fountain or halo".into()),
     };
-    let hue = color(opts.get(1).copied().unwrap_or(default))?;
+    let hue = color(opts.get(1).copied().unwrap_or(hex))?;
     let hot = highlight(hue);
     let mut out = vec![];
     let p = |x, y, z| origin + Vec3::new(x, y, z) * s;
@@ -41,7 +42,7 @@ pub(super) fn layers(args: &[&str]) -> Res<Vec<(String, Effect)>> {
         let (y, x) = (i as f32 * TAU / n as f32).sin_cos();
         p(r * x, r * y, z)
     };
-    let mut beam = |label: &str, from, to, w: f32, end: f32, bend: f32, speed, opacity| {
+    let mut beam = |label: String, from, to, w: f32, end: f32, bend: f32, speed, opacity| {
         out.push((
             format!("{name}.{label}"),
             Effect::Beam {
@@ -57,62 +58,48 @@ pub(super) fn layers(args: &[&str]) -> Res<Vec<(String, Effect)>> {
             },
         ));
     };
-    // Stagger the fine rim and broad base, then leave a pause after the decay.
-    let (height, radius, period) = match *kind {
+    match *kind {
         "gate" => {
             for (i, sign) in [-1., 1.].into_iter().enumerate() {
-                let foot = p(sign * 1.3, 0., 0.07);
-                let crown = p(0., 0., 3.29);
-                beam(
-                    &format!("rim{i}"),
-                    foot,
-                    crown,
-                    0.12,
-                    0.045,
-                    0.76,
-                    0.7,
-                    0.97,
-                );
-                beam(
-                    &format!("veil{i}"),
-                    foot,
-                    crown,
-                    0.38,
-                    0.16,
-                    0.76,
-                    0.7,
-                    0.26,
-                );
-                beam(
-                    &format!("curl{i}"),
-                    p(sign * 1.06, 0., 0.08),
-                    p(-sign * 0.47, 0., 2.14),
-                    0.073,
-                    0.006,
-                    0.96,
-                    0.55,
-                    0.84,
-                );
-                beam(
-                    &format!("filament{i}"),
-                    p(sign * 0.75, 0., 0.08),
-                    p(-sign * 0.79, 0., 1.72),
-                    0.047,
-                    0.,
-                    -0.42,
-                    0.85,
-                    0.78,
-                );
+                for &(tag, fx, fz, tx, tz, w, end, bend, speed, opacity) in &[
+                    ("rim", 1.3, 0.07, 0., 3.29, 0.12, 0.045, 0.76, 0.7, 0.97),
+                    ("veil", 1.3, 0.07, 0., 3.29, 0.38, 0.16, 0.76, 0.7, 0.26),
+                    (
+                        "curl", 1.06, 0.08, -0.47, 2.14, 0.073, 0.006, 0.96, 0.55, 0.84,
+                    ),
+                    (
+                        "filament", 0.75, 0.08, -0.79, 1.72, 0.047, 0., -0.42, 0.85, 0.78,
+                    ),
+                ] {
+                    beam(
+                        format!("{tag}{i}"),
+                        p(sign * fx, 0., fz),
+                        p(sign * tx, 0., tz),
+                        w,
+                        end,
+                        bend,
+                        speed,
+                        opacity,
+                    );
+                }
             }
-            (1.55, 1.73, 1.95)
         }
         "beacon" => {
             let base = p(0., 0., 0.03);
-            beam("core", base, p(0., 0., 6.), 0.14, 0.01, 0., 0.74, 1.);
-            beam("glow", base, p(0., 0., 5.74), 0.45, 0., 0., 0.74, 0.26);
+            beam("core".into(), base, p(0., 0., 6.), 0.14, 0.01, 0., 0.74, 1.);
+            beam(
+                "glow".into(),
+                base,
+                p(0., 0., 5.74),
+                0.45,
+                0.,
+                0.,
+                0.74,
+                0.26,
+            );
             for i in 0..6 {
                 beam(
-                    &format!("ray{i}"),
+                    format!("ray{i}"),
                     radial(i, 6, 0.5, 0.08),
                     p(0., 0., 3.4 + (i % 2) as f32 * 0.86),
                     0.045,
@@ -122,40 +109,43 @@ pub(super) fn layers(args: &[&str]) -> Res<Vec<(String, Effect)>> {
                     0.75,
                 );
             }
-            (0.64, 2.1, 1.65)
         }
         "fountain" => {
             for i in 0..8 {
                 let high = i % 2 == 0;
+                let (r, b, spd) = if high {
+                    (1.55, 1.89, 0.88)
+                } else {
+                    (1.15, 1.18, 1.16)
+                };
                 beam(
-                    &format!("jet{i}"),
+                    format!("jet{i}"),
                     radial(i, 8, 0.055, 0.23),
-                    radial(i, 8, if high { 1.55 } else { 1.15 }, 0.045),
+                    radial(i, 8, r, 0.045),
                     0.088,
                     0.025,
-                    if high { 1.89 } else { 1.18 },
-                    if high { 0.88 } else { 1.16 },
+                    b,
+                    spd,
                     0.9,
                 );
             }
-            (0.26, 1.7, 1.43)
         }
         "halo" => {
             for i in 0..12 {
-                let j = i / 3 * 4 + i % 3;
+                let (j, step) = (i / 3 * 4 + i % 3, i as f32 % 3. * 0.02);
                 beam(
-                    &format!("arc{i}"),
+                    format!("arc{i}"),
                     radial(j, 16, 1.13, 1.65),
                     radial(j + 1, 16, 1.13, 1.65),
-                    0.076 - i as f32 % 3. * 0.02,
-                    0.056 - i as f32 % 3. * 0.02,
+                    0.076 - step,
+                    0.056 - step,
                     0.,
                     0.,
                     0.96,
                 );
                 if i % 3 == 0 {
                     beam(
-                        &format!("rise{}", i / 3),
+                        format!("rise{}", i / 3),
                         radial(j, 16, 1.13, 1.65),
                         radial(j, 16, 1.13, 2.21),
                         0.075,
@@ -166,38 +156,36 @@ pub(super) fn layers(args: &[&str]) -> Res<Vec<(String, Effect)>> {
                     );
                 }
             }
-            (1.64, 1.22, 2.25)
         }
         _ => unreachable!(),
-    };
-    // Contact sparks carry motion to the edges instead of concentrating
-    // everything at the center. Keep them smaller than the foreground motes.
-    let contacts = match *kind {
-        "gate" => 2,
-        "fountain" | "halo" => 4,
-        _ => 0,
-    };
-    for i in 0..contacts {
-        let position = match *kind {
-            "gate" => radial(i, 2, 1.22, 0.1),
-            "halo" => radial(i, 4, 1.13, 1.65),
-            _ => radial(i, 4, 1.55, 0.08),
-        };
-        out.push((
-            format!("{name}.spray{i}"),
+    }
+    let sparks = |label: String, position, rate, lifetime, speed, size, color| {
+        (
+            format!("{name}.{label}"),
             Effect::Particles {
                 position,
                 kind: Kind::Sparks,
-                rate: 18.,
-                lifetime: 0.67,
-                speed: if *kind == "gate" { 3.15 } else { 1.52 } * s,
-                size: 0.057 * s,
-                color: hue,
+                rate,
+                lifetime,
+                speed: speed * s,
+                size: size * s,
+                color,
                 sprite: None,
             },
+        )
+    };
+    for i in 0..contacts {
+        out.push(sparks(
+            format!("spray{i}"),
+            radial(i, contacts, cr, cz),
+            18.,
+            0.67,
+            cspeed,
+            0.057,
+            hue,
         ));
     }
-    for (label, r, w, delay, alpha) in [
+    for (label, r, w, delay, opacity) in [
         ("ripple", 1., 0.105, 0., 0.94),
         ("echo", 0.91, 0.04, 0.18, 0.76),
     ] {
@@ -211,22 +199,18 @@ pub(super) fn layers(args: &[&str]) -> Res<Vec<(String, Effect)>> {
                 delay,
                 period,
                 color: if delay == 0. { hue } else { hot },
-                opacity: alpha,
+                opacity,
             },
         ));
     }
-    out.push((
-        format!("{name}.motes"),
-        Effect::Particles {
-            position: p(0., 0., if *kind == "halo" { 1.44 } else { 0.14 }),
-            kind: Kind::Sparks,
-            rate: 34.,
-            lifetime: 0.92,
-            speed: if *kind == "halo" { 0.74 } else { 2.78 } * s,
-            size: 0.078 * s,
-            color: hot,
-            sprite: None,
-        },
+    out.push(sparks(
+        "motes".into(),
+        p(0., 0., mz),
+        34.,
+        0.92,
+        mspeed,
+        0.078,
+        hot,
     ));
     out.push((
         format!("{name}.light"),
@@ -240,18 +224,17 @@ pub(super) fn layers(args: &[&str]) -> Res<Vec<(String, Effect)>> {
     Ok(out)
 }
 
+fn check(ok: bool, msg: &str) -> Res<()> {
+    ok.then_some(()).ok_or_else(|| msg.into())
+}
+
 enum Change {
     Move(Vec3),
     Tint([u8; 3]),
     Speed(f32),
 }
 impl super::Effects {
-    pub(super) fn adjust(
-        &mut self,
-        selector: &str,
-        args: &[&str],
-        dir: &std::path::Path,
-    ) -> Res<()> {
+    pub(super) fn adjust(&mut self, selector: &str, args: &[&str]) -> Res<()> {
         let change = match args {
             ["move", xyz @ ..] => Change::Move(vec3(xyz)?),
             ["tint", c] => Change::Tint(color(c)?),
@@ -260,10 +243,7 @@ impl super::Effects {
         };
         let mut edits = Vec::new();
         for (name, layer) in &self.items {
-            if !selector
-                .strip_suffix('*')
-                .map_or(name == selector, |pre| name.starts_with(pre))
-            {
+            if !selected(name, selector) {
                 continue;
             }
             let mut fx = layer.clone();
@@ -274,10 +254,22 @@ impl super::Effects {
                     | Effect::Light { position, .. }
                     | Effect::Hologram { position, .. },
                     Change::Move(v),
-                ) => *position += *v,
+                ) => {
+                    *position += *v;
+                    check(
+                        position.is_finite() && position.abs().max_element() <= 1e6,
+                        "effect coordinate exceeds ±1e6 m",
+                    )?;
+                }
                 (Effect::Beam { from, to, .. }, Change::Move(v)) => {
                     *from += *v;
                     *to += *v;
+                    check(
+                        from.is_finite()
+                            && to.is_finite()
+                            && from.abs().max_element().max(to.abs().max_element()) <= 1e6,
+                        "effect coordinate exceeds ±1e6 m",
+                    )?;
                 }
                 (
                     Effect::Wave { color, .. }
@@ -304,9 +296,13 @@ impl super::Effects {
                     },
                     Change::Speed(k),
                 ) => {
-                    *period /= k;
-                    *delay /= k;
-                    *duration /= k;
+                    (*period, *delay, *duration) = (*period / k, *delay / k, *duration / k);
+                    check(
+                        (0.05..=60.).contains(duration)
+                            && (0.0..=600.).contains(delay)
+                            && (0.0..=600.).contains(period),
+                        "wave timing out of range",
+                    )?;
                 }
                 (
                     Effect::Particles {
@@ -317,25 +313,37 @@ impl super::Effects {
                     },
                     Change::Speed(k),
                 ) => {
-                    *speed *= k;
-                    *rate *= k;
-                    *lifetime /= k;
+                    (*speed, *rate, *lifetime) = (*speed * k, *rate * k, *lifetime / k);
+                    check(
+                        (1.0..=400.).contains(rate)
+                            && (0.01..=20.).contains(lifetime)
+                            && (0.0..=100.).contains(speed),
+                        "particle speed edit out of range",
+                    )?;
                 }
-                (Effect::Beam { speed, .. }, Change::Speed(k)) if *speed != 0. => *speed *= k,
+                (Effect::Beam { speed, .. }, Change::Speed(k)) if *speed != 0. => {
+                    *speed *= k;
+                    check((-10.0..=10.).contains(speed), "beam speed must be -10..10")?;
+                }
                 (
                     Effect::Hologram { sheet, .. } | Effect::Panel { sheet, .. },
                     Change::Speed(k),
-                ) if sheet.fps > 0. => sheet.fps *= k,
+                ) if sheet.fps > 0. => {
+                    sheet.fps *= k;
+                    check(
+                        (0.01..=60.).contains(&sheet.fps),
+                        "sheet fps must be 0.01..60",
+                    )?;
+                }
                 _ => continue,
             }
-            edits.push(fx.command(name));
+            edits.push((name.clone(), fx));
         }
         if edits.is_empty() {
             return Err("no adjustable effects matched".into());
         }
-        // Reuse the same per-layer validation, asset cache and aggregate limits as hand edits.
-        for cmd in edits {
-            self.edit(&cmd.split_whitespace().collect::<Vec<_>>(), dir, |_| true)?;
+        for (name, fx) in edits {
+            self.insert(&name, fx)?;
         }
         Ok(())
     }

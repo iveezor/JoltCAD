@@ -1,5 +1,8 @@
 //! Local key thinning and an independent, world-space acceptance check.
-use super::{Binding, Draw, Key, Mat4, Res, Rig, Weights, identifier, number};
+use super::{
+    Binding, Draw, Key, Mat4, Res, Rig, Weights, number, skin_matrix, sort_dedup_times,
+    world_points,
+};
 use std::sync::Arc;
 
 fn reduce_track(
@@ -68,23 +71,31 @@ fn reduce_track(
 }
 
 impl Rig {
-    pub(super) fn reduce(&mut self, name: &str, new: &str, opts: &[&str]) -> Res<()> {
-        identifier(new)?;
-        if self.clips.contains_key(new) || self.clips.len() >= 128 {
-            return Err("reduce requires a new clip name and a free clip slot".into());
-        }
+    pub(super) fn reduce_with_events(
+        &mut self,
+        name: &str,
+        new: &str,
+        opts: &[&str],
+        extra_events: &[f32],
+    ) -> Res<()> {
+        self.fresh(new)?;
         let mut clip = self.clip(name)?.clone();
         let degrees = number(opts.first().copied().unwrap_or("0.08"))?;
         let mm = number(opts.get(1).copied().unwrap_or("0.2"))?;
         if degrees <= 0. || degrees > 180. || mm <= 0. {
             return Err("expected positive degrees (up to 180) and millimeters".into());
         }
-        let events = opts
+        let mut events = opts
             .iter()
             .skip(2)
             .map(|t| number(t))
             .collect::<Res<Vec<_>>>()?;
         if events.len() > 256 || events.iter().any(|t| !(0. ..=clip.seconds).contains(t)) {
+            return Err("protect up to 256 times inside the clip".into());
+        }
+        events.extend_from_slice(extra_events);
+        sort_dedup_times(&mut events);
+        if events.iter().any(|t| !(0. ..=clip.seconds).contains(t)) {
             return Err("protect up to 256 times inside the clip".into());
         }
         let mut work = 16_000_000;
@@ -140,13 +151,11 @@ impl Rig {
                 Binding::Rigid(_) => None,
                 Binding::Smooth { .. } => Some(self.paint(d, binding)),
             };
-            let points = d
-                .mesh
-                .positions
-                .iter()
-                .map(|&p| d.matrix.transform_point3(p.into()))
-                .collect::<Vec<_>>();
-            samples.push((id, binding, points, weights, &d.mesh.positions));
+            let masks = weights
+                .is_some()
+                .then(|| self.corrective_masks(id, d))
+                .flatten();
+            samples.push((id, binding, world_points(d), weights, masks));
         }
         let mut worst = (-1f32, 0., "", 0);
         for f in 0..=frames {
@@ -158,7 +167,7 @@ impl Rig {
             // Sample the actual terminal pose even for a looping clip.
             let l = self.transforms_at(a, t);
             let r = self.transforms_at(b, t);
-            for (id, binding, points, weights, local) in &samples {
+            for (id, binding, points, weights, masks) in &samples {
                 let left = self.deformation_eval(id, &l, a, t);
                 let right = self.deformation_eval(id, &r, b, t);
                 for (i, &p) in points.iter().enumerate() {
@@ -168,12 +177,9 @@ impl Rig {
                             .distance_squared(r[*j].transform_point3(p)),
                         Binding::Smooth { .. } => {
                             let w = &weights.as_ref().unwrap()[i];
-                            let u = left
-                                .as_ref()
-                                .map_or_else(|| w.blend(&l), |e| e.matrix(&l, w, local[i]));
-                            let v = right
-                                .as_ref()
-                                .map_or_else(|| w.blend(&r), |e| e.matrix(&r, w, local[i]));
+                            let mask = masks.as_ref().map_or(0, |m| m[i]);
+                            let u = skin_matrix(&l, w, left.as_ref(), mask);
+                            let v = skin_matrix(&r, w, right.as_ref(), mask);
                             u.transform_point3(p)
                                 .distance_squared(v.transform_point3(p))
                         }

@@ -16,7 +16,8 @@ mod sweep;
 mod weights;
 mod wheel;
 
-const MAX_KEYS: usize = 65_536;
+pub(super) use deform::Eval;
+
 const MAX_SAMPLES: usize = 2_000_000;
 type Items = [(String, Draw)];
 type SavedPose = Arc<BTreeMap<usize, (Quat, Vec3)>>;
@@ -49,10 +50,41 @@ fn positive(s: &str) -> Res<f64> {
     }
 }
 fn count(s: &str, lo: usize, hi: usize) -> Res<usize> {
-    s.parse::<usize>()
-        .ok()
-        .filter(|n| (lo..=hi).contains(n))
-        .ok_or_else(|| format!("expected an integer in {lo}..{hi}"))
+    crate::parse::count(s, lo, hi, "value")
+}
+fn parse_fps(v: Option<&&str>) -> Res<usize> {
+    count(v.copied().unwrap_or("60"), 1, 240)
+}
+fn reflection(axis: &str) -> Res<Vec3> {
+    match axis {
+        "x" => Ok(Vec3::new(-1., 1., 1.)),
+        "y" => Ok(Vec3::new(1., -1., 1.)),
+        "z" => Ok(Vec3::new(1., 1., -1.)),
+        _ => Err("mirror plane normal must be x, y or z".into()),
+    }
+}
+/// Deduplicate sorted keys that collided after f32 time rounding, keeping the
+/// exact first and last endpoints.
+fn dedup_keys(keys: &mut Vec<Key>) {
+    if keys.is_empty() {
+        return;
+    }
+    let last = keys.len() - 1;
+    let mut out: Vec<Key> = Vec::with_capacity(keys.len());
+    for (i, mut k) in keys.drain(..).enumerate() {
+        k.t = canon_zero(k.t);
+        let len = out.len();
+        if let Some(prev) = out.last_mut()
+            && prev.t == k.t
+        {
+            if i == last || len > 1 {
+                *prev = k;
+            }
+            continue;
+        }
+        out.push(k);
+    }
+    *keys = out;
 }
 fn vec(s: &str) -> Res<Vec3> {
     let mut a = s.split(',');
@@ -109,8 +141,7 @@ fn sample_times(c: &Clip, fps: usize, keys: bool) -> Res<Vec<f32>> {
     if keys {
         t.extend(c.tracks.values().flatten().map(|k| k.t));
     }
-    t.sort_by(f32::total_cmp);
-    t.dedup();
+    sort_dedup_times(&mut t);
     if t.len() > MAX_KEYS {
         return Err("too many distinct samples".into());
     }
@@ -132,12 +163,16 @@ impl Rig {
             .checked_div(self.joints.len())
             .ok_or_else(|| "create joints first".into())
     }
-    fn write_track(&mut self, name: &str, joint: usize, keys: Vec<Key>) -> Res<()> {
+    fn write_track(&mut self, name: &str, joint: usize, mut keys: Vec<Key>) -> Res<()> {
+        for k in &mut keys {
+            k.t = canon_zero(k.t);
+        }
         self.joints[joint].validate(&keys)?;
         let old = self.clip(name)?;
         let n = old.count() - old.tracks.get(&joint).map_or(0, Vec::len) + keys.len();
         if n > MAX_KEYS
-            || self.clips.values().map(|c| c.count()).sum::<usize>() - old.count() + n > 1_048_576
+            || self.clips.values().map(|c| c.count()).sum::<usize>() - old.count() + n
+                > MAX_TOTAL_KEYS
         {
             return Err("bake exceeds 65536 keys per clip or 1048576 total keys".into());
         }
@@ -226,37 +261,30 @@ impl Rig {
 
 impl State {
     pub(super) fn history_cost(&self, new: &Self) -> usize {
-        self.reports
-            .values()
-            .map(|v| v.capacity() + 128)
-            .sum::<usize>()
-            + self
-                .deforms
-                .iter()
-                .map(|(k, d)| {
-                    if new.deforms.get(k).is_some_and(|v| Arc::ptr_eq(v, d)) {
-                        128
-                    } else {
-                        128 + d.history_cost()
-                    }
-                })
-                .sum::<usize>()
-            + self
-                .poses
-                .values()
-                .map(|v| 128 + v.len() * 64)
-                .sum::<usize>()
-            + self.templates.len() * 256 * 192
-            + self
-                .wheels
-                .values()
-                .map(|v| 128 + v.len() * 384)
-                .sum::<usize>()
-            + self
-                .events
-                .values()
-                .map(|v| 128 + v.len() * 96)
-                .sum::<usize>()
+        use crate::parse::map_history_cost as map_cost;
+        map_cost(
+            &self.reports,
+            &new.reports,
+            |a, b| a == b,
+            |v| v.capacity() + 128,
+        ) + map_cost(&self.deforms, &new.deforms, Arc::ptr_eq, |d| {
+            128 + d.history_cost()
+        }) + map_cost(&self.poses, &new.poses, Arc::ptr_eq, |v| 128 + v.len() * 64)
+            + map_cost(&self.templates, &new.templates, Arc::ptr_eq, |t| {
+                128 + t.len() * size_of::<Joint>()
+            })
+            + map_cost(
+                &self.wheels,
+                &new.wheels,
+                |a, b| a == b,
+                |v| 128 + v.len() * 384,
+            )
+            + map_cost(
+                &self.events,
+                &new.events,
+                |a, b| a == b,
+                |v| 128 + v.len() * 96,
+            )
     }
 }
 
@@ -355,5 +383,242 @@ mod tests {
         };
         assert_eq!(*radius, 0.45);
         assert_eq!(pins.len(), 4);
+    }
+
+    #[test]
+    fn phase2_rig_kinematics_bug_regressions() {
+        let run = |s: &Scene, code: &str| {
+            s.batch(code, Path::new("."))
+                .unwrap_or_else(|e| panic!("{code}: {e}"))
+                .0
+                .unwrap()
+        };
+
+        // 1. secondary: wrap tangent keeps non-driven channel intact, re-projects floor
+        //    collisions at wrap, and enforces jointlimit.
+        let sec = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint Tail Root 0 0 1;joint Tip Tail 1 0 1;
+            clip Loop 2 loop;
+            breathe Loop Tail 1 0,0,15 0,0,.05 60;
+            jointlimit Tail -25,-25,-25 25,25,25;
+            secondary Loop Tail 2 .85 tip=Tip fps=60",
+        );
+        let orig = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint Tail Root 0 0 1;joint Tip Tail 1 0 1;
+            clip Loop 2 loop;breathe Loop Tail 1 0,0,15 0,0,.05 60",
+        );
+        let t_orig = &orig.rig().clip("Loop").unwrap().tracks[&1];
+        let t_sec = &sec.rig().clip("Loop").unwrap().tracks[&1];
+        assert!(
+            t_sec[1].offset.distance(t_orig[1].offset) < 1e-5,
+            "tip secondary overwrote authored offset"
+        );
+        // Resting on floor at t=0 must not fail post-bake verification after wrap fixup,
+        // and translational secondary must not overwrite authored rotation.
+        let bob = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint Bob Root 0 0 0;clip Bounce 2 loop;
+            breathe Bounce Bob 1 0,0,15 0,0,.1 60;
+            secondary Bounce Bob 2 .8 fps=60 floor=0",
+        );
+        let bob_orig = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint Bob Root 0 0 0;clip Bounce 2 loop;
+            breathe Bounce Bob 1 0,0,15 0,0,.1 60",
+        );
+        assert!(
+            bob.rig().clip("Bounce").unwrap().tracks[&1][1]
+                .rot
+                .dot(bob_orig.rig().clip("Bounce").unwrap().tracks[&1][1].rot)
+                .abs()
+                > 0.99999,
+            "translational secondary overwrote authored rotation"
+        );
+
+        // 2. copyrot with space=parent on an oriented rig matches space=world when parent is identity.
+        let oriented = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint Bone Root 1 0 0;joint Src Root 0 1 0;
+            jointframe Bone x z 33;clip Act 1;key Act Src 0 10 20 30;key Act Src 1 10 20 30",
+        );
+        let cw = run(&oriented, "copyrot Act Bone Src space=world fps=10");
+        let cp = run(&oriented, "copyrot Act Bone Src space=parent fps=10");
+        let fw = cw.rig().frames(cw.rig().clip("Act").unwrap(), 0., false)[1].r;
+        let fp = cp.rig().frames(cp.rig().clip("Act").unwrap(), 0., false)[1].r;
+        assert!(
+            fw.dot(fp).abs() > 0.999999,
+            "copyrot space=parent differed on oriented rig: {fw:?} vs {fp:?}"
+        );
+
+        // 3. splineik tolerates coincident guide points; 2-bone IK aligns hinge limit.
+        let sp = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint A Root 0 0 0;joint B A 1 0 0;joint C B 2 0 0;
+            clip Act 1;key Act A 0 0 0 0;splineik Act A C 0,0,0 0,1,0 0,1,0 0,2,0 error=.01",
+        );
+        let tip = sp.rig().frames(sp.rig().clip("Act").unwrap(), 0., false)[3].p;
+        assert!(tip.distance(DVec3::new(0., 2., 0.)) < 1e-4);
+
+        let hinge = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint A Root 0 0 0;joint B A 1 0 0;joint C B 2 0 0;
+            jointlimit B 0,-150,0 0,150,0;clip Act 1;key Act A 0 0 0 0;
+            iksolve Act A C 1.2,.4,.3 0,0,1 fps=10 error=.05",
+        );
+        let end = hinge
+            .rig()
+            .frames(hinge.rig().clip("Act").unwrap(), 0., false)[3]
+            .p;
+        assert!(end.distance(DVec3::new(1.2, 0.4, 0.3)) < 1e-4, "{end}");
+
+        // 4. f32 timestamp collision dedup in curvekey & retime, plus atomic poseapply.
+        let rt = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint A Root 1 0 0;joint B Root 0 1 0;
+            jointlimit B -10,-10,-10 10,10,10;
+            clip Long 200;track Long Root 0,0,0,0 100,0,0,0,0,0,0 100.0001,0,0,0,1,0,0 200,0,0,0,1,0,0;
+            curvekey Long Root 100 100.0001 ease 240;
+            retime Long Arced 100 200 1 arc=Root fps=10",
+        );
+        // poseapply atomic on limit error (call kinetics_edit directly so Scene rollback isn't hiding partial mutation)
+        let pose_scene = run(
+            &rt,
+            "clip Src 1;key Src A 0 0 0 30;key Src B 0 0 0 5;
+            posekeep P Src 0 A B;unkey Src B 0;clip Dst 1;key Dst A 0 0 0 0;key Dst B 0 0 0 0;
+            jointlimit B -1,-1,-1 1,1,1",
+        );
+        let mut atomic_rig = pose_scene.rig().clone();
+        assert!(
+            atomic_rig
+                .kinetics_edit(&["poseapply", "P", "Dst", "0"])
+                .is_err()
+        );
+        assert_eq!(
+            atomic_rig.clip("Dst").unwrap().sample(1, 0.).0,
+            Quat::IDENTITY
+        );
+
+        // 5. Euler gimbal lock (±90°) and double-cover (±180°) jointlimit handling.
+        let lim = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint Shoulder Root 0 0 0;joint Hinge Root 1 0 0;
+            jointlimit Shoulder -45,-90,-45 45,90,45;
+            jointlimit Hinge -180,-30,-30 180,30,30;
+            clip Act 1;key Act Shoulder .5 30 90 -20;key Act Hinge .5 180 0 0",
+        );
+        assert!(
+            lim.batch("key Act Shoulder .6 60 90 -60", Path::new("."))
+                .is_err()
+        );
+        let clamped = lim.rig().joints[2].limit(controls::euler(Vec3::new(180., 40., 0.)));
+        let expected = controls::euler(Vec3::new(180., 30., 0.));
+        assert!(
+            clamped.dot(expected).abs() > 0.9999,
+            "limit popped instead of clamping to (180,30,0)"
+        );
+
+        // 6. pins: descending sort + offset_weights preserves unpinned automatic skin.
+        let pin_s = run(
+            &Scene::default(),
+            "box Cuff 1 1 1;joint Root - 0 0 0;joint A Root 0 0 -.5;joint B Root 0 0 .5;
+            skin Cuff .5 A B;region Top Cuff z max",
+        );
+        let moved = run(&pin_s, "offset Top 0 0 .05");
+        assert!(
+            !moved.rig().has_pins("Cuff"),
+            "offset converted unpinned automatic skin to pinned"
+        );
+        let pinned = run(&pin_s, "pin Top A=1 B=3");
+        let Binding::Smooth { pins, .. } = &pinned.rig().bindings["Cuff"] else {
+            panic!("missing smooth binding");
+        };
+        let w = pins.values().next().unwrap();
+        assert_eq!(w.ids[0], 2);
+        assert!((w.values[0] - 0.75).abs() < 1e-6);
+
+        // 7. corrective ±180° does not snap to 0.
+        let corr = run(
+            &Scene::default(),
+            "box Part 1 1 1;joint Root - 0 0 0;joint Arm Root 0 0 0;
+            skin Part .2 Arm;region Top Part z max;clip Twist 1;
+            key Twist Arm 0 0 0 0;key Twist Arm 1 0 0 180;
+            corrective Top Arm z 90 180 0,0,.05",
+        );
+        let max_z = corr.pose("Twist", 1.).unwrap()[0]
+            .mesh
+            .positions
+            .iter()
+            .map(|p| p[2])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (max_z - 0.55).abs() < 1e-5,
+            "180 deg corrective snapped: max_z={max_z}"
+        );
+
+        // 8. strainsweep total flips check & empty volume guard.
+        assert_eq!(sweep::volume(&[], &[]), 0.);
+        let flip_s = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint L Root 0 0 -.5;joint H Root 0 0 .5;
+            box Wing 1 1 1;region lo Wing z min;region hi Wing z max;skin Wing 1 L H;
+            pin lo L=1;pin hi H=1;clip Torn 1;track Torn H 0,0,0,0 1,0,0,0,0,0,-1.5",
+        );
+        // At fps=4 there are flips on multiple frames; cap at 12 (<= single-frame flips on a 12-tri box)
+        // must fail once total flips exceed 12 across frames.
+        assert!(
+            flip_s
+                .batch("strainsweep Torn fps=4 flips=12", Path::new("."))
+                .is_err()
+        );
+
+        // 9. set_surface_weights catches conflicting extra joint on split vertex even when
+        //    existing joints stay within 1e-5; transfer_weights checks smooth target early.
+        let pin3 = run(&pin_s, "joint C Root 0 .5 0");
+        let mut r = pin3.rig().clone();
+        let d = &pin3.draws()[0].1;
+        let mut sw = r.surface_weights("Cuff", d).unwrap();
+        let mut dup = None;
+        for i in 0..d.mesh.positions.len() {
+            for j in (i + 1)..d.mesh.positions.len() {
+                if crate::surface::key(d.mesh.positions[i])
+                    == crate::surface::key(d.mesh.positions[j])
+                {
+                    dup = Some((i, j));
+                    break;
+                }
+            }
+            if dup.is_some() {
+                break;
+            }
+        }
+        let (i0, i1) = dup.unwrap();
+        sw[i0] = ([1, 2, 0, 0], [0.5, 0.5, 0., 0.]);
+        sw[i1] = ([1, 2, 3, 0], [0.499991, 0.499991, 0.000018, 0.]);
+        assert!(r.set_surface_weights("Cuff", d, &sw).is_err());
+
+        let rigid_s = run(&pin_s, "box Rigid 1 1 1;bind Rigid A");
+        assert!(
+            rigid_s
+                .batch("weighttransfer Cuff Rigid", Path::new("."))
+                .is_err()
+        );
+
+        // 10. joinclip validates jointlimit (rejects out-of-bounds SLERP midpoint).
+        let jc = run(
+            &Scene::default(),
+            "joint Root - 0 0 0;joint A Root 0 0 0;
+            jointlimit A 0,-2,0 70,2,70;
+            clip C1 1;key C1 A 0 60 0 0;key C1 A 1 60 0 0;
+            clip C2 1;key C2 A 0 0 0 60;key C2 A 1 0 0 60",
+        );
+        assert!(
+            jc.batch("joinclip Bad C1 .5 C2 .2", Path::new("."))
+                .is_err(),
+            "joinclip should reject SLERP curve exceeding jointlimit"
+        );
+        let jc_ok = run(&jc, "jointlimit A 0,-15,0 70,15,70");
+        run(&jc_ok, "joinclip Joined C1 .5 C2 .2");
     }
 }

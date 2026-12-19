@@ -1,7 +1,7 @@
 //! Grounded rigid mechanisms. Pose and drive graphs are sorted separately:
 //! a steering rack can be driven by a wheel without parenting it to the wheel.
 use super::*;
-use contact::{Budget, Contact, Pairs};
+use contact::{Budget, Contact, Pairs, SolidCache};
 
 #[derive(Clone, Debug)]
 struct Port {
@@ -495,16 +495,17 @@ fn speed_bound(s: &Scene, start: &Mechanisms, pairs: &Pairs) -> Res<f64> {
         }
         let (linear, spin) = speeds[name];
         let o = s.get(key)?;
-        let mut radius = V::ZERO;
+        let mut r2 = 0.0f64;
         if spin > 0. {
+            let scale = o.scale.as_dvec3();
             for (i, &v) in o.mesh.positions.iter().enumerate() {
                 if i.is_multiple_of(4096) {
                     crate::operation::checkpoint()?;
                 }
-                radius = radius.max((Vec3::from(v).as_dvec3() * o.scale.as_dvec3()).abs());
+                r2 = r2.max((Vec3::from(v).as_dvec3() * scale).length_squared());
             }
         }
-        let limit = linear + spin * radius.length();
+        let limit = linear + spin * r2.sqrt();
         cached.insert(name, limit);
         Ok(limit)
     })
@@ -523,16 +524,21 @@ fn sweep(s: &Scene, name: &str, args: &[&str]) -> Res<String> {
     let min = contact::minimum(s, opts.first())?;
     let pairs = Pairs::new(s, moving, obstacle, steps + 1)?;
     let mut work = Budget::default();
+    let mut cache = SolidCache::default();
     let mut sim = s.clone();
     // Every gear is affine, so checking both endpoints validates travel
     // even when the first contact occurs before reaching the second pose.
     drive(&mut sim, name, from)?;
     solve(&mut sim)?;
     let start = sim.assemblies.clone();
-    let mut left = pairs.nearest(&sim, &mut work)?;
-    drive(&mut sim, name, to)?;
-    solve(&mut sim)?;
-    let end = pairs.nearest(&sim, &mut work)?;
+    let mut left = pairs.nearest_cached(&sim, &mut cache, &mut work)?;
+    let end = if from == to {
+        left.clone()
+    } else {
+        drive(&mut sim, name, to)?;
+        solve(&mut sim)?;
+        pairs.nearest_cached(&sim, &mut cache, &mut work)?
+    };
     let speed = speed_bound(&sim, &start.motion, &pairs)?;
     let unit = mate.kind.unit();
     let hit = |c: &Contact| c.contact() || c.gap() + 1e-10 < min;
@@ -548,6 +554,12 @@ fn sweep(s: &Scene, name: &str, args: &[&str]) -> Res<String> {
     if hit(&left) {
         return Ok(report(0., 0., &left, 2));
     }
+    if from == to {
+        return Ok(format!(
+            "joint={name} contact=none intervals={steps} poses=1 sample_min_mm={:.7}",
+            left.gap() * 1000.
+        ));
+    }
     let mut samples = 2usize;
     let mut smallest = end.gap().min(left.gap());
     let mut evaluate = |t: f64| -> Res<Contact> {
@@ -560,7 +572,7 @@ fn sweep(s: &Scene, name: &str, args: &[&str]) -> Res<String> {
         drive(&mut sim, name, position(t))?;
         solve(&mut sim)?;
         samples += 1;
-        let c = pairs.nearest(&sim, &mut work)?;
+        let c = pairs.nearest_cached(&sim, &mut cache, &mut work)?;
         smallest = smallest.min(c.gap());
         Ok(c)
     };

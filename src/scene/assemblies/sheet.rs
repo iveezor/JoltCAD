@@ -108,6 +108,7 @@ impl Screen {
                     (q * (Vec3::from(o.mesh.normals[v as usize]).as_dvec3() / scale))
                         .normalize_or_zero()
                 });
+                let face_n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
                 for y in y0..=y1 {
                     if y.is_multiple_of(64) {
                         checkpoint()?;
@@ -128,7 +129,8 @@ impl Screen {
                         }
                         let n = (normals[0] * w + normals[1] * r + normals[2] * t)
                             .try_normalize()
-                            .ok_or("undefined interpolated normal")?;
+                            .or_else(|| (face_n != V::ZERO).then_some(face_n))
+                            .unwrap_or(self.view);
                         *hit = Sample {
                             depth,
                             p: pos,
@@ -200,16 +202,7 @@ fn signed_color(v: f64) -> [u8; 3] {
     )
 }
 fn png(size: usize, rgb: &[u8]) -> Res<Vec<u8>> {
-    let mut bytes = vec![];
-    {
-        let mut enc = png::Encoder::new(&mut bytes, size as u32, size as u32);
-        enc.set_color(png::ColorType::Rgb);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(rgb).map_err(|e| e.to_string())?;
-        writer.finish().map_err(|e| e.to_string())?;
-    }
-    Ok(bytes)
+    crate::media::encode_rgb_png(size as u32, size as u32, rgb, false)
 }
 const PASSES: [&str; 5] = ["zebra", "lines", "curvature", "sections", "deviation"];
 struct Sheet {
@@ -224,14 +217,18 @@ fn render(
     az: &str,
     el: &str,
     opts: &[&str],
-    terminal: bool,
+    only: Option<usize>,
 ) -> Res<Sheet> {
+    let terminal = only.is_some();
     if opts.len() > if terminal { 2 } else { 3 } {
         return Err("expected [reference|- [range [size]]]".into());
     }
     let (az, el) = (angle(az)?, elevation(el)?);
     let selected = s.select(selector)?;
     let reference = opts.first().copied().filter(|&k| k != "-");
+    if only == Some(4) && reference.is_none() {
+        return Err("deviation needs a reference object or selector".into());
+    }
     let compare = reference.map(|k| s.select(k)).transpose()?;
     let limit = positive(s, opts.get(1).copied().unwrap_or("3mm"))?;
     if limit < 1e-9 {
@@ -249,9 +246,11 @@ fn render(
         .map(|keys| screen.raster(s, keys))
         .transpose()?;
     let channels = if target.is_some() { 5 } else { 4 };
-    let mut passes: Vec<_> = (0..channels)
+    let out_count = if only.is_some() { 1 } else { channels };
+    let mut passes: Vec<_> = (0..out_count)
         .map(|_| Vec::with_capacity(size * size * 3))
         .collect();
+    let want = |pass: usize| only.is_none_or(|k| k == pass);
     let mut coverage = 0;
     let mut common = 0;
     let mut max_delta = (0.0_f64, EMPTY);
@@ -262,7 +261,8 @@ fn render(
             checkpoint()?;
         }
         if !p.valid() {
-            for (layer, buf) in passes.iter_mut().enumerate() {
+            for (slot, buf) in passes.iter_mut().enumerate() {
+                let layer = only.unwrap_or(slot);
                 let c = if layer == 4 && target.as_ref().is_some_and(|t| t[i].valid()) {
                     [238, 184, 41]
                 } else {
@@ -273,17 +273,37 @@ fn render(
             continue;
         }
         coverage += 1;
-        let (stripe, line) = screen.stripes(p);
         let k = screen.curvature(&samples, i);
         if k.abs() > max_k.0.abs() || !max_k.1.valid() {
             max_k = (k, p);
         }
-        let section = (p.p.z - screen.center.z) / screen.span * 24.;
-        let section_line = ((section - section.round()).abs() * size as f64 / 24.).clamp(0., 1.);
-        passes[0].extend(color([12, 16, 22], [252, 250, 245], stripe));
-        passes[1].extend(color([37, 57, 83], [245, 249, 255], line));
-        passes[2].extend(signed_color((k * screen.span / 2.).asinh() / 2.));
-        passes[3].extend(color([249, 173, 62], [53, 68, 85], section_line));
+        let mut emit = |layer: usize, rgb: [u8; 3]| {
+            if let Some(k) = only {
+                if k == layer {
+                    passes[0].extend(rgb);
+                }
+            } else {
+                passes[layer].extend(rgb);
+            }
+        };
+        if want(0) || want(1) {
+            let (stripe, line) = screen.stripes(p);
+            if want(0) {
+                emit(0, color([12, 16, 22], [252, 250, 245], stripe));
+            }
+            if want(1) {
+                emit(1, color([37, 57, 83], [245, 249, 255], line));
+            }
+        }
+        if want(2) {
+            emit(2, signed_color((k * screen.span / 2.).asinh() / 2.));
+        }
+        if want(3) {
+            let section = (p.p.z - screen.center.z) / screen.span * 24.;
+            let section_line =
+                ((section - section.round()).abs() * size as f64 / 24.).clamp(0., 1.);
+            emit(3, color([249, 173, 62], [53, 68, 85], section_line));
+        }
         if let Some(t) = &target {
             let c = if t[i].valid() {
                 let d = p.depth - t[i].depth;
@@ -296,7 +316,9 @@ fn render(
             } else {
                 [189, 62, 169]
             };
-            passes[4].extend(c);
+            if want(4) {
+                emit(4, c);
+            }
         }
     }
     if coverage == 0 {
@@ -334,11 +356,8 @@ pub(super) fn map(
         .iter()
         .position(|&v| v == mode)
         .ok_or("expected zebra, lines, curvature, sections or deviation")?;
-    let sheet = render(s, selector, az, el, opts, true)?;
-    let rgb = sheet
-        .passes
-        .get(k)
-        .ok_or("deviation needs a reference object or selector")?;
+    let sheet = render(s, selector, az, el, opts, Some(k))?;
+    let rgb = &sheet.passes[0];
     let mut result = sheet.report.to_string();
     for line in rgb.chunks_exact(sheet.size * 3) {
         result.push('\n');
@@ -371,7 +390,7 @@ pub(in crate::scene) fn write(s: &Scene, fields: &[&str], dir: &Path) -> Res<Str
     }
     delivery::bundle(&dir.join(folder), |out| {
         checkpoint()?;
-        let sheet = render(s, selector, az, el, opts, false)?;
+        let sheet = render(s, selector, az, el, opts, None)?;
         for (&name, rgb) in PASSES.iter().zip(&sheet.passes) {
             checkpoint()?;
             out.put(&format!("{name}.png"), &png(sheet.size, rgb)?)?;

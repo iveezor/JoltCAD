@@ -155,10 +155,8 @@ fn range(v: &str, min: f64, max: f64) -> Res<f64> {
 }
 
 fn count(v: &str, min: usize, max: usize) -> Res<usize> {
-    v.parse::<usize>()
-        .ok()
-        .filter(|i| (min..=max).contains(i))
-        .ok_or_else(|| format!("expected an integer in {min}..{max}"))
+    crate::parse::count(v, min, max, "count")
+        .map_err(|_| format!("expected an integer in {min}..{max}"))
 }
 
 fn triple(v: &str, parse: impl Fn(&str) -> Res<f64>) -> Res<V> {
@@ -366,4 +364,52 @@ pub(super) fn history_cost(old: &Scene, new: &Scene) -> usize {
         + a.motion.history_cost()
         + a.bodies.history_cost(&b.bodies)
         + a.reference.history_cost(&b.reference)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phase2_assemblies_regression_fixes() {
+        let dir = Path::new(".");
+        // 1. bodymap deviation without reference fails fast; zero interpolated normal falls back cleanly (B12, B21).
+        let mut s = Scene::default()
+            .batch("box b 1 1 1", dir)
+            .unwrap()
+            .0
+            .unwrap();
+        assert!(s.batch("bodymap b deviation 30 30", dir).is_err());
+        // Force opposing normals on one triangle to trigger exact cancellation at midpoint.
+        let obj = Arc::make_mut(&mut s.objects).get_mut("b").unwrap();
+        let mesh = Arc::make_mut(&mut obj.mesh);
+        let t0 = mesh.indices[0] as usize;
+        let t1 = mesh.indices[1] as usize;
+        let t2 = mesh.indices[2] as usize;
+        mesh.normals[t0] = [1., 0., 0.];
+        mesh.normals[t1] = [-1., 0., 0.];
+        mesh.normals[t2] = [0., 0., 0.];
+        assert!(s.batch("bodymap b zebra 30 30", dir).is_ok());
+
+        // 2. Shared mesh_contact rejects open-shell false penetrations and handles grazing edges (B3).
+        let open_pts = vec![
+            Vec3::new(0., 0., 0.),
+            Vec3::new(1., 0., 0.),
+            Vec3::new(0., 1., 0.),
+        ];
+        let open_faces = vec![[0, 1, 2]];
+        let probe_pts = vec![
+            Vec3::new(0.2, 0.2, 0.05),
+            Vec3::new(0.3, 0.2, 0.05),
+            Vec3::new(0.2, 0.3, 0.05),
+        ];
+        let mut work = 1_000_000;
+        let (gap, depth, crossing) = Scene::mesh_contact(
+            (&open_pts, &open_faces),
+            (&probe_pts, &open_faces),
+            &mut work,
+        )
+        .unwrap();
+        assert!((gap - 0.05).abs() < 1e-6 && depth == 0. && !crossing);
+    }
 }

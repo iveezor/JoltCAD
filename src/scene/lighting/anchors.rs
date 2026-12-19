@@ -1,21 +1,33 @@
 //! Attach in the host's rest coordinates. Recompute from the original command
 //! on every pose, never from the preceding frame or a decomposed Euler angle.
 use super::*;
+use glam::Mat3;
 use std::sync::{Mutex, Weak};
 
 // Scene edits and pose sampling usually change transforms alone. Cache a
 // socket mesh's local box across frames without keeping old mesh data live.
 // A Weak identity also invalidates on Arc::make_mut, including pointer reuse.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct SocketBox {
     mesh: Weak<Mesh>,
     bounds: (Vec3, Vec3),
 }
 
+// Keep Debug independent of lazy cache population so inspection lock
+// fingerprints stay stable across renders.
+#[derive(Clone, Default)]
+struct SocketCache(Arc<Mutex<Option<SocketBox>>>);
+
+impl std::fmt::Debug for SocketCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SocketCache")
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Anchor {
     Object,
-    Socket(String, Arc<Mutex<Option<SocketBox>>>),
+    Socket(String, SocketCache),
     Surface {
         face: usize,
         vertices: [u32; 3],
@@ -66,7 +78,10 @@ impl Binding {
                 ["bone", host] => (*host, Anchor::Bone),
                 ["socket", host, socket] => {
                     id(socket)?;
-                    (*host, Anchor::Socket((*socket).into(), Arc::default()))
+                    (
+                        *host,
+                        Anchor::Socket((*socket).into(), SocketCache::default()),
+                    )
                 }
                 ["surface", host, face, u, v] => {
                     let face = face
@@ -157,11 +172,19 @@ pub(super) struct Pose<'a> {
 
 impl<'a> Pose<'a> {
     pub(super) fn new(scene: &'a Scene, playback: Option<(&'a str, f32)>) -> Self {
+        Self::with_rest(scene, playback, BTreeMap::new())
+    }
+
+    pub(super) fn with_rest(
+        scene: &'a Scene,
+        playback: Option<(&'a str, f32)>,
+        rest: BTreeMap<String, Mat4>,
+    ) -> Self {
         Self {
             scene,
             playback,
             joints: BTreeMap::new(),
-            rest: BTreeMap::new(),
+            rest,
             posed: Default::default(),
             bounds: Default::default(),
         }
@@ -179,7 +202,7 @@ impl<'a> Pose<'a> {
                 .fx_joints(self.playback)?
                 .into_iter()
                 .collect();
-            if self.playback.is_some() {
+            if self.playback.is_some() && self.rest.is_empty() {
                 self.rest = self.scene.rig.fx_joints(None)?.into_iter().collect();
             }
         }
@@ -225,24 +248,22 @@ impl<'a> Pose<'a> {
                         .ok_or_else(|| format!("missing socket {name}.{key}"))?;
                     let ptr = Arc::as_ptr(&obj.mesh);
                     let &(lo, hi) = &*self.bounds.entry(ptr).or_insert_with(|| {
-                        let mut slot = cache.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut slot = cache.0.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(cached) = slot.as_ref()
+                            && cached.mesh.strong_count() > 0
                             && cached.mesh.as_ptr() == ptr
                         {
                             return cached.bounds;
                         }
-                        let mut lo = Vec3::splat(f32::INFINITY);
-                        let mut hi = -lo;
-                        for p in &obj.mesh.positions {
-                            let v = Vec3::from(*p);
-                            lo = lo.min(v);
-                            hi = hi.max(v);
-                        }
+                        let bounds = obj.mesh.bounds(None).unwrap_or((
+                            Vec3::splat(f32::INFINITY),
+                            Vec3::splat(f32::NEG_INFINITY),
+                        ));
                         *slot = Some(SocketBox {
                             mesh: Arc::downgrade(&obj.mesh),
-                            bounds: (lo, hi),
+                            bounds,
                         });
-                        (lo, hi)
+                        bounds
                     });
                     world * Mat4::from_translation(lo + (hi - lo) * socket.fraction)
                 }

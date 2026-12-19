@@ -2,13 +2,25 @@
 //! A median BVH and a traversal budget bound degenerate or adversarial inputs.
 use super::*;
 use glam::{DVec3, Vec2};
-use std::{cell::Cell, ops::Range};
+use rayon::prelude::*;
+use std::{
+    ops::Range,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Feature {
+    Face,
+    Edge(u8),
+    Vertex(u8),
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Anchor {
     pub tri: [u32; 3],
     pub bary: Vec3,
     face: usize,
+    faces: usize,
     corners: usize,
     original: Vec3,
 }
@@ -22,6 +34,31 @@ impl Anchor {
     fn matches(&self, m: &Mesh) -> bool {
         m.indices.as_chunks::<3>().0.get(self.face) == Some(&self.tri)
     }
+    /// Verify uniform 4^L `refine::split` lineage (positive or reflected winding)
+    /// before trusting stale corner indices `self.tri` on a topology change.
+    fn subdivided_match(&self, m: &Mesh) -> bool {
+        if m.positions.len() < self.corners || self.faces == 0 {
+            return false;
+        }
+        let tris = m.indices.as_chunks::<3>().0;
+        let mut factor = 4usize;
+        for _ in 0..5 {
+            if let Some(expected) = self.faces.checked_mul(factor)
+                && tris.len() == expected
+            {
+                let base = self.face * factor;
+                let step = (factor - 1) / 3;
+                let a = tris[base][0];
+                let b = tris[base + step][1];
+                let c = tris[base + 2 * step][2];
+                let b_flip = tris[base + 2 * step][1];
+                let c_flip = tris[base + step][2];
+                return [a, b, c] == self.tri || [a, b_flip, c_flip] == self.tri;
+            }
+            factor = factor.saturating_mul(4);
+        }
+        false
+    }
     /// Subdivision preserves the old render corners, but its displaced child
     /// faces no longer lie on their parent triangle. Reproject onto a real face.
     /// Retain the authoring anchor so returning to the base is bit-exact.
@@ -29,7 +66,7 @@ impl Anchor {
         if self.matches(tree.mesh) {
             return Ok(*self);
         }
-        let p = if tree.mesh.positions.len() >= self.corners {
+        let p = if self.subdivided_match(tree.mesh) {
             self.point(tree.mesh)?
         } else {
             self.original
@@ -86,6 +123,13 @@ pub(super) struct Hit {
     pub face: usize,
     pub point: Vec3,
     pub distance: f32,
+    pub feature: Feature,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Tri {
+    pub p: [Vec3; 3],
+    pub face: usize,
 }
 
 #[derive(Debug)]
@@ -96,16 +140,24 @@ struct Node {
     children: Option<[usize; 2]>,
 }
 impl Node {
+    #[inline]
     fn dist2(&self, p: Vec3) -> f32 {
         p.distance_squared(p.clamp(self.lo, self.hi))
+    }
+    #[inline]
+    fn pair_dist2(a: &Self, b: &Self) -> f32 {
+        (a.lo - b.hi)
+            .max(b.lo - a.hi)
+            .max(Vec3::ZERO)
+            .length_squared()
     }
 }
 
 pub(super) struct Tree<'a> {
     pub mesh: &'a Mesh,
-    order: Vec<usize>,
+    tris: Vec<Tri>,
     nodes: Vec<Node>,
-    remaining: Cell<usize>,
+    remaining: AtomicUsize,
 }
 
 impl<'a> Tree<'a> {
@@ -120,26 +172,43 @@ impl<'a> Tree<'a> {
             return Err("projection needs a nonempty, bounded surface".into());
         }
         check_positions(m)?;
+        let tris = m
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(face, &t)| Tri {
+                p: points(m, t),
+                face,
+            })
+            .collect();
         let mut tree = Self {
             mesh: m,
-            order: (0..size).collect(),
-            nodes: Vec::new(),
-            remaining: Cell::new(48_000_000),
+            tris,
+            nodes: Vec::with_capacity(size / 2 + 1),
+            remaining: AtomicUsize::new(48_000_000),
         };
         tree.split(0..size)?;
         Ok(tree)
+    }
+    pub fn reset_budget(&self, budget: usize) {
+        self.remaining.store(budget, Ordering::Relaxed);
+    }
+    pub fn root_bounds(&self) -> (Vec3, Vec3) {
+        let root = &self.nodes[0];
+        (root.lo, root.hi)
     }
     fn split(&mut self, range: Range<usize>) -> Res<usize> {
         let id = self.nodes.len();
         if id.is_multiple_of(2048) {
             crate::operation::checkpoint()?;
         }
-        let tris = self.mesh.indices.as_chunks::<3>().0;
         let mut lo = Vec3::splat(f32::INFINITY);
         let mut hi = -lo;
-        let slice = &mut self.order[range.clone()];
-        for &f in slice.iter() {
-            for p in points(self.mesh, tris[f]) {
+        let slice = &mut self.tris[range.clone()];
+        for t in slice.iter() {
+            for p in t.p {
                 lo = lo.min(p);
                 hi = hi.max(p);
             }
@@ -152,15 +221,12 @@ impl<'a> Tree<'a> {
         });
         if range.len() > 6 {
             let axis = (hi - lo).max_position();
-            let centroid = |&f: &usize| {
-                tris[f]
-                    .iter()
-                    .map(|&i| self.mesh.positions[i as usize][axis])
-                    .sum::<f32>()
-            };
+            let centroid = |t: &Tri| t.p[0][axis] + t.p[1][axis] + t.p[2][axis];
             let mid = range.len() / 2;
             slice.select_nth_unstable_by(mid, |a, b| {
-                centroid(a).total_cmp(&centroid(b)).then(a.cmp(b))
+                centroid(a)
+                    .total_cmp(&centroid(b))
+                    .then(a.face.cmp(&b.face))
             });
             let pivot = range.start + mid;
             let children = [
@@ -171,34 +237,49 @@ impl<'a> Tree<'a> {
         }
         Ok(id)
     }
-    fn spend(&self, count: usize) -> Res<()> {
-        let remaining = self.remaining.get();
-        self.remaining.set(
-            remaining
-                .checked_sub(count)
-                .ok_or("surface search budget, use a smaller region or fewer samples")?,
-        );
-        if remaining >> 14 != self.remaining.get() >> 14 {
-            crate::operation::checkpoint()?;
+    pub(super) fn spend(&self, count: usize) -> Res<()> {
+        if count == 0 {
+            return Ok(());
         }
-        Ok(())
+        let prev = self
+            .remaining
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |rem| {
+                rem.checked_sub(count)
+            });
+        match prev {
+            Ok(before) => {
+                if before >> 14 != (before - count) >> 14 {
+                    crate::operation::checkpoint()?;
+                }
+                Ok(())
+            }
+            Err(_) => {
+                self.remaining.store(0, Ordering::Relaxed);
+                Err("surface search budget, use a smaller region or fewer samples".into())
+            }
+        }
     }
-    pub fn nearest(&self, p: Vec3) -> Res<Hit> {
+    pub(super) fn budget_snapshot(&self) -> usize {
+        self.remaining.load(Ordering::Relaxed)
+    }
+    pub(super) fn nearest_local(&self, p: Vec3, spent: &mut usize, limit: usize) -> Res<Hit> {
         if !valid(p) {
             return Err("projection outside coordinate range".into());
         }
-        let mut best = (f32::INFINITY, usize::MAX, Vec3::ZERO);
-        self.search(0, p, &mut best)?;
-        let (d2, face, bary) = best;
+        let mut best = (f32::INFINITY, usize::MAX, Vec3::ZERO, Feature::Face);
+        self.search(0, p, p.as_dvec3(), &mut best, spent, limit)?;
+        let (d2, face, bary, feature) = best;
         if face == usize::MAX {
             return Err("no surface within finite distance".into());
         }
-        let tri = self.mesh.indices.as_chunks::<3>().0[face];
+        let tris = self.mesh.indices.as_chunks::<3>().0;
+        let tri = tris[face];
         let original = interpolate(points(self.mesh, tri), bary);
         let anchor = Anchor {
             tri,
             bary,
             face,
+            faces: tris.len(),
             corners: self.mesh.positions.len(),
             original,
         };
@@ -207,7 +288,64 @@ impl<'a> Tree<'a> {
             face,
             point: original,
             distance: d2.sqrt(),
+            feature,
         })
+    }
+    pub fn nearest(&self, p: Vec3) -> Res<Hit> {
+        let limit = self.budget_snapshot();
+        let mut spent = 0;
+        let res = self.nearest_local(p, &mut spent, limit);
+        self.spend(spent)?;
+        res
+    }
+    pub fn nearest_batch(&self, query: &[Vec3]) -> Res<Vec<Hit>> {
+        if query.len() < 256 {
+            return query.iter().map(|&p| self.nearest(p)).collect();
+        }
+        let chunks: Res<Vec<Vec<Hit>>> = query
+            .par_chunks(256)
+            .map(|chunk| {
+                crate::operation::checkpoint()?;
+                let limit = self.budget_snapshot();
+                let mut spent = 0;
+                let mut out = Vec::with_capacity(chunk.len());
+                for &p in chunk {
+                    out.push(self.nearest_local(p, &mut spent, limit)?);
+                }
+                self.spend(spent)?;
+                Ok(out)
+            })
+            .collect();
+        let chunks = chunks?;
+        let mut out = Vec::with_capacity(query.len());
+        for c in chunks {
+            out.extend(c);
+        }
+        Ok(out)
+    }
+    pub fn max_distance(&self, query: &[Vec3]) -> Res<f32> {
+        if query.len() < 256 {
+            let mut peak = 0f32;
+            for &p in query {
+                peak = peak.max(self.nearest(p)?.distance);
+            }
+            return Ok(peak);
+        }
+        let peaks: Res<Vec<f32>> = query
+            .par_chunks(256)
+            .map(|chunk| {
+                crate::operation::checkpoint()?;
+                let limit = self.budget_snapshot();
+                let mut spent = 0;
+                let mut peak = 0f32;
+                for &p in chunk {
+                    peak = peak.max(self.nearest_local(p, &mut spent, limit)?.distance);
+                }
+                self.spend(spent)?;
+                Ok(peak)
+            })
+            .collect();
+        Ok(peaks?.into_iter().fold(0f32, f32::max))
     }
     /// Choose the incident chart on the low face's side of a hard/UV seam.
     /// A small inward probe disambiguates exact ties but never changes the
@@ -221,7 +359,7 @@ impl<'a> Tree<'a> {
             return Ok(hit.anchor);
         }
         let verts = points(self.mesh, probe.anchor.tri);
-        let (bary, distance2) = closest(hit.point.as_dvec3(), verts.map(|v| v.as_dvec3()));
+        let (bary, distance2, _) = closest(hit.point.as_dvec3(), verts.map(Vec3::as_dvec3));
         let scale2 = verts[0]
             .distance_squared(verts[1])
             .max(verts[0].distance_squared(verts[2]));
@@ -234,7 +372,15 @@ impl<'a> Tree<'a> {
             ..probe.anchor
         })
     }
-    fn search(&self, id: usize, p: Vec3, best: &mut (f32, usize, Vec3)) -> Res<()> {
+    fn search(
+        &self,
+        id: usize,
+        p: Vec3,
+        pd: DVec3,
+        best: &mut (f32, usize, Vec3, Feature),
+        spent: &mut usize,
+        limit: usize,
+    ) -> Res<()> {
         let node = &self.nodes[id];
         if node.dist2(p) > best.0 * (1. + 2e-6) {
             return Ok(());
@@ -245,56 +391,121 @@ impl<'a> Tree<'a> {
             } else {
                 (b, a)
             };
-            self.search(a, p, best)?;
-            self.search(b, p, best)?;
+            self.search(a, p, pd, best, spent, limit)?;
+            self.search(b, p, pd, best, spent, limit)?;
         } else {
-            self.spend(node.range.len())?;
-            for &f in &self.order[node.range.clone()] {
-                let t = self.mesh.indices.as_chunks::<3>().0[f];
-                let p3 = points(self.mesh, t);
-                let (bary, d2) = closest(p.as_dvec3(), p3.map(|p| p.as_dvec3()));
-                if d2 < best.0 || d2 == best.0 && f < best.1 {
-                    *best = (d2, f, bary)
+            let count = node.range.len();
+            *spent += count;
+            if *spent > limit {
+                self.remaining.store(0, Ordering::Relaxed);
+                return Err("surface search budget, use a smaller region or fewer samples".into());
+            }
+            for &t in &self.tris[node.range.clone()] {
+                let (bary, d2, feat) = closest(pd, t.p.map(Vec3::as_dvec3));
+                if d2 < best.0 || (d2 == best.0 && t.face < best.1) {
+                    *best = (d2, t.face, bary, feat);
                 }
             }
         }
         Ok(())
     }
 
-    /// Query all triangles intersecting a box, aborting on the first positive predicate.
-    pub fn any_box(
+    /// Dual-BVH closest-pair traversal between `self` and `other`.
+    /// Aborts immediately and returns `Ok(true)` if `leaf_pair` returns `true`.
+    pub fn dual_search(
         &self,
-        lo: Vec3,
-        hi: Vec3,
-        mut test: impl FnMut(usize, [Vec3; 3]) -> bool,
+        other: &Self,
+        best_d2: &mut f64,
+        work: &mut usize,
+        mut leaf_pair: impl FnMut(Tri, Tri, &mut f64) -> bool,
     ) -> Res<bool> {
-        self.visit(0, lo, hi, &mut test)
-    }
-    fn visit(
-        &self,
-        id: usize,
-        lo: Vec3,
-        hi: Vec3,
-        test: &mut impl FnMut(usize, [Vec3; 3]) -> bool,
-    ) -> Res<bool> {
-        let node = &self.nodes[id];
-        if node.hi.cmplt(lo).any() || node.lo.cmpgt(hi).any() {
-            return Ok(false);
-        }
-        if let Some([a, b]) = node.children {
-            return Ok(self.visit(a, lo, hi, test)? || self.visit(b, lo, hi, test)?);
-        }
-        self.spend(node.range.len())?;
-        for &f in &self.order[node.range.clone()] {
-            if test(
-                f,
-                points(self.mesh, self.mesh.indices.as_chunks::<3>().0[f]),
-            ) {
-                return Ok(true);
+        let mut stack = Vec::with_capacity(128);
+        stack.push((0usize, 0usize));
+        let mut step = 0usize;
+        while let Some((ia, ib)) = stack.pop() {
+            if *work == 0 {
+                return Err(
+                    "contact search limit, simplify operands or reduce sample count".into(),
+                );
             }
+            *work -= 1;
+            step += 1;
+            if step.is_multiple_of(4096) {
+                crate::operation::checkpoint()?;
+            }
+            let (na, nb) = (&self.nodes[ia], &other.nodes[ib]);
+            if (Node::pair_dist2(na, nb) as f64) > *best_d2 * (1. + 1e-5) + 1e-14 {
+                continue;
+            }
+            let mut pairs = match (na.children, nb.children) {
+                (Some([x, y]), None) => [(x, ib), (y, ib)],
+                (Some([x, y]), Some(_)) if na.range.len() >= nb.range.len() => [(x, ib), (y, ib)],
+                (_, Some([x, y])) => [(ia, x), (ia, y)],
+                (None, None) => {
+                    for &ta in &self.tris[na.range.clone()] {
+                        for &tb in &other.tris[nb.range.clone()] {
+                            if *work == 0 {
+                                return Err(
+                                    "contact search limit, simplify operands or reduce sample count"
+                                        .into(),
+                                );
+                            }
+                            *work -= 1;
+                            if leaf_pair(ta, tb, best_d2) {
+                                return Ok(true);
+                            }
+                        }
+                    }
+                    continue;
+                }
+            };
+            let d0 = Node::pair_dist2(&self.nodes[pairs[0].0], &other.nodes[pairs[0].1]);
+            let d1 = Node::pair_dist2(&self.nodes[pairs[1].0], &other.nodes[pairs[1].1]);
+            if d0 < d1 {
+                pairs.swap(0, 1);
+            }
+            stack.extend(pairs);
         }
         Ok(false)
     }
+}
+
+/// Single-point linear nearest-triangle scan (avoids O(T log T) BVH build for 1 query).
+#[cfg(feature = "sculpt")]
+pub(super) fn nearest_linear(m: &Mesh, p: Vec3) -> Res<Hit> {
+    if !valid(p) {
+        return Err("projection outside coordinate range".into());
+    }
+    let pd = p.as_dvec3();
+    let tris = m.indices.as_chunks::<3>().0;
+    let mut best = (f32::INFINITY, usize::MAX, Vec3::ZERO, Feature::Face);
+    for (face, &t) in tris.iter().enumerate() {
+        let p3 = points(m, t);
+        let (bary, d2, feat) = closest(pd, p3.map(Vec3::as_dvec3));
+        if d2 < best.0 || (d2 == best.0 && face < best.1) {
+            best = (d2, face, bary, feat);
+        }
+    }
+    let (d2, face, bary, feature) = best;
+    if face == usize::MAX {
+        return Err("no surface within finite distance".into());
+    }
+    let tri = tris[face];
+    let original = interpolate(points(m, tri), bary);
+    Ok(Hit {
+        anchor: Anchor {
+            tri,
+            bary,
+            face,
+            faces: tris.len(),
+            corners: m.positions.len(),
+            original,
+        },
+        face,
+        point: original,
+        distance: d2.sqrt(),
+        feature,
+    })
 }
 
 /// Signs at a triangle interior, edge and corner use the face normal, edge
@@ -315,9 +526,7 @@ impl Pseudo {
             let n = unit(area(p), "field triangle")?;
             let k = t.map(|i| surface::key(m.positions[i as usize]));
             for i in 0..3 {
-                let a = p[(i + 1) % 3] - p[i];
-                let b = p[(i + 2) % 3] - p[i];
-                *out.vertex.entry(k[i]).or_default() += n * a.cross(b).length().atan2(a.dot(b));
+                *out.vertex.entry(k[i]).or_default() += corner_angle_normal(p, i, n);
                 let mut pair = [k[i], k[(i + 1) % 3]];
                 pair.sort_unstable();
                 *out.edge.entry(pair).or_default() += n;
@@ -326,17 +535,15 @@ impl Pseudo {
         Ok(out)
     }
     pub fn signed(&self, m: &Mesh, p: Vec3, h: Hit) -> f32 {
-        let w = h.anchor.bary;
         let tri = h.anchor.tri;
-        let n = if w.max_element() > 1. - 1e-6 {
-            self.vertex[&surface::key(m.positions[tri[w.max_position()] as usize])]
-        } else if w.min_element() < 1e-6 {
-            let k = w.min_position();
-            let mut pair = [1, 2].map(|j| surface::key(m.positions[tri[(k + j) % 3] as usize]));
-            pair.sort_unstable();
-            self.edge[&pair]
-        } else {
-            area(points(m, tri))
+        let n = match h.feature {
+            Feature::Vertex(k) => self.vertex[&surface::key(m.positions[tri[k as usize] as usize])],
+            Feature::Edge(k) => {
+                let a = tri[(k as usize + 1) % 3];
+                let b = tri[(k as usize + 2) % 3];
+                self.edge[&edge_key(m, a, b)]
+            }
+            Feature::Face => area(points(m, tri)),
         };
         if n.dot(p - h.point) < 0. {
             -h.distance
@@ -346,56 +553,84 @@ impl Pseudo {
     }
 }
 
-/// Voronoi regions in f64, with a segment fallback for nearly collinear triangles.
-fn closest(p: DVec3, [a, b, c]: [DVec3; 3]) -> (Vec3, f32) {
+/// Voronoi regions in f64, with an explicit feature tag and safe degenerate fallback.
+fn closest(p: DVec3, [a, b, c]: [DVec3; 3]) -> (Vec3, f32, Feature) {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
-    let finish = |w: DVec3, q: DVec3| (w.as_vec3(), p.distance_squared(q) as f32);
+    let finish = |w: DVec3, q: DVec3, f: Feature| (w.as_vec3(), p.distance_squared(q) as f32, f);
+    let edge_feat = |t: f64, vi: u8, vj: u8, opp: u8| {
+        if t <= 0. {
+            Feature::Vertex(vi)
+        } else if t >= 1. {
+            Feature::Vertex(vj)
+        } else {
+            Feature::Edge(opp)
+        }
+    };
     if d1 <= 0. && d2 <= 0. {
-        return finish(DVec3::X, a);
+        return finish(DVec3::X, a, Feature::Vertex(0));
     }
     let bp = p - b;
     let (d3, d4) = (ab.dot(bp), ac.dot(bp));
     if d3 >= 0. && d4 <= d3 {
-        return finish(DVec3::Y, b);
+        return finish(DVec3::Y, b, Feature::Vertex(1));
     }
     let vc = d1 * d4 - d3 * d2;
     if vc <= 0. && d1 >= 0. && d3 <= 0. && d1 > d3 {
         let t = d1 / (d1 - d3);
-        return finish(DVec3::new(1. - t, t, 0.), a + t * ab);
+        return finish(DVec3::new(1. - t, t, 0.), a + t * ab, edge_feat(t, 0, 1, 2));
     }
     let cp = p - c;
     let (d5, d6) = (ab.dot(cp), ac.dot(cp));
     if d6 >= 0. && d5 <= d6 {
-        return finish(DVec3::Z, c);
+        return finish(DVec3::Z, c, Feature::Vertex(2));
     }
     let vb = d5 * d2 - d1 * d6;
     if vb <= 0. && d2 >= 0. && d6 <= 0. && d2 > d6 {
         let t = d2 / (d2 - d6);
-        return finish(DVec3::new(1. - t, 0., t), a + t * ac);
+        return finish(DVec3::new(1. - t, 0., t), a + t * ac, edge_feat(t, 0, 2, 1));
     }
     let va = d3 * d6 - d5 * d4;
     if va <= 0. && d4 >= d3 && d5 >= d6 && d4 - d3 + d5 - d6 > 0. {
         let t = (d4 - d3) / (d4 - d3 + d5 - d6);
-        return finish(DVec3::new(0., 1. - t, t), b + t * (c - b));
+        return finish(
+            DVec3::new(0., 1. - t, t),
+            b + t * (c - b),
+            edge_feat(t, 1, 2, 0),
+        );
     }
     let sum = va + vb + vc;
     if sum <= 0. {
         return [
-            (a, b, DVec3::X, DVec3::Y),
-            (b, c, DVec3::Y, DVec3::Z),
-            (c, a, DVec3::Z, DVec3::X),
+            (a, b, DVec3::X, DVec3::Y, 0u8, 1u8, 2u8),
+            (b, c, DVec3::Y, DVec3::Z, 1, 2, 0),
+            (c, a, DVec3::Z, DVec3::X, 2, 0, 1),
         ]
-        .map(|(u, v, i, j)| {
-            let t = ((p - u).dot(v - u) / u.distance_squared(v)).clamp(0., 1.);
-            finish(i.lerp(j, t), u.lerp(v, t))
+        .map(|(u, v, i, j, vi, vj, opp)| {
+            let t = ((p - u).dot(v - u) / u.distance_squared(v).max(1e-30)).clamp(0., 1.);
+            finish(i.lerp(j, t), u.lerp(v, t), edge_feat(t, vi, vj, opp))
         })
         .into_iter()
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .unwrap();
     }
     let w = DVec3::new(va, vb, vc) / sum;
-    finish(w, a + ab * w.y + ac * w.z)
+    let feat = if va <= 0. && vb <= 0. {
+        Feature::Vertex(2)
+    } else if vb <= 0. && vc <= 0. {
+        Feature::Vertex(0)
+    } else if vc <= 0. && va <= 0. {
+        Feature::Vertex(1)
+    } else if va <= 0. {
+        Feature::Edge(0)
+    } else if vb <= 0. {
+        Feature::Edge(1)
+    } else if vc <= 0. {
+        Feature::Edge(2)
+    } else {
+        Feature::Face
+    };
+    finish(w, a + ab * w.y + ac * w.z, feat)
 }
 
 #[derive(Clone, Debug)]
@@ -534,5 +769,44 @@ impl State {
 }
 
 pub(super) fn triangle_distance(p: Vec3, tri: [Vec3; 3]) -> f32 {
-    closest(p.as_dvec3(), tri.map(|p| p.as_dvec3())).1.sqrt()
+    closest(p.as_dvec3(), tri.map(Vec3::as_dvec3)).1.sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn b7_pseudo_signed_uses_exact_face_feature_near_vertex() {
+        // Large triangle in XY plane (normal +Z) meeting steep inverted-normal wings
+        // at vertex 0 so vertex 0's pseudonormal points along -Z.
+        let m = Mesh {
+            positions: vec![
+                [0., 0., 0.],
+                [10., 0., 0.],
+                [0., 10., 0.],
+                [-10., -1., -10.],
+                [-1., -10., -10.],
+            ],
+            normals: vec![[0., 0., 1.]; 5],
+            uvs: vec![[0., 0.]; 5],
+            indices: vec![
+                0, 1, 2, // face 0: normal +Z
+                0, 4, 3, // wide angle at vertex 0 with strongly negative Z normal
+                0, 2, 4, // negative Z contribution
+                0, 3, 1, // negative Z contribution
+            ],
+        };
+        let tree = Tree::new(&m).unwrap();
+        let pseudo = Pseudo::new(&m).unwrap();
+        // Query strictly above face 0 interior with barycentric (0.9999995, 2.5e-7, 2.5e-7).
+        let q = Vec3::new(2.5e-6, 2.5e-6, 1e-4);
+        let hit = tree.nearest(q).unwrap();
+        assert_eq!(hit.face, 0);
+        assert_eq!(hit.feature, Feature::Face);
+        assert!(
+            pseudo.signed(&m, q, hit) > 0.,
+            "interior face hit near vertex flipped sign"
+        );
+    }
 }

@@ -1,8 +1,9 @@
 //! Directed, editable panel networks. References are captured in the receiver's
 //! modeling frame. Operating a hinge changes its pose, never the designed gap.
-use super::skin::{Continuity, Grid, Opening, Side, U0, nearest_on};
+use super::skin::{Continuity, Grid, Opening, Side, U0, nearest_on_hint};
 use super::*;
 use glam::DAffine3;
+use rayon::prelude::*;
 use std::sync::Weak;
 
 fn matrix(o: &Object) -> DAffine3 {
@@ -457,25 +458,40 @@ fn scan(
     let (w, h, limit) = (positive(s, w)?, positive(s, h)?, positive(s, reach)?);
     let plane = frame(s, datum)?;
     let items: Vec<_> = s.selected(host)?.into_iter().map(|(_, d)| d).collect();
-    let tris = items
-        .iter()
-        .map(|d| d.mesh.indices.len() / 3)
-        .sum::<usize>();
-    if tris > 250_000 || (u + 1) * (v + 1) > 160_000_000 / tris.max(1) {
-        return Err("scan work limit, narrow the host selection or panel grid".into());
-    }
-    let tree = crate::rays::Tree::new(&items)?;
+    let tree = review::prepare(
+        &items,
+        (u + 1) * (v + 1),
+        160_000_000,
+        "scan work limit, narrow the host selection or panel grid",
+    )?;
     let dir = (-plane.axis()).as_vec3();
-    Grid::build(u, v, |i, j| {
-        let origin = checked(plane.to_world(V::new(
-            w * (i as f64 / u as f64 - 0.5),
-            h * (j as f64 / v as f64 - 0.5),
-            0.,
-        )))?;
-        let hit = tree
-            .cast(&items, origin.as_vec3(), dir, limit as f32)
-            .ok_or_else(|| format!("surface miss at u={i} v={j}"))?;
-        Ok(origin.as_vec3().as_dvec3() + dir.as_dvec3() * hit.distance as f64)
+    let points: Res<Vec<V>> = (0..=v)
+        .into_par_iter()
+        .map(|j| {
+            crate::operation::checkpoint()?;
+            let mut row = Vec::with_capacity(u + 1);
+            for i in 0..=u {
+                let origin = checked(plane.to_world(V::new(
+                    w * (i as f64 / u as f64 - 0.5),
+                    h * (j as f64 / v as f64 - 0.5),
+                    0.,
+                )))?;
+                let hit = tree
+                    .cast(&items, origin.as_vec3(), dir, limit as f32)
+                    .ok_or_else(|| format!("surface miss at u={i} v={j}"))?;
+                row.push(checked(
+                    origin.as_vec3().as_dvec3() + dir.as_dvec3() * hit.distance as f64,
+                )?);
+            }
+            Ok(row)
+        })
+        .collect::<Res<Vec<_>>>()
+        .map(|rows| rows.into_iter().flatten().collect());
+    Ok(Grid {
+        u,
+        v,
+        p: points?,
+        hand: 1.,
     })
 }
 
@@ -687,9 +703,10 @@ fn gap(s: &Scene, a: &str, b: &str, allow: &str, opts: &[&str]) -> Res<String> {
     };
     let mut values = Vec::with_capacity(n);
     let mut worst = (0., 0usize, V::ZERO, V::ZERO);
+    let mut hint = 0usize;
     for i in 0..n {
         let p = a_rail.at(a_rail.len() * (i as f64 / (n - 1) as f64));
-        let (dist, q) = nearest_on(&b_rail, p);
+        let (dist, q) = nearest_on_hint(&b_rail, p, &mut hint);
         let error = (dist - limit.target).abs();
         if i == 0 || error > worst.0 {
             worst = (error, i, p, q);

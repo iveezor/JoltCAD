@@ -22,29 +22,24 @@ impl Rig {
     }
 
     pub(crate) fn pin(&mut self, r: &Region, d: &Draw, args: &[&str]) -> Res<()> {
-        let mut weights = Weights::default();
         if args.len() > 4 {
             return Err("expected up to four joint=weight pairs".into());
         }
+        let mut pairs = [(0u8, 0f64); 4];
         for (i, token) in args.iter().enumerate() {
             let (name, value) = token.split_once('=').ok_or("expected joint=weight")?;
             let j = self.deform_joint(name)? as u8;
             let v = number(value)?;
-            if v <= 0. || weights.ids[..i].contains(&j) {
+            if v <= 0. || pairs[..i].iter().any(|&(id, _)| id == j) {
                 return Err("use distinct joints and positive weights".into());
             }
-            weights.ids[i] = j;
-            weights.values[i] = v;
+            pairs[i] = (j, v as f64);
         }
-        if !args.is_empty() {
-            let total = weights.values.iter().sum::<f32>();
-            for v in &mut weights.values[..args.len()] {
-                *v /= total;
-                if *v == 0. {
-                    return Err("weight too small after normalization".into());
-                }
-            }
-        }
+        let weights = if args.is_empty() {
+            Weights::default()
+        } else {
+            Weights::from_pairs(&mut pairs[..args.len()], true, "zero total weight")?
+        };
         let Some(Binding::Smooth { pins, cache, .. }) = self.bindings.get_mut(&r.object) else {
             return Err(format!("skin {} before editing weights", r.object));
         };
@@ -62,20 +57,32 @@ impl Rig {
     }
 
     pub(crate) fn offset_weights(&mut self, id: &str, draw: &Draw, new: &Mesh, indices: &[usize]) {
-        let Some(b @ Binding::Smooth { .. }) = self.bindings.get(id) else {
+        self.offset_masks(id, draw, new, indices);
+        let Some(Binding::Smooth { pins, cache, .. }) = self.bindings.get_mut(id) else {
             return;
         };
-        let weights = self.paint(draw, b);
-        self.offset_masks(id, draw, new, indices);
-        if let Some(Binding::Smooth { pins, cache, .. }) = self.bindings.get_mut(id) {
-            let pins = Arc::make_mut(pins);
-            for &i in indices {
-                pins.remove(&key(draw.mesh.positions[i]));
-            }
-            for &i in indices {
-                pins.insert(key(new.positions[i]), weights[i]);
-            }
-            *cache = Arc::default();
+        *cache = Arc::default();
+        if pins.is_empty() {
+            return;
+        }
+        let moved: Vec<_> = indices
+            .iter()
+            .filter_map(|&i| {
+                let from = key(draw.mesh.positions[i]);
+                pins.get(&from)
+                    .copied()
+                    .map(|w| (from, key(new.positions[i]), w))
+            })
+            .collect();
+        if moved.is_empty() {
+            return;
+        }
+        let pins = Arc::make_mut(pins);
+        for &(from, _, _) in &moved {
+            pins.remove(&from);
+        }
+        for (_, to, w) in moved {
+            pins.entry(to).or_insert(w);
         }
     }
 

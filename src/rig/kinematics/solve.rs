@@ -98,6 +98,19 @@ fn elbow(a: DVec3, b: DVec3, c: DVec3, goal: DVec3, pole: DVec3) -> Res<[DVec3; 
 // with a sphere of the original segment length. The tail may extend past
 // a short curve. That residual is reported by ikcheck.
 fn spline(points: &[DVec3], lengths: &[f64]) -> Res<Vec<DVec3>> {
+    let mut clean = Vec::with_capacity(points.len());
+    for &p in points {
+        if clean
+            .last()
+            .is_none_or(|prev: &DVec3| prev.distance_squared(p) > 1e-20)
+        {
+            clean.push(p);
+        }
+    }
+    if clean.len() < 2 {
+        return Err("degenerate constraint axis or bone".into());
+    }
+    let points = clean.as_slice();
     let mut path = vec![points[0]];
     for i in 0..points.len() - 1 {
         let (a, b, c, d) = (
@@ -108,13 +121,18 @@ fn spline(points: &[DVec3], lengths: &[f64]) -> Res<Vec<DVec3>> {
         );
         for k in 1..=32 {
             let t = k as f64 / 32.;
-            path.push(
-                0.5 * (2. * b
+            let q = 0.5
+                * (2. * b
                     + (c - a) * t
                     + (2. * a - 5. * b + 4. * c - d) * t * t
-                    + (3. * (b - c) + d - a) * t * t * t),
-            );
+                    + (3. * (b - c) + d - a) * t * t * t);
+            if path.last().unwrap().distance_squared(q) > 1e-20 {
+                path.push(q);
+            }
         }
+    }
+    if path.len() < 2 {
+        return Err("degenerate constraint axis or bone".into());
     }
     let mut out = vec![path[0]];
     let mut j = 1;
@@ -322,13 +340,12 @@ impl Rig {
                     }
                     Job::Rotation(src) if settings.local => c.sample(*src, t).0.as_dquat(),
                     Job::Rotation(src) => {
-                        let relative = settings.space.map_or(frames[*src].r, |space| {
-                            frames[space].r.conjugate() * frames[*src].r
-                        });
-                        if settings.space.is_some() {
-                            relative
+                        if let Some(space) = settings.space {
+                            self.rest_rotation(j).as_dquat().normalize().conjugate()
+                                * frames[space].r.conjugate()
+                                * frames[*src].r
                         } else {
-                            rest.conjugate() * relative
+                            rest.conjugate() * frames[*src].r
                         }
                     }
                     Job::Twist(src, axis, fraction) => {
@@ -344,7 +361,49 @@ impl Rig {
                         let ray = frames[path[i + 1]].p - frames[j].p;
                         let world = (rest * initial).normalize();
                         let base = world * frames[j].r.conjugate() * ray;
-                        rest.conjugate() * arc(base, points[i + 1] - p)? * world
+                        let mut solved = arc(base, points[i + 1] - p)? * world;
+                        // For 2-bone IK whose middle joint has a single-axis hinge
+                        // limit, roll the upper bone around its axis to align the
+                        // hinge axis with the IK bend plane normal.
+                        if matches!(job, Job::Two(..))
+                            && i == 0
+                            && let Some((lo, hi)) = self.joints[path[1]].limits
+                        {
+                            let span = hi - lo;
+                            let free: Vec<usize> = (0..3).filter(|&k| span[k] > 1e-3).collect();
+                            if free.len() == 1 {
+                                let k = free[0];
+                                let n = (points[1] - points[0]).cross(points[2] - points[1]);
+                                if n.length_squared() > 1e-18 {
+                                    let n = n.normalize();
+                                    let hinge_local = [DVec3::X, DVec3::Y, DVec3::Z][k];
+                                    let w1_rest =
+                                        solved * self.rest_rotation(path[1]).as_dquat().normalize();
+                                    let h = w1_rest * hinge_local;
+                                    let target_n = if hi[k] > 1e-3 && lo[k] >= -1e-3 {
+                                        n
+                                    } else if lo[k] < -1e-3 && hi[k] <= 1e-3 {
+                                        -n
+                                    } else if h.dot(n) >= 0. {
+                                        n
+                                    } else {
+                                        -n
+                                    };
+                                    let u = direction(points[1] - p)?;
+                                    let h_perp = h - u * h.dot(u);
+                                    let n_perp = target_n - u * target_n.dot(u);
+                                    if h_perp.length_squared() > 1e-18
+                                        && n_perp.length_squared() > 1e-18
+                                    {
+                                        let h_n = h_perp.normalize();
+                                        let n_n = n_perp.normalize();
+                                        let roll = u.dot(h_n.cross(n_n)).atan2(h_n.dot(n_n));
+                                        solved = DQuat::from_axis_angle(u, roll) * solved;
+                                    }
+                                }
+                            }
+                        }
+                        rest.conjugate() * solved
                     }
                 };
                 let local = self.joints[j].limit(

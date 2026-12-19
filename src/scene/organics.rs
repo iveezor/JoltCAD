@@ -20,7 +20,7 @@ mod parts;
 mod project;
 mod refine;
 mod retopo;
-#[cfg_attr(not(feature = "sculpt"), allow(dead_code))]
+#[cfg(feature = "sculpt")]
 mod sculpt;
 mod web;
 use geo::*;
@@ -82,6 +82,7 @@ pub(super) struct State {
     nodes: BTreeMap<String, Node>,
     patches: BTreeMap<String, refine::Record>,
     wraps: BTreeMap<String, (Weak<Mesh>, String)>,
+    #[cfg(feature = "sculpt")]
     sculpts: BTreeMap<String, sculpt::Stack>,
 }
 
@@ -142,27 +143,13 @@ fn xyz(token: &str) -> Res<Vec3> {
     Ok(Vec3::new(x, y, z))
 }
 fn tuple<const N: usize>(token: &str) -> Res<[f32; N]> {
-    let mut values = token.split(',');
-    let mut result = [0.; N];
-    for x in &mut result {
-        *x = scalar(values.next().ok_or("missing coordinate")?)?;
-    }
-    if values.next().is_some() {
-        return Err(format!("expected {N} comma-separated numbers"));
-    }
-    Ok(result)
+    crate::parse::split::<N>(token, "number")
 }
 fn euler(v: Vec3) -> Quat {
-    Quat::from_euler(
-        EulerRot::XYZEx,
-        v.x.to_radians(),
-        v.y.to_radians(),
-        v.z.to_radians(),
-    )
-    .normalize()
+    crate::parse::euler_xyz_deg(v).normalize()
 }
 fn range(x: &str, min: f32, max: f32) -> Res<f32> {
-    let n = scalar(x)?;
+    let n = crate::parse::number(x, "number")?;
     if !(min..=max).contains(&n) {
         return Err(format!("expected {min}..{max}"));
     }
@@ -172,10 +159,8 @@ fn length(x: &str) -> Res<f32> {
     range(x, 1e-6, 1e6)
 }
 fn count(x: &str, min: usize, max: usize) -> Res<usize> {
-    x.parse()
-        .ok()
-        .filter(|n| (min..=max).contains(n))
-        .ok_or_else(|| format!("expected integer {min}..{max}"))
+    crate::parse::count(x, min, max, "integer")
+        .map_err(|_| format!("expected integer {min}..{max}"))
 }
 fn terms<'a>(a: &'a [&'a str]) -> (&'a [&'a str], &'a [&'a str]) {
     a.split_at(
@@ -229,11 +214,25 @@ impl<'a> Options<'a> {
             _ => Err(format!("{k} needs on or off")),
         }
     }
+    fn axis(&self, k: &str) -> Res<Option<usize>> {
+        match self.get(k) {
+            None => Ok(None),
+            Some("x") => Ok(Some(0)),
+            Some("y") => Ok(Some(1)),
+            Some("z") => Ok(Some(2)),
+            _ => Err(format!("{k} expects x, y or z")),
+        }
+    }
     fn list(&self, k: &str) -> Res<Vec<String>> {
         let Some(v) = self.get(k) else {
             return Ok(vec![]);
         };
-        names(&v.split(',').take(17).collect::<Vec<_>>(), 1, 16)
+        let list = names(&v.split(',').take(17).collect::<Vec<_>>(), 1, 16)?;
+        let mut seen = BTreeSet::new();
+        if list.iter().any(|x| !seen.insert(x.as_str())) {
+            return Err(format!("duplicate {k} ID"));
+        }
+        Ok(list)
     }
     fn vector(&self, k: &str, default: Vec3) -> Res<Vec3> {
         self.get(k).map_or(Ok(default), xyz)
@@ -324,16 +323,22 @@ fn apply_skin(s: &mut Scene, name: &str, weights: &[Skin]) -> Res<()> {
 
 impl State {
     fn check_limits(&self) -> Res<()> {
-        let (mut layers, mut bases, mut offsets) = (0, 0, 0);
-        for stack in self.sculpts.values() {
-            let (count, faces, points) = stack.cost();
-            layers += count;
-            bases += faces;
-            offsets += points;
-        }
-        if bases > MAX_TRIS || offsets > MAX_TRIS {
-            return Err("too many stored sculpt faces or displacements".into());
-        }
+        #[cfg(feature = "sculpt")]
+        let (sculpt_records, layers) = {
+            let (mut layers, mut bases, mut offsets) = (0, 0, 0);
+            for stack in self.sculpts.values() {
+                let (count, faces, points) = stack.cost();
+                layers += count;
+                bases += faces;
+                offsets += points;
+            }
+            if bases > MAX_TRIS || offsets > MAX_TRIS {
+                return Err("too many stored sculpt faces or displacements".into());
+            }
+            (self.sculpts.len(), layers)
+        };
+        #[cfg(not(feature = "sculpt"))]
+        let (sculpt_records, layers) = (0, 0);
         let anchors = self.guides.values().map(|g| g.anchors.len()).sum::<usize>()
             + self
                 .nodes
@@ -350,7 +355,7 @@ impl State {
             + self.masks.len()
             + self.nodes.len()
             + self.patches.len()
-            + self.sculpts.len()
+            + sculpt_records
             + self.wraps.len()
             + layers
             > MAX_RECORDS
@@ -446,8 +451,10 @@ impl State {
             visited += 1;
             if force && dirty.contains(&name) || inputs[&name].iter().any(|d| dirty.contains(d)) {
                 crate::operation::checkpoint()?;
+                let mut seen_inputs = BTreeSet::new();
                 sources += inputs[&name]
                     .iter()
+                    .filter(|d| seen_inputs.insert(d.as_str()))
                     .filter_map(|d| s.objects.get(d))
                     .map(Object::tris)
                     .sum::<usize>();
@@ -464,7 +471,7 @@ impl State {
                     .map_err(|e| format!("{name}: {e}"))?;
                 let owns_skin = product.weights.is_some();
                 if let Some(old) = node.inherited_skin {
-                    let current = sculpt::skin_stamp(s, &name)?;
+                    let current = skin_stamp(s, &name)?;
                     if current.is_some() && current != Some(old) && owns_skin {
                         return Err(format!(
                             "{name} has edited weights, orgrelease it before rebuilding inherited skin"
@@ -474,7 +481,11 @@ impl State {
                     // Remove only the untouched binding we installed.
                     if !owns_skin && current == Some(old) {
                         let (_, dual, corrected) = s.rig.deformation_flags(&name);
-                        if dual || corrected || self.sculpts.contains_key(&name) {
+                        #[cfg(feature = "sculpt")]
+                        let sculpted = self.sculpts.contains_key(&name);
+                        #[cfg(not(feature = "sculpt"))]
+                        let sculpted = false;
+                        if dual || corrected || sculpted {
                             return Err(format!(
                                 "release or bake {name} before removing inherited skin"
                             ));
@@ -487,6 +498,7 @@ impl State {
                     if work > MAX_TRIS {
                         return Err("organic rebuild exceeds triangle work limit".into());
                     }
+                    #[cfg(feature = "sculpt")]
                     if let Some(stack) = self.sculpts.get_mut(&name) {
                         stack.check(s, &name)?;
                         stack.rebase(m, product.weights)?;
@@ -494,7 +506,16 @@ impl State {
                     } else {
                         publish(s, &name, m, product.weights, node.material.as_deref(), None)?;
                     }
+                    #[cfg(not(feature = "sculpt"))]
+                    publish(s, &name, m, product.weights, node.material.as_deref(), None)?;
                 } else if let Some(weights) = product.weights {
+                    #[cfg(feature = "sculpt")]
+                    if let Some(stack) = self.sculpts.get_mut(&name) {
+                        stack.rebind(s, &name, weights)?;
+                    } else {
+                        apply_skin(s, &name, &weights)?;
+                    }
+                    #[cfg(not(feature = "sculpt"))]
                     apply_skin(s, &name, &weights)?;
                 }
                 if let Some((position, rotation)) = product.frame {
@@ -516,7 +537,7 @@ impl State {
                 let n = self.nodes.get_mut(&name).unwrap();
                 n.report = product.report;
                 n.inherited_skin = if owns_skin {
-                    sculpt::skin_stamp(s, &name)?
+                    skin_stamp(s, &name)?
                 } else {
                     None
                 };
@@ -540,56 +561,128 @@ impl State {
         }
         Ok(())
     }
-    fn control(&mut self, s: &mut Scene, name: &str, args: &[&str], op: &str) -> Res<()> {
-        match (op, args) {
-            ("landmark", [parent, offset, rest @ ..]) if rest.len() <= 1 => {
+    fn control(&mut self, s: &mut Scene, name: &str, args: &[&str], op: &str) -> Res<bool> {
+        let bad = || Err(format!("invalid arguments, use help {op}"));
+        let valid_id = id(name);
+        match op {
+            "landmark" => {
+                valid_id?;
+                let [parent, offset, rest @ ..] = args else {
+                    return bad();
+                };
+                if rest.len() > 1 {
+                    return bad();
+                }
                 let touched = self.set_mark(
                     name,
                     parent,
                     xyz(offset)?,
                     rest.first().map_or(Ok(Vec3::ZERO), |p| xyz(p))?,
                 )?;
-                self.rebuild(s, touched, false)
+                self.rebuild(s, touched, false)?;
             }
-            ("bodyring", [mark, x, y, rest @ ..]) => {
+            "bodyring" => {
+                valid_id?;
+                let [mark, x, y, rest @ ..] = args else {
+                    return bad();
+                };
                 self.set_ring(name, mark, x, y, rest)?;
-                self.rebuild(s, vec![format!("#{name}")], false)
+                self.rebuild(s, vec![format!("#{name}")], false)?;
             }
-            ("fleshblend", args) => self.blend(s, name, args),
-            ("muscle", [n, rest @ ..]) => self.muscle(s, name, n, rest),
-            ("flowguide", [host, kind, coords @ ..]) => {
+            "fleshblend" => {
+                valid_id?;
+                self.blend(s, name, args)?;
+            }
+            "muscle" => {
+                valid_id?;
+                let [n, rest @ ..] = args else {
+                    return bad();
+                };
+                self.muscle(s, name, n, rest)?;
+            }
+            "flowguide" => {
+                valid_id?;
+                let [host, kind, coords @ ..] = args else {
+                    return bad();
+                };
                 self.create_guide(s, name, host, kind, coords)?;
-                self.rebuild(s, vec![format!("%{name}")], false)
+                self.rebuild(s, vec![format!("%{name}")], false)?;
             }
-            ("patchmask", [host, p, r, rest @ ..]) => {
+            "patchmask" => {
+                valid_id?;
+                let [host, p, r, rest @ ..] = args else {
+                    return bad();
+                };
                 self.create_mask(s, name, host, p, r, rest)?;
-                self.rebuild(s, vec![format!("~{name}")], false)
+                self.rebuild(s, vec![format!("~{name}")], false)?;
             }
-            ("retopostrip", args) => self.strip(s, name, args),
-            ("wrapskin", args) => self.wrap(s, name, args),
-            ("plating", args) => self.plates(s, name, args),
-            ("groom" | "groomlod" | "groomcomb", args) => self.groom(s, name, args, op),
-            ("webspar", args) => self.spar(s, name, args),
-            ("wingweb", args) => self.web(s, name, args),
-            ("organlink" | "organhinge" | "patchlink", args) => self.mount(s, name, args, op),
-            ("eyelid", args) => self.lid(s, name, args),
-            ("eyeblink", args) => self.blink(s, name, args),
-            ("skinbridge", args) => self.sleeve(s, name, args),
-            ("dynpatch", args) => self.refine(s, name, args),
+            "retopostrip" => {
+                valid_id?;
+                self.strip(s, name, args)?;
+            }
+            "wrapskin" => {
+                valid_id?;
+                self.wrap(s, name, args)?;
+            }
+            "plating" => {
+                valid_id?;
+                self.plates(s, name, args)?;
+            }
+            "groom" | "groomlod" | "groomcomb" => {
+                valid_id?;
+                self.groom(s, name, args, op)?;
+            }
+            "webspar" => {
+                valid_id?;
+                self.spar(s, name, args)?;
+            }
+            "wingweb" => {
+                valid_id?;
+                self.web(s, name, args)?;
+            }
+            "organlink" | "organhinge" | "patchlink" => {
+                valid_id?;
+                self.mount(s, name, args, op)?;
+            }
+            "eyelid" => {
+                valid_id?;
+                self.lid(s, name, args)?;
+            }
+            "eyeblink" => {
+                valid_id?;
+                self.blink(s, name, args)?;
+            }
+            "skinbridge" => {
+                valid_id?;
+                self.sleeve(s, name, args)?;
+            }
+            "dynpatch" => {
+                valid_id?;
+                self.refine(s, name, args)?;
+            }
             #[cfg(feature = "sculpt")]
-            ("sculptlayer" | "sculptstroke" | "sculptset" | "sculptbase" | "sculptfreeze", _) => {
-                self.sculpt_edit(s, name, args, op)
+            "sculptlayer" | "sculptstroke" | "sculptset" | "sculptbase" | "sculptfreeze" => {
+                valid_id?;
+                self.sculpt_edit(s, name, args, op)?;
             }
-            ("orgsync", []) => {
+            "orgsync" => {
+                valid_id?;
+                if !args.is_empty() {
+                    return bad();
+                }
                 s.get(name)?;
-                self.rebuild(s, vec![name.into()], true)
+                self.rebuild(s, vec![name.into()], true)?;
             }
-            ("orgrelease", []) => {
+            "orgrelease" => {
+                valid_id?;
+                if !args.is_empty() {
+                    return bad();
+                }
                 self.nodes.remove(name).ok_or("unknown organic output")?;
-                Ok(())
             }
-            _ => Err(format!("invalid arguments, use help {op}")),
+            _ => return Ok(false),
         }
+        Ok(true)
     }
 }
 pub(super) fn query(s: &Scene, f: &[&str]) -> Res<Option<String>> {
@@ -620,8 +713,11 @@ pub(super) fn query(s: &Scene, f: &[&str]) -> Res<Option<String>> {
         ["anatomycheck", name] => st.anatomy(name)?,
         ["orginfo", name] => {
             let n = st.current(s, name)?;
+            let extra = st
+                .groom_summary(s, name)?
+                .map_or(String::new(), |c| format!(" {c}"));
             format!(
-                "{name} {} tris={} vertices={}",
+                "{name} {}{extra} tris={} vertices={}",
                 n.report,
                 s.get(name)?.tris(),
                 s.get(name)?.mesh.positions.len()
@@ -652,46 +748,12 @@ pub(super) fn edit(s: &mut Scene, f: &[&str], _dir: &Path) -> Res<bool> {
     let [op, name, args @ ..] = f else {
         return Ok(false);
     };
-    if !matches!(
-        *op,
-        "landmark"
-            | "bodyring"
-            | "muscle"
-            | "fleshblend"
-            | "flowguide"
-            | "patchmask"
-            | "organlink"
-            | "organhinge"
-            | "patchlink"
-            | "eyelid"
-            | "eyeblink"
-            | "skinbridge"
-            | "webspar"
-            | "wingweb"
-            | "groom"
-            | "groomlod"
-            | "groomcomb"
-            | "plating"
-            | "retopostrip"
-            | "wrapskin"
-            | "dynpatch"
-            | "sculptlayer"
-            | "sculptstroke"
-            | "sculptset"
-            | "sculptbase"
-            | "sculptfreeze"
-            | "orgsync"
-            | "orgrelease"
-    ) {
-        return Ok(false);
-    }
-    id(name)?;
     let mut data = std::mem::take(&mut s.organics);
     let st = Arc::make_mut(&mut data);
-    let result = st
-        .control(s, name, args, op)
-        .and_then(|()| st.check_limits())
-        .map(|()| true);
+    let result = match st.control(s, name, args, op) {
+        Ok(true) => st.check_limits().map(|()| true),
+        other => other,
+    };
     s.organics = data;
     result
 }
@@ -703,13 +765,11 @@ pub(super) fn closest_samples(mesh: &Mesh, points: &[Vec3]) -> Res<Vec<([u32; 3]
         return Err("surface sample limit".into());
     }
     let tree = Tree::new(mesh)?;
-    points
-        .iter()
-        .map(|&p| {
-            let hit = tree.nearest(p)?;
-            Ok((hit.anchor.tri, hit.anchor.bary, hit.distance))
-        })
-        .collect()
+    Ok(tree
+        .nearest_batch(points)?
+        .into_iter()
+        .map(|hit| (hit.anchor.tri, hit.anchor.bary, hit.distance))
+        .collect())
 }
 
 pub(super) fn history_cost(old: &Scene, new: &Scene) -> usize {
@@ -717,28 +777,278 @@ pub(super) fn history_cost(old: &Scene, new: &Scene) -> usize {
     if Arc::ptr_eq(a, b) {
         return 0;
     }
-    (a.landmarks.len()
+    let bytes = (a.landmarks.len()
         + a.rings.len()
         + a.masks.len()
         + a.guides.len()
         + a.patches.len()
         + a.wraps.len())
         * 384
-        + a.guides
-            .values()
-            .map(|g| std::mem::size_of_val(&*g.anchors))
-            .sum::<usize>()
+        + crate::parse::map_history_cost(
+            &a.guides,
+            &b.guides,
+            |x, y| Arc::ptr_eq(&x.anchors, &y.anchors),
+            |g| std::mem::size_of_val(&*g.anchors),
+        )
         + a.nodes
-            .values()
-            .map(|n| {
+            .iter()
+            .map(|(id, n)| {
+                let shared_roots = n.roots.as_ref().is_some_and(|r| {
+                    b.nodes
+                        .get(id)
+                        .and_then(|other| other.roots.as_ref())
+                        .is_some_and(|r2| Arc::ptr_eq(r, r2))
+                });
                 1024 + n.report.capacity()
-                    + n.roots
-                        .as_ref()
-                        .map_or(0, |r| std::mem::size_of_val(r.samples.as_slice()))
+                    + if shared_roots {
+                        0
+                    } else {
+                        n.roots
+                            .as_ref()
+                            .map_or(0, |r| std::mem::size_of_val(r.samples.as_slice()))
+                    }
             })
-            .sum::<usize>()
+            .sum::<usize>();
+    #[cfg(feature = "sculpt")]
+    let bytes = bytes
         + a.sculpts
-            .values()
-            .map(|layer| layer.history_cost())
-            .sum::<usize>()
+            .iter()
+            .map(|(id, stack)| stack.history_cost(b.sculpts.get(id)))
+            .sum::<usize>();
+    bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_edit(s: &Scene, code: &str) -> Scene {
+        s.batch(code, Path::new("."))
+            .unwrap_or_else(|e| panic!("edit failed for `{code}`: {e}"))
+            .0
+            .expect("expected scene edit")
+    }
+
+    fn run_query(s: &Scene, code: &str) -> String {
+        let (next, _, answer) = s
+            .batch(code, Path::new("."))
+            .unwrap_or_else(|e| panic!("query failed for `{code}`: {e}"));
+        assert!(next.is_none());
+        answer
+    }
+
+    #[test]
+    fn b1_anchor_reproject_does_not_teleport_on_unrelated_topology_rebuild() {
+        let base = run_edit(
+            &Scene::default(),
+            "sphere a 1 16 8;sphere b .5 12 6 @.7,0,0;fleshblend f .18 .2 a +b;
+             flowguide g f path 0,0,1 0,0,-1;sphere pin .05;patchlink pin f 0,0,1",
+        );
+        let before_g = run_query(&base, "guideinfo g 0");
+        let before_pin = base.objects["pin"].position;
+        // Shrink cell so rebuilt mesh has strictly MORE vertices with unrelated ordering.
+        let rebuilt = run_edit(&base, "fleshblend f .14 .2 a +b");
+        assert!(rebuilt.objects["f"].mesh.positions.len() > base.objects["f"].mesh.positions.len());
+        let after_g = run_query(&rebuilt, "guideinfo g 0");
+        assert_ne!(before_g, after_g);
+        let after_pin = rebuilt.objects["pin"].position;
+        assert!(
+            after_pin.distance(before_pin) < 0.08,
+            "patchlink teleported: before={before_pin:?} after={after_pin:?}"
+        );
+    }
+
+    #[test]
+    fn b2_b3_contact_coincident_and_separated_dense_meshes() {
+        let s = run_edit(
+            &Scene::default(),
+            "box a 1 1 1;box b 1 1 1;box kiss 1 1 1 @1,0,0;
+             torus t1 .5 .15 16 8;torus t2 .5 .15 16 8",
+        );
+        assert!(run_query(&s, "organcontact a b").contains("penetrations=1"));
+        assert!(
+            s.batch("organcontact a b strict=on", Path::new("."))
+                .is_err()
+        );
+        assert!(run_query(&s, "organcontact a kiss").contains("penetrations=0"));
+        assert!(run_query(&s, "organcontact t1 t2").contains("penetrations=1"));
+
+        // Two separated ~2000-triangle spheres must use dual-BVH and stay far under work budget.
+        let dense = run_edit(
+            &Scene::default(),
+            "sphere s1 .2 32 32;sphere s2 .2 32 32 @1,0,0",
+        );
+        let rep = run_query(&dense, "organcontact s1 s2 min=.59 strict=on");
+        assert!(
+            rep.contains("penetrations=0") && rep.contains("ok=true"),
+            "{rep}"
+        );
+    }
+
+    #[test]
+    fn b6_dynpatch_default_weights_are_consistent_across_patch() {
+        let base = run_edit(
+            &Scene::default(),
+            "sphere low 1 12 6;sphere high 1 24 12;
+             joint root - 0 0 0;joint j1 root 0 0 0;joint j2 root 0 0 0;
+             bind low j1;bind high j2",
+        );
+        let refined = run_edit(
+            &base,
+            "dynpatch low 1,0,0 .45 1 detail=high cage=.15 strict=on",
+        );
+        let draw = refined.get("low").unwrap().draw(&refined);
+        let weights = refined.rig.surface_weights("low", &draw).unwrap();
+        let j2_skin = skin_for_joint(&refined, "j2").unwrap();
+        let mut checked = 0;
+        for (p, w) in refined.objects["low"].mesh.positions.iter().zip(&weights) {
+            if Vec3::from(*p).distance(Vec3::X) < 0.44 {
+                assert_eq!(*w, j2_skin, "checkerboard weight at {p:?}");
+                checked += 1;
+            }
+        }
+        assert!(checked >= 5);
+    }
+
+    #[test]
+    fn b7_b18_b19_closest_degenerate_and_empty_volume() {
+        assert_eq!(signed_volume(&Mesh::default()), 0.);
+        let d = project::triangle_distance(Vec3::new(1., 2., 3.), [Vec3::ZERO; 3]);
+        assert!(d.is_finite() && (d - Vec3::new(1., 2., 3.).length()).abs() < 1e-5);
+    }
+
+    #[test]
+    fn b8_b11_wrap_normal_off_and_mirrored_retopo_auto_poles() {
+        let s = run_edit(
+            &Scene::default(),
+            "sphere high 1 24 12;sphere low .95 12 6;wrapskin low high .15 uv=source normal=off;require",
+        );
+        let low = &s.objects["low"].mesh;
+        // Every split render vertex sharing a geometric position on a smooth sphere
+        // must keep matching normals when normal=off.
+        let mut by_pos = HashMap::<Point, Vec3>::new();
+        for (&p, &n) in low.positions.iter().zip(&low.normals) {
+            let k = surface::key(p);
+            let v = Vec3::from(n);
+            if let Some(&prev) = by_pos.get(&k) {
+                assert!(prev.dot(v) > 0.9999, "normal seam crack: {prev:?} vs {v:?}");
+            } else {
+                by_pos.insert(k, v);
+            }
+        }
+
+        // Mirrored retopostrip with omitted poles and second guide drawn in reverse.
+        let strip = run_edit(
+            &Scene::default(),
+            "sphere h 1 24 12;
+             flowguide g1 h path 0,-.6,-.8 .6,0,-.8 0,.6,-.8;
+             flowguide g2 h path 0,1,0 1,0,0 0,-1,0;
+             flowguide g3 h path 0,-.6,.8 .6,0,.8 0,.6,.8;
+             retopostrip r h 12 g1 g2 g3 bands=2 mirror=x;require",
+        );
+        let rm = &strip.objects["r"].mesh;
+        assert!(signed_volume(rm) > 2.5);
+        for &p in &rm.positions {
+            let q = Vec3::new(-p[0], p[1], p[2]);
+            let best = rm
+                .positions
+                .iter()
+                .map(|&v| Vec3::from(v).distance(q))
+                .fold(f32::INFINITY, f32::min);
+            assert!(best < 1e-4, "asymmetric mirrored retopo point {p:?}");
+        }
+    }
+
+    #[test]
+    fn b10_b12_b14_creases_groom_clump_and_opposite_normal_patch() {
+        // B12: heavy curl + clump stays valid across all 3 tiers and preserves leader curl.
+        let g = run_edit(
+            &Scene::default(),
+            "sphere host 1 16 8;flowguide line host path 0,-1,0 .7,-.7,0 1,0,0;
+             groom fur host line 12 .35 .08 curl=.6 clump=.6 cut=2,6;require",
+        );
+        let check = run_query(&g, "groomcheck fur");
+        assert!(check.contains("shell tris="), "{check}");
+        assert!(run_query(&g, "orginfo fur").contains("overdraw="));
+
+        // B14: 4-sided coarse box/prism with detail projection.
+        let p = run_edit(
+            &Scene::default(),
+            "sphere coarse 1 4 4;sphere fine 1 24 12;
+             dynpatch coarse 1,0,0 .8 1 detail=fine cage=.6;require",
+        );
+        assert!(p.objects["coarse"].tris() > 16);
+    }
+
+    #[cfg(feature = "sculpt")]
+    #[test]
+    fn b4_b5_b9_b15_sculpt_fixes_and_history_cost() {
+        // B4: centered stroke with mirror=x stays symmetric; off-origin host mirrors locally.
+        let s = run_edit(
+            &Scene::default(),
+            "sphere ball 1 16 8;sculptlayer l ball;
+             sculptstroke l grab 0,0,1 .6 .5 dir=.1,0,.05 mirror=x;require",
+        );
+        let bm = &s.objects["ball"].mesh;
+        for &p in &bm.positions {
+            let q = Vec3::new(-p[0], p[1], p[2]);
+            let d = bm
+                .positions
+                .iter()
+                .map(|&v| Vec3::from(v).distance(q))
+                .fold(f32::INFINITY, f32::min);
+            assert!(d < 1e-5, "centered mirrored stroke asymmetric at {p:?}");
+        }
+        let off = run_edit(
+            &Scene::default(),
+            "sphere head 1 16 8 @2,0,0;sculptlayer l head;
+             sculptstroke l inflate 3,0,0 .55 .5 mirror=x;require",
+        );
+        let hm = &off.objects["head"].mesh;
+        let left_x = hm
+            .positions
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            left_x < -1.04,
+            "local mirror missed opposite side: {left_x}"
+        );
+
+        // B5: organlink + sculptlayer survives host rebind & orgsync.
+        let mnt = run_edit(
+            &Scene::default(),
+            "sphere head .5 12 6;sphere eye .1 12 6;organlink eye head 0,0,0;
+             sculptlayer l eye 1;sculptstroke l inflate .1,0,0 .05 .2;
+             joint root - 0 0 0;joint j1 root 0 0 0;joint j2 root 0 0 0;
+             bind head j1;orgsync head;bind head j2;orgsync head;
+             sculptstroke l inflate -.1,0,0 .05 .2;require",
+        );
+        assert!(run_query(&mnt, "sculptinfo l").contains("strokes=2"));
+
+        // B9: amount=2.0 flatten does not overshoot/invert, and smooth rejects negative strength.
+        let amt = run_edit(
+            &Scene::default(),
+            "sphere b 1 16 8;sculptlayer l b;sculptset l 2;
+             sculptstroke l flatten 1,0,0 .5 1;require",
+        );
+        assert!(run_query(&amt, "sculptinfo l").contains("strokes=1"));
+        assert!(
+            amt.batch("sculptstroke l smooth 1,0,0 .5 -0.3", Path::new("."))
+                .is_err()
+        );
+
+        // B15: history_cost skips shared base Arc on small strokes.
+        let before = run_edit(
+            &Scene::default(),
+            "sphere hi 1 48 24;sculptlayer l hi;sculptstroke l inflate 1,0,0 .15 .2",
+        );
+        let after = run_edit(&before, "sculptstroke l inflate -1,0,0 .15 .2");
+        let base_bytes = before.objects["hi"].mesh.storage();
+        let diff_cost = history_cost(&before, &after);
+        assert!(
+            diff_cost < base_bytes / 2,
+            "history_cost double-charged shared base: diff={diff_cost} base={base_bytes}"
+        );
+    }
 }

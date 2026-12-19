@@ -2,43 +2,133 @@ use super::*;
 
 #[derive(Clone, Debug)]
 pub(super) struct Template(Vec<Joint>);
-
-fn reflection(axis: &str) -> Res<Vec3> {
-    match axis {
-        "x" => Ok(Vec3::new(-1., 1., 1.)),
-        "y" => Ok(Vec3::new(1., -1., 1.)),
-        "z" => Ok(Vec3::new(1., 1., -1.)),
-        _ => Err("mirror plane normal must be x, y or z".into()),
+impl Template {
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
     }
 }
-pub(super) fn degrees(q: Quat) -> Vec3 {
+
+fn degrees(q: Quat) -> Vec3 {
     let (x, y, z) = q.to_euler(EulerRot::XYZEx);
     Vec3::new(x, y, z).map(f32::to_degrees)
 }
 pub(super) fn euler(x: Vec3) -> Quat {
-    Quat::from_euler(
-        EulerRot::XYZEx,
-        x.x.to_radians(),
-        x.y.to_radians(),
-        x.z.to_radians(),
+    euler_xyz_deg(x).normalize()
+}
+fn wrap180(a: f32) -> f32 {
+    let x = (a + 180.).rem_euclid(360.) - 180.;
+    if x == -180. && a > 0. { 180. } else { x }
+}
+fn nearest_equiv(a: f32, lo: f32, hi: f32, shifts: &[f32]) -> f32 {
+    let mut best = a;
+    let mut best_err = (lo - a).max(a - hi).max(0.);
+    for &shift in shifts {
+        let cand = a + shift;
+        let err = (lo - cand).max(cand - hi).max(0.);
+        if err < best_err {
+            best_err = err;
+            best = cand;
+        }
+    }
+    best
+}
+fn nearest_vec(d: Vec3, lo: Vec3, hi: Vec3) -> Vec3 {
+    const SHIFTS: &[f32] = &[-360., 360.];
+    Vec3::new(
+        nearest_equiv(d.x, lo.x, hi.x, SHIFTS),
+        nearest_equiv(d.y, lo.y, hi.y, SHIFTS),
+        nearest_equiv(d.z, lo.z, hi.z, SHIFTS),
     )
-    .normalize()
+}
+fn box_err(d: Vec3, lo: Vec3, hi: Vec3) -> f32 {
+    (lo - d).max(d - hi).max(Vec3::ZERO).max_element()
+}
+fn alt_branch(b1: Vec3) -> Vec3 {
+    Vec3::new(
+        wrap180(b1.x + 180.),
+        wrap180(180. - b1.y),
+        wrap180(b1.z + 180.),
+    )
+}
+fn gimbal_candidate(b1: Vec3, lo: Vec3, hi: Vec3) -> (Vec3, f32, f32) {
+    const SHIFTS: &[f32] = &[-720., -360., 360., 720.];
+    let sign = b1.y.signum();
+    let y_err = (lo.y - b1.y).max(b1.y - hi.y).max(0.);
+    let y = b1.y.clamp(lo.y, hi.y);
+    // For Rz(z)*Ry(±90°)*Rx(x), z - sign * x is invariant mod 360°.
+    let (s, s_lo, s_hi) = if sign > 0. {
+        (b1.z - b1.x, lo.z - hi.x, hi.z - lo.x)
+    } else {
+        (b1.z + b1.x, lo.z + lo.x, hi.z + hi.x)
+    };
+    let s_eq = nearest_equiv(s, s_lo, s_hi, SHIFTS);
+    let s_err = (s_lo - s_eq).max(s_eq - s_hi).max(0.);
+    let d = s_eq.clamp(s_lo, s_hi);
+    let (x_lo, x_hi) = if sign > 0. {
+        (lo.x.max(lo.z - d), hi.x.min(hi.z - d))
+    } else {
+        (lo.x.max(d - hi.z), hi.x.min(d - lo.z))
+    };
+    let x = b1.x.clamp(x_lo, x_hi.max(x_lo));
+    let z = if sign > 0. {
+        (x + d).clamp(lo.z, hi.z)
+    } else {
+        (d - x).clamp(lo.z, hi.z)
+    };
+    (Vec3::new(x, y, z), y_err, s_err)
+}
+fn quat_angle_deg(a: Quat, b: Quat) -> f64 {
+    super::motion::rotation_vector(a.as_dquat().normalize() * b.as_dquat().normalize().conjugate())
+        .length()
+        .to_degrees()
+}
+fn in_limits(q: Quat, lo: Vec3, hi: Vec3, tol: f32) -> bool {
+    let b1 = degrees(q);
+    if box_err(nearest_vec(b1, lo, hi), lo, hi) <= tol {
+        return true;
+    }
+    let b2 = alt_branch(b1);
+    if box_err(nearest_vec(b2, lo, hi), lo, hi) <= tol {
+        return true;
+    }
+    if b1.y.abs() >= 89.9 {
+        let (cg, y_err, s_err) = gimbal_candidate(b1, lo, hi);
+        if y_err <= tol && s_err <= tol && quat_angle_deg(euler(cg), q) <= 0.1 {
+            return true;
+        }
+    }
+    false
 }
 impl Joint {
     pub(in crate::rig) fn limit(&self, q: Quat) -> Quat {
-        if let Some((lo, hi)) = self.limits {
-            let d = degrees(q);
-            if d.cmplt(lo).any() || d.cmpgt(hi).any() {
-                return euler(d.clamp(lo, hi));
+        let Some((lo, hi)) = self.limits else {
+            return q;
+        };
+        if in_limits(q, lo, hi, 1e-4) {
+            return q;
+        }
+        let b1 = degrees(q);
+        let b2 = alt_branch(b1);
+        let mut best_q = euler(nearest_vec(b1, lo, hi).clamp(lo, hi));
+        let mut best_dot = best_q.dot(q).abs();
+        let q2 = euler(nearest_vec(b2, lo, hi).clamp(lo, hi));
+        if q2.dot(q).abs() > best_dot {
+            best_dot = q2.dot(q).abs();
+            best_q = q2;
+        }
+        if b1.y.abs() >= 89.9 {
+            let (cg, _, _) = gimbal_candidate(b1, lo, hi);
+            let qg = euler(cg);
+            if qg.dot(q).abs() > best_dot {
+                best_q = qg;
             }
         }
-        q
+        best_q
     }
     pub(in crate::rig) fn validate(&self, keys: &[Key]) -> Res<()> {
         if let Some((lo, hi)) = self.limits {
             for k in keys {
-                let a = degrees(k.rot);
-                if (lo - a).max_element() > 1e-3 || (a - hi).max_element() > 1e-3 {
+                if !in_limits(k.rot, lo, hi, 1e-3) {
                     return Err(format!(
                         "{} rotation outside joint limits at t={}",
                         self.name, k.t
@@ -54,7 +144,12 @@ impl Rig {
         let mut included = vec![false; self.joints.len()];
         let mut out = vec![];
         for (j, q) in self.joints.iter().enumerate() {
-            if j == root || q.parent.is_some_and(|p| included[p]) {
+            if j == root
+                || q.parent.is_some_and(|p| {
+                    debug_assert!(p < j);
+                    included[p]
+                })
+            {
                 included[j] = true;
                 out.push(j);
             }

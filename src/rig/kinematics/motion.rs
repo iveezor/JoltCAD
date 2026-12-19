@@ -61,21 +61,52 @@ fn local(c: &Clip, j: usize, t: f64, left: bool) -> Frame {
 }
 
 impl Rig {
+    #[inline]
+    fn step_frame(&self, c: &Clip, i: usize, parent: Frame, t: f64, left: bool) -> Frame {
+        let s = local(c, i, t, left);
+        let rest = parent.r * self.rest_rotation(i).as_dquat().normalize();
+        let d = parent.r * (self.delta(i).as_dvec3() + s.p);
+        Frame {
+            r: (rest * s.r).normalize(),
+            p: parent.p + d,
+            v: parent.v + parent.w.cross(d) + parent.r * s.v,
+            w: parent.w + rest * s.w,
+        }
+    }
     pub(super) fn frames(&self, c: &Clip, t: f64, left: bool) -> Vec<Frame> {
         let mut out = Vec::<Frame>::with_capacity(self.joints.len());
         for (i, joint) in self.joints.iter().enumerate() {
-            let parent = joint.parent.map_or(Frame::default(), |p| out[p]);
-            let s = local(c, i, t, left);
-            let rest = parent.r * self.rest_rotation(i).as_dquat().normalize();
-            let d = parent.r * (self.delta(i).as_dvec3() + s.p);
-            out.push(Frame {
-                r: (rest * s.r).normalize(),
-                p: parent.p + d,
-                v: parent.v + parent.w.cross(d) + parent.r * s.v,
-                w: parent.w + rest * s.w,
+            let parent = joint.parent.map_or(Frame::default(), |p| {
+                debug_assert!(p < i);
+                out[p]
             });
+            out.push(self.step_frame(c, i, parent, t, left));
         }
         out
+    }
+    pub(super) fn frame_and_parent(
+        &self,
+        c: &Clip,
+        j: usize,
+        t: f64,
+        left: bool,
+    ) -> (Frame, Frame) {
+        let mut chain = [0usize; 256];
+        let mut len = 0;
+        for i in self.ancestors(j) {
+            chain[len] = i;
+            len += 1;
+        }
+        let mut parent = Frame::default();
+        let mut cur = Frame::default();
+        for &i in chain[..len].iter().rev() {
+            parent = cur;
+            cur = self.step_frame(c, i, parent, t, left);
+        }
+        (parent, cur)
+    }
+    pub(super) fn frame_of(&self, c: &Clip, j: usize, t: f64, left: bool) -> Frame {
+        self.frame_and_parent(c, j, t, left).1
     }
     pub(super) fn loop_check(&self, name: &str, opts: &[&str]) -> Res<String> {
         let c = self.clip(name)?;
@@ -149,28 +180,32 @@ impl Rig {
                 peak.record(i, last, value);
             }
         }
+        let mut key_times: Vec<f32> = c.tracks.values().flatten().map(|k| k.t).collect();
+        sort_dedup_times(&mut key_times);
         let mut before = start.clone();
         let mut previous = 0.;
         for &t in &times[1..] {
             crate::operation::checkpoint()?;
+            let is_key = t < c.seconds && key_times.binary_search_by(|x| x.total_cmp(&t)).is_ok();
             let left = sample(t, true);
-            let after = if t == c.seconds {
-                left.clone()
-            } else {
-                sample(t, false)
-            };
+            let after = is_key.then(|| sample(t, false));
             let dt = t as f64 - previous;
+            let frame = t as f64 * fps as f64;
             for i in 0..left.len() {
                 let v = before[i].v.distance(left[i].v) / dt;
                 let w = before[i].w.distance(left[i].w) / dt;
-                let spike = left[i].v.distance(after[i].v) * fps as f64;
-                let spin = left[i].w.distance(after[i].w) * fps as f64;
-                let frame = t as f64 * fps as f64;
+                let (spike, spin) = match &after {
+                    Some(r) => (
+                        left[i].v.distance(r[i].v) * fps as f64,
+                        left[i].w.distance(r[i].w) * fps as f64,
+                    ),
+                    None => (0., 0.),
+                };
                 metrics[4].record(i, frame, v.max(spike));
                 metrics[5].record(i, frame, w.max(spin).to_degrees());
             }
             previous = t as f64;
-            before = after;
+            before = after.unwrap_or(left);
         }
         let mut note = format!(
             "loop={name} wrap={last:.5}->0 root_travel_m={:?} fps={fps}",
@@ -262,8 +297,7 @@ impl Rig {
             .flatten()
             .map(|(_, t)| *t)
             .collect::<Vec<_>>();
-        events.sort_by(f32::total_cmp);
-        events.dedup();
+        sort_dedup_times(&mut events);
         for t in events {
             if chosen.len() < limit && t > 0. && t < c.seconds {
                 chosen.push(t)

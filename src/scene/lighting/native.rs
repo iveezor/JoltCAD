@@ -55,12 +55,14 @@ impl Scene {
                     .find(|(id, _)| id == bone)
                     .ok_or_else(|| format!("unknown FX bone {bone}"))?;
                 if bind.object().is_none() {
-                    // Prefer a specific skinned MeshPart if Studio duplicated
-                    // the skeleton. Ambiguous bone names fail closed in Luau.
+                    // Prefer a rigid owner on this bone, falling back to any
+                    // bound MeshPart so Studio can disambiguate duplicated
+                    // skeletons on smoothly-skinned multi-part rigs.
                     if let Some((object, _)) = self
                         .objects
                         .iter()
                         .find(|(id, _)| self.rig.fx_rigid_joint(id) == Some(bone))
+                        .or_else(|| self.objects.iter().find(|(id, _)| self.rig.is_bound(id)))
                     {
                         follow["host"] = host(object)?;
                     }

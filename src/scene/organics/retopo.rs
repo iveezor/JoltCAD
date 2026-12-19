@@ -47,13 +47,7 @@ impl State {
                 Ok([snap(a)?, snap(b)?])
             })
             .transpose()?;
-        let mirror = match o.get("mirror") {
-            Some("x") => Some(0),
-            Some("y") => Some(1),
-            Some("z") => Some(2),
-            None => None,
-            _ => return Err("mirror expects x, y or z".into()),
-        };
+        let mirror = o.axis("mirror")?;
         let sides = count(n, 4, 128)?;
         if mirror.is_some() && !sides.is_multiple_of(2) {
             return Err("mirrored strip needs an even side count".into());
@@ -78,7 +72,11 @@ impl State {
         let [dense, cage, opts @ ..] = args else {
             return Err("use help wrapskin".into());
         };
-        if name == *dense || self.nodes.contains_key(name) || self.sculpts.contains_key(name) {
+        #[cfg(feature = "sculpt")]
+        let sculpted = self.sculpts.contains_key(name);
+        #[cfg(not(feature = "sculpt"))]
+        let sculpted = false;
+        if name == *dense || self.nodes.contains_key(name) || sculpted {
             return Err("wrapskin needs a free, separate low mesh".into());
         }
         let o = Options::new(opts, &["uv", "normal", "weights"])?;
@@ -105,22 +103,7 @@ impl State {
             None
         };
         let matrix = s.get(name)?.draw(s).matrix;
-        let inverse = matrix.inverse();
-        for p in &mut wrapped.mesh.positions {
-            *p = inverse.transform_point3((*p).into()).into();
-        }
-        for n in &mut wrapped.mesh.normals {
-            *n = unit(
-                matrix.transpose().transform_vector3((*n).into()),
-                "wrapped normal",
-            )?
-            .into();
-        }
-        if matrix.determinant() < 0. {
-            for t in wrapped.mesh.indices.as_chunks_mut::<3>().0 {
-                t.swap(1, 2);
-            }
-        }
+        transform_mesh(&mut wrapped.mesh, matrix.inverse(), "wrapped normal")?;
         let masks = s
             .rig
             .corrective_masks(name, &s.get(name)?.draw(s))
@@ -150,15 +133,8 @@ impl State {
     }
 }
 
-fn center(row: &[Vec3]) -> Vec3 {
-    row.iter().sum::<Vec3>() / row.len() as f32
-}
 fn orient(row: &mut [Vec3], axis: Vec3) -> Res<()> {
-    let p = center(row);
-    let normal = (0..row.len())
-        .map(|i| (row[i] - p).cross(row[(i + 1) % row.len()] - p))
-        .sum::<Vec3>();
-    let sign = unit(normal, "flow ring")?.dot(unit(axis, "flow axis")?);
+    let sign = unit(ring_normal(row), "flow ring")?.dot(unit(axis, "flow axis")?);
     if sign.abs() < 0.05 {
         return Err("guide ring is parallel to the flow axis".into());
     }
@@ -217,23 +193,28 @@ impl Generator for Strip {
                 }
             }
             if seam.is_empty()
-                || seam.len() * self.bands * self.guides.len() * self.sides > 24_000_000
+                || seam
+                    .len()
+                    .saturating_mul(self.bands)
+                    .saturating_mul(self.guides.len())
+                    .saturating_mul(self.sides)
+                    > 24_000_000
             {
                 return Err("empty or over-budget mirror cross section".into());
             }
         }
-        let project = |p: Vec3| -> Res<Vec3> {
-            if let Some(k) = self.mirror
-                && p.distance(reflected(p, k)) < 1e-4
-            {
-                let q = seam
-                    .iter()
-                    .map(|&(a, b)| {
-                        let v = b - a;
-                        a + v * ((p - a).dot(v) / v.length_squared()).clamp(0., 1.)
-                    })
-                    .min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))
-                    .ok_or("mirror misses source")?;
+        let nearest_seam = |p: Vec3| -> Res<Vec3> {
+            seam.iter()
+                .map(|&(a, b)| {
+                    let v = b - a;
+                    a + v * ((p - a).dot(v) / v.length_squared()).clamp(0., 1.)
+                })
+                .min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))
+                .ok_or_else(|| "mirror misses source".into())
+        };
+        let project = |p: Vec3, on_seam: bool| -> Res<Vec3> {
+            if on_seam && self.mirror.is_some() {
+                let q = nearest_seam(p)?;
                 if q.distance(p) > self.cage {
                     return Err("mirror seam misses wrap cage".into());
                 }
@@ -262,16 +243,18 @@ impl Generator for Strip {
                 if g.ring {
                     return Err("mirror needs half-ring path guides".into());
                 }
+                let rail = Polyline::new(&path, false)?;
                 let mut row = Vec::with_capacity(n);
                 for i in 0..=n / 2 {
-                    let p = along(&path, 2. * i as f32 / n as f32, false)?.0;
-                    if (i == 0 || i == n / 2) && p.distance(reflected(p, k)) > 1e-4 {
+                    let p = rail.sample(2. * i as f32 / n as f32).0;
+                    let on_seam = i == 0 || i == n / 2;
+                    if on_seam && p.distance(reflected(p, k)) > 1e-4 {
                         return Err("half-ring endpoints must lie on the local mirror plane".into());
                     }
-                    row.push(project(p)?);
+                    row.push(project(p, on_seam)?);
                 }
                 for i in (1..n / 2).rev() {
-                    row.push(project(reflected(row[i], k))?);
+                    row.push(project(reflected(row[i], k), false)?);
                 }
                 row
             } else {
@@ -280,25 +263,29 @@ impl Generator for Strip {
                         "retopostrip needs loop guides or mirror with half-ring paths".into(),
                     );
                 }
+                let rail = Polyline::new(&path, true)?;
                 (0..n)
-                    .map(|i| project(along(&path, i as f32 / n as f32, true)?.0))
+                    .map(|i| project(rail.sample(i as f32 / n as f32).0, false))
                     .collect::<Res<Vec<_>>>()?
             };
             loops.push(row);
         }
-        let centers = loops.iter().map(|r| center(r)).collect::<Vec<_>>();
+        let centers = loops.iter().map(|r| ring_center(r)).collect::<Vec<_>>();
         for j in 0..loops.len() {
             let axis = centers[(j + 1).min(loops.len() - 1)] - centers[j.saturating_sub(1)];
+            if j > 0 && self.mirror.is_some() {
+                let half = n / 2;
+                let direct = loops[j][0].distance_squared(loops[j - 1][0])
+                    + loops[j][half].distance_squared(loops[j - 1][half]);
+                let flipped = loops[j][0].distance_squared(loops[j - 1][half])
+                    + loops[j][half].distance_squared(loops[j - 1][0]);
+                if flipped < direct {
+                    loops[j].rotate_left(half);
+                }
+            }
             orient(&mut loops[j], axis)?;
             if j > 0 && self.mirror.is_none() {
-                let score = |rot: usize| {
-                    (0..n)
-                        .map(|i| loops[j - 1][i].distance_squared(loops[j][(i + rot) % n]))
-                        .sum::<f32>()
-                };
-                let turn = (0..n)
-                    .min_by(|&a, &b| score(a).total_cmp(&score(b)))
-                    .unwrap();
+                let turn = align_ring_rotation(&loops[j - 1], &loops[j]);
                 loops[j].rotate_left(turn);
             }
         }
@@ -308,7 +295,10 @@ impl Generator for Strip {
                 let u = k as f32 / self.bands as f32;
                 rows.push(
                     (0..n)
-                        .map(|i| project(pair[0][i].lerp(pair[1][i], u)))
+                        .map(|i| {
+                            let on_seam = self.mirror.is_some() && (i == 0 || i == n / 2);
+                            project(pair[0][i].lerp(pair[1][i], u), on_seam)
+                        })
                         .collect::<Res<Vec<_>>>()?,
                 );
             }
@@ -318,7 +308,7 @@ impl Generator for Strip {
             for row in &mut rows {
                 for i in 1..n / 2 {
                     let p = reflected(row[i], k);
-                    let q = project(p)?;
+                    let q = project(p, false)?;
                     if p.distance(q) > 1e-4 {
                         return Err("source is asymmetric along the requested mirror".into());
                     }
@@ -341,9 +331,14 @@ impl Generator for Strip {
             let (a, b) = bounds(&m);
             let length = a.distance(b);
             let pole = |i: usize, j: usize| -> Res<Vec3> {
-                let c = center(&rows[i]);
-                let d = unit(c - center(&rows[j]), "end tangent")?;
-                Ok(t.nearest(c + d * length)?.point)
+                let c = ring_center(&rows[i]);
+                let d = unit(c - ring_center(&rows[j]), "end tangent")?;
+                let probe = c + d * length;
+                if self.mirror.is_some() {
+                    nearest_seam(probe)
+                } else {
+                    Ok(t.nearest(probe)?.point)
+                }
             };
             [pole(0, 1)?, pole(ends, ends - 1)?]
         };
@@ -357,14 +352,7 @@ impl Generator for Strip {
             weights.as_deref(),
             None,
         )?;
-        if frame != Mat4::IDENTITY {
-            for p in &mut wrapped.mesh.positions {
-                *p = frame.transform_point3((*p).into()).into();
-            }
-            for n in &mut wrapped.mesh.normals {
-                *n = unit(frame.transform_vector3((*n).into()), "retopo normal")?.into();
-            }
-        }
+        transform_mesh(&mut wrapped.mesh, frame, "retopo normal")?;
         let report = format!(
             "retopo host={} loops={} quads={} sides={} poles=2 mirror={} {}",
             self.host,
@@ -393,10 +381,15 @@ fn wrap_mesh(
     high: Option<&[Skin]>,
     low: Option<&[Skin]>,
 ) -> Res<Wrapped> {
-    let mut hits = Vec::with_capacity(m.positions.len());
+    let query = m
+        .positions
+        .iter()
+        .copied()
+        .map(Vec3::from)
+        .collect::<Vec<_>>();
+    let hits = t.nearest_batch(&query)?;
     let mut max = 0f32;
-    for (i, &p) in m.positions.iter().enumerate() {
-        let hit = t.nearest(Vec3::from(p))?;
+    for (i, hit) in hits.iter().enumerate() {
         max = max.max(hit.distance);
         if hit.distance > cage {
             return Err(format!(
@@ -404,7 +397,6 @@ fn wrap_mesh(
                 hit.distance
             ));
         }
-        hits.push(hit);
     }
     // Preserve the original render indices unless an incident chart
     // actually needs another UV or normal at that point.
@@ -425,6 +417,15 @@ fn wrap_mesh(
     let mut source_index = (0..m.positions.len()).collect::<Vec<_>>();
     let mut used = vec![false; m.positions.len()];
     let mut cache = HashMap::new();
+    let uv_area = |ch: [[f32; 2]; 3]| {
+        let [a, b, c] = ch.map(Vec2::from);
+        (b - a).perp_dot(c - a).abs()
+    };
+    let u_span = |ch: [[f32; 2]; 3]| {
+        let lo = ch[0][0].min(ch[1][0]).min(ch[2][0]);
+        let hi = ch[0][0].max(ch[1][0]).max(ch[2][0]);
+        hi - lo
+    };
     for (i, &tri) in m.indices.as_chunks::<3>().0.iter().enumerate() {
         let p = tri.map(|j| hits[j as usize].point);
         let new = area(p);
@@ -452,16 +453,28 @@ fn wrap_mesh(
                     chart[k] = primary;
                 }
             }
-            // Match the repeat at a meridian. When a projection hits a cap
-            // singularity retain the authored chart on that triangle only.
-            for k in 1..3 {
-                let du = chart[k][0] - chart[0][0];
-                if du.abs() > 0.5 && du.abs() < 1. - 1e-6 {
-                    chart[k][0] -= du.round();
+            // Match the repeat at a meridian (including exact 0.0/1.0 seam
+            // corners) without collapsing full-width [0, 1] box faces.
+            if corners[0].tri != corners[1].tri || corners[1].tri != corners[2].tri {
+                let mut wrapped = chart;
+                let mut changed = false;
+                for k in 1..3 {
+                    let du = wrapped[k][0] - wrapped[0][0];
+                    if du.abs() > 0.5 {
+                        wrapped[k][0] -= du.round();
+                        changed = true;
+                    }
+                }
+                if changed
+                    && u_span(wrapped) > 1e-5
+                    && u_span(wrapped) < 0.5
+                    && u_span(wrapped) < u_span(chart)
+                    && uv_area(wrapped) >= 1e-12
+                {
+                    chart = wrapped;
                 }
             }
-            let [a, b, c] = chart.map(Vec2::from);
-            if (b - a).perp_dot(c - a).abs() < 1e-12 {
+            if uv_area(chart) < 1e-12 {
                 chart = original;
                 fallback += 1;
             }
@@ -479,7 +492,7 @@ fn wrap_mesh(
             } else {
                 m.normals[j]
             };
-            let key = (j, chart[k].map(f32::to_bits), surface::key(normal));
+            let key = (j, chart[k].map(crate::parse::f32_key), surface::key(normal));
             let idx = if let Some(&id) = cache.get(&key) {
                 id
             } else {
@@ -502,7 +515,22 @@ fn wrap_mesh(
         }
     }
     if !normals {
-        set_normals(&mut out)?;
+        // Average area normals across UV seams (both original and newly split)
+        // by original smoothing group (position, normal) while keeping hard edges sharp.
+        let group = |idx: usize| {
+            let src = source_index[idx];
+            (surface::key(m.positions[src]), surface::key(m.normals[src]))
+        };
+        let mut sums = HashMap::<(Point, Point), Vec3>::with_capacity(m.positions.len());
+        for &t in out.indices.as_chunks::<3>().0 {
+            let a = area(points(&out, t));
+            for i in t {
+                *sums.entry(group(i as usize)).or_default() += a;
+            }
+        }
+        for (i, n) in out.normals.iter_mut().enumerate() {
+            *n = unit(sums[&group(i)], "surface normal")?.into();
+        }
     }
     let report = format!(
         "max_snap_m={max:.7} misses=0 uv_source={uv} uv_fallback={fallback} seam_splits={} normal_source={normals} weight_source={}",
@@ -586,15 +614,17 @@ pub(super) fn silhouette(m: &Mesh, h: &Mesh) -> f32 {
 }
 fn distance(src: &Mesh, dst: &Mesh) -> Res<f32> {
     let tree = Tree::new(dst)?;
-    let mut peak = 0f32;
+    let mut seen = std::collections::HashSet::with_capacity(src.positions.len());
+    let mut queries = Vec::with_capacity(src.positions.len() + src.indices.len() / 3);
     for &p in &src.positions {
-        peak = peak.max(tree.nearest(Vec3::from(p))?.distance);
+        if seen.insert(surface::key(p)) {
+            queries.push(Vec3::from(p));
+        }
     }
     for &tri in src.indices.as_chunks::<3>().0 {
-        let p = points(src, tri).into_iter().sum::<Vec3>() / 3.;
-        peak = peak.max(tree.nearest(p)?.distance);
+        queries.push(points(src, tri).into_iter().sum::<Vec3>() / 3.);
     }
-    Ok(peak)
+    tree.max_distance(&queries)
 }
 
 pub(super) fn compare(s: &Scene, low: &str, high: &str, opts: &[&str]) -> Res<String> {

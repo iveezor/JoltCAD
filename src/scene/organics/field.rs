@@ -3,6 +3,7 @@
 //! lattice separates the blend's volume cost from the cost of discretization.
 use super::*;
 use glam::DVec3;
+use rayon::prelude::*;
 
 #[derive(Clone, Copy, Debug)]
 enum Op {
@@ -104,8 +105,7 @@ fn smooth_min(a: f32, b: f32, k: f32) -> f32 {
     a.min(b) - h * h * k * 0.25
 }
 fn influence(zone: Option<ZoneSpec>, masks: &[Zone], p: Vec3) -> f32 {
-    let t = zone.map_or(1., |z| falloff(p.distance(z.p) / z.r));
-    masks.iter().fold(t, |v, m| v * (1. - m.influence(p)))
+    zone.map_or(1., |z| falloff(p.distance(z.p) / z.r)) * mask_attenuation(masks, p)
 }
 
 impl Generator for Field {
@@ -184,8 +184,25 @@ impl Generator for Field {
                 }
             }
         }
-        self.evaluate(&meshes, &mut grid)?;
+        // Cache BVH+Pseudo across initial eval and reproject passes when reproject > 0;
+        // otherwise build one operand at a time to cap peak working memory.
+        let cached = if self.reproject > 0 {
+            let evals = meshes
+                .iter()
+                .map(|m| Ok((Tree::new(m)?, Pseudo::new(m)?)))
+                .collect::<Res<Vec<_>>>()?;
+            self.evaluate_cached(&meshes, &evals, &mut grid)?;
+            Some(evals)
+        } else {
+            for ((op, _), m) in self.parts.iter().zip(&meshes) {
+                let tree = Tree::new(m)?;
+                let sign = Pseudo::new(m)?;
+                evaluate_operand(*op, self.smooth, m, &tree, &sign, &mut grid)?;
+            }
+            None
+        };
         let mut m = Mesh::default();
+        let mut edge_verts = HashMap::<(usize, usize), u32>::new();
         let mut hard = 0.;
         let mut hard_tris = 0usize;
         let pivot = start.as_dvec3();
@@ -216,21 +233,23 @@ impl Generator for Field {
                     }
                     for tet in TETS {
                         let ids = tet.map(|i| ids[i]);
-                        march(&grid, ids, true, |p| {
+                        march(&grid, ids, true, |e| {
                             hard_tris += 1;
-                            let [a, b, c] = p.map(|p| p.as_dvec3() - pivot);
+                            let [a, b, c] = [e[0].1, e[1].1, e[2].1].map(|p| p.as_dvec3() - pivot);
                             hard += a.dot(b.cross(c)) / 6.;
                             Ok(())
                         })?;
-                        march(&grid, ids, false, |p| {
+                        march(&grid, ids, false, |e| {
                             if m.indices.len() / 3 >= self.budget {
                                 return Err(format!(
                                     "field exceeds {} triangle budget, increase cell size",
                                     self.budget
                                 ));
                             }
-                            for v in p {
-                                let idx = vertex(&mut m, v, 0., 0.);
+                            for (eid, v) in e {
+                                let idx = *edge_verts
+                                    .entry(eid)
+                                    .or_insert_with(|| vertex(&mut m, v, 0., 0.));
                                 m.indices.push(idx);
                             }
                             Ok(())
@@ -243,21 +262,18 @@ impl Generator for Field {
             return Err("field is empty or too thin for the selected cell size".into());
         }
         drop(grid);
+        drop(edge_verts);
         let mut moved = 0;
         for _ in 0..self.relax {
             moved += polish(&mut m, self.crease, self.zone, &masks)?;
         }
         let mut projected = 0;
-        for _ in 0..self.reproject {
-            projected += self.reconstruct(&mut m, &meshes, &masks)?;
-        }
-        for &tri in m.indices.as_chunks::<3>().0 {
-            let uv = projected_uv(points(&m, tri))?;
-            for (i, v) in tri.into_iter().zip(uv) {
-                m.uvs[i as usize] = v;
+        if let Some(evals) = cached.as_deref() {
+            for _ in 0..self.reproject {
+                projected += self.reconstruct(&mut m, &meshes, evals, &masks)?;
             }
         }
-        let m = surface::shade(&m, self.crease)?;
+        let m = shade_welded(&m, self.crease)?;
         let volume = signed_volume(&m);
         if volume <= 0. || !volume.is_finite() {
             return Err("invalid reconstructed volume".into());
@@ -287,54 +303,74 @@ struct Sample {
     amount: f32,
 }
 
-impl Field {
-    // Build one tree at a time to cap working memory on multi-solid blends.
-    fn evaluate(&self, meshes: &[Mesh], grid: &mut [Sample]) -> Res<()> {
-        for ((op, _), m) in self.parts.iter().zip(meshes) {
-            let tree = Tree::new(m)?;
-            let sign = Pseudo::new(m)?;
-            for s in grid.iter_mut() {
-                let hit = tree.nearest(s.p)?;
-                let d = sign.signed(m, s.p, hit);
-                let width = self.smooth * s.amount;
-                match op {
-                    Op::Union | Op::Sharp => {
-                        s.hard = s.hard.min(d);
-                        s.value = smooth_min(
-                            s.value,
-                            d,
-                            if matches!(op, Op::Sharp) { 0. } else { width },
-                        );
-                    }
-                    Op::Cut | Op::Carve => {
-                        s.hard = s.hard.max(-d);
-                        s.value = -smooth_min(
-                            -s.value,
-                            d,
-                            if matches!(op, Op::Cut) { 0. } else { width },
-                        );
-                    }
+fn evaluate_operand(
+    op: Op,
+    smooth: f32,
+    m: &Mesh,
+    tree: &Tree,
+    sign: &Pseudo,
+    grid: &mut [Sample],
+) -> Res<()> {
+    tree.reset_budget(48_000_000);
+    grid.par_chunks_mut(256).try_for_each(|chunk| -> Res<()> {
+        crate::operation::checkpoint()?;
+        let limit = tree.budget_snapshot();
+        let mut spent = 0;
+        for s in chunk.iter_mut() {
+            let hit = tree.nearest_local(s.p, &mut spent, limit)?;
+            let d = sign.signed(m, s.p, hit);
+            let width = smooth * s.amount;
+            match op {
+                Op::Union | Op::Sharp => {
+                    s.hard = s.hard.min(d);
+                    s.value =
+                        smooth_min(s.value, d, if matches!(op, Op::Sharp) { 0. } else { width });
+                }
+                Op::Cut | Op::Carve => {
+                    s.hard = s.hard.max(-d);
+                    s.value =
+                        -smooth_min(-s.value, d, if matches!(op, Op::Cut) { 0. } else { width });
                 }
             }
+        }
+        tree.spend(spent)
+    })
+}
+
+impl Field {
+    fn evaluate_cached(
+        &self,
+        meshes: &[Mesh],
+        evals: &[(Tree<'_>, Pseudo)],
+        grid: &mut [Sample],
+    ) -> Res<()> {
+        for (((op, _), m), (tree, sign)) in self.parts.iter().zip(meshes).zip(evals) {
+            evaluate_operand(*op, self.smooth, m, tree, sign, grid)?;
         }
         Ok(())
     }
     // Marching gives a piecewise-linear approximation. Re-evaluate the
     // original signed fields at each movable point, then approach the zero
     // set along the local normal. Never move a crease or the zone boundary.
-    fn reconstruct(&self, m: &mut Mesh, meshes: &[Mesh], masks: &[Zone]) -> Res<usize> {
+    fn reconstruct(
+        &self,
+        m: &mut Mesh,
+        meshes: &[Mesh],
+        evals: &[(Tree<'_>, Pseudo)],
+        masks: &[Zone],
+    ) -> Res<usize> {
         let mut normals = vec![];
         let mut samples = vec![];
-        for (key, star) in stars(m, self.crease)? {
-            if star.sharp {
+        for (i, star) in stars(m, self.crease)?.into_iter().enumerate() {
+            if star.degree == 0 || star.sharp {
                 continue;
             }
-            let p = Vec3::from(key.map(f32::from_bits));
+            let p = Vec3::from(m.positions[i]);
             let amount = influence(self.zone, masks, p);
             if amount <= 0. {
                 continue;
             }
-            normals.push((key, unit(star.n, "field normal")?, star.min * 0.18));
+            normals.push((i, unit(star.n, "field normal")?, star.min * 0.18));
             samples.push(Sample {
                 p,
                 value: f32::INFINITY,
@@ -348,12 +384,12 @@ impl Field {
         if samples.len() * meshes.len() * self.reproject > 1_600_000 {
             return Err("local field projection budget, reduce zone or passes".into());
         }
-        self.evaluate(meshes, &mut samples)?;
-        let mut moves = HashMap::new();
-        for (s, (key, n, limit)) in samples.into_iter().zip(normals) {
+        self.evaluate_cached(meshes, evals, &mut samples)?;
+        let mut moves = Vec::new();
+        for (s, (i, n, limit)) in samples.into_iter().zip(normals) {
             let shift = -n * s.value.clamp(-limit, limit) * s.amount;
             if s.p + shift != s.p {
-                moves.insert(key, shift);
+                moves.push((i, shift));
             }
         }
         advance(m, moves)
@@ -366,7 +402,7 @@ fn march(
     grid: &[Sample],
     ids: [usize; 4],
     hard: bool,
-    mut emit: impl FnMut([Vec3; 3]) -> Res<()>,
+    mut emit: impl FnMut([((usize, usize), Vec3); 3]) -> Res<()>,
 ) -> Res<()> {
     let value = |i: usize| if hard { grid[i].hard } else { grid[i].value };
     let mut inside = [0; 4];
@@ -391,17 +427,17 @@ fn march(
     let edge = |u: usize, v: usize| {
         let (u, v) = (u.min(v), u.max(v));
         let t = (value(u) / (value(u) - value(v))).clamp(0.001, 0.999);
-        grid[u].p.lerp(grid[v].p, t)
+        ((u, v), grid[u].p.lerp(grid[v].p, t))
     };
-    let mut triangle = |mut p: [Vec3; 3]| {
-        let n = area(p).as_dvec3().dot(out);
+    let mut triangle = |mut e: [((usize, usize), Vec3); 3]| {
+        let n = area([e[0].1, e[1].1, e[2].1]).as_dvec3().dot(out);
         if !n.is_finite() || n == 0. {
             return Err("field grid is ill-conditioned, change cell size or origin".into());
         }
         if n < 0. {
-            p.swap(1, 2)
+            e.swap(1, 2);
         }
-        emit(p)
+        emit(e)
     };
     if a == 1 || b == 1 {
         let (one, three) = if a == 1 {
@@ -419,29 +455,35 @@ fn march(
     Ok(())
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Star {
     sum: Vec3,
     n: Vec3,
-    first: Option<Vec3>,
+    normals: Vec<Vec3>,
     sharp: bool,
     degree: usize,
     min: f32,
 }
 
-// Freeze the edge if any incident normal crosses the crease threshold.
-fn stars(m: &Mesh, crease: f32) -> Res<HashMap<Point, Star>> {
-    let mut points_by_key = HashMap::<Point, Star>::new();
+// Freeze the vertex if any pair of incident face normals crosses the crease threshold.
+fn stars(m: &Mesh, crease: f32) -> Res<Vec<Star>> {
+    let mut list = vec![Star::default(); m.positions.len()];
     let cosine = crease.to_radians().cos();
     for &t in m.indices.as_chunks::<3>().0 {
         let p = points(m, t);
         let normal = unit(area(p), "field face")?;
         for i in 0..3 {
-            let star = points_by_key.entry(surface::key(p[i].into())).or_default();
+            let star = &mut list[t[i] as usize];
             let edge = p[(i + 1) % 3] - p[i];
             star.sum += edge;
             star.n += normal;
-            star.sharp |= star.first.get_or_insert(normal).dot(normal) < cosine;
+            if !star.sharp {
+                if star.normals.iter().any(|&prev| prev.dot(normal) < cosine) {
+                    star.sharp = true;
+                } else {
+                    star.normals.push(normal);
+                }
+            }
             star.min = if star.degree == 0 {
                 edge.length()
             } else {
@@ -450,17 +492,17 @@ fn stars(m: &Mesh, crease: f32) -> Res<HashMap<Point, Star>> {
             star.degree += 1;
         }
     }
-    Ok(points_by_key)
+    Ok(list)
 }
 
 // Tangential relaxation only inside the requested reconstruction region.
 fn polish(m: &mut Mesh, crease: f32, zone: Option<ZoneSpec>, masks: &[Zone]) -> Res<usize> {
-    let mut moved = HashMap::<Point, Vec3>::new();
-    for (key, star) in stars(m, crease)? {
-        if star.sharp {
+    let mut moved = Vec::new();
+    for (i, star) in stars(m, crease)?.into_iter().enumerate() {
+        if star.degree == 0 || star.sharp {
             continue;
         }
-        let p = Vec3::from(key.map(f32::from_bits));
+        let p = Vec3::from(m.positions[i]);
         let amount = influence(zone, masks, p);
         if amount <= 0. {
             continue;
@@ -469,28 +511,124 @@ fn polish(m: &mut Mesh, crease: f32, zone: Option<ZoneSpec>, masks: &[Zone]) -> 
         let avg = star.sum / star.degree as f32;
         let d = (avg - n * n.dot(avg)).clamp_length_max(star.min * 0.18) * amount;
         if p + d != p {
-            moved.insert(key, d);
+            moved.push((i, d));
         }
     }
     advance(m, moved)
 }
 
-fn advance(m: &mut Mesh, moved: HashMap<Point, Vec3>) -> Res<usize> {
+fn advance(m: &mut Mesh, moved: Vec<(usize, Vec3)>) -> Res<usize> {
     if moved.is_empty() {
         return Ok(0);
     }
+    let saved = m.positions.clone();
     for round in 0..7 {
         let scale = 0.5f32.powi(round);
-        let mut out = m.clone();
-        for p in &mut out.positions {
-            if let Some(&d) = moved.get(&surface::key(*p)) {
-                *p = (Vec3::from(*p) + d * scale).into();
-            }
+        for &(i, d) in &moved {
+            m.positions[i] = (Vec3::from(saved[i]) + d * scale).into();
         }
-        if check_change(m, &out).is_ok() {
-            *m = out;
+        if check_positions_change(&m.indices, &saved, &m.positions).is_ok() {
             return Ok(moved.len());
         }
     }
+    m.positions = saved;
     Err("local reconstruction would fold the contour, reduce relax or reproject".into())
+}
+
+/// Crease-aware shading with per-face planar UV projection, keeping smooth
+/// vertices welded whenever they share UV projection axis and shaded normal.
+fn shade_welded(src: &Mesh, crease: f32) -> Res<Mesh> {
+    let tris = src.indices.as_chunks::<3>().0;
+    let mut neighbors = vec![Vec::<(Vec3, f32)>::new(); src.positions.len()];
+    let mut face_normals = Vec::with_capacity(tris.len());
+    for &t in tris {
+        let p = points(src, t);
+        let n = unit(area(p), "zero-area triangle")?;
+        face_normals.push(n);
+        for i in 0..3 {
+            let a = p[(i + 1) % 3] - p[i];
+            let b = p[(i + 2) % 3] - p[i];
+            let w = a.cross(b).length().atan2(a.dot(b));
+            let list = &mut neighbors[t[i] as usize];
+            if list.len() >= 1024 {
+                return Err("excessive vertex valence".into());
+            }
+            list.push((n, w));
+        }
+    }
+    let threshold = crease.to_radians().cos();
+    let mut out = Mesh {
+        positions: Vec::with_capacity(src.positions.len() * 2),
+        normals: Vec::with_capacity(src.positions.len() * 2),
+        uvs: Vec::with_capacity(src.positions.len() * 2),
+        indices: Vec::with_capacity(src.indices.len()),
+    };
+    let mut cache = HashMap::<(u32, u8, Point), u32>::with_capacity(src.positions.len() * 2);
+    for (&t, &face_n) in tris.iter().zip(&face_normals) {
+        let p = points(src, t);
+        let uv = projected_uv(p)?;
+        let axis = area(p).abs().max_position() as u8;
+        for k in 0..3 {
+            let vid = t[k];
+            let normal = if crease > 0. {
+                let sum: Vec3 = neighbors[vid as usize]
+                    .iter()
+                    .filter(|(v, _)| v.dot(face_n) >= threshold)
+                    .map(|(v, w)| *v * *w)
+                    .sum();
+                sum.try_normalize().unwrap_or(face_n)
+            } else {
+                face_n
+            };
+            let n_arr: [f32; 3] = normal.into();
+            let key = (vid, axis, surface::key(n_arr));
+            let idx = *cache.entry(key).or_insert_with(|| {
+                let id = out.positions.len() as u32;
+                out.positions.push(src.positions[vid as usize]);
+                out.normals.push(n_arr);
+                out.uvs.push(uv[k]);
+                id
+            });
+            out.indices.push(idx);
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn b10_stars_detects_crease_regardless_of_triangle_order() {
+        // Three faces around vertex 0 with normals at 0 deg, +45 deg, -45 deg in XZ:
+        // pairwise angle between +45 and -45 is 90 deg (> 60 deg crease),
+        // even though both are within 45 deg of the 0 deg face visited first.
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let m = Mesh {
+            positions: vec![
+                [0., 0., 0.],
+                [0., 1., 0.],
+                [-1., 0., 0.], // face 0: (0,1,0)x(-1,0,0) = (0,0,+1) (0 deg)
+                [-s, 0., s],   // face 1: normal (+s, 0, +s) (+45 deg)
+                [-s, 0., -s],  // face 2: normal (-s, 0, +s) (-45 deg)
+            ],
+            normals: vec![[0., 0., 1.]; 5],
+            uvs: vec![[0., 0.]; 5],
+            indices: vec![
+                0, 1, 2, // 0 deg first!
+                0, 1, 3, // +45 deg
+                0, 1, 4, // -45 deg (flipped winding below so normal is (-s,0,+s))
+            ],
+        };
+        // Check face normals explicitly:
+        // face 0: p1-p0 = (0,1,0), p2-p0 = (-1,0,0) -> cross = (0,0,+1)
+        // face 1: p1-p0 = (0,1,0), p3-p0 = (-s,0,s) -> cross = (+s,0,+s)
+        // face 2: p1-p0 = (0,1,0), p4-p0 = (-s,0,-s) -> cross = (-s,0,+s)
+        let list = stars(&m, 60.).unwrap();
+        assert!(
+            list[0].sharp,
+            "90-degree crease missed when middle face is visited first"
+        );
+    }
 }

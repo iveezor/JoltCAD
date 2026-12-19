@@ -1,5 +1,5 @@
 //! Bounded, offline search on authored clips. No learned data or runtime controller.
-use super::{Clip, Key, Quat, Res, Rig, Vec3, identifier, number};
+use super::{Clip, Key, Quat, Res, Rig, Vec3, canon_zero, number, smoothstep};
 use std::sync::Arc;
 
 struct Pose {
@@ -132,10 +132,7 @@ impl Rig {
         target: &str,
         opts: &[&str],
     ) -> Res<()> {
-        identifier(new)?;
-        if self.clips.contains_key(new) || self.clips.len() >= 128 {
-            return Err("joinclip needs a fresh clip name and a free slot".into());
-        }
+        self.fresh(new)?;
         let cut = number(cut)?;
         let p = self.pick(from, cut, target, opts)?;
         let a = self.clip(from)?;
@@ -156,7 +153,7 @@ impl Rig {
             tracks: Default::default(),
         };
         let mut count = 0;
-        for j in 0..self.joints.len() {
+        for (j, joint) in self.joints.iter().enumerate() {
             if !a.tracks.contains_key(&j) && !b.tracks.contains_key(&j) {
                 continue;
             }
@@ -200,7 +197,7 @@ impl Rig {
             }
             times.sort_by(f32::total_cmp);
             for elapsed in times {
-                let t = cut + elapsed;
+                let t = canon_zero(cut + elapsed);
                 if keys.last().is_some_and(|k| k.t == t) {
                     continue;
                 }
@@ -213,8 +210,7 @@ impl Rig {
                         (p.time + elapsed).min(b.seconds)
                     };
                     let (r, d) = b.sample(j, local);
-                    let x = (elapsed / p.fade).min(1.);
-                    let alpha = x * x * (3. - 2. * x);
+                    let alpha = smoothstep((elapsed / p.fade).min(1.) as f64) as f32;
                     rot = rot.slerp(r, alpha).normalize();
                     offset = offset.lerp(
                         d + root_delta + if wrapped { stride } else { Vec3::ZERO },
@@ -226,6 +222,7 @@ impl Rig {
                 }
                 keys.push(Key { t, rot, offset });
             }
+            joint.validate(keys)?;
             count += keys.len();
             if count > 65536 {
                 return Err("joinclip exceeds 65536 keys".into());

@@ -61,8 +61,15 @@ pub(super) fn query(s: &Scene, f: &[&str]) -> Res<Option<String>> {
 pub(super) fn edit(s: &mut Scene, f: &[&str], _dir: &Path) -> Res<bool> {
     match f {
         ["skinbake", id, prefix, opts @ ..] => {
-            let d = s.get(id)?.draw(s);
-            s.rig.skin_bake(id, &d, prefix, opts)?;
+            let mut draws = vec![(id.to_string(), s.get(id)?.draw(s))];
+            for other in s.rig.baked_deform_ids() {
+                if other != *id
+                    && let Ok(o) = s.get(&other)
+                {
+                    draws.push((other, o.draw(s)));
+                }
+            }
+            s.rig.skin_bake(id, &draws, prefix, opts)?;
         }
         ["corrective", region, args @ ..] => {
             let r = s.region(region)?.clone();

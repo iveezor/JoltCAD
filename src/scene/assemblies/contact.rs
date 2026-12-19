@@ -1,7 +1,11 @@
 //! Triangle distance with a balanced world-space hierarchy. AABB proximity is
 //! only a lower bound. The leaf calculation includes piercing and coplanar edges.
 use super::*;
-use std::ops::Range;
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    sync::Weak,
+};
 
 // A bounded narrow phase also covers disconnected-component winding tests.
 pub(super) struct Budget(usize);
@@ -11,7 +15,7 @@ impl Default for Budget {
     }
 }
 impl Budget {
-    pub fn charge(&mut self, cost: usize) -> Res<()> {
+    pub(super) fn charge(&mut self, cost: usize) -> Res<()> {
         if self.0 / 1024 != self.0.saturating_sub(cost) / 1024 {
             crate::operation::checkpoint()?;
         }
@@ -34,14 +38,14 @@ pub(super) struct Contact {
     pub contained: bool,
 }
 impl Contact {
-    fn new(a: &str, b: &str) -> Self {
+    fn new(a: &str, b: &str, d2: f64) -> Self {
         Self {
             a: a.into(),
             b: b.into(),
             pa: V::ZERO,
             pb: V::ZERO,
             faces: [0; 2],
-            d2: f64::INFINITY,
+            d2,
             contained: false,
         }
     }
@@ -94,6 +98,9 @@ impl Bounds {
     fn includes(self, p: V) -> bool {
         p.cmpge(self.lo).all() && p.cmple(self.hi).all()
     }
+    fn overlaps(self, lo: V, hi: V) -> bool {
+        self.hi.cmpge(lo).all() && self.lo.cmple(hi).all()
+    }
 }
 
 struct Node {
@@ -104,14 +111,89 @@ struct Node {
 #[derive(Clone, Copy)]
 struct Tri {
     p: [V; 3],
+    center: V,
     face: usize,
 }
 pub(super) struct Solid {
     tris: Vec<Tri>,
     nodes: Vec<Node>,
+    closed: bool,
+    seeds: Vec<V>,
+}
+
+fn component_seeds(o: &Object) -> Res<Vec<V>> {
+    let faces = o.mesh.indices.as_chunks::<3>().0;
+    let mut parent = (0..faces.len()).collect::<Vec<_>>();
+    let mut by_point = HashMap::with_capacity(o.mesh.positions.len());
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for (i, tri) in faces.iter().enumerate() {
+        if i.is_multiple_of(4096) {
+            crate::operation::checkpoint()?;
+        }
+        for &idx in tri {
+            let key = surface::key(o.mesh.positions[idx as usize]);
+            if let Some(&k) = by_point.get(&key) {
+                let (a, b) = (root(&mut parent, k), root(&mut parent, i));
+                parent[b] = a;
+            } else {
+                by_point.insert(key, i);
+            }
+        }
+    }
+    let mut seeds = Vec::new();
+    for (i, &j) in parent.iter().enumerate() {
+        if i == j {
+            seeds.push(vertex(o, faces[i][0]));
+        }
+    }
+    Ok(seeds)
+}
+
+fn is_closed_raw(points: &[Vec3], faces: &[[u32; 3]]) -> bool {
+    let mut edges: HashMap<([u32; 3], [u32; 3]), u32> = HashMap::with_capacity(faces.len() * 3 / 2);
+    for tri in faces {
+        let keys = tri.map(|i| surface::key(points[i as usize].to_array()));
+        for k in 0..3 {
+            let (a, b) = (keys[k], keys[(k + 1) % 3]);
+            let edge = if a <= b { (a, b) } else { (b, a) };
+            *edges.entry(edge).or_insert(0) += 1;
+        }
+    }
+    !edges.is_empty() && edges.values().all(|&c| c == 2)
+}
+
+fn ray_tri(o: V, d: V, [a, b, c]: [V; 3]) -> (f64, f64, f64, f64, f64) {
+    let (e, f) = (b - a, c - a);
+    let h = d.cross(f);
+    let det = e.dot(h);
+    let scale = e.length() * h.length();
+    if det == 0. {
+        return (0., scale, 0., 0., 0.);
+    }
+    let s = o - a;
+    let q = s.cross(e);
+    (det, scale, s.dot(h) / det, d.dot(q) / det, f.dot(q) / det)
 }
 
 impl Solid {
+    fn from_tris(tris: Vec<Tri>, closed: bool, seeds: Vec<V>) -> Res<Self> {
+        let len = tris.len();
+        let mut tree = Self {
+            nodes: Vec::with_capacity((len / 2).max(1)),
+            tris,
+            closed,
+            seeds,
+        };
+        tree.build(0..len)?;
+        Ok(tree)
+    }
+
     pub fn new(o: &Object) -> Res<Self> {
         if !(1..=250_000).contains(&o.tris()) {
             return Err("contact mesh needs 1..250000 triangles".into());
@@ -128,14 +210,32 @@ impl Solid {
             if (p[1] - p[0]).cross(p[2] - p[0]).length_squared() == 0. {
                 return Err(format!("collapsed face {face}"));
             }
-            tris.push(Tri { p, face });
+            tris.push(Tri {
+                p,
+                center: p[0] + p[1] + p[2],
+                face,
+            });
         }
-        let mut tree = Self {
-            tris,
-            nodes: vec![],
-        };
-        tree.build(0..o.tris())?;
-        Ok(tree)
+        Self::from_tris(tris, surface::audit(&o.mesh)[0] == 0, component_seeds(o)?)
+    }
+
+    fn from_raw(points: &[Vec3], faces: &[[u32; 3]]) -> Res<Self> {
+        if faces.is_empty() || faces.len() > 250_000 {
+            return Err("contact needs 1..250000 triangles per object".into());
+        }
+        let tris = faces
+            .iter()
+            .enumerate()
+            .map(|(face, &tri)| {
+                let p = tri.map(|i| points[i as usize].as_dvec3());
+                Tri {
+                    p,
+                    center: p[0] + p[1] + p[2],
+                    face,
+                }
+            })
+            .collect();
+        Self::from_tris(tris, is_closed_raw(points, faces), Vec::new())
     }
 
     fn build(&mut self, r: Range<usize>) -> Res<usize> {
@@ -159,9 +259,10 @@ impl Solid {
         if r.len() > 5 {
             let axis = (hi - lo).max_position();
             let mid = r.len() / 2;
-            let center = |t: &Tri| t.p.iter().map(|p| p[axis]).sum::<f64>();
             self.tris[r.clone()].select_nth_unstable_by(mid, |a, b| {
-                center(a).total_cmp(&center(b)).then(a.face.cmp(&b.face))
+                a.center[axis]
+                    .total_cmp(&b.center[axis])
+                    .then(a.face.cmp(&b.face))
             });
             let children = [
                 self.build(r.start..r.start + mid)?,
@@ -172,9 +273,15 @@ impl Solid {
         Ok(id)
     }
 
-    pub fn nearest(&self, p: V, budget: &mut Budget) -> Res<V> {
+    pub fn nearest_with_stack(
+        &self,
+        p: V,
+        stack: &mut Vec<usize>,
+        budget: &mut Budget,
+    ) -> Res<(f64, V)> {
         let mut best = (f64::INFINITY, V::ZERO);
-        let mut stack = vec![0];
+        stack.clear();
+        stack.push(0);
         while let Some(i) = stack.pop() {
             budget.charge(1)?;
             let node = &self.nodes[i];
@@ -197,11 +304,18 @@ impl Solid {
                 }
             }
         }
-        Ok(best.1)
+        Ok(best)
     }
 
-    fn search(&self, b: &Self, best: &mut Contact, work: &mut Budget) -> Res<()> {
-        let mut stack = vec![(0, 0)];
+    fn search(
+        &self,
+        b: &Self,
+        best: &mut Contact,
+        stack: &mut Vec<(usize, usize)>,
+        work: &mut Budget,
+    ) -> Res<()> {
+        stack.clear();
+        stack.push((0, 0));
         while let Some((i, j)) = stack.pop() {
             let (a1, b1) = (&self.nodes[i], &b.nodes[j]);
             work.charge(1)?;
@@ -218,7 +332,7 @@ impl Solid {
                     for &ta in &self.tris[a1.range.clone()] {
                         for &tb in &b.tris[b1.range.clone()] {
                             offer_pair(ta, tb, best);
-                            if best.d2 == 0. {
+                            if best.d2 <= 1e-18 {
                                 return Ok(());
                             }
                         }
@@ -235,11 +349,113 @@ impl Solid {
         Ok(())
     }
 
-    // A nonzero winding number catches nested volumes without mistaking
-    // bounding-box overlap for solid containment. Only used on closed solids.
-    fn inside(&self, p: V, work: &mut Budget) -> Res<bool> {
-        if !self.nodes[0].bbox.includes(p) {
+    fn visit_ray(
+        &self,
+        o: V,
+        d: V,
+        cap: f64,
+        stack: &mut Vec<usize>,
+        work: &mut Budget,
+        mut on_tri: impl FnMut([V; 3]) -> bool,
+    ) -> Res<bool> {
+        stack.clear();
+        stack.push(0);
+        while let Some(i) = stack.pop() {
+            work.charge(1)?;
+            let node = &self.nodes[i];
+            let (mut lo, mut hi) = (0., cap);
+            for axis in 0..3 {
+                if d[axis].abs() < 1e-16 {
+                    if o[axis] < node.bbox.lo[axis] || o[axis] > node.bbox.hi[axis] {
+                        lo = hi + 1.;
+                        break;
+                    }
+                } else {
+                    let a = (node.bbox.lo[axis] - o[axis]) / d[axis];
+                    let b = (node.bbox.hi[axis] - o[axis]) / d[axis];
+                    lo = lo.max(a.min(b));
+                    hi = hi.min(a.max(b));
+                }
+            }
+            if hi < lo {
+                continue;
+            }
+            if let Some(c) = node.children {
+                stack.extend(c);
+            } else if self.tris[node.range.clone()].iter().any(|t| on_tri(t.p)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn ray_parity(
+        &self,
+        o: V,
+        d: V,
+        stack: &mut Vec<usize>,
+        work: &mut Budget,
+    ) -> Res<Option<bool>> {
+        let mut count = 0usize;
+        let ambiguous = self.visit_ray(o, d, f64::INFINITY, stack, work, |tri| {
+            let (det, scale, u, v, t) = ray_tri(o, d, tri);
+            if det.abs() <= 1e-10 * scale {
+                return true;
+            }
+            if !(-1e-6..=1. + 1e-6).contains(&u) || v < -1e-6 || u + v > 1. + 1e-6 || t <= -1e-9 {
+                return false;
+            }
+            if u > 1e-6 && v > 1e-6 && u + v < 1. - 1e-6 && t > 1e-9 {
+                count += 1;
+                false
+            } else {
+                true
+            }
+        })?;
+        Ok((!ambiguous).then_some(count % 2 == 1))
+    }
+
+    fn segment_hits(
+        &self,
+        o: V,
+        d: V,
+        hits: &mut Vec<f64>,
+        stack: &mut Vec<usize>,
+        work: &mut Budget,
+    ) -> Res<()> {
+        hits.clear();
+        self.visit_ray(o, d, 1., stack, work, |tri| {
+            let (det, _, u, v, t) = ray_tri(o, d, tri);
+            if det.abs() >= 1e-20
+                && (0.0..=1.).contains(&u)
+                && v >= 0.
+                && u + v <= 1.
+                && t > 1e-10
+                && t < 1. - 1e-10
+            {
+                hits.push(t);
+            }
+            false
+        })?;
+        Ok(())
+    }
+
+    // Exact Van Oosterom–Strackee solid-angle winding number. On large closed
+    // meshes, try a strictly interior transverse BVH ray first (O(log T)) and
+    // fall back to exact solid angle whenever the ray nears any edge/vertex.
+    fn inside(&self, p: V, stack: &mut Vec<usize>, work: &mut Budget) -> Res<bool> {
+        if !self.closed || !self.nodes[0].bbox.includes(p) {
             return Ok(false);
+        }
+        if self.tris.len() > 256 {
+            for dir in [
+                V::new(0.983127, 0.413817, 0.659327).normalize(),
+                V::new(-0.371249, 0.892311, 0.256891).normalize(),
+            ] {
+                if let Some(hit) = self.ray_parity(p, dir, stack, work)? {
+                    return Ok(hit);
+                }
+            }
         }
         work.charge(self.tris.len())?;
         let mut sum = 0.;
@@ -250,38 +466,12 @@ impl Solid {
         Ok(sum.abs() > std::f64::consts::PI)
     }
 
-    fn encloses(&self, other: &Object, own: &Object, work: &mut Budget) -> Res<bool> {
-        // After ruling out surface intersection, inside/outside is constant
-        // on each connected component. Weld split UV/normal corners by position.
-        if surface::audit(&own.mesh)[0] != 0 {
+    fn encloses(&self, other: &Self, stack: &mut Vec<usize>, work: &mut Budget) -> Res<bool> {
+        if !self.closed {
             return Ok(false);
         }
-        let mut parent = (0..other.tris()).collect::<Vec<_>>();
-        let mut by_point = HashMap::new();
-        fn root(parent: &mut [usize], mut i: usize) -> usize {
-            while parent[i] != i {
-                parent[i] = parent[parent[i]];
-                i = parent[i];
-            }
-            i
-        }
-        let faces = other.mesh.indices.as_chunks::<3>().0;
-        for (i, tri) in faces.iter().enumerate() {
-            if i.is_multiple_of(4096) {
-                crate::operation::checkpoint()?;
-            }
-            for &idx in tri {
-                let key = surface::key(other.mesh.positions[idx as usize]);
-                if let Some(&k) = by_point.get(&key) {
-                    let (a, b) = (root(&mut parent, k), root(&mut parent, i));
-                    parent[b] = a;
-                } else {
-                    by_point.insert(key, i);
-                }
-            }
-        }
-        for (i, &j) in parent.iter().enumerate() {
-            if i == j && self.inside(vertex(other, faces[i][0]), work)? {
+        for &seed in &other.seeds {
+            if self.inside(seed, stack, work)? {
                 return Ok(true);
             }
         }
@@ -337,6 +527,49 @@ fn offer_pair(a: Tri, b: Tri, best: &mut Contact) {
     }
 }
 
+struct CachedSolid {
+    mesh: Weak<Mesh>,
+    position: Vec3,
+    rotation: Quat,
+    scale: Vec3,
+    solid: Solid,
+}
+
+#[derive(Default)]
+pub(super) struct SolidCache {
+    entries: HashMap<String, CachedSolid>,
+    pair_stack: Vec<(usize, usize)>,
+    node_stack: Vec<usize>,
+}
+
+impl SolidCache {
+    fn ensure(&mut self, s: &Scene, name: &str) -> Res<()> {
+        let o = s.get(name)?;
+        let ptr = Arc::as_ptr(&o.mesh);
+        let valid = self.entries.get(name).is_some_and(|c| {
+            c.mesh.strong_count() > 0
+                && c.mesh.as_ptr() == ptr
+                && c.position == o.position
+                && c.rotation == o.rotation
+                && c.scale == o.scale
+        });
+        if !valid {
+            let solid = Solid::new(o)?;
+            self.entries.insert(
+                name.to_owned(),
+                CachedSolid {
+                    mesh: Arc::downgrade(&o.mesh),
+                    position: o.position,
+                    rotation: o.rotation,
+                    scale: o.scale,
+                    solid,
+                },
+            );
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct Pairs {
     a: Vec<String>,
     b: Vec<String>,
@@ -344,7 +577,9 @@ pub(super) struct Pairs {
 }
 impl Pairs {
     pub fn new(s: &Scene, a: &str, b: &str, poses: usize) -> Res<Self> {
-        let (a, b) = (s.select(a)?, s.select(b)?);
+        Self::from_lists(s, s.select(a)?, s.select(b)?, poses)
+    }
+    pub fn from_lists(s: &Scene, a: Vec<String>, b: Vec<String>, poses: usize) -> Res<Self> {
         if a.len() * b.len() > 4096 || a.iter().any(|v| b.contains(v)) {
             return Err("need disjoint selections, up to 4096 pairs".into());
         }
@@ -374,33 +609,46 @@ impl Pairs {
         Ok(result)
     }
     pub fn nearest(&self, s: &Scene, work: &mut Budget) -> Res<Contact> {
-        let meshes = self
-            .a
-            .iter()
-            .chain(&self.b)
-            .map(|name| Ok((name, Solid::new(s.get(name)?)?)))
-            .collect::<Res<BTreeMap<_, _>>>()?;
-        let mut best = None::<Contact>;
+        self.nearest_cached(s, &mut SolidCache::default(), work)
+    }
+    pub fn nearest_cached(
+        &self,
+        s: &Scene,
+        cache: &mut SolidCache,
+        work: &mut Budget,
+    ) -> Res<Contact> {
+        for name in self.a.iter().chain(&self.b) {
+            cache.ensure(s, name)?;
+        }
+        let mut candidates = Vec::with_capacity(self.a.len() * self.b.len());
         for a in &self.a {
+            let ba = cache.entries[a].solid.nodes[0].bbox;
             for b in &self.b {
-                let (sa, sb) = (&meshes[a], &meshes[b]);
-                let distance = sa.nodes[0].bbox.distance2(sb.nodes[0].bbox);
-                if best.as_ref().is_some_and(|prev| distance >= prev.d2) {
-                    continue;
-                }
-                let mut hit = Contact::new(a, b);
-                sa.search(sb, &mut hit, work)?;
-                if !hit.contact() && distance == 0. {
-                    let (oa, ob) = (s.get(a)?, s.get(b)?);
-                    work.charge(oa.tris() + ob.tris())?;
-                    hit.contained = sa.encloses(ob, oa, work)? || sb.encloses(oa, ob, work)?;
-                }
-                if hit.contact() {
-                    return Ok(hit);
-                }
-                if best.as_ref().is_none_or(|prev| hit.d2 < prev.d2) {
-                    best = Some(hit);
-                }
+                let d = ba.distance2(cache.entries[b].solid.nodes[0].bbox);
+                candidates.push((d, a.as_str(), b.as_str()));
+            }
+        }
+        candidates.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut best = None::<Contact>;
+        for (distance, a, b) in candidates {
+            if best.as_ref().is_some_and(|prev| distance >= prev.d2) {
+                break;
+            }
+            let sa = &cache.entries[a].solid;
+            let sb = &cache.entries[b].solid;
+            let seed_d2 = best.as_ref().map_or(f64::INFINITY, |prev| prev.d2);
+            let mut hit = Contact::new(a, b, seed_d2);
+            sa.search(sb, &mut hit, &mut cache.pair_stack, work)?;
+            if !hit.contact() && distance == 0. {
+                work.charge(sa.tris.len() + sb.tris.len())?;
+                hit.contained = sa.encloses(sb, &mut cache.node_stack, work)?
+                    || sb.encloses(sa, &mut cache.node_stack, work)?;
+            }
+            if hit.contact() {
+                return Ok(hit);
+            }
+            if best.as_ref().is_none_or(|prev| hit.d2 < prev.d2) {
+                best = Some(hit);
             }
         }
         best.ok_or_else(|| "no contact candidates".into())
@@ -413,4 +661,135 @@ pub(super) fn minimum(s: &Scene, v: Option<&&str>) -> Res<f64> {
         return Err("expected nonnegative clearance".into());
     }
     Ok(n)
+}
+
+impl Scene {
+    /// Shared flat-BVH + solid-angle mesh contact kernel used by rig strain sweeps.
+    /// Returns `(gap_m, penetration_depth_m, crossing)`.
+    pub(crate) fn mesh_contact(
+        a: (&[Vec3], &[[u32; 3]]),
+        b: (&[Vec3], &[[u32; 3]]),
+        work: &mut usize,
+    ) -> Res<(f64, f64, bool)> {
+        let sa = Solid::from_raw(a.0, a.1)?;
+        let sb = Solid::from_raw(b.0, b.1)?;
+        let mut budget = Budget(*work);
+        let mut pair_stack = Vec::with_capacity(64);
+        let mut node_stack = Vec::with_capacity(64);
+        let mut hit = Contact::new("", "", f64::INFINITY);
+        sa.search(&sb, &mut hit, &mut pair_stack, &mut budget)?;
+        let ba = sa.nodes[0].bbox;
+        let bb = sb.nodes[0].bbox;
+        let bbox_d2 = ba.distance2(bb);
+        if bbox_d2 > 0. {
+            *work = budget.0;
+            let gap = hit.d2.sqrt();
+            if !gap.is_finite() {
+                return Err("nonfinite surface distance".into());
+            }
+            return Ok((gap, 0., false));
+        }
+        let (lo, hi) = (ba.lo.max(bb.lo), ba.hi.min(bb.hi));
+        let mut depth = 0.0f64;
+        let probe =
+            |solid: &Solid, p: V, stack: &mut Vec<usize>, budget: &mut Budget| -> Res<f64> {
+                if !solid.closed || !solid.nodes[0].bbox.includes(p) {
+                    return Ok(0.);
+                }
+                let (d2, _) = solid.nearest_with_stack(p, stack, budget)?;
+                let d = d2.sqrt();
+                if !d.is_finite() {
+                    return Err("nonfinite surface distance".into());
+                }
+                if d < 1e-10 {
+                    return Ok(0.);
+                }
+                Ok(if solid.inside(p, stack, budget)? {
+                    d
+                } else {
+                    0.
+                })
+            };
+        let mut witness = 0.0f64;
+        if lo.cmplt(hi).all() {
+            let center = (lo + hi) * 0.5;
+            let da = probe(&sa, center, &mut node_stack, &mut budget)?;
+            let db = if da > 0. {
+                probe(&sb, center, &mut node_stack, &mut budget)?
+            } else {
+                0.
+            };
+            witness = da.min(db);
+        }
+        let mut hits = Vec::new();
+        for ((points, faces), other) in [(a, &sb), (b, &sa)] {
+            if !other.closed {
+                continue;
+            }
+            let mut seen_verts = HashSet::new();
+            for p in points {
+                let v = p.as_dvec3();
+                if v.cmpge(lo).all()
+                    && v.cmple(hi).all()
+                    && seen_verts.insert(surface::key(p.to_array()))
+                {
+                    depth = depth.max(probe(other, v, &mut node_stack, &mut budget)?);
+                }
+            }
+            let mut seen_edges = HashSet::new();
+            for face in faces {
+                let tri = face.map(|i| points[i as usize].as_dvec3());
+                let tlo = tri[0].min(tri[1]).min(tri[2]);
+                let thi = tri[0].max(tri[1]).max(tri[2]);
+                if !(Bounds { lo: tlo, hi: thi }).overlaps(lo, hi) {
+                    continue;
+                }
+                let centroid = (tri[0] + tri[1] + tri[2]) / 3.;
+                if centroid.cmpge(lo).all() && centroid.cmple(hi).all() {
+                    depth = depth.max(probe(other, centroid, &mut node_stack, &mut budget)?);
+                }
+                for k in 0..3 {
+                    let (ia, ib) = (face[k], face[(k + 1) % 3]);
+                    let key = if ia <= ib { (ia, ib) } else { (ib, ia) };
+                    if !seen_edges.insert(key) {
+                        continue;
+                    }
+                    let (pa, pb) = (tri[k], tri[(k + 1) % 3]);
+                    let elo = pa.min(pb);
+                    let ehi = pa.max(pb);
+                    if !(Bounds { lo: elo, hi: ehi }).overlaps(lo, hi) {
+                        continue;
+                    }
+                    other.segment_hits(pa, pb - pa, &mut hits, &mut node_stack, &mut budget)?;
+                    if !hits.is_empty() {
+                        hit.d2 = 0.;
+                        hits.extend([0., 1.]);
+                        hits.sort_by(f64::total_cmp);
+                        for ts in hits.windows(2) {
+                            if ts[1] - ts[0] < 1e-10 {
+                                continue;
+                            }
+                            let mid = pa.lerp(pb, (ts[0] + ts[1]) * 0.5);
+                            depth = depth.max(probe(other, mid, &mut node_stack, &mut budget)?);
+                        }
+                    }
+                }
+            }
+        }
+        if witness > 0. {
+            hit.d2 = 0.;
+            depth = depth.max(witness);
+        }
+        *work = budget.0;
+        let crossing = depth > 1e-9;
+        let gap = if crossing || depth > 0. {
+            0.
+        } else {
+            hit.d2.sqrt()
+        };
+        if !gap.is_finite() {
+            return Err("nonfinite surface distance".into());
+        }
+        Ok((gap, depth, crossing))
+    }
 }

@@ -64,12 +64,8 @@ struct Plates {
     scale: bool,
 }
 pub(super) fn random(index: usize, seed: u32) -> f32 {
-    let mut x = (index as u32).wrapping_add(seed.wrapping_mul(1013904223));
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7feb352d);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846ca68b);
-    ((x ^ (x >> 16)) >> 8) as f32 / 16777216.
+    (crate::parse::mix32((index as u32).wrapping_add(seed.wrapping_mul(1013904223))) >> 8) as f32
+        / 16777216.
 }
 
 impl Layout {
@@ -113,6 +109,7 @@ impl Layout {
         let guide = st.guide(&self.guide, &self.host)?;
         let m = world_source(s, &self.host)?;
         let path = guide.path(&m)?;
+        let rail = Polyline::new(&path, guide.ring)?;
         let tree = Tree::new(&m)?;
         let weights = skin(s, &self.host)?;
         let masks = st.zones(&self.avoid, &self.host, &m)?;
@@ -142,7 +139,7 @@ impl Layout {
                     (col as f32 + offset) / (self.count as f32 - 1. + 2. * offset)
                 };
                 let t = integrated(f) / total;
-                let (point, dir) = along(&path, t, guide.ring)?;
+                let (point, dir) = rail.sample(t);
                 let diameter = width.at(f);
                 let seed = if let Some(old) = prior {
                     old.samples[index].seed

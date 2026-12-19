@@ -28,24 +28,31 @@ impl Geometry {
         color: impl Fn(motion::Knot) -> [f32; 4],
         center: Option<Vec3>,
     ) {
-        let Some(first) = points.first() else {
+        let [first, second, ..] = points else {
             return;
         };
-        let mut tangent = (points[1].point - first.point).normalize_or(Vec3::Z);
+        let mut tangent = (second.point - first.point).normalize_or(Vec3::Z);
         let mut axis = tangent.any_orthonormal_vector();
         let mut previous = None;
         for (i, &k) in points.iter().enumerate() {
             let a = points[i.saturating_sub(1)];
             let b = points[(i + 1).min(points.len() - 1)];
             tangent = (b.point - a.point).normalize_or(tangent);
+            let half = 0.5 * k.width;
             axis = if let Some(c) = center {
                 (k.point - c).normalize_or(axis)
             } else {
                 (axis - tangent * tangent.dot(axis)).normalize_or(tangent.any_orthonormal_vector())
             };
-            let v = axis * (0.5 * k.width);
+            let v = axis * half;
             let u = tangent.cross(v);
-            let corners = [k.point - v, k.point + v, k.point - u, k.point + u];
+            let (inner, outer) = if let Some(c) = center {
+                let r = (k.point - c).length();
+                (c + axis * (r - half).max(0.), c + axis * (r + half))
+            } else {
+                (k.point - v, k.point + v)
+            };
+            let corners = [inner, outer, k.point - u, k.point + u];
             let rgba = color(k);
             if let Some((prev, c)) = previous {
                 let prev: [Vec3; 4] = prev;

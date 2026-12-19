@@ -1,7 +1,9 @@
 //! Quantitative checks on the evaluated geometry and saved review image.
 use super::*;
 use crate::{operation::checkpoint, rays::Tree};
-use contact::{Budget, Pairs, Solid};
+use contact::{Budget, Pairs, Solid, SolidCache};
+use rayon::prelude::*;
+use std::collections::HashSet;
 
 fn deviation(s: &Scene, selector: &str, target: &str, tolerance: f64) -> Res<String> {
     let ids = s.select(selector)?;
@@ -10,6 +12,7 @@ fn deviation(s: &Scene, selector: &str, target: &str, tolerance: f64) -> Res<Str
     }
     let solid = Solid::new(s.get(target)?)?;
     let mut budget = Budget::default();
+    let mut stack = Vec::with_capacity(64);
     let mut max = (0., String::new(), 0, V::ZERO, V::ZERO);
     let (mut n, mut outside, mut sum) = (0usize, 0, 0.);
     for name in &ids {
@@ -17,7 +20,7 @@ fn deviation(s: &Scene, selector: &str, target: &str, tolerance: f64) -> Res<Str
         if o.tris() > 250_000 {
             return Err("deviation limit of 250k triangles per object".into());
         }
-        let mut seen = BTreeSet::new();
+        let mut seen = HashSet::with_capacity(o.mesh.positions.len());
         for (i, &p) in o.mesh.positions.iter().enumerate() {
             if i.is_multiple_of(1024) {
                 checkpoint()?;
@@ -26,13 +29,13 @@ fn deviation(s: &Scene, selector: &str, target: &str, tolerance: f64) -> Res<Str
                 continue;
             }
             let v = checked(world(o, Vec3::from(p).as_dvec3()))?;
-            let q = solid.nearest(v, &mut budget)?;
-            let d = v.distance(q);
+            let (d2, q) = solid.nearest_with_stack(v, &mut stack, &mut budget)?;
+            let d = d2.sqrt();
             if n == 0 || d > max.0 {
                 max = (d, name.clone(), i, v, q);
             }
             n += 1;
-            sum += d * d;
+            sum += d2;
             if d > tolerance + 1e-10 {
                 outside += 1;
             }
@@ -69,28 +72,22 @@ fn clip(s: &Scene, name: &str, v: &str) -> Res<String> {
     let threshold = count(v, 1, 255)? as u8;
     checkpoint()?;
     let bytes = crate::view::render_saved(s, name)?;
-    let mut reader = png::Decoder::new(bytes.as_slice())
-        .read_info()
-        .map_err(|e| e.to_string())?;
-    let mut rgb = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut rgb).map_err(|e| e.to_string())?;
-    let channels = match info.color_type {
+    let (width, height, color_type, rgb) = crate::media::decode_png(&bytes, 4096, 16_777_216)?;
+    let channels = match color_type {
         png::ColorType::Rgb => 3,
         png::ColorType::Rgba => 4,
         _ => return Err("unexpected saved image channels".into()),
     };
-    let n = (info.width * info.height) as usize;
+    let n = (width * height) as usize;
     let (mut any, mut all, mut peak, mut first) = (0usize, 0usize, 0u8, None);
-    for (i, c) in rgb[..info.buffer_size()].chunks_exact(channels).enumerate() {
+    for (i, c) in rgb.chunks_exact(channels).enumerate() {
         if i.is_multiple_of(65536) {
             checkpoint()?;
         }
         peak = peak.max(*c[..3].iter().max().unwrap());
         if c[..3].iter().any(|&x| x >= threshold) {
             any += 1;
-            first.get_or_insert_with(|| {
-                format!("{},{}", i % info.width as usize, i / info.width as usize)
-            });
+            first.get_or_insert_with(|| format!("{},{}", i % width as usize, i / width as usize));
         }
         if c[..3].iter().all(|&x| x >= threshold) {
             all += 1;
@@ -103,13 +100,13 @@ fn clip(s: &Scene, name: &str, v: &str) -> Res<String> {
     ))
 }
 
-fn prepare(items: &[Draw], samples: usize) -> Res<Tree> {
+pub(super) fn prepare(items: &[Draw], samples: usize, limit: usize, err: &str) -> Res<Tree> {
     let tris = items
         .iter()
         .map(|d| d.mesh.indices.len() / 3)
         .sum::<usize>();
-    if tris > 250_000 || samples > 320_000_000 / tris.max(1) {
-        return Err("ray budget exceeded, reduce the sampling grid or selection".into());
+    if tris > 250_000 || samples > limit / tris.max(1) {
+        return Err(err.into());
     }
     checkpoint()?;
     Tree::new(items)
@@ -132,26 +129,39 @@ fn leaks(s: &Scene, sel: &str, plane: &str, args: &[&str]) -> Res<String> {
         .into_iter()
         .map(|(_, d)| d)
         .collect::<Vec<_>>();
-    let tree = prepare(&items, nx * ny)?;
-    let (mut misses, mut first, mut cell, mut centroid) = (0usize, V::ZERO, (0, 0), V::ZERO);
+    let tree = prepare(
+        &items,
+        nx * ny,
+        320_000_000,
+        "ray budget exceeded, reduce the sampling grid or selection",
+    )?;
     let d = -frame.axis().as_vec3();
-    for j in 0..ny {
-        checkpoint()?;
-        for i in 0..nx {
-            let p = checked(frame.to_world(V::new(
-                width * ((i as f64 + 0.5) / nx as f64 - 0.5),
-                height * ((j as f64 + 0.5) / ny as f64 - 0.5),
-                0.,
-            )))?;
-            if tree.cast(&items, p.as_vec3(), d, reach as f32).is_none() {
-                if misses == 0 {
-                    first = p;
-                    cell = (i, j);
+    let rows: Res<Vec<Vec<(usize, usize, V)>>> = (0..ny)
+        .into_par_iter()
+        .map(|j| {
+            checkpoint()?;
+            let mut row = Vec::new();
+            for i in 0..nx {
+                let p = checked(frame.to_world(V::new(
+                    width * ((i as f64 + 0.5) / nx as f64 - 0.5),
+                    height * ((j as f64 + 0.5) / ny as f64 - 0.5),
+                    0.,
+                )))?;
+                if tree.cast(&items, p.as_vec3(), d, reach as f32).is_none() {
+                    row.push((i, j, p));
                 }
-                misses += 1;
-                centroid += p;
             }
+            Ok(row)
+        })
+        .collect();
+    let (mut misses, mut first, mut cell, mut centroid) = (0usize, V::ZERO, (0, 0), V::ZERO);
+    for (i, j, p) in rows?.into_iter().flatten() {
+        if misses == 0 {
+            first = p;
+            cell = (i, j);
         }
+        misses += 1;
+        centroid += p;
     }
     let (az, el) = angles(frame.axis());
     let mut report = format!(
@@ -204,25 +214,34 @@ fn through(s: &Scene, camera: &str, interior: &str, glass: &str, size: &str) -> 
                 .is_some_and(crate::Finish::transparent)
         })
         .count();
-    let glazing = prepare(&pane, rays.len())?;
-    let solid = prepare(&opaque, rays.len())?;
+    let err = "ray budget exceeded, reduce the sampling grid or selection";
+    let glazing = prepare(&pane, rays.len(), 320_000_000, err)?;
+    let solid = prepare(&opaque, rays.len(), 320_000_000, err)?;
+    let hits: Res<Vec<Option<usize>>> = rays
+        .par_iter()
+        .enumerate()
+        .map(|(i, &dir)| {
+            if i.is_multiple_of(128) {
+                checkpoint()?;
+            }
+            if let Some(front) = glazing.cast(&pane, eye, dir, f32::INFINITY)
+                && let Some(hit) = solid.cast(&opaque, eye, dir, f32::INFINITY)
+                && hit.distance > front.distance
+            {
+                return Ok(Some(hit.object));
+            }
+            Ok(None)
+        })
+        .collect();
     let mut pixels = 0;
     let mut visible = BTreeSet::new();
     let mut n = 0;
-    for (i, &dir) in rays.iter().enumerate() {
-        if i.is_multiple_of(128) {
-            checkpoint()?;
-        }
-        if let Some(front) = glazing.cast(&pane, eye, dir, f32::INFINITY)
-            && let Some(hit) = solid.cast(&opaque, eye, dir, f32::INFINITY)
-            && hit.distance > front.distance
-        {
-            n += 1;
-            let id = names[hit.object];
-            if cabin.contains(id) {
-                pixels += 1;
-                visible.insert(id);
-            }
+    for obj in hits?.into_iter().flatten() {
+        n += 1;
+        let id = names[obj];
+        if cabin.contains(id) {
+            pixels += 1;
+            visible.insert(id);
         }
     }
     let ids = visible
@@ -251,16 +270,19 @@ fn cabin(
         return Err("expected nonnegative trim float tolerance".into());
     }
     let mut work = Budget::default();
-    let glazing = Pairs::new(s, glass, surround, 1)?.nearest(s, &mut work)?;
+    let mut cache = SolidCache::default();
+    let glazing = Pairs::new(s, glass, surround, 1)?.nearest_cached(s, &mut cache, &mut work)?;
     let pieces = s.select(trim)?;
     if pieces.len() > 128 {
         return Err("select at most 128 trim components".into());
     }
+    let backing_ids = s.select(backing)?;
     let mut highest = (0., String::new(), V::ZERO);
     let mut floating = 0;
     for part in &pieces {
         checkpoint()?;
-        let gap = Pairs::new(s, part, backing, pieces.len())?.nearest(s, &mut work)?;
+        let gap = Pairs::from_lists(s, vec![part.clone()], backing_ids.clone(), pieces.len())?
+            .nearest_cached(s, &mut cache, &mut work)?;
         if gap.gap() > threshold + 1e-10 {
             floating += 1;
         }
@@ -287,7 +309,7 @@ fn cabin(
 fn section(s: &Scene, selector: &str, datum: &str, offset: &str) -> Res<String> {
     let f = frame(s, datum)?;
     let first = count(offset, 0, 250_000)?;
-    let key = |p: V| p.to_array().map(|x| if x == 0. { 0 } else { x.to_bits() });
+    let key = |p: V| p.to_array().map(|x| (x * 1e8).round() as i64);
     let mut coords = BTreeMap::new();
     let mut edges = BTreeSet::new();
     let mut coplanar = 0;
@@ -314,16 +336,20 @@ fn section(s: &Scene, selector: &str, datum: &str, offset: &str) -> Res<String> 
             let mut points = BTreeSet::new();
             for a in 0..3 {
                 let b = (a + 1) % 3;
+                let (sa, sb) = (d[a] >= 0., d[b] >= 0.);
+                if sa == sb {
+                    continue;
+                }
                 let q = if d[a] == 0. {
                     p[a]
-                } else if d[a] * d[b] < 0. {
+                } else if d[b] == 0. {
+                    p[b]
+                } else {
                     let (i, j) = if d[a] < 0. { (a, b) } else { (b, a) };
                     p[i].lerp(p[j], d[i] / (d[i] - d[j]))
-                } else {
-                    continue;
                 };
                 let k = key(checked(q)?);
-                coords.insert(k, q);
+                coords.entry(k).or_insert(q);
                 points.insert(k);
             }
             if points.len() == 2 {

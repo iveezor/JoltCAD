@@ -11,11 +11,11 @@ struct Peak {
     count: usize,
 }
 impl Peak {
-    fn new() -> Self {
+    fn new(histogram: bool) -> Self {
         Self {
             max: -1.,
             at: String::new(),
-            hist: vec![0; 20_000],
+            hist: if histogram { vec![0; 20_000] } else { vec![] },
             count: 0,
         }
     }
@@ -23,12 +23,14 @@ impl Peak {
         if !v.is_finite() {
             return Err("nonfinite deformation".into());
         }
-        let k = if v <= 100. {
-            (v * 100.).round() as usize
-        } else {
-            10000 + ((v / 100.).ln() * 100.).ceil() as usize
-        };
-        self.hist[k.min(19999)] += 1;
+        if !self.hist.is_empty() {
+            let k = if v <= 100. {
+                (v * 100.).round() as usize
+            } else {
+                10000 + ((v / 100.).ln() * 100.).ceil() as usize
+            };
+            self.hist[k.min(19999)] += 1;
+        }
         self.count += 1;
         if v > self.max {
             self.max = v;
@@ -52,7 +54,10 @@ impl Peak {
     }
 }
 pub(super) fn volume(points: &[Vec3], faces: &[[u32; 3]]) -> f64 {
-    let origin = points[0].as_dvec3();
+    let Some(&first) = points.first() else {
+        return 0.;
+    };
+    let origin = first.as_dvec3();
     faces
         .iter()
         .map(|f| {
@@ -88,10 +93,17 @@ fn edges(draw: &Draw, points: &[Vec3]) -> Vec<(usize, usize, f64)> {
     }
     result
 }
-fn matches(id: &str, pattern: &str) -> bool {
-    pattern
-        .strip_suffix('*')
-        .map_or(id == pattern, |p| id.starts_with(p))
+struct SweepPart<'a> {
+    id: &'a str,
+    rest: Vec<Vec3>,
+    posed: Vec<Vec3>,
+    faces: &'a [[u32; 3]],
+    weights: Option<Arc<[Weights]>>,
+    masks: Option<Vec<u32>>,
+    edge: Vec<(usize, usize, f64)>,
+    base: f64,
+    include: bool,
+    fold: bool,
 }
 impl Rig {
     pub(crate) fn strain_sweep(&self, items: &Items, name: &str, opts: &[&str]) -> Res<String> {
@@ -142,7 +154,7 @@ impl Rig {
         }
         let times = sample_times(c, fps, true)?;
         let selected = items.iter().filter(|(id, _)| {
-            (matches(id, target) && self.is_bound(id))
+            (matches_pattern(id, target) && self.is_bound(id))
                 || pair.is_some_and(|(a, b)| id == a || id == b)
         });
         let mut parts = vec![];
@@ -150,10 +162,12 @@ impl Rig {
         let mut check_pair = 32_000_000;
         let mut used_fold = false;
         let mut triangles = 0;
+        let mut max_verts = 0usize;
+        let mut pair_indices = [None, None];
         for (id, d) in selected {
             let faces = d.mesh.indices.as_chunks::<3>().0;
-            let include = matches(id, target) && self.is_bound(id);
-            let fold = include && intentional.is_some_and(|p| matches(id, p));
+            let include = matches_pattern(id, target) && self.is_bound(id);
+            let fold = include && intentional.is_some_and(|p| matches_pattern(id, p));
             used_fold |= fold;
             if include {
                 triangles += faces.len()
@@ -164,42 +178,64 @@ impl Rig {
                     .len()
                     .saturating_mul(faces.len() + d.mesh.positions.len()),
             )?;
-            let points: Vec<_> = d
-                .mesh
-                .positions
-                .iter()
-                .map(|&p| d.matrix.transform_point3(p.into()))
-                .collect();
-            if points.is_empty() || faces.is_empty() {
+            let rest = world_points(d);
+            if rest.is_empty() || faces.is_empty() {
                 return Err(format!("empty mesh {id}"));
             }
-            let edge = if include { edges(d, &points) } else { vec![] };
-            let v = volume(&points, faces);
-            let w = match self.bindings.get(id) {
-                Some(b @ Binding::Smooth { .. }) => Some(self.paint(d, b)),
+            let edge = if include { edges(d, &rest) } else { vec![] };
+            let base = volume(&rest, faces);
+            let weights = match self.bindings.get(id) {
+                Some(b @ Binding::Smooth { .. }) => {
+                    max_verts = max_verts.max(rest.len());
+                    Some(self.paint(d, b))
+                }
                 _ => None,
             };
-            parts.push((id, d, points, faces, w, edge, v, include, fold));
+            let masks = weights
+                .is_some()
+                .then(|| self.corrective_masks(id, d))
+                .flatten();
+            let idx = parts.len();
+            if let Some((a, b)) = pair {
+                if id == a {
+                    pair_indices[0] = Some(idx);
+                } else if id == b {
+                    pair_indices[1] = Some(idx);
+                }
+            }
+            let posed = rest.clone();
+            parts.push(SweepPart {
+                id: id.as_str(),
+                rest,
+                posed,
+                faces,
+                weights,
+                masks,
+                edge,
+                base,
+                include,
+                fold,
+            });
         }
         if triangles == 0 || (intentional.is_some() && !used_fold) {
             return Err(
                 "strainsweep target and any declared fold must match bound geometry".into(),
             );
         }
-        let mut stretch = Peak::new();
-        let mut compression = Peak::new();
-        let mut volume_change = Peak::new();
+        let mut stretch = Peak::new(true);
+        let mut compression = Peak::new(true);
+        let mut volume_change = Peak::new(false);
         let mut flips = 0usize;
         let mut first_flip = String::new();
-        let mut penetration = Peak::new();
-        let mut gap = Peak::new();
+        let mut penetration = Peak::new(false);
+        let mut gap = Peak::new(false);
         let mut contacts = 0;
         let mut first = None;
         let mut uncontrolled = 0f64;
+        let mut matrices = Vec::with_capacity(max_verts);
         for &t in &times {
             crate::operation::checkpoint()?;
             let frame = t as f64 * fps as f64;
-            let mut pair_data = vec![];
             let pose = self.transforms_at(c, t);
             let mut frame_flips = 0usize;
             let mut failed = first.is_some();
@@ -208,31 +244,39 @@ impl Rig {
                     format!("first_failure frame={frame:.5} t={t} {reason}")
                 });
             };
-            for (id, d, rest, faces, weights, edge, base, include, fold) in &parts {
-                let b = self.bindings.get(*id);
-                let eval = self.deformation_eval(id, &pose, c, t);
-                let matrix = |i: usize| match b {
-                    None => Mat4::IDENTITY,
-                    Some(Binding::Rigid(j)) => pose[*j],
-                    Some(Binding::Smooth { .. }) => {
-                        let w = &weights.as_ref().unwrap()[i];
-                        eval.as_ref().map_or_else(
-                            || w.blend(&pose),
-                            |e| e.matrix(&pose, w, d.mesh.positions[i]),
-                        )
+            for part in &mut parts {
+                let id = part.id;
+                let binding = self.bindings.get(id);
+                match binding {
+                    None => {}
+                    Some(Binding::Rigid(j)) => {
+                        let m = pose[*j];
+                        for (dst, &src) in part.posed.iter_mut().zip(&part.rest) {
+                            *dst = m.transform_point3(src);
+                        }
                     }
-                };
-                let posed: Vec<Vec3> = rest
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &p)| matrix(i).transform_point3(p))
-                    .collect();
-                if posed.iter().any(|p| !p.is_finite()) {
+                    Some(Binding::Smooth { .. }) => {
+                        let eval = self.deformation_eval(id, &pose, c, t);
+                        fill_skin_matrices(
+                            &pose,
+                            part.weights.as_ref().unwrap(),
+                            eval.as_ref(),
+                            part.masks.as_deref(),
+                            &mut matrices,
+                        );
+                        for ((dst, &src), m) in part.posed.iter_mut().zip(&part.rest).zip(&matrices)
+                        {
+                            *dst = m.transform_point3(src);
+                        }
+                    }
+                }
+                if part.posed.iter().any(|p| !p.is_finite()) {
                     return Err(format!("nonfinite skin pose {id}"));
                 }
-                if *include {
-                    for &(a, b, before) in edge {
-                        let ratio = posed[a].as_dvec3().distance(posed[b].as_dvec3()) / before;
+                if part.include {
+                    for &(a, b, before) in &part.edge {
+                        let ratio =
+                            part.posed[a].as_dvec3().distance(part.posed[b].as_dvec3()) / before;
                         let up = (ratio - 1.).max(0.) * 100.;
                         let down = (1. - ratio).max(0.) * 100.;
                         let at = || {
@@ -242,10 +286,10 @@ impl Rig {
                         };
                         stretch.record(up, at)?;
                         compression.record(down, at)?;
-                        if !fold {
+                        if !part.fold {
                             uncontrolled = uncontrolled.max(down)
                         }
-                        if !failed && (up > max_stretch || (!fold && down > max_comp)) {
+                        if !failed && (up > max_stretch || (!part.fold && down > max_comp)) {
                             failed = true;
                             fail(format!(
                                 "edge {} {}",
@@ -258,25 +302,35 @@ impl Rig {
                             ));
                         }
                     }
-                    for (fi, face) in faces.iter().enumerate() {
+                    for (fi, face) in part.faces.iter().enumerate() {
                         let [a, b, c] = face.map(|i| i as usize);
-                        let n = (rest[b] - rest[a]).cross(rest[c] - rest[a]);
-                        let reference = matrix(a).transform_vector3(n)
-                            + matrix(b).transform_vector3(n)
-                            + matrix(c).transform_vector3(n);
-                        let actual = (posed[b] - posed[a]).cross(posed[c] - posed[a]);
+                        let n = (part.rest[b] - part.rest[a]).cross(part.rest[c] - part.rest[a]);
+                        let reference = match binding {
+                            None => n * 3.,
+                            Some(Binding::Rigid(j)) => {
+                                let v = pose[*j].transform_vector3(n);
+                                v + v + v
+                            }
+                            Some(Binding::Smooth { .. }) => {
+                                matrices[a].transform_vector3(n)
+                                    + matrices[b].transform_vector3(n)
+                                    + matrices[c].transform_vector3(n)
+                            }
+                        };
+                        let actual =
+                            (part.posed[b] - part.posed[a]).cross(part.posed[c] - part.posed[a]);
                         if reference.as_dvec3().dot(actual.as_dvec3()) <= 0. {
                             frame_flips += 1;
                             if first_flip.is_empty() {
                                 first_flip = format!("object={id} face={fi} frame={frame:.5}")
                             }
-                            if frame_flips > max_flips {
+                            if flips + frame_flips > max_flips {
                                 fail(format!("flip object={id} face={fi}"));
                             }
                         }
                     }
-                    if base.abs() > 1e-15 {
-                        let v = (volume(&posed, faces) / base - 1.).abs() * 100.;
+                    if part.base.abs() > 1e-15 {
+                        let v = (volume(&part.posed, part.faces) / part.base - 1.).abs() * 100.;
                         volume_change
                             .record(v, || format!("object={id} frame={frame:.5} t={t}"))?;
                         if v > max_vol {
@@ -286,18 +340,16 @@ impl Rig {
                         return Err(format!("undefined rest volume {id}"));
                     }
                 }
-                if pair.is_some_and(|(a, b)| *id == a || *id == b) {
-                    pair_data.push((posed, *faces));
-                }
             }
             flips += frame_flips;
             if let Some((a, b)) = pair {
-                let [left, right] = pair_data.as_slice() else {
+                let [Some(li), Some(ri)] = pair_indices else {
                     return Err("missing contact pair".into());
                 };
+                let (left, right) = (&parts[li], &parts[ri]);
                 let q = super::contact::contact(
-                    (&left.0, left.1),
-                    (&right.0, right.1),
+                    (&left.posed, left.faces),
+                    (&right.posed, right.faces),
                     &mut check_pair,
                 )?;
                 let at = || format!("pair={a},{b} frame={frame:.5} t={t}");

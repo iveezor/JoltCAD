@@ -2,9 +2,6 @@ use super::controls::euler;
 use super::motion::rotation_vector;
 use super::*;
 
-fn fps(v: Option<&&str>) -> Res<usize> {
-    count(v.copied().unwrap_or("60"), 1, 240)
-}
 fn factor(v: &str) -> Res<f32> {
     let f = number(v)?;
     if (0.0..=1.).contains(&f) {
@@ -35,7 +32,7 @@ impl Rig {
             result.join("\n")
         })
     }
-    pub(super) fn fresh(&self, new: &str) -> Res<()> {
+    pub(in crate::rig) fn fresh(&self, new: &str) -> Res<()> {
         identifier(new)?;
         if self.clips.len() >= 128 || self.clips.contains_key(new) {
             return Err("use a fresh clip name and a free clip slot".into());
@@ -49,23 +46,13 @@ impl Rig {
         args: &[&str],
     ) -> Res<()> {
         if !self.kin.events.contains_key(name) && !self.kin.wheels.contains_key(name) {
-            return self.reduce(name, new, args);
-        }
-        let mut opts = args.to_vec();
-        if opts.is_empty() {
-            opts.push("0.08")
-        }
-        if opts.len() == 1 {
-            opts.push("0.2")
+            return self.reduce_with_events(name, new, args, &[]);
         }
         let events = self.kin.events.get(name).cloned().unwrap_or_default();
         let mut times: Vec<_> = events.values().copied().collect();
-        times.sort_by(f32::total_cmp);
-        times.dedup();
-        let times = times.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        opts.extend(times.iter().map(String::as_str));
+        sort_dedup_times(&mut times);
         let mut trial = self.clone();
-        trial.reduce(name, new, &opts)?;
+        trial.reduce_with_events(name, new, args, &times)?;
         if !events.is_empty() {
             Arc::make_mut(&mut trial.kin)
                 .events
@@ -75,11 +62,7 @@ impl Rig {
             self.wheel_check(name, None)?;
             let mut protect = BTreeSet::new();
             for &j in wheels.keys() {
-                let mut p = Some(j);
-                while let Some(i) = p {
-                    protect.insert(i);
-                    p = self.joints[i].parent;
-                }
+                protect.extend(self.ancestors(j));
             }
             for j in protect {
                 if let Some(track) = self.clip(name)?.tracks.get(&j) {
@@ -143,12 +126,16 @@ impl Rig {
                     .insert(id.to_string(), Arc::new(pose));
             }
             ["poseapply", id, name, t, args @ ..] if args.len() <= 1 => {
+                if self.kin.wheels.contains_key(*name) {
+                    return Err("apply poses before baking wheels".into());
+                }
                 let pose = self.kin.poses.get(*id).ok_or("unknown pose")?.clone();
-                let t = number(t)?;
+                let t = canon_zero(number(t)?);
                 check_times(&[t], self.duration(name)?)?;
                 let u = factor(args.first().copied().unwrap_or("1"))?;
+                let mut trial = self.clone();
                 for (&j, &(rot, offset)) in pose.iter() {
-                    let c = self.clip(name)?;
+                    let c = trial.clip(name)?;
                     let (a, b) = c.sample(j, t);
                     let k = Key {
                         t,
@@ -162,12 +149,13 @@ impl Rig {
                     } else {
                         track.insert(i, k)
                     }
-                    self.write_track(name, j, track)?;
+                    trial.write_track(name, j, track)?;
                 }
+                *self = trial;
             }
             ["curvekey", name, joint, a, b, kind, args @ ..] => {
-                let a = number(a)?;
-                let b = number(b)?;
+                let a = canon_zero(number(a)?);
+                let b = canon_zero(number(b)?);
                 let c = self.clip(name)?;
                 check_times(&[a, b], c.seconds)?;
                 let i = self.joint(joint)?;
@@ -181,11 +169,11 @@ impl Rig {
                 let zero = (DVec3::ZERO, DVec3::ZERO);
                 let linear = (delta / dt, offset / dt);
                 let (m, n, rate) = match (*kind, args) {
-                    ("ease", x) if x.len() <= 1 => (zero, zero, fps(x.first())?),
-                    ("in", x) if x.len() <= 1 => (zero, linear, fps(x.first())?),
-                    ("out", x) if x.len() <= 1 => (linear, zero, fps(x.first())?),
+                    ("ease", x) if x.len() <= 1 => (zero, zero, parse_fps(x.first())?),
+                    ("in", x) if x.len() <= 1 => (zero, linear, parse_fps(x.first())?),
+                    ("out", x) if x.len() <= 1 => (linear, zero, parse_fps(x.first())?),
                     ("hermite", [p, q, rest @ ..]) if rest.len() <= 1 => {
-                        (tangents(p)?, tangents(q)?, fps(rest.first())?)
+                        (tangents(p)?, tangents(q)?, parse_fps(rest.first())?)
                     }
                     _ => {
                         return Err(
@@ -203,20 +191,29 @@ impl Rig {
                 if keys.len() + steps + 1 > MAX_KEYS {
                     return Err("curve exceeds 65536 keys".into());
                 }
+                let mut curve = Vec::with_capacity(steps + 1);
                 for k in 0..=steps {
                     let u = k as f64 / steps as f64;
                     let v = 1. - u;
-                    let ease = u * u * (3. - 2. * u);
+                    let ease = smoothstep(u);
                     let position = d0 + offset * ease + dt * (m.1 * u * v * v - n.1 * u * u * v);
                     let omega = delta * ease + dt * (m.0 * u * v * v - n.0 * u * u * v);
-                    let t = (a as f64 + dt * u) as f32;
+                    let t = if k == 0 {
+                        a
+                    } else if k == steps {
+                        b
+                    } else {
+                        (a as f64 + dt * u) as f32
+                    };
                     let rot = (DQuat::from_scaled_axis(omega) * r0).as_quat().normalize();
-                    keys.push(Key {
+                    curve.push(Key {
                         t,
                         rot,
                         offset: position.as_vec3(),
                     });
                 }
+                dedup_keys(&mut curve);
+                keys.extend(curve);
                 keys.sort_by(|a, b| a.t.total_cmp(&b.t));
                 self.write_track(name, i, keys)?;
             }
@@ -239,7 +236,7 @@ impl Rig {
                 let amplitude = vec(rotation)?;
                 let p = vec(offset)?;
                 let c = self.clip(name)?;
-                let rate = fps(args.first())?;
+                let rate = parse_fps(args.first())?;
                 if (turns * 8) as f64 > c.seconds as f64 * rate as f64 {
                     return Err("use at least 8 samples per breath".into());
                 }
@@ -291,9 +288,10 @@ impl Rig {
                 _ => return Err("unknown retime option".into()),
             }
         }
-        let dt = (b - a) * factor;
-        let seconds = a + dt + (c.seconds - b);
-        if !(0.001..=3600.).contains(&seconds) || a + dt <= a {
+        let (a64, b64) = (a as f64, b as f64);
+        let dt = (b64 - a64) * factor as f64;
+        let seconds = (a64 + dt + (c.seconds as f64 - b64)) as f32;
+        if !(0.001..=3600.).contains(&seconds) || (a64 + dt) as f32 <= a {
             return Err("retimed duration out of range".into());
         }
         let mut samples = vec![a, b];
@@ -305,8 +303,7 @@ impl Rig {
                     .filter(|&t| t > a && t < b),
             );
             samples.extend(events.values().copied().filter(|&t| t > a && t < b));
-            samples.sort_by(f32::total_cmp);
-            samples.dedup();
+            sort_dedup_times(&mut samples);
         }
         if samples.len() > self.budget()? || samples.len() * c.tracks.len() > MAX_KEYS {
             return Err("retime exceeds sample budget".into());
@@ -315,7 +312,7 @@ impl Rig {
         if let Some(j) = arc {
             let mut prev = None;
             for (i, &t) in samples.iter().enumerate() {
-                let p = self.frames(c, t.into(), false)[j].p;
+                let p = self.frame_of(c, j, t.into(), false).p;
                 if let Some(last) = prev {
                     distance[i] = distance[i - 1] + p.distance(last);
                 }
@@ -325,21 +322,28 @@ impl Rig {
                 return Err("arc-length retime needs a moving joint".into());
             }
         }
+        let total_dist = *distance.last().unwrap();
         let map = |t: f32| -> f32 {
             if t <= a {
-                return t;
+                return canon_zero(t);
             }
             if t >= b {
-                return a + dt + (t - b);
+                return if t == c.seconds {
+                    seconds
+                } else {
+                    ((a64 + dt + (t as f64 - b64)) as f32).clamp(0., seconds)
+                };
             }
-            let u = (t - a) / (b - a);
-            if arc.is_none() {
-                return a + dt * u;
-            }
-            let k = samples.partition_point(|&x| x < t);
-            // Preserve stationary contacts with a small monotone time term.
-            let fraction = (distance[k] / distance.last().unwrap()) as f32;
-            a + dt * (0.999 * fraction + 0.001 * u)
+            let u = (t as f64 - a64) / (b64 - a64);
+            let mapped = if arc.is_none() {
+                a64 + dt * u
+            } else {
+                let k = samples.partition_point(|&x| x < t);
+                // Preserve stationary contacts with a small monotone time term.
+                let fraction = distance[k] / total_dist;
+                a64 + dt * (0.999 * fraction + 0.001 * u)
+            };
+            canon_zero((mapped as f32).clamp(0., seconds))
         };
         let mut trial = self.clone();
         trial.clips.insert(
@@ -353,9 +357,8 @@ impl Rig {
         for (&j, track) in &c.tracks {
             let mut ts = samples.clone();
             ts.extend(track.iter().map(|k| k.t));
-            ts.sort_by(f32::total_cmp);
-            ts.dedup();
-            let keys = ts
+            sort_dedup_times(&mut ts);
+            let mut keys: Vec<_> = ts
                 .into_iter()
                 .map(|t| {
                     let (rot, offset) = c.sample(j, t);
@@ -366,6 +369,8 @@ impl Rig {
                     }
                 })
                 .collect();
+            keys.sort_by(|x, y| x.t.total_cmp(&y.t));
+            dedup_keys(&mut keys);
             trial.write_track(new, j, keys)?;
         }
         if !events.is_empty() {
@@ -413,8 +418,7 @@ impl Rig {
         }
         let mut times = sample_times(a, rate, true)?;
         times.extend(b.tracks.values().flatten().map(|k| k.t));
-        times.sort_by(f32::total_cmp);
-        times.dedup();
+        sort_dedup_times(&mut times);
         let mut trial = self.clone();
         trial
             .clips

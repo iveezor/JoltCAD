@@ -78,14 +78,18 @@ impl<'a> Eval<'a> {
             .iter()
             .map(|s| {
                 let q = c.sample(s.driver, t).0.as_dquat();
-                let theta = rotation_vector(twist(q, s.axis)).dot(s.axis).to_degrees();
+                let mut theta = rotation_vector(twist(q, s.axis)).dot(s.axis).to_degrees();
+                // Avoid ±180° double-cover sign flip snapping an active corrective to 0.
+                if theta.abs() >= 179.9 && theta * s.end < 0. {
+                    theta = -theta;
+                }
                 let u = ((theta - s.start) / (s.end - s.start)).clamp(0., 1.);
-                pose[s.driver].transform_vector3(s.delta) * (u * u * (3. - 2. * u)) as f32
+                pose[s.driver].transform_vector3(s.delta) * smoothstep(u) as f32
             })
             .collect();
         Self { spec, pairs, shape }
     }
-    fn layer(&self, pose: &[Mat4], weights: &Weights, mut mask: u32) -> Mat4 {
+    pub(in crate::rig) fn layer(&self, pose: &[Mat4], weights: &Weights, mut mask: u32) -> Mat4 {
         let mut m = if self.spec.dual {
             blend_dq(weights, &self.pairs)
         } else {
@@ -97,9 +101,6 @@ impl<'a> Eval<'a> {
             mask &= mask - 1;
         }
         m
-    }
-    pub(in crate::rig) fn matrix(&self, pose: &[Mat4], w: &Weights, p: [f32; 3]) -> Mat4 {
-        self.layer(pose, w, self.spec.mask(p))
     }
 }
 impl Deform {
@@ -125,7 +126,7 @@ impl Rig {
                 .or_default(),
         ))
     }
-    pub(crate) fn skin_mode(&mut self, id: &str, mode: &str) -> Res<()> {
+    pub(super) fn skin_mode(&mut self, id: &str, mode: &str) -> Res<()> {
         let spec = self.deformation(id)?;
         match mode {
             "dual" => spec.dual = true,
@@ -187,7 +188,21 @@ impl Rig {
             .get(id)
             .map(|spec| Eval::new(spec, pose, c, t))
     }
-    pub(crate) fn skin_bake(&mut self, id: &str, d: &Draw, prefix: &str, args: &[&str]) -> Res<()> {
+    pub(crate) fn baked_deform_ids(&self) -> Vec<String> {
+        self.kin
+            .deforms
+            .iter()
+            .filter(|(_, s)| s.recipe.is_some())
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+    pub(crate) fn skin_bake(
+        &mut self,
+        id: &str,
+        items: &[(String, Draw)],
+        prefix: &str,
+        args: &[&str],
+    ) -> Res<()> {
         identifier(prefix)?;
         let mut seen = BTreeSet::new();
         let mut recipe = Recipe {
@@ -218,7 +233,8 @@ impl Rig {
         let mut trial = self.clone();
         trial.deformation(id)?.recipe = Some(recipe);
         let selected = trial.selection(None)?;
-        trial.portable_rig(&[(id.to_owned(), d.clone())], &[id.to_owned()], &selected)?;
+        let sources: Vec<String> = items.iter().map(|(k, _)| k.clone()).collect();
+        trial.portable_rig(items, &sources, &selected)?;
         *self = trial;
         Ok(())
     }
@@ -249,9 +265,16 @@ impl Rig {
             self.bake_deform(&mut target, id, &parts, names, recipe)?;
             target.discard_deform(id);
             for name in names {
+                let c = self.clip(name)?;
+                let double = recipe.fps * 2;
+                let verify_fps =
+                    if (c.seconds as f64 * double as f64).ceil() as usize + c.count() < MAX_KEYS {
+                        double
+                    } else {
+                        recipe.fps
+                    };
                 for d in &parts {
-                    let error =
-                        self.measure_skin(&target, id, d, name, recipe.fps * 2, &mut budget)?;
+                    let error = self.measure_skin(&target, id, d, name, verify_fps, &mut budget)?;
                     if error.max > recipe.limit_mm {
                         return Err(format!(
                             "skinbake {id} {name} {:.6}mm exceeds {}mm at t={}, increase fps or precision",
@@ -447,6 +470,9 @@ impl Rig {
         fps: usize,
         budget: &mut usize,
     ) -> Res<Error> {
+        if d.mesh.positions.is_empty() {
+            return Err(format!("empty mesh {id}"));
+        }
         let c = self.clip(name)?;
         let other = target.clip(name)?;
         let times = sample_times(other, fps, true)?;
@@ -459,12 +485,8 @@ impl Rig {
         let mut out = Error::default();
         let src = self.paint(d, &self.bindings[id]);
         let dst = target.paint(d, &target.bindings[id]);
-        let rest: Vec<_> = d
-            .mesh
-            .positions
-            .iter()
-            .map(|&p| d.matrix.transform_point3(p.into()))
-            .collect();
+        let masks = self.corrective_masks(id, d);
+        let rest = world_points(d);
         let faces = d.mesh.indices.as_chunks::<3>().0;
         let volume = super::sweep::volume(&rest, faces).abs();
         let mut a = rest.clone();
@@ -475,9 +497,8 @@ impl Rig {
             let baked = target.transforms_at(other, t);
             let eval = Eval::new(&self.kin.deforms[id], &pose, c, t);
             for (i, &p) in rest.iter().enumerate() {
-                a[i] = eval
-                    .matrix(&pose, &src[i], d.mesh.positions[i])
-                    .transform_point3(p);
+                let mask = masks.as_ref().map_or(0, |m| m[i]);
+                a[i] = eval.layer(&pose, &src[i], mask).transform_point3(p);
                 b[i] = dst[i].blend(&baked).transform_point3(p);
                 let error = a[i].as_dvec3().distance(b[i].as_dvec3()) * 1000.;
                 if !error.is_finite() {

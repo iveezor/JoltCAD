@@ -10,7 +10,6 @@ use crate::effects::{
     lighting::{self as motion, Glow, Lens, Pulse, Style},
 };
 use anchors::{Binding, Pose};
-use glam::Mat3;
 use output::{Mapping, Target};
 use serde_json::{Value, json};
 
@@ -122,6 +121,12 @@ pub(super) fn edit(s: &mut Scene, fields: &[&str], _dir: &Path) -> Res<bool> {
     let binding = (*op == "fxbind")
         .then(|| Binding::parse(s, args).map(Arc::new))
         .transpose()?;
+    let pulse = (*op == "fxpulse" && args != ["off"])
+        .then(|| Pulse::parse(args))
+        .transpose()?;
+    let glow = (*op == "fxglow" && args != ["off"])
+        .then(|| Glow::parse(args))
+        .transpose()?;
     let state = Arc::make_mut(&mut s.lighting);
     for name in names {
         let fx = &s.effects.items[&name];
@@ -141,12 +146,11 @@ pub(super) fn edit(s: &mut Scene, fields: &[&str], _dir: &Path) -> Res<bool> {
                     .binding
                     .take()
                     .ok_or_else(|| format!("{name} is not bound"))?;
-                layer.style.axes = Mat3::IDENTITY;
             }
             ("fxpulse", ["off"]) => layer.style.pulse = None,
-            ("fxpulse", _) => layer.style.pulse = Some(Pulse::parse(args)?),
+            ("fxpulse", _) => layer.style.pulse = pulse,
             ("fxglow", ["off"]) => layer.style.glow = None,
-            ("fxglow", _) => layer.style.glow = Some(Glow::parse(args)?),
+            ("fxglow", _) => layer.style.glow = glow,
             ("fxmap", [target, recipe @ ..]) => {
                 let target = Target::parse(target)?;
                 let map = Mapping::parse(target, fx, recipe)?;
@@ -171,7 +175,36 @@ pub(super) fn active(s: &Scene) -> bool {
 
 // Stale links must never silently attach to an unrelated replacement. unfx
 // and automatic panel removal also remove their per-destination choices.
-pub(super) fn refresh(s: &mut Scene, _fields: &[&str]) -> Res<()> {
+pub(super) fn refresh(s: &mut Scene, fields: &[&str]) -> Res<()> {
+    if let ["fxfocus", primary, support, args @ ..] = fields
+        && args.len() <= 1
+    {
+        let k = crate::parse::bounded(
+            args.first().copied().unwrap_or(".35"),
+            0.01,
+            1.,
+            "support factor",
+        )?;
+        let state = Arc::make_mut(&mut s.lighting);
+        for (name, layer) in &mut state.layers {
+            if effects::selected(name, primary) || !effects::selected(name, support) {
+                continue;
+            }
+            if matches!(
+                s.effects.items.get(name),
+                Some(
+                    Effect::Light { .. }
+                        | Effect::Wave { .. }
+                        | Effect::Beam { .. }
+                        | Effect::Particles { .. }
+                )
+            ) && let Some(glow) = &mut layer.style.glow
+            {
+                glow.core *= k;
+                glow.spill *= k;
+            }
+        }
+    }
     if s.lighting
         .layers
         .keys()
@@ -305,8 +338,9 @@ impl Scene {
     }
     pub(crate) fn fx_needs_shading(&self) -> bool {
         self.lighting.layers.values().any(|l| {
-            l.style.pulse.is_some()
-                && (l.kind == "light" || l.style.glow.is_some_and(|g| g.spill > 0.))
+            (l.style.pulse.is_some()
+                && (l.kind == "light" || l.style.glow.is_some_and(|g| g.spill > 0.)))
+                || (l.kind == "wave" && l.style.glow.is_some_and(|g| g.spill > 0.))
         })
     }
     pub(crate) fn fx_style(&self, name: &str) -> Style {
@@ -323,6 +357,7 @@ impl Scene {
     // IDs, become new emitters, alter focus selectors or leak into exports.
     pub(crate) fn fx_lights(&self) -> Cow<'_, Effects> {
         let mut lights = Cow::Borrowed(&self.effects);
+        let time = self.lighting.sampled.unwrap_or(0.);
         for (name, layer) in &self.lighting.layers {
             let Some(g) = layer.style.glow else {
                 continue;
@@ -330,10 +365,21 @@ impl Scene {
             let Some(fx) = self.effects.items.get(name) else {
                 continue;
             };
-            if g.spill > 0.
-                && !matches!(fx, Effect::Light { .. })
-                && let Ok((position, color)) =
-                    location(self, fx, layer.style, self.lighting.sampled.unwrap_or(0.))
+            let activity = match fx {
+                Effect::Light { .. } => continue,
+                Effect::Wave { .. } => motion::wave_sample(fx, time).map_or(0., |(_, _, _, a)| a),
+                Effect::Beam { opacity, .. } => {
+                    if *opacity > 0. {
+                        1.
+                    } else {
+                        0.
+                    }
+                }
+                _ => 1.,
+            };
+            let brightness = g.spill * layer.style.gain(time) * activity;
+            if brightness > 0.
+                && let Ok((position, color)) = location(self, fx, layer.style, time)
             {
                 lights.to_mut().items.insert(
                     format!("@spill.{name}"),
@@ -341,7 +387,7 @@ impl Scene {
                         position,
                         color,
                         range: g.range,
-                        brightness: g.spill * layer.style.gain(self.lighting.sampled.unwrap_or(0.)),
+                        brightness,
                     },
                 );
             }
@@ -451,4 +497,113 @@ pub(super) fn query(s: &Scene, fields: &[&str]) -> Res<Option<String>> {
         )?,
         _ => return Ok(None),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phase2_lighting_and_effects_regression_fixes() {
+        let dir = Path::new(".");
+        // 1. SocketCache Debug stays invariant before/after rendering (B1).
+        let s = Scene::default()
+            .batch(
+                "box host 1 1 2;socket host tip point .5 .5 1;light l 0 0 0 FFFFFF 2;fxbind l socket host tip",
+                dir,
+            )
+            .unwrap()
+            .0
+            .unwrap();
+        let before = format!("{:?}", s.lighting);
+        let _ = s.fx_frame(0., None).unwrap();
+        assert_eq!(before, format!("{:?}", s.lighting));
+
+        // 2. fxfocus scales fxglow core/spill on supporting lights (B10).
+        let s = Scene::default()
+            .batch(
+                "light hero 0 0 0 FFFFFF 2 4;light fill 1 0 0 FFFFFF 2 4;fxglow fill 4 2 1;fxfocus hero fill .25",
+                dir,
+            )
+            .unwrap()
+            .0
+            .unwrap();
+        let glow = s.fx_style("fill").glow.unwrap();
+        assert!((glow.core - 1.).abs() < 1e-5 && (glow.spill - 0.5).abs() < 1e-5);
+
+        // 3. Wave early-stage ribbon does not invert radius < half-width (B6) & turns off on longer clips (B11).
+        let s = Scene::default()
+            .batch(
+                "box base .1 .1 .1;joint Root - 0 0 0;joint J Root 0 0 0;bind base J;clip long 2 once;track long J 0,0,0,0 2,0,30,0;wave w 0 0 .1 .5 77EEFF .4 .5 0;fxmap w glb ribbon 8 .5",
+                dir,
+            )
+            .unwrap()
+            .0
+            .unwrap();
+        let glb = s.export_glb(&["long"]).unwrap();
+        let size = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let doc: Value = serde_json::from_slice(&glb[20..20 + size]).unwrap();
+        let bin = &glb[28 + size..];
+        // Final wave sample must turn off before t = 2.0 (at t = 0.5).
+        let last_ch = doc["animations"][0]["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|c| c["target"]["path"] == "scale")
+            .unwrap();
+        let samp = &doc["animations"][0]["samplers"][last_ch["sampler"].as_u64().unwrap() as usize];
+        let out_acc = &doc["accessors"][samp["output"].as_u64().unwrap() as usize];
+        let bv = &doc["bufferViews"][out_acc["bufferView"].as_u64().unwrap() as usize];
+        let off = bv["byteOffset"].as_u64().unwrap_or(0) as usize;
+        let len = bv["byteLength"].as_u64().unwrap() as usize;
+        let last_scale = f32::from_le_bytes(bin[off + len - 12..off + len - 8].try_into().unwrap());
+        assert_eq!(last_scale, 0.);
+
+        // 4. Bone-bound FX on smoothly-skinned multi-MeshPart rig emits follow.host (B4).
+        let s = Scene::default()
+            .batch(
+                "box a 1 1 2;box b 1 1 2 @2,0,0;joint Root - 0 0 0;joint Spine Root 0 0 1;skin a 1 Spine;skin b 1 Spine;light l 0 0 0 FFFFFF 2;fxbind l bone Spine",
+                dir,
+            )
+            .unwrap()
+            .0
+            .unwrap();
+        let staged = s.fx_studio_scene().unwrap();
+        let mut item = json!({});
+        staged
+            .fx_native_item("l", &mut item, |name| Ok(json!({"name": name})))
+            .unwrap();
+        assert!(item["follow"]["host"]["name"].is_string());
+
+        // 5. 4-bit indexed PNG loads cleanly and sole-effect replacement reloads modified PNG (B15, B19).
+        let tmp = crate::parse::temp_path(&std::env::temp_dir(), "fx-png-test", "");
+        std::fs::create_dir(&tmp).unwrap();
+        let write_idx = |rgb: [u8; 3]| {
+            let mut enc =
+                png::Encoder::new(std::fs::File::create(tmp.join("idx.png")).unwrap(), 2, 1);
+            enc.set_color(png::ColorType::Indexed);
+            enc.set_depth(png::BitDepth::Four);
+            enc.set_palette(vec![rgb[0], rgb[1], rgb[2], 0, 0, 0]);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[0x01]).unwrap();
+            w.finish().unwrap();
+        };
+        write_idx([200, 10, 20]);
+        let s = Scene::default()
+            .batch("box w 1 1 1;panel p w front idx.png", &tmp)
+            .unwrap()
+            .0
+            .unwrap();
+        assert_eq!(
+            &s.effects.items["p"].image().unwrap().rgba[..4],
+            &[200, 10, 20, 255]
+        );
+        write_idx([10, 220, 30]);
+        let s2 = s.batch("panel p w front idx.png", &tmp).unwrap().0.unwrap();
+        assert_eq!(
+            &s2.effects.items["p"].image().unwrap().rgba[..4],
+            &[10, 220, 30, 255]
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

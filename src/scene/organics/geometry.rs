@@ -40,20 +40,39 @@ pub(super) fn skin(s: &Scene, name: &str) -> Res<Option<Weights>> {
     Ok(s.rig.surface_weights(name, &draw))
 }
 
-pub(super) fn skin_for_joint(s: &Scene, name: &str) -> Res<Skin> {
-    // Let the rig validate deformability (root/control restrictions included).
-    let mut rig = s.rig.clone();
-    let mut mesh = Mesh::default();
-    mesh.positions.push([0.; 3]);
-    let d = Draw {
-        mesh: Arc::new(mesh),
-        mat: s.materials["default"].clone(),
-        matrix: Mat4::IDENTITY,
+pub(super) fn uniform_skin(s: &Scene, name: &str, err: &str) -> Res<Option<Skin>> {
+    let Some(weights) = skin(s, name)? else {
+        return Ok(None);
     };
-    rig.edit(&["bind", "sample", name], &["sample".to_string()])?;
-    Ok(rig
-        .surface_weights("sample", &d)
-        .ok_or("joint has no surface influence")?[0])
+    let &w = weights.first().ok_or("empty skin")?;
+    if !weights.iter().all(|v| *v == w) {
+        return Err(err.into());
+    }
+    Ok(Some(w))
+}
+
+// Never restore a saved automatic binding over a newly painted or rebound
+// object. Check the effective assignments, including split corrective masks.
+pub(super) fn skin_stamp(s: &Scene, host: &str) -> Res<Option<u64>> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let d = s.get(host)?.draw(s);
+    let Some(weights) = s.rig.surface_weights(host, &d) else {
+        return Ok(None);
+    };
+    let mut h = DefaultHasher::new();
+    s.rig.fx_rigid_joint(host).hash(&mut h);
+    s.rig.has_pins(host).hash(&mut h);
+    s.rig.corrective_masks(host, &d).hash(&mut h);
+    for (ids, values) in weights {
+        ids.hash(&mut h);
+        values.map(crate::parse::f32_key).hash(&mut h);
+    }
+    Ok(Some(h.finish()))
+}
+
+pub(super) fn skin_for_joint(s: &Scene, name: &str) -> Res<Skin> {
+    let id = s.rig.deform_joint(name)?;
+    Ok(([id as u8, 0, 0, 0], [1., 0., 0., 0.]))
 }
 
 pub(super) fn source<'a>(s: &'a Scene, name: &str) -> Res<&'a Object> {
@@ -64,26 +83,34 @@ pub(super) fn source<'a>(s: &'a Scene, name: &str) -> Res<&'a Object> {
     Ok(o)
 }
 
-pub(super) fn world(draw: &Draw) -> Res<Mesh> {
-    let mut m = (*draw.mesh).clone();
-    let matrix = draw.matrix;
-    if !matrix.is_finite() || !matrix.inverse().is_finite() {
+/// Apply an affine transform with finite/invertible validation, M^{-T} normal
+/// transform (never double-flipping normals on det < 0), and winding flip.
+pub(super) fn transform_mesh(m: &mut Mesh, matrix: Mat4, label: &str) -> Res<()> {
+    let inverse = matrix.inverse();
+    if !matrix.is_finite() || !inverse.is_finite() {
         return Err("invalid surface transform".into());
     }
-    if matrix != Mat4::IDENTITY {
-        let n = matrix.inverse().transpose();
-        for p in &mut m.positions {
-            *p = matrix.transform_point3((*p).into()).into();
-        }
-        for v in &mut m.normals {
-            *v = unit(n.transform_vector3((*v).into()), "surface normal")?.into();
-        }
-        if matrix.determinant() < 0. {
-            for tri in m.indices.as_chunks_mut::<3>().0 {
-                tri.swap(1, 2)
-            }
+    if matrix == Mat4::IDENTITY {
+        return Ok(());
+    }
+    let n = inverse.transpose();
+    for p in &mut m.positions {
+        *p = matrix.transform_point3((*p).into()).into();
+    }
+    for v in &mut m.normals {
+        *v = unit(n.transform_vector3((*v).into()), label)?.into();
+    }
+    if matrix.determinant() < 0. {
+        for tri in m.indices.as_chunks_mut::<3>().0 {
+            tri.swap(1, 2);
         }
     }
+    Ok(())
+}
+
+pub(super) fn world(draw: &Draw) -> Res<Mesh> {
+    let mut m = (*draw.mesh).clone();
+    transform_mesh(&mut m, draw.matrix, "surface normal")?;
     check_positions(&m)?;
     Ok(m)
 }
@@ -144,7 +171,10 @@ pub(super) fn validate(m: &Mesh) -> Res<()> {
 }
 
 pub(super) fn signed_volume(m: &Mesh) -> f64 {
-    let origin = Vec3::from(m.positions[0]).as_dvec3();
+    let Some(&first) = m.positions.first() else {
+        return 0.;
+    };
+    let origin = Vec3::from(first).as_dvec3();
     m.indices
         .as_chunks::<3>()
         .0
@@ -158,28 +188,50 @@ pub(super) fn signed_volume(m: &Mesh) -> f64 {
 }
 
 pub(super) fn bounds(m: &Mesh) -> (Vec3, Vec3) {
-    let inf = Vec3::splat(f32::INFINITY);
-    m.positions
-        .iter()
-        .copied()
-        .map(Vec3::from)
-        .fold((inf, -inf), |(a, b), p| (a.min(p), b.max(p)))
+    m.bounds(None)
+        .unwrap_or((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)))
 }
 
 pub(super) fn points(m: &Mesh, tri: [u32; 3]) -> [Vec3; 3] {
     tri.map(|i| Vec3::from(m.positions[i as usize]))
 }
+
 pub(super) fn area([a, b, c]: [Vec3; 3]) -> Vec3 {
     (b - a).cross(c - a)
 }
 
-pub(super) fn check_change(before: &Mesh, after: &Mesh) -> Res<()> {
-    if before.indices != after.indices || before.positions.len() != after.positions.len() {
+pub(super) fn edge_key(m: &Mesh, a: u32, b: u32) -> [Point; 2] {
+    let mut k = [a, b].map(|i| surface::key(m.positions[i as usize]));
+    k.sort_unstable();
+    k
+}
+
+pub(super) fn weld_indices(m: &Mesh) -> Vec<usize> {
+    let mut lookup = HashMap::with_capacity(m.positions.len());
+    m.positions
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| *lookup.entry(surface::key(p)).or_insert(i))
+        .collect()
+}
+
+pub(super) fn corner_angle_normal(p: [Vec3; 3], k: usize, face_normal: Vec3) -> Vec3 {
+    let a = p[(k + 1) % 3] - p[k];
+    let b = p[(k + 2) % 3] - p[k];
+    face_normal * a.cross(b).length().atan2(a.dot(b))
+}
+
+pub(super) fn check_positions_change(
+    indices: &[u32],
+    before: &[[f32; 3]],
+    after: &[[f32; 3]],
+) -> Res<()> {
+    if before.len() != after.len() {
         return Err("surface connectivity changed".into());
     }
-    for (face, &t) in before.indices.as_chunks::<3>().0.iter().enumerate() {
-        let a = area(points(before, t)).as_dvec3();
-        let b = area(points(after, t)).as_dvec3();
+    for (face, &t) in indices.as_chunks::<3>().0.iter().enumerate() {
+        let a = area(t.map(|i| Vec3::from(before[i as usize]))).as_dvec3();
+        let b = area(t.map(|i| Vec3::from(after[i as usize]))).as_dvec3();
         if !b.is_finite() || b.dot(a) <= 0. {
             return Err(format!(
                 "movement would collapse or reverse face {face}, reduce strength"
@@ -204,19 +256,19 @@ pub(super) fn set_normals(m: &mut Mesh) -> Res<()> {
     Ok(())
 }
 
-pub(super) fn adjust_normals(m: &mut Mesh, before: &Mesh) -> Res<()> {
+#[cfg(feature = "sculpt")]
+pub(super) fn adjust_normals(
+    m: &mut Mesh,
+    before_pos: &[[f32; 3]],
+    before_nrm: &[[f32; 3]],
+) -> Res<()> {
     // Use the *old* smoothing groups. Shading seams must not pull the two
     // copies of a geometric point apart or erase hard edges.
-    let group = |i: usize| {
-        (
-            surface::key(before.positions[i]),
-            surface::key(before.normals[i]),
-        )
-    };
+    let group = |i: usize| (surface::key(before_pos[i]), surface::key(before_nrm[i]));
     let mut touched = HashMap::new();
     for &t in m.indices.as_chunks::<3>().0 {
         if t.iter()
-            .any(|&i| before.positions[i as usize] != m.positions[i as usize])
+            .any(|&i| before_pos[i as usize] != m.positions[i as usize])
         {
             for i in t {
                 touched.insert(group(i as usize), Vec3::ZERO);
@@ -225,12 +277,18 @@ pub(super) fn adjust_normals(m: &mut Mesh, before: &Mesh) -> Res<()> {
     }
     for &t in m.indices.as_chunks::<3>().0 {
         let p = points(m, t);
-        for k in 0..3 {
-            if let Some(sum) = touched.get_mut(&group(t[k] as usize)) {
-                let a = p[(k + 1) % 3] - p[k];
-                let b = p[(k + 2) % 3] - p[k];
-                let n = a.cross(b);
-                *sum += unit(n, "sculpt face")? * n.length().atan2(a.dot(b));
+        let mut face_n = None;
+        for (k, &idx) in t.iter().enumerate() {
+            if let Some(sum) = touched.get_mut(&group(idx as usize)) {
+                let n = match face_n {
+                    Some(n) => n,
+                    None => {
+                        let n = unit(area(p), "sculpt face")?;
+                        face_n = Some(n);
+                        n
+                    }
+                };
+                *sum += corner_angle_normal(p, k, n);
             }
         }
     }
@@ -252,6 +310,42 @@ pub(super) fn vertex(m: &mut Mesh, p: Vec3, u: f32, v: f32) -> u32 {
 
 pub(super) fn quad(m: &mut Mesh, [a, b, c, d]: [u32; 4]) {
     m.indices.extend([a, b, c, a, c, d]);
+}
+
+pub(super) fn ring_center(row: &[Vec3]) -> Vec3 {
+    row.iter().sum::<Vec3>() / row.len() as f32
+}
+
+pub(super) fn ring_normal(row: &[Vec3]) -> Vec3 {
+    let p = ring_center(row);
+    (0..row.len())
+        .map(|i| (row[i] - p).cross(row[(i + 1) % row.len()] - p))
+        .sum()
+}
+
+pub(super) fn align_ring_rotation(prev: &[Vec3], cur: &[Vec3]) -> usize {
+    let n = prev.len();
+    let score = |rot: usize| {
+        (0..n)
+            .map(|i| prev[i].distance_squared(cur[(i + rot) % n]))
+            .sum::<f32>()
+    };
+    (0..n)
+        .min_by(|&a, &b| score(a).total_cmp(&score(b)))
+        .unwrap_or(0)
+}
+
+pub(super) fn ring_section(center: Vec3, u: Vec3, v: Vec3, sides: usize) -> Vec<Vec3> {
+    (0..sides)
+        .map(|i| {
+            let (s, c) = (TAU * i as f32 / sides as f32).sin_cos();
+            center + u * c + v * s
+        })
+        .collect()
+}
+
+pub(super) fn mask_attenuation(masks: &[Zone], p: Vec3) -> f32 {
+    masks.iter().fold(1f32, |v, m| v * (1. - m.influence(p)))
 }
 
 /// Build a closed double-sided grid. 'uv' runs left-to-right then bottom-to-top,
@@ -343,12 +437,13 @@ pub(super) fn loft(rows: &[Vec<Vec3>], poles: Option<[Vec3; 2]>) -> Res<Mesh> {
         }
     }
     for (k, row) in [&rows[0], rows.last().unwrap()].into_iter().enumerate() {
-        let center = poles.map_or_else(|| row.iter().sum::<Vec3>() / n as f32, |p| p[k]);
+        let center = poles.map_or_else(|| ring_center(row), |p| p[k]);
         let u = 0.25 + k as f32 * 0.5;
+        let sign = if k == 0 { -1. } else { 1. };
         let cap = vertex(&mut m, center, u, 0.875);
         for (i, &p) in row.iter().enumerate() {
             let (s, c) = (TAU * i as f32 / n as f32).sin_cos();
-            vertex(&mut m, p, u + c * 0.12, 0.875 - s * 0.12);
+            vertex(&mut m, p, u + sign * c * 0.12, 0.875 - s * 0.12);
         }
         for i in 0..n {
             let a = cap + 1 + i as u32;
@@ -403,29 +498,56 @@ pub(super) fn frames(path: &[Vec3], up: Vec3) -> Res<Vec<[Vec3; 3]>> {
     Ok(out)
 }
 
-pub(super) fn along(path: &[Vec3], f: f32, closed: bool) -> Res<(Vec3, Vec3)> {
-    let len = path.len();
-    let count = if closed { len } else { len.saturating_sub(1) };
-    if count == 0 {
-        return Err("empty guide".into());
-    }
-    let edges = (0..count).map(|i| (path[i], path[(i + 1) % len]));
-    let arc = edges.clone().map(|(a, b)| a.distance(b)).sum::<f32>();
-    if arc <= 1e-7 || !arc.is_finite() {
-        return Err("collapsed surface guide".into());
-    }
-    let mut target = arc * f.clamp(0., 1.);
-    for (j, (a, b)) in edges.enumerate() {
-        let d = a.distance(b);
-        if d <= 1e-8 {
-            return Err("repeated guide point".into());
+/// Precomputed arc-length polyline supporting O(log N) binary-search sampling.
+pub(super) struct Polyline {
+    points: Vec<Vec3>,
+    cum: Vec<f32>,
+    dirs: Vec<Vec3>,
+}
+
+impl Polyline {
+    pub fn new(path: &[Vec3], closed: bool) -> Res<Self> {
+        let len = path.len();
+        let segs = if closed { len } else { len.saturating_sub(1) };
+        if segs == 0 {
+            return Err("empty guide".into());
         }
-        if target <= d || j == count - 1 {
-            return Ok((a.lerp(b, (target / d).clamp(0., 1.)), (b - a) / d));
+        let mut cum = Vec::with_capacity(segs + 1);
+        let mut dirs = Vec::with_capacity(segs);
+        let mut arc = 0f32;
+        cum.push(0.);
+        for i in 0..segs {
+            let (a, b) = (path[i], path[(i + 1) % len]);
+            let d = a.distance(b);
+            if d <= 1e-8 || !d.is_finite() {
+                return Err("repeated guide point".into());
+            }
+            arc += d;
+            cum.push(arc);
+            dirs.push((b - a) / d);
         }
-        target -= d;
+        if arc <= 1e-7 || !arc.is_finite() {
+            return Err("collapsed surface guide".into());
+        }
+        Ok(Self {
+            points: path.to_vec(),
+            cum,
+            dirs,
+        })
     }
-    Err("invalid guide distance".into())
+
+    pub fn sample(&self, f: f32) -> (Vec3, Vec3) {
+        let arc = *self.cum.last().unwrap();
+        let target = arc * f.clamp(0., 1.);
+        let seg = self.cum[1..]
+            .partition_point(|&c| c < target)
+            .min(self.dirs.len() - 1);
+        let seg_len = self.cum[seg + 1] - self.cum[seg];
+        let t = ((target - self.cum[seg]) / seg_len).clamp(0., 1.);
+        let a = self.points[seg];
+        let b = self.points[(seg + 1) % self.points.len()];
+        (a.lerp(b, t), self.dirs[seg])
+    }
 }
 
 pub(super) fn projected_uv(p: [Vec3; 3]) -> Res<[[f32; 2]; 3]> {

@@ -2,14 +2,10 @@
 //! corners are split per UV chart, so the refinement boundary has no T-junctions.
 use super::*;
 use glam::Vec2;
+use rayon::prelude::*;
 use std::collections::HashSet;
 
 type Edge = [Point; 2];
-fn edge(m: &Mesh, a: u32, b: u32) -> Edge {
-    let mut k = [a, b].map(|i| surface::key(m.positions[i as usize]));
-    k.sort_unstable();
-    k
-}
 
 pub(super) struct Patch<'a> {
     pub center: Vec3,
@@ -91,7 +87,7 @@ pub(super) fn split(
             for i in 0..3 {
                 let j = (i + 1) % 3;
                 if pos[i].distance(pos[j]) > p.edge_limit {
-                    edges.insert(edge(m, tri[i], tri[j]));
+                    edges.insert(edge_key(m, tri[i], tri[j]));
                     marked.insert(f);
                 }
             }
@@ -100,7 +96,7 @@ pub(super) fn split(
             return Ok(false);
         }
     }
-    let has = |a, b| patch.is_none() || edges.contains(&edge(m, a, b));
+    let has = |a, b| patch.is_none() || edges.contains(&edge_key(m, a, b));
     let mut size = m.indices.len() / 3;
     for &[a, b, c] in m.indices.as_chunks::<3>().0 {
         size += usize::from(has(a, b)) + usize::from(has(b, c)) + usize::from(has(c, a));
@@ -136,17 +132,14 @@ pub(super) fn split(
             }
             let (a, b) = (a as usize, b as usize);
             let mut point = (Vec3::from(m.positions[a]) + Vec3::from(m.positions[b])) * 0.5;
-            let mut normal = unit(
-                Vec3::from(m.normals[a]) + Vec3::from(m.normals[b]),
-                "subdivision normal",
-            )?;
+            let mut normal = None;
             let mut weight = w
                 .as_ref()
                 .map(|weights| mix_skin([(weights[a], 0.5), (weights[b], 0.5)]));
             if let Some(p) = patch
                 && let Some(detail) = p.detail
             {
-                let key = edge(m, a as u32, b as u32);
+                let key = edge_key(m, a as u32, b as u32);
                 let (position, anchor) = if let Some(&hit) = projections.get(&key) {
                     hit
                 } else {
@@ -168,18 +161,28 @@ pub(super) fn split(
                 };
                 point = position;
                 if let Some(anchor) = anchor {
-                    normal = unit(
+                    normal = Some(unit(
                         p.matrix
                             .transpose()
                             .transform_vector3(anchor.normal(detail.mesh)?),
                         "detail normal",
-                    )?;
+                    )?);
                     if let (Some(_), Some(fine)) = (weight, p.detail_weights) {
                         weight = Some(anchor.skin(fine));
                         stats.weight_samples += 1;
                     }
                 }
             }
+            // Defer endpoint-normal average until after detail projection, with a
+            // face-normal fallback when opposite 180-degree endpoint normals cancel.
+            let normal = match normal {
+                Some(n) => n,
+                None => unit(
+                    Vec3::from(m.normals[a]) + Vec3::from(m.normals[b]),
+                    "subdivision normal",
+                )
+                .or_else(|_| unit(area(points(m, tri)), "subdivision normal"))?,
+            };
             if !valid(point) {
                 return Err("subdivision point out of range".into());
             }
@@ -230,6 +233,7 @@ impl State {
         if self.nodes.contains_key(name) {
             return Err("orgrelease the procedural output before changing topology".into());
         }
+        #[cfg(feature = "sculpt")]
         if self.sculpts.contains_key(name) {
             return Err("sculptfreeze before changing topology".into());
         }
@@ -248,8 +252,8 @@ impl State {
             None | Some("detail") => detail.map(|id| skin(s, id)).transpose()?.flatten(),
             _ => return Err("weights needs keep or detail".into()),
         };
-        let transfer = o.get("weights") == Some("detail");
-        if transfer && fine.is_none() {
+        let explicit_detail = o.get("weights") == Some("detail");
+        if explicit_detail && fine.is_none() {
             return Err("weights=detail needs a bound detail mesh".into());
         }
         let patch = Patch {
@@ -285,6 +289,10 @@ impl State {
             weights: w.is_some(),
             ..Default::default()
         };
+        // Keep existing and split vertices inside the patch consistent whenever
+        // both target and detail are bound and `weights` is omitted.
+        let transfer =
+            explicit_detail || (o.get("weights").is_none() && w.is_some() && fine.is_some());
         if transfer {
             let dense = tree.as_ref().ok_or("missing detail mesh")?;
             let values = fine.as_deref().ok_or("missing detail weights")?;
@@ -309,6 +317,9 @@ impl State {
                 }
             }
             r.weights = true;
+        }
+        if let Some(dense) = tree.as_ref() {
+            dense.reset_budget(48_000_000);
         }
         for _ in 0..levels {
             if !split(&mut m, &mut w, &mut masks, Some(&patch), &mut r)? {
@@ -359,17 +370,14 @@ fn transfer_color(
     let mut mask = vec![0u8; size as usize * size as usize];
     let pixels = texture.rgb.as_chunks_mut::<3>().0;
     let reflected = high.matrix.determinant() < 0.;
-    let mut failed = None;
+    let mut queries = Vec::<(usize, Vec3, Vec3, f32)>::new();
     atlas::raster(
         &items,
         None,
         size,
         &mut mask,
         |_, pixel, face, weights, _| {
-            if failed.is_some() {
-                return;
-            }
-            let mut color = atlas::albedo(draw, face, weights);
+            let color = atlas::albedo(draw, face, weights);
             let tri = draw.mesh.indices.as_chunks::<3>().0[face];
             let [a, b, c] = points(&draw.mesh, tri);
             let p = draw
@@ -377,25 +385,48 @@ fn transfer_color(
                 .transform_point3(a * weights.x + b * weights.y + c * weights.z);
             let radial = p.distance(patch.center) / patch.radius;
             if radial < 1. {
-                match tree.nearest(p) {
-                    Ok(hit) if hit.distance <= patch.cage => {
-                        let mut bary = hit.anchor.bary;
-                        if reflected {
-                            std::mem::swap(&mut bary.y, &mut bary.z);
-                        }
-                        let source = atlas::albedo(&high, hit.face, bary);
-                        color = color.lerp(source, falloff((radial - 0.8) / 0.2));
-                        r.color_pixels += 1;
-                    }
-                    Ok(_) => r.color_misses += 1,
-                    Err(e) => failed = Some(e),
-                }
+                queries.push((pixel, color, p, radial));
+            } else {
+                pixels[pixel] = atlas::srgb(color);
             }
-            pixels[pixel] = atlas::srgb(color);
         },
     )?;
-    if let Some(e) = failed {
-        return Err(e);
+    tree.reset_budget(48_000_000usize.max(queries.len().saturating_mul(256)));
+    type ColorChunk = (Vec<(usize, [u8; 3])>, usize, usize);
+    let chunks: Res<Vec<ColorChunk>> = queries
+        .par_chunks(256)
+        .map(|chunk| {
+            crate::operation::checkpoint()?;
+            let limit = tree.budget_snapshot();
+            let mut spent = 0;
+            let mut out = Vec::with_capacity(chunk.len());
+            let mut hits = 0usize;
+            let mut misses = 0usize;
+            for &(pixel, mut color, p, radial) in chunk {
+                let hit = tree.nearest_local(p, &mut spent, limit)?;
+                if hit.distance <= patch.cage {
+                    let mut bary = hit.anchor.bary;
+                    if reflected {
+                        std::mem::swap(&mut bary.y, &mut bary.z);
+                    }
+                    let source = atlas::albedo(&high, hit.face, bary);
+                    color = color.lerp(source, falloff((radial - 0.8) / 0.2));
+                    hits += 1;
+                } else {
+                    misses += 1;
+                }
+                out.push((pixel, atlas::srgb(color)));
+            }
+            tree.spend(spent)?;
+            Ok((out, hits, misses))
+        })
+        .collect();
+    for (out, hits, misses) in chunks? {
+        r.color_pixels += hits;
+        r.color_misses += misses;
+        for (pixel, rgb) in out {
+            pixels[pixel] = rgb;
+        }
     }
     if r.color_pixels == 0 {
         return Err("no detail color projected, enlarge patch, cage or texture".into());

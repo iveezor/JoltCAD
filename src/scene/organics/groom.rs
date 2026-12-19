@@ -36,6 +36,56 @@ impl Tier {
     }
 }
 
+#[derive(Clone, Copy)]
+struct StrandCurve {
+    p: Vec3,
+    d: Vec3,
+    length: f32,
+    side: Vec3,
+    outward: Vec3,
+    curl_len: f32,
+}
+impl StrandCurve {
+    fn raw(self, u: f32) -> Vec3 {
+        let (s, c) = (TAU * u).sin_cos();
+        self.p
+            + self.d * (u * self.length)
+            + (self.side * (c - 1.) + self.outward * s) * (self.curl_len / TAU)
+    }
+    fn raw_deriv(self, u: f32) -> Vec3 {
+        let (s, c) = (TAU * u).sin_cos();
+        self.d * self.length + (self.outward * c - self.side * s) * self.curl_len
+    }
+}
+
+#[derive(Clone, Copy)]
+struct StrandEval {
+    main: StrandCurve,
+    clump: f32,
+    leader: Option<StrandCurve>,
+}
+impl StrandEval {
+    fn pos(self, u: f32) -> Vec3 {
+        let raw = self.main.raw(u);
+        let Some(other) = self.leader else {
+            return raw;
+        };
+        raw.lerp(other.raw(u), u * u * self.clump)
+    }
+    fn pos_and_deriv(self, u: f32) -> (Vec3, Vec3) {
+        let raw = self.main.raw(u);
+        let draw = self.main.raw_deriv(u);
+        let Some(other) = self.leader else {
+            return (raw, draw);
+        };
+        let t = u * u * self.clump;
+        let dt = 2. * u * self.clump;
+        let o = other.raw(u);
+        let do_ = other.raw_deriv(u);
+        (raw.lerp(o, t), draw * (1. - t) + do_ * t + (o - raw) * dt)
+    }
+}
+
 impl State {
     pub(super) fn groom(&mut self, s: &mut Scene, name: &str, args: &[&str], op: &str) -> Res<()> {
         if op == "groom" {
@@ -104,10 +154,18 @@ impl State {
             Ramp(g.density, g.fade).at(f)
         ))
     }
+    pub(super) fn groom_summary(&self, s: &Scene, name: &str) -> Res<Option<String>> {
+        if self.get::<Groom>(name).is_err() {
+            return Ok(None);
+        }
+        let m = &s.get(name)?.mesh;
+        let w = skin(s, name)?;
+        Ok(Some(cost(m, w.as_deref(), 32., 25.)?))
+    }
     pub(super) fn groom_cost(&self, s: &Scene, name: &str, args: &[&str]) -> Res<String> {
         let (az, el) = match args {
             [] => (32f32, 25f32),
-            [az, el] => (scalar(az)?, range(el, -90., 90.)?),
+            [az, el] => (crate::parse::number(az, "number")?, range(el, -90., 90.)?),
             _ => return Err("use help groomcheck".into()),
         };
         let g = self.get::<Groom>(name)?;
@@ -159,14 +217,13 @@ impl Generator for Groom {
         let (m, w) = self.generate(&roots, tier)?;
         let active = roots.samples.iter().filter(|r| r.active).count();
         let report = format!(
-            "groom guide={} tier={} distance_m={} roots={} active={active} excluded={} edits={} {}",
+            "groom guide={} tier={} distance_m={} roots={} active={active} excluded={} edits={}",
             self.layout.guide,
             tier.label(),
             self.distance,
             roots.samples.len(),
             roots.samples.len() - active,
-            self.edits.len(),
-            cost(&m, w.as_deref(), 32., 25.)?
+            self.edits.len()
         );
         Ok(Product::solid(m, w, report).with_roots(roots))
     }
@@ -196,25 +253,37 @@ impl Groom {
         }
         Ok((d, length))
     }
-    fn position(&self, roots: &Roots, r: &Root, u: f32) -> Res<Vec3> {
+    fn curve(&self, r: &Root) -> Res<StrandCurve> {
         let (d, length) = self.guide(r)?;
         let side = (r.tangent - d * r.tangent.dot(d))
             .try_normalize()
             .unwrap_or_else(|| d.any_orthonormal_vector());
-        let outward = d.cross(side);
-        let angle = TAU * u;
-        let helix = side * (angle.cos() - 1.) + outward * angle.sin();
-        let raw = r.p + d * (u * length) + helix * (length * self.curl.at(r.f) / TAU);
+        Ok(StrandCurve {
+            p: r.p,
+            d,
+            length,
+            side,
+            outward: d.cross(side),
+            curl_len: length * self.curl.at(r.f),
+        })
+    }
+    fn eval(&self, roots: &Roots, r: &Root) -> Res<StrandEval> {
+        let main = self.curve(r)?;
         let row = r.index / self.layout.count;
         let col = r.index % self.layout.count;
         let target = row * self.layout.count + (col / 4 * 4 + 1).min(self.layout.count - 1);
         let other = &roots.samples[target];
         let clump = self.clump.at(r.f);
-        if !other.active || clump == 0. {
-            return Ok(raw);
-        }
-        let (dir, len) = self.guide(other)?;
-        Ok(raw.lerp(other.p + dir * (len * u), u * u * clump))
+        let leader = if target != r.index && other.active && clump != 0. {
+            Some(self.curve(other)?)
+        } else {
+            None
+        };
+        Ok(StrandEval {
+            main,
+            clump,
+            leader,
+        })
     }
     fn strand(
         &self,
@@ -224,22 +293,29 @@ impl Groom {
         r: &Root,
         steps: usize,
     ) -> Res<()> {
-        let mut a = vec![];
-        let mut b = vec![];
-        let (dir, _) = self.guide(r)?;
-        let side = (r.tangent - dir * r.tangent.dot(dir))
+        let eval = self.eval(roots, r)?;
+        let mut a = Vec::with_capacity((steps + 1) * 2);
+        let mut b = Vec::with_capacity((steps + 1) * 2);
+        let twist = self.twist.at(r.f).to_radians();
+        let (_, d0) = eval.pos_and_deriv(0.);
+        let mut prev_t = unit(d0, "strand derivative")?;
+        let mut frame_x = (r.tangent - prev_t * r.tangent.dot(prev_t))
             .try_normalize()
-            .unwrap_or_else(|| dir.any_orthonormal_vector());
+            .unwrap_or_else(|| prev_t.any_orthonormal_vector());
         for j in 0..=steps {
             let u = j as f32 / steps as f32;
-            let center = self.position(roots, r, u)?;
-            let tangent = unit(
-                self.position(roots, r, (u + 0.005).min(1.))?
-                    - self.position(roots, r, (u - 0.005).max(0.))?,
-                "strand derivative",
-            )?;
-            let x = Quat::from_axis_angle(tangent, self.twist.at(r.f).to_radians() * u)
-                * unit(side - tangent * tangent.dot(side), "groom ribbon axis")?;
+            let (center, deriv) = eval.pos_and_deriv(u);
+            let tangent = unit(deriv, "strand derivative")?;
+            if j > 0 {
+                if prev_t.dot(tangent) > -0.999 {
+                    frame_x = Quat::from_rotation_arc(prev_t, tangent) * frame_x;
+                }
+                frame_x = (frame_x - tangent * tangent.dot(frame_x))
+                    .try_normalize()
+                    .unwrap_or_else(|| tangent.any_orthonormal_vector());
+                prev_t = tangent;
+            }
+            let x = Quat::from_axis_angle(tangent, twist * u) * frame_x;
             let z = unit(x.cross(tangent), "groom face")?;
             let half = r.size * 0.5 * (1. - u * 0.88);
             for q in [center - x * half, center + x * half] {
@@ -264,13 +340,17 @@ impl Groom {
             return self.strand(m, w, roots, &group[0], 1);
         }
         let n = group.len();
-        let mut a = vec![];
-        let mut b = vec![];
+        let evals = group
+            .iter()
+            .map(|r| self.eval(roots, r))
+            .collect::<Res<Vec<_>>>()?;
+        let mut a = Vec::with_capacity(n * 3);
+        let mut b = Vec::with_capacity(n * 3);
         let mut mid = Vec::with_capacity(n * 3);
         for j in 0..=2 {
             let u = j as f32 * 0.5;
-            for (i, r) in group.iter().enumerate() {
-                let mut p = self.position(roots, r, u)?;
+            for (i, (r, &eval)) in group.iter().zip(&evals).enumerate() {
+                let mut p = eval.pos(u);
                 let edge = if i == 0 {
                     -1.
                 } else if i == n - 1 {
@@ -292,7 +372,22 @@ impl Groom {
                 b.push(p - normal * (r.size * 0.045));
             }
         }
+        let start = m.indices.len();
         let indices = shell(m, n - 1, 2, &a, &b)?;
+        let origin = Vec3::from(m.positions[m.indices[start] as usize]).as_dvec3();
+        let vol = m.indices[start..]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| {
+                let [p0, p1, p2] =
+                    t.map(|i| Vec3::from(m.positions[i as usize]).as_dvec3() - origin);
+                p0.dot(p1.cross(p2))
+            })
+            .sum::<f64>();
+        if !vol.is_finite() || vol <= 0. {
+            return Err("inverted groom shell, reduce clump, curl or comb overlap".into());
+        }
         if let Some(w) = w {
             w.extend(indices.iter().map(|i| group[i % n].weight.unwrap()));
         }

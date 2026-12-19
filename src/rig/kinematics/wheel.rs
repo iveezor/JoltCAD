@@ -3,7 +3,7 @@
 use super::motion::rotation_vector;
 use super::*;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Wheel {
     radius: f64,
     extent: f64,
@@ -80,17 +80,15 @@ impl Wheel {
 impl Bake<'_> {
     fn speed(&mut self, t: f64, left: bool) -> Res<(f64, f64)> {
         spend(&mut self.remaining, 1)?;
-        let world = self.rig.frames(self.clip, t, left);
-        let p = self.rig.joints[self.j].parent.unwrap();
-        let hub = world[self.j];
-        let axis = world[p].r * self.rig.rest_rotation(self.j).as_dquat() * self.spec.axis;
+        let (parent, hub) = self.rig.frame_and_parent(self.clip, self.j, t, left);
+        let axis = parent.r * self.rig.rest_rotation(self.j).as_dquat() * self.spec.axis;
         let along = axis.cross(DVec3::Z);
         if along.length_squared() < 1e-10 {
             return Err("wheel axle is vertical, rolling direction undefined".into());
         }
         Ok((
             hub.v.dot(along.normalize()),
-            world[p].w.length() / along.length(),
+            parent.w.length() / along.length(),
         ))
     }
     fn push(&mut self, t: f32) -> Res<()> {
@@ -182,15 +180,13 @@ impl Rig {
             return Err("animate suspension and steering on the spindle parent".into());
         }
         let mut times = vec![0., clip.seconds];
-        let mut p = self.joints[j].parent;
-        while let Some(i) = p {
+        for i in self.ancestors(self.joints[j].parent.unwrap()) {
             if let Some(keys) = clip.tracks.get(&i) {
                 if times.len() + keys.len() > MAX_KEYS {
                     return Err("wheel source exceeds key budget".into());
                 }
                 times.extend(keys.iter().map(|k| k.t));
             }
-            p = self.joints[i].parent;
         }
         for &(a, b, _) in &spec.drive {
             check_times(&[a, b], clip.seconds)?;
@@ -200,8 +196,7 @@ impl Rig {
             check_times(span, clip.seconds)?;
             times.extend(span);
         }
-        times.sort_by(f32::total_cmp);
-        times.dedup();
+        sort_dedup_times(&mut times);
         let mut bake = Bake {
             rig: self,
             clip,
@@ -294,15 +289,12 @@ impl Rig {
             let mut steps = BTreeMap::<usize, f64>::new();
             for (&j, spec) in wheels {
                 let mut radius = spec.extent;
+                let depth = self.joints[j].parent.map_or(0, |p| {
+                    self.ancestors(p)
+                        .filter(|i| clip.tracks.contains_key(i))
+                        .count()
+                });
                 let mut p = j;
-                let mut depth = 0;
-                while let Some(i) = self.joints[p].parent {
-                    p = i;
-                    if clip.tracks.contains_key(&i) {
-                        depth += 1;
-                    }
-                }
-                p = j;
                 while let Some(i) = self.joints[p].parent {
                     radius += self.delta(p).length() as f64;
                     if let Some(track) = clip.tracks.get(&p) {
@@ -335,15 +327,25 @@ impl Rig {
                         if count > MAX_KEYS - refined.len() {
                             return Err("wheel parent interpolation exceeds key budget".into());
                         }
+                        let (a64, dt64) = (a.t as f64, b.t as f64 - a.t as f64);
                         for k in 0..count {
-                            let t = a.t + (b.t - a.t) * (k as f32 / count as f32);
+                            let t = if k == 0 {
+                                canon_zero(a.t)
+                            } else {
+                                canon_zero((a64 + dt64 * (k as f64 / count as f64)) as f32)
+                            };
+                            if t >= b.t || refined.last().is_some_and(|prev: &Key| prev.t >= t) {
+                                continue;
+                            }
                             let (rot, offset) = clip.sample(i, t);
                             refined.push(Key { t, rot, offset });
                         }
                     }
                     a = b;
                 }
-                refined.push(end);
+                if refined.last().is_none_or(|prev| prev.t < end.t) {
+                    refined.push(end);
+                }
                 if refined.len()
                     > track.len()
                         + usize::from(track[0].t > 0.)

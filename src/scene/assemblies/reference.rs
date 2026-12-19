@@ -157,12 +157,7 @@ impl Guide {
                 }
             }
         }
-        let digest = hash
-            .finish()
-            .as_ref()
-            .iter()
-            .map(|x| format!("{x:02x}"))
-            .collect();
+        let digest = crate::parse::sha256_finish(hash);
         Ok(Self {
             kind: kind.into(),
             camera,
@@ -619,7 +614,7 @@ fn calibrate(mut c: Camera, data: &[(V, Observation)], mode: &str) -> Res<Camera
             c = trial;
             let gain = current - error;
             current = error;
-            if gain < 1e-13 * (1. + current) {
+            if gain < 1e-13 * (1. + current) && lambda < 1. {
                 converged = true;
                 break;
             }

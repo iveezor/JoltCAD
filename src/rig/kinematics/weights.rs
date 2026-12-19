@@ -1,6 +1,23 @@
 use super::*;
 use crate::surface::key;
 
+fn weight_of(w: &Weights, joint: u8) -> f32 {
+    w.ids
+        .iter()
+        .zip(w.values)
+        .find_map(|(&id, v)| (v > 0. && id == joint).then_some(v))
+        .unwrap_or(0.)
+}
+fn weights_agree(a: &Weights, b: &Weights) -> bool {
+    let check = |u: &Weights, v: &Weights| {
+        u.ids
+            .iter()
+            .zip(u.values)
+            .all(|(&id, val)| val == 0. || (weight_of(v, id) - val).abs() <= 1e-5)
+    };
+    check(a, b) && check(b, a)
+}
+
 impl Rig {
     pub(crate) fn surface_weights(&self, id: &str, d: &Draw) -> Option<Vec<([u8; 4], [f32; 4])>> {
         match self.bindings.get(id)? {
@@ -29,6 +46,7 @@ impl Rig {
                 return Err("invalid skin point".into());
             }
             let mut pairs = [(0u8, 0f64); 4];
+            let mut len = 0;
             for (id, v) in ids.into_iter().zip(values) {
                 if !v.is_finite() || v < 0. {
                     return Err("invalid weight, use finite nonnegative values".into());
@@ -39,34 +57,19 @@ impl Rig {
                 if id == 0 || self.joints.get(id as usize).is_none_or(|j| j.control) {
                     return Err("unknown or non-deforming joint in skin assignment".into());
                 }
-                let slot = pairs.iter_mut().find(|x| x.0 == id || x.0 == 0).unwrap();
-                slot.0 = id;
-                slot.1 += v as f64;
+                if let Some(slot) = pairs[..len].iter_mut().find(|x| x.0 == id) {
+                    slot.1 += v as f64;
+                } else {
+                    pairs[len] = (id, v as f64);
+                    len += 1;
+                }
                 joints.insert(id as usize);
             }
-            pairs.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-            let sum = pairs.iter().map(|x| x.1).sum::<f64>();
-            if sum <= 0. {
-                return Err("zero total weight".into());
-            }
-            let w = Weights {
-                ids: pairs.map(|x| x.0),
-                values: pairs.map(|x| (x.1 / sum) as f32),
-            };
-            if (0..4).any(|i| w.ids[i] != 0 && w.values[i] == 0.) {
-                return Err("weight too small after normalization".into());
-            }
-            if let Some(prev) = pins.insert(key(p), w) {
-                for i in 0..4 {
-                    let x = w
-                        .ids
-                        .iter()
-                        .position(|id| *id == prev.ids[i])
-                        .map_or(0., |k| w.values[k]);
-                    if (x - prev.values[i]).abs() > 1e-5 {
-                        return Err(format!("conflicting split skin weights on {id} at {p:?}"));
-                    }
-                }
+            let w = Weights::from_pairs(&mut pairs[..len], true, "zero total weight")?;
+            if let Some(prev) = pins.insert(key(p), w)
+                && !weights_agree(&prev, &w)
+            {
+                return Err(format!("conflicting split skin weights on {id} at {p:?}"));
             }
         }
         let b = if joints.len() == 1 && !self.kin.deforms.contains_key(id) {
@@ -154,7 +157,6 @@ use crate::region::Region;
 use std::collections::{BinaryHeap, HashMap};
 
 type Position = [u32; 3];
-type Values = ([u8; 4], [f32; 4]);
 type Regions = BTreeMap<String, Region>;
 
 /// Weld only geometric seam copies. Distances and brush radii are in world
@@ -167,7 +169,7 @@ struct Graph {
     neighbors: Vec<Vec<usize>>,
 }
 impl Graph {
-    fn new(d: &Draw) -> Res<Self> {
+    fn welded(d: &Draw) -> Res<Self> {
         if d.mesh.positions.len() > 1_000_000 {
             return Err("weight editing supports up to one million render corners".into());
         }
@@ -175,7 +177,7 @@ impl Graph {
         let mut points = vec![];
         let mut positions = vec![];
         let mut first = vec![];
-        let mut corner = vec![];
+        let mut corner = Vec::with_capacity(d.mesh.positions.len());
         for (i, &p) in d.mesh.positions.iter().enumerate() {
             let k = key(p);
             corner.push(*map.entry(k).or_insert_with(|| {
@@ -185,10 +187,23 @@ impl Graph {
                 points.len() - 1
             }));
         }
-        let mut neighbors = vec![vec![]; points.len()];
+        Ok(Self {
+            points,
+            positions,
+            first,
+            corner,
+            neighbors: Vec::new(),
+        })
+    }
+    fn with_neighbors(d: &Draw) -> Res<Self> {
+        let mut g = Self::welded(d)?;
+        let mut neighbors = vec![vec![]; g.points.len()];
         for face in d.mesh.indices.as_chunks::<3>().0 {
             for i in 0..3 {
-                let (a, b) = (corner[face[i] as usize], corner[face[(i + 1) % 3] as usize]);
+                let (a, b) = (
+                    g.corner[face[i] as usize],
+                    g.corner[face[(i + 1) % 3] as usize],
+                );
                 if a != b {
                     neighbors[a].push(b);
                     neighbors[b].push(a)
@@ -199,13 +214,8 @@ impl Graph {
             n.sort_unstable();
             n.dedup();
         }
-        Ok(Self {
-            points,
-            positions,
-            first,
-            corner,
-            neighbors,
-        })
+        g.neighbors = neighbors;
+        Ok(g)
     }
     fn mask(&self, id: &str, regions: &Regions, name: &str) -> Res<Vec<bool>> {
         let region = regions
@@ -254,35 +264,102 @@ impl Graph {
         Ok(best)
     }
 }
-fn compact(mut entries: Vec<(u8, f64)>) -> Res<Values> {
-    entries.retain(|x| x.1 > 0.);
-    entries.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    entries.truncate(4);
-    let sum = entries.iter().map(|x| x.1).sum::<f64>();
-    if !sum.is_finite() || sum <= 0. {
-        return Err("editing removed every influence on a point".into());
-    }
-    let mut out = ([0u8; 4], [0f32; 4]);
-    for (i, (id, v)) in entries.into_iter().enumerate() {
-        let value = (v / sum) as f32;
-        if value > 0. {
-            out.0[i] = id;
-            out.1[i] = value;
+struct WeightAccum {
+    inline: [(u8, f64); 16],
+    len: usize,
+    overflow: Vec<(u8, f64)>,
+}
+impl WeightAccum {
+    fn new() -> Self {
+        Self {
+            inline: [(0, 0.); 16],
+            len: 0,
+            overflow: Vec::new(),
         }
     }
-    Ok(out)
-}
-fn accumulate(buf: &mut BTreeMap<u8, f64>, (ids, values): Values, scale: f64) {
-    for (id, value) in ids.into_iter().zip(values) {
-        if value > 0. {
-            *buf.entry(id).or_default() += value as f64 * scale;
+    fn clear(&mut self) {
+        self.len = 0;
+        self.overflow.clear();
+    }
+    fn add(&mut self, id: u8, weight: f64) {
+        if weight == 0. {
+            return;
+        }
+        if self.overflow.is_empty() {
+            for entry in &mut self.inline[..self.len] {
+                if entry.0 == id {
+                    entry.1 += weight;
+                    return;
+                }
+            }
+            if self.len < 16 {
+                self.inline[self.len] = (id, weight);
+                self.len += 1;
+                return;
+            }
+            self.overflow.extend_from_slice(&self.inline);
+        }
+        if let Some(entry) = self.overflow.iter_mut().find(|e| e.0 == id) {
+            entry.1 += weight;
+        } else {
+            self.overflow.push((id, weight));
         }
     }
+    fn add_weights(&mut self, w: Weights, scale: f64) {
+        if scale == 0. {
+            return;
+        }
+        for (id, value) in w.ids.into_iter().zip(w.values) {
+            if value > 0. {
+                self.add(id, value as f64 * scale);
+            }
+        }
+    }
+    fn scale_joint(&mut self, id: u8, factor: f64) {
+        let slice = self.as_mut_slice();
+        if let Some(entry) = slice.iter_mut().find(|e| e.0 == id) {
+            entry.1 *= factor;
+        }
+    }
+    fn as_mut_slice(&mut self) -> &mut [(u8, f64)] {
+        if self.overflow.is_empty() {
+            &mut self.inline[..self.len]
+        } else {
+            &mut self.overflow
+        }
+    }
+    fn finish(&mut self) -> Res<Weights> {
+        Weights::from_pairs(
+            self.as_mut_slice(),
+            false,
+            "editing removed every influence on a point",
+        )
+    }
 }
-fn normalized(values: Values, cutoff: f64) -> Res<Values> {
-    let mut buf = BTreeMap::new();
-    accumulate(&mut buf, values, 1.);
-    compact(buf.into_iter().filter(|x| x.1 >= cutoff).collect())
+fn normalized(w: Weights, cutoff: f64) -> Res<Weights> {
+    let mut pairs = [(0u8, 0f64); 4];
+    let mut len = 0;
+    for (id, value) in w.ids.into_iter().zip(w.values) {
+        if value <= 0. {
+            continue;
+        }
+        if let Some(slot) = pairs[..len].iter_mut().find(|e| e.0 == id) {
+            slot.1 += value as f64;
+        } else {
+            pairs[len] = (id, value as f64);
+            len += 1;
+        }
+    }
+    for entry in &mut pairs[..len] {
+        if entry.1 < cutoff {
+            entry.1 = 0.;
+        }
+    }
+    Weights::from_pairs(
+        &mut pairs[..len],
+        false,
+        "editing removed every influence on a point",
+    )
 }
 fn split_options<'a>(args: &'a [&'a str], names: &[&str]) -> (&'a [&'a str], &'a [&'a str]) {
     let n = args
@@ -301,21 +378,27 @@ impl Rig {
         op: &str,
         args: &[&str],
     ) -> Res<()> {
-        if !matches!(self.bindings.get(id), Some(Binding::Smooth { .. })) {
+        let Some(binding @ Binding::Smooth { .. }) = self.bindings.get(id) else {
             return Err("skin the object before editing its weights".into());
-        }
-        let g = Graph::new(d)?;
+        };
+        let (params, opts) = split_options(args, &["mask", "barrier"]);
+        let needs_neighbors =
+            op == "geoskin" || (op == "weightedit" && params.first() == Some(&"smooth"));
+        let g = if needs_neighbors {
+            Graph::with_neighbors(d)?
+        } else {
+            Graph::welded(d)?
+        };
         let n = g.points.len();
-        let all = self.surface_weights(id, d).unwrap();
-        let mut values = g.first.iter().map(|&i| all[i]).collect::<Vec<_>>();
+        let all = self.paint(d, binding);
+        let mut values: Vec<Weights> = g.first.iter().map(|&i| all[i]).collect();
         let mut mask = vec![true; n];
         let mut barrier = vec![false; n];
-        let (params, opts) = split_options(args, &["mask", "barrier"]);
         let mut seen = BTreeSet::new();
         for arg in opts {
             match option(arg, &mut seen, &["barrier"])? {
                 ("mask", r) => mask = g.mask(id, regions, r)?,
-                ("barrier", r) if op == "geoskin" || params.first() == Some(&"smooth") => {
+                ("barrier", r) if needs_neighbors => {
                     let b = g.mask(id, regions, r)?;
                     for i in 0..n {
                         barrier[i] |= b[i];
@@ -352,6 +435,7 @@ impl Rig {
                     let seed = g.mask(id, regions, region)?;
                     distances.push(g.distances(&seed, &barrier, &mut work)?);
                 }
+                let mut blend = Vec::with_capacity(ids.len());
                 for i in 0..n {
                     if !mask[i] {
                         continue;
@@ -363,7 +447,7 @@ impl Rig {
                             g.first[i]
                         ));
                     }
-                    let mut blend = vec![];
+                    blend.clear();
                     for (&j, d) in ids.iter().zip(&distances) {
                         if !d[i].is_finite() || (best == 0. && d[i] != 0.) {
                             continue;
@@ -373,7 +457,11 @@ impl Rig {
                             ((best * best - d[i] * d[i]) / (2. * sigma * sigma)).exp(),
                         ));
                     }
-                    values[i] = compact(blend)?;
+                    values[i] = Weights::from_pairs(
+                        &mut blend,
+                        false,
+                        "editing removed every influence on a point",
+                    )?;
                 }
             }
             ("weightedit", ["normalize"]) | ("weightedit", ["prune", _]) => {
@@ -397,9 +485,11 @@ impl Rig {
                 if !(0.0..=1.).contains(&alpha) || steps * n > 8_000_000 {
                     return Err("smoothing amount 0..1 and at most 8M updates".into());
                 }
+                let mut before = vec![Weights::default(); n];
+                let mut accum = WeightAccum::new();
                 for _ in 0..steps {
                     crate::operation::checkpoint()?;
-                    let before = values.clone();
+                    before.copy_from_slice(&values);
                     for i in 0..n {
                         if !mask[i] {
                             continue;
@@ -408,14 +498,15 @@ impl Rig {
                         if len == 0 {
                             continue;
                         }
-                        let mut sum = BTreeMap::new();
-                        accumulate(&mut sum, before[i], 1. - alpha);
+                        accum.clear();
+                        accum.add_weights(before[i], 1. - alpha);
+                        let share = alpha / len as f64;
                         for &j in &g.neighbors[i] {
                             if !barrier[j] {
-                                accumulate(&mut sum, before[j], alpha / len as f64);
+                                accum.add_weights(before[j], share);
                             }
                         }
-                        values[i] = compact(sum.into_iter().collect())?;
+                        values[i] = accum.finish()?;
                     }
                 }
             }
@@ -427,28 +518,29 @@ impl Rig {
                 if !(-1.0..=1.).contains(&strength) {
                     return Err("brush strength -1..1".into());
                 }
+                let mut accum = WeightAccum::new();
                 for i in 0..n {
                     let u = 1. - g.points[i].as_dvec3().distance(center) / radius;
                     mask[i] &= u > 0.;
                     if !mask[i] {
                         continue;
                     }
-                    let alpha = strength * u * u * (3. - 2. * u);
-                    let mut sum = BTreeMap::new();
-                    accumulate(&mut sum, values[i], 1. - alpha.max(0.));
+                    let alpha = strength * smoothstep(u);
+                    accum.clear();
+                    accum.add_weights(values[i], 1. - alpha.max(0.));
                     if alpha >= 0. {
-                        *sum.entry(j).or_default() += alpha;
+                        accum.add(j, alpha);
                     } else {
-                        *sum.entry(j).or_default() *= 1. + alpha;
+                        accum.scale_joint(j, 1. + alpha);
                     }
-                    values[i] = compact(sum.into_iter().collect())?;
+                    values[i] = accum.finish()?;
                 }
             }
             _ => return Err("invalid weight operation or options".into()),
         }
         self.paint_mask(id, &g, &values, &mask)
     }
-    fn paint_mask(&mut self, id: &str, g: &Graph, values: &[Values], mask: &[bool]) -> Res<()> {
+    fn paint_mask(&mut self, id: &str, g: &Graph, values: &[Weights], mask: &[bool]) -> Res<()> {
         if !mask.contains(&true) {
             return Err("weight edit selected no points".into());
         }
@@ -458,10 +550,7 @@ impl Rig {
         let pins = Arc::make_mut(pins);
         for (i, &include) in mask.iter().enumerate() {
             if include {
-                let w = Weights {
-                    ids: values[i].0,
-                    values: values[i].1,
-                };
+                let w = values[i];
                 w.validate(&self.joints)?;
                 pins.insert(g.positions[i], w);
             }
@@ -477,22 +566,18 @@ impl Rig {
         args: &[&str],
     ) -> Res<()> {
         let (id, d) = target;
+        if !matches!(self.bindings.get(id), Some(Binding::Smooth { .. })) {
+            return Err("expected a smooth skin".into());
+        }
         let mut mirror = Vec3::ONE;
         let mut max = f64::INFINITY;
         let mut remap = BTreeMap::new();
         let mut seen = BTreeSet::new();
-        let g = Graph::new(d)?;
+        let g = Graph::welded(d)?;
         let mut mask = vec![true; g.points.len()];
         for arg in args {
             match option(arg, &mut seen, &["map"])? {
-                ("mirror", v) => {
-                    mirror = match v {
-                        "x" => Vec3::new(-1., 1., 1.),
-                        "y" => Vec3::new(1., -1., 1.),
-                        "z" => Vec3::new(1., 1., -1.),
-                        _ => return Err("mirror must be x, y or z".into()),
-                    }
-                }
+                ("mirror", v) => mirror = reflection(v)?,
                 ("limit", v) => max = positive(v)? / 1000.,
                 ("mask", v) => mask = g.mask(id, regions, v)?,
                 ("map", v) => {
@@ -510,7 +595,7 @@ impl Rig {
         let src = self
             .surface_weights(source.0, source.1)
             .ok_or("source is unbound")?;
-        let original = Graph::new(source.1)?;
+        let original = Graph::welded(source.1)?;
         let mut points: Vec<_> = original
             .points
             .iter()
@@ -560,7 +645,7 @@ impl Rig {
         }
         tree(&mut points, 0);
         let mut work = 32_000_000;
-        let mut values = vec![Values::default(); g.points.len()];
+        let mut values = vec![Weights::default(); g.points.len()];
         for (i, &p) in g.points.iter().enumerate() {
             if !mask[i] {
                 continue;
@@ -574,7 +659,13 @@ impl Rig {
                 ));
             }
             let (ids, ws) = src[best.1];
-            values[i] = normalized((ids.map(|j| *remap.get(&j).unwrap_or(&j)), ws), 0.)?;
+            values[i] = normalized(
+                Weights {
+                    ids: ids.map(|j| *remap.get(&j).unwrap_or(&j)),
+                    values: ws,
+                },
+                0.,
+            )?;
         }
         self.paint_mask(id, &g, &values, &mask)
     }

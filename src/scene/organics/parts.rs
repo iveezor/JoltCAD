@@ -44,17 +44,11 @@ struct Sleeve {
 type Pose = Option<(String, f32)>;
 
 fn uniform(s: &Scene, name: &str) -> Res<Option<Skin>> {
-    if let Some(weights) = skin(s, name)? {
-        let w = *weights.first().ok_or("empty skin")?;
-        if !weights.iter().all(|v| *v == w) {
-            return Err(format!(
-                "{name} uses varying skin weights, use patchlink or ring guides"
-            ));
-        }
-        Ok(Some(w))
-    } else {
-        Ok(None)
-    }
+    uniform_skin(
+        s,
+        name,
+        &format!("{name} uses varying skin weights, use patchlink or ring guides"),
+    )
 }
 fn object_delta(s: &Scene, name: &str, pose: &Pose) -> Res<Mat4> {
     let Some((clip, t)) = pose else {
@@ -97,7 +91,7 @@ impl State {
             let Socket::Frame { angle, .. } = &mut m.socket else {
                 return Err("patchlink has no hinge".into());
             };
-            *angle = scalar(degrees)?.to_radians();
+            *angle = crate::parse::number(degrees, "number")?.to_radians();
             return self.register(s, name, m, None);
         }
         let [parent, p, opts @ ..] = args else {
@@ -418,27 +412,15 @@ impl Sleeve {
         if n != rings[1].len() {
             return Err("skinbridge needs equal sample counts".into());
         }
-        let centers = [0, 1].map(|i| positions[i].iter().sum::<Vec3>() / n as f32);
+        let centers = [0, 1].map(|i| ring_center(&positions[i]));
         let axis = unit(centers[1] - centers[0], "joint length")?;
         for i in 0..2 {
-            let normal = (0..n)
-                .map(|j| {
-                    (positions[i][j] - centers[i]).cross(positions[i][(j + 1) % n] - centers[i])
-                })
-                .sum::<Vec3>();
-            if unit(normal, "attachment ring")?.dot(axis) < 0. {
+            if unit(ring_normal(&positions[i]), "attachment ring")?.dot(axis) < 0. {
                 rings[i].reverse();
                 positions[i].reverse();
             }
         }
-        let score = |turn: usize| {
-            (0..n)
-                .map(|i| positions[0][i].distance_squared(positions[1][(i + turn) % n]))
-                .sum::<f32>()
-        };
-        let turn = (0..n)
-            .min_by(|&a, &b| score(a).total_cmp(&score(b)))
-            .unwrap();
+        let turn = align_ring_rotation(&positions[0], &positions[1]);
         rings[1].rotate_left(turn);
         Ok(rings)
     }
@@ -511,6 +493,27 @@ impl Generator for Sleeve {
             }
         }
         set_normals(&mut m)?;
+        let cols = n + 1;
+        for j in 0..=bands {
+            let a = j * cols;
+            let seam = unit(
+                Vec3::from(m.normals[a]) + Vec3::from(m.normals[a + n]),
+                "skinbridge seam",
+            )?
+            .into();
+            m.normals[a] = seam;
+            m.normals[a + n] = seam;
+        }
+        for i in 0..=n {
+            let b = bands * cols + i;
+            let seam = unit(
+                Vec3::from(m.normals[i]) + Vec3::from(m.normals[b]),
+                "skinbridge seam",
+            )?
+            .into();
+            m.normals[i] = seam;
+            m.normals[b] = seam;
+        }
         if signed_volume(&m) <= 0. {
             return Err("inverted joint sleeve".into());
         }

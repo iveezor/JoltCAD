@@ -312,12 +312,8 @@ pub(crate) fn paths(fx: &Effect, style: Style, time: f32, steps: usize) -> Vec<V
         .collect()
 }
 
-pub(crate) fn noise(mut x: u32) -> f32 {
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7feb352d);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846ca68b);
-    ((x ^ (x >> 16)) >> 8) as f32 / 16_777_216.
+pub(crate) fn noise(x: u32) -> f32 {
+    (crate::parse::mix32(x) >> 8) as f32 / 16_777_216.
 }
 
 pub(crate) struct Particle {

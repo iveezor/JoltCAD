@@ -180,19 +180,11 @@ impl Effects {
 }
 
 fn number(value: &str, name: &str, lo: f32, hi: f32) -> Res<f32> {
-    value
-        .parse::<f32>()
-        .ok()
-        .filter(|v| (lo..=hi).contains(v))
-        .ok_or_else(|| format!("{name} must be {lo}..{hi}"))
+    crate::parse::bounded(value, lo, hi, name).map_err(|_| format!("{name} must be {lo}..{hi}"))
 }
 
 fn color(value: &str) -> Res<[u8; 3]> {
-    let s = value.strip_prefix('#').unwrap_or(value);
-    if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("expected RRGGBB color".into());
-    }
-    Ok([0, 2, 4].map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()))
+    crate::parse::hex_rgb(value).map_err(|_| "expected RRGGBB color".into())
 }
 
 fn basename(file: &str) -> Res<()> {
@@ -229,10 +221,13 @@ impl Image {
         let mut reader = decoder.read_info().map_err(decode_err)?;
         let info = reader.info();
         let (width, height) = (info.width, info.height);
-        if width > 4096
+        let (_, depth) = reader.output_color_type();
+        if width == 0
+            || height == 0
+            || width > 4096
             || height > 4096
             || info.animation_control.is_some()
-            || info.bit_depth != png::BitDepth::Eight
+            || depth != png::BitDepth::Eight
         {
             return Err(
                 "expected static 8-bit PNG up to 4096 per side, use a sheet for motion".into(),
@@ -245,7 +240,10 @@ impl Image {
                 crate::resources::texture_limit() >> 20
             ));
         }
-        let mut rgba = vec![0u8; bytes];
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(bytes)
+            .map_err(|_| "insufficient memory for PNG image")?;
+        rgba.resize(bytes, 0);
         let frame = reader.next_frame(&mut rgba).map_err(decode_err)?;
         reader.finish().map_err(decode_err)?;
         // Expand backwards so even a full-resolution RGB file needs one pixel buffer.
@@ -285,12 +283,10 @@ impl Face {
         };
         let n = u.cross(v);
         let m = target.matrix;
-        let mut lo = Vec3::splat(f32::INFINITY);
-        let mut hi = Vec3::splat(f32::NEG_INFINITY);
-        for &p in &target.mesh.positions {
-            lo = lo.min(p.into());
-            hi = hi.max(p.into());
-        }
+        let (lo, hi) = target
+            .mesh
+            .bounds(None)
+            .unwrap_or((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)));
         let span = hi - lo;
         let position = m.transform_point3((lo + hi + n * span) * 0.5);
         let normal = m.transform_vector3(n).normalize_or_zero();
@@ -305,7 +301,9 @@ impl Face {
 
 impl Sheet {
     pub(crate) fn frame(&self, time: f32) -> u32 {
-        ((time as f64 * self.fps as f64).floor() % (self.rows * self.cols) as f64) as u32
+        (time as f64 * self.fps as f64)
+            .floor()
+            .rem_euclid((self.rows * self.cols) as f64) as u32
     }
     fn new(image: Arc<Image>, opts: &[&str]) -> Res<Self> {
         let (cols, rows, fps) = match opts {
@@ -459,11 +457,14 @@ impl Effects {
         let mut bytes = 0;
         let mut seen = BTreeSet::new();
         for (id, fx) in &self.items {
+            if id == replacing {
+                continue;
+            }
             if let Some(image) = fx.image() {
                 if image.file == file {
                     return Ok(image.clone());
                 }
-                if id != replacing && seen.insert(&image.file) {
+                if seen.insert(&image.file) {
                     bytes += image.png.len() + image.rgba.len()
                 }
             }
@@ -587,7 +588,7 @@ impl Effects {
             ["fxfocus", primary, support, args @ ..] if args.len() <= 1 => {
                 return self.focus(primary, support, args.first().copied().unwrap_or(".35"));
             }
-            ["fxedit", selector, args @ ..] => return self.adjust(selector, args, dir),
+            ["fxedit", selector, args @ ..] => return self.adjust(selector, args),
             ["fx", args @ ..] => {
                 let layers = design::layers(args)?;
                 let prefix = format!("{}.", args[0]);
@@ -763,7 +764,7 @@ impl Effects {
         {
             match effect {
                 Effect::Particles { rate, lifetime, .. } => {
-                    particles += (rate * lifetime).ceil() as usize
+                    particles += (rate * lifetime - 0.00025).max(0.).ceil() as usize
                 }
                 Effect::Beam { .. } => beams += 1,
                 Effect::Wave { .. } => waves += 1,

@@ -1,5 +1,5 @@
 //! Arc-length details built as ordinary closed meshes, with independent IDs.
-use super::skin::{Grid, Side, nearest_on};
+use super::skin::{Grid, Side, nearest_on_hint};
 use super::*;
 
 fn tube(points: &[V], radius: f64, sides: usize) -> Res<Mesh> {
@@ -15,14 +15,17 @@ pub(super) fn seal(a: &Grid, sa: Side, b: &Grid, sb: Side, radius: f64, sides: u
     let (ra, rb) = (sa.rail(a)?, sb.rail(b)?);
     let n = ra.p.len().max(rb.p.len());
     let mut p = Vec::with_capacity(n);
+    let (mut ha, mut hb) = (0usize, 0usize);
     for i in 0..n {
         let a = ra.at(ra.len() * i as f64 / (n - 1) as f64);
-        let (width, b) = nearest_on(&rb, a);
+        let (width, b) = nearest_on_hint(&rb, a, &mut hb);
         if width <= radius * 2. {
             return Err(format!("gasket will not fit at station {i}"));
         }
         let mid = a.lerp(b, 0.5);
-        if nearest_on(&ra, mid).0 < radius || nearest_on(&rb, mid).0 < radius {
+        if nearest_on_hint(&ra, mid, &mut ha).0 < radius
+            || nearest_on_hint(&rb, mid, &mut hb).0 < radius
+        {
             return Err(format!("gasket crosses folded boundary at station {i}"));
         }
         p.push(mid);

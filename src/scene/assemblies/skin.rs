@@ -230,19 +230,33 @@ impl Grid {
             .try_normalize()
             .ok_or_else(|| format!("singular patch at u={u} v={v}"))
     }
-    pub fn offset(&self, d: f64) -> Res<Self> {
-        let mut g = Self::build(self.u, self.v, |i, j| {
-            Ok(self.get(i, j) + d * self.normal(i, j)?)
-        })?;
-        g.hand = self.hand;
+    fn all_normals(&self) -> Res<Vec<V>> {
+        let mut normals = Vec::with_capacity(self.p.len());
         for j in 0..=self.v {
             for i in 0..=self.u {
-                if g.normal(i, j)?.dot(self.normal(i, j)?) <= 0. {
-                    return Err("offset crosses the local curvature radius".into());
-                }
+                normals.push(self.normal(i, j)?);
             }
         }
+        Ok(normals)
+    }
+    pub fn offset(&self, d: f64) -> Res<Self> {
+        let normals = self.all_normals()?;
+        let (g, _) = self.offset_with_normals(d, &normals)?;
         Ok(g)
+    }
+    fn offset_with_normals(&self, d: f64, normals: &[V]) -> Res<(Self, Vec<V>)> {
+        let mut g = Self::build(self.u, self.v, |i, j| {
+            let k = self.index(i, j);
+            Ok(self.p[k] + d * normals[k])
+        })?;
+        g.hand = self.hand;
+        let rear_normals = g.all_normals()?;
+        for (a, b) in rear_normals.iter().zip(normals) {
+            if a.dot(*b) <= 0. {
+                return Err("offset crosses the local curvature radius".into());
+            }
+        }
+        Ok((g, rear_normals))
     }
 
     pub fn bezier(u: usize, v: usize, controls: &[V]) -> Res<Self> {
@@ -291,7 +305,8 @@ impl Grid {
         }
         let mut m = Mesh::default();
         let len = self.p.len();
-        let rear = self.offset(-thickness)?;
+        let front_normals = self.all_normals()?;
+        let (rear, rear_normals) = self.offset_with_normals(-thickness, &front_normals)?;
         let mut front = vec![u32::MAX; len];
         let mut back = vec![u32::MAX; len];
         let mut rim = BTreeMap::new();
@@ -303,7 +318,7 @@ impl Grid {
                 let k = self.index(i, j);
                 let (a, b) = (i as f32 / self.u as f32, j as f32 / self.v as f32);
                 let p = self.p[k];
-                let n = self.normal(i, j)?;
+                let n = front_normals[k];
                 let mut q = rear.p[k];
                 // Section of the folded rebate: front wall, inner landing, lip
                 // end, underside and back wall. Mitered corners share coordinates.
@@ -329,7 +344,7 @@ impl Grid {
                     );
                 }
                 front[k] = push(&mut m, p, n, [a, 1. - b])?;
-                back[k] = push(&mut m, q, -rear.normal(i, j)?, [1. - a, 1. - b])?;
+                back[k] = push(&mut m, q, -rear_normals[k], [1. - a, 1. - b])?;
             }
         }
         let visible = |u: usize, v: usize| {
@@ -441,16 +456,33 @@ impl Continuity {
     }
 }
 
-pub(super) fn nearest_on(rail: &Rail, p: V) -> (f64, V) {
+pub(super) fn nearest_on_hint(rail: &Rail, p: V, hint: &mut usize) -> (f64, V) {
+    let segs = rail.p.len() - 1;
     let mut best = (f64::INFINITY, V::ZERO);
-    for segment in rail.p.windows(2) {
-        let v = segment[1] - segment[0];
-        let q = segment[0] + v * ((p - segment[0]).dot(v) / v.length_squared()).clamp(0., 1.);
+    let check = |idx: usize, best: &mut (f64, V), winner: &mut usize| {
+        let a = rail.p[idx];
+        let b = rail.p[idx + 1];
+        let lo = a.min(b);
+        let hi = a.max(b);
+        if (p - p.clamp(lo, hi)).length_squared() >= best.0 {
+            return;
+        }
+        let v = b - a;
+        let q = a + v * ((p - a).dot(v) / v.length_squared()).clamp(0., 1.);
         let d = q.distance_squared(p);
         if d < best.0 {
-            best = (d, q);
+            *best = (d, q);
+            *winner = idx;
         }
+    };
+    let mut winner = (*hint).min(segs - 1);
+    for idx in [winner, winner.saturating_sub(1), (winner + 1).min(segs - 1)] {
+        check(idx, &mut best, &mut winner);
     }
+    for idx in 0..segs {
+        check(idx, &mut best, &mut winner);
+    }
+    *hint = winner;
     (best.0.sqrt(), best.1)
 }
 
@@ -521,6 +553,7 @@ impl Grid {
             return Err("trim station count mismatch".into());
         }
         let mut first = Vec::with_capacity(span + 1);
+        let mut hint = 0usize;
         for (i, &depth) in depths.iter().enumerate() {
             crate::operation::checkpoint()?;
             if depth <= 0. || !depth.is_finite() {
@@ -531,11 +564,11 @@ impl Grid {
                 let mut result = None;
                 for j in 1..=n {
                     let p = rail.p[j];
-                    if nearest_on(base, p).0 >= depth {
+                    if nearest_on_hint(base, p, &mut hint).0 >= depth {
                         let (mut lo, mut hi) = (rail.d[j - 1], rail.d[j]);
                         for _ in 0..40 {
                             let mid = 0.5 * (lo + hi);
-                            if nearest_on(base, rail.at(mid)).0 < depth {
+                            if nearest_on_hint(base, rail.at(mid), &mut hint).0 < depth {
                                 lo = mid;
                             } else {
                                 hi = mid;
@@ -758,8 +791,13 @@ impl Grid {
         if out.normal(0, 0)?.dot(sa.normal(a, 0.)?) < 0. {
             out.hand = -1.;
         }
-        if out.normal(steps, 0)?.dot(sb.normal(b, 0.)?) < 0. {
-            return Err("opposite-facing fillet hosts".into());
+        for j in 0..=m {
+            let t = j as f64 / m as f64;
+            if out.normal(0, j)?.dot(sa.normal(a, t)?) <= 0.
+                || out.normal(steps, j)?.dot(sb.normal(b, t)?) <= 0.
+            {
+                return Err("opposite-facing fillet hosts".into());
+            }
         }
         Ok(out)
     }

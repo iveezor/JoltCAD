@@ -190,14 +190,7 @@ impl Generator for Muscle {
         let build = |scale: f32| -> Res<Mesh> {
             let rows = stations
                 .iter()
-                .map(|&(p, u, v)| {
-                    (0..self.sides)
-                        .map(|i| {
-                            let (s, c) = (TAU * i as f32 / self.sides as f32).sin_cos();
-                            p + (u * c + v * s) * scale
-                        })
-                        .collect::<Vec<_>>()
-                })
+                .map(|&(p, u, v)| ring_section(p, u * scale, v * scale, self.sides))
                 .collect::<Vec<_>>();
             for j in 1..rows.len() {
                 let axis = stations[j].0 - stations[j - 1].0;

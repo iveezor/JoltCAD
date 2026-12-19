@@ -49,9 +49,14 @@ impl Gap {
             pair: [0; 2],
             crossed: false,
         };
-        for (side, [src, dst]) in [[a, b], [b, a]].into_iter().enumerate() {
-            let tree = Tree::new(dst)?;
-            let pseudo = Pseudo::new(dst)?;
+        let tree_a = Tree::new(a)?;
+        let pseudo_a = Pseudo::new(a)?;
+        let tree_b = Tree::new(b)?;
+        let pseudo_b = Pseudo::new(b)?;
+        for (side, src, dst, tree, pseudo) in [
+            (0usize, a, b, &tree_b, &pseudo_b),
+            (1usize, b, a, &tree_a, &pseudo_a),
+        ] {
             let mut seen = std::collections::HashSet::new();
             for (i, &t) in src.indices.as_chunks::<3>().0.iter().enumerate() {
                 for v in t {
@@ -68,46 +73,128 @@ impl Gap {
                     best.depth = best.depth.max(-pseudo.signed(dst, p, h));
                 }
             }
-            if side == 0 {
-                continue;
+        }
+        let mut best_d2 = f64::from(best.distance) * f64::from(best.distance);
+        let crossed = tree_a.dual_search(&tree_b, &mut best_d2, work, |ta, tb, limit_d2| {
+            let a_lo = ta.p[0].min(ta.p[1]).min(ta.p[2]);
+            let a_hi = ta.p[0].max(ta.p[1]).max(ta.p[2]);
+            let b_lo = tb.p[0].min(tb.p[1]).min(tb.p[2]);
+            let b_hi = tb.p[0].max(tb.p[1]).max(tb.p[2]);
+            let tri_d2 = f64::from(
+                (a_lo - b_hi)
+                    .max(b_lo - a_hi)
+                    .max(Vec3::ZERO)
+                    .length_squared(),
+            );
+            if tri_d2 > *limit_d2 * (1. + 1e-5) + 1e-14 {
+                return false;
             }
-            for (i, &t) in src.indices.as_chunks::<3>().0.iter().enumerate() {
-                let p = points(src, t);
-                let d = Vec3::splat(best.distance + 1e-7);
-                let lo = p[0].min(p[1]).min(p[2]) - d;
-                let hi = p[0].max(p[1]).max(p[2]) + d;
-                let p = p.map(|v| v.as_dvec3());
-                let cross = tree.any_box(lo, hi, |j, q| {
-                    if *work == 0 {
+            let p = ta.p.map(Vec3::as_dvec3);
+            let q = tb.p.map(Vec3::as_dvec3);
+            if tri_d2 <= 1e-13 {
+                for k in 0..3 {
+                    let next = (k + 1) % 3;
+                    if pierces(p[k], p[next], q) || pierces(q[k], q[next], p) {
+                        best.pair = [ta.face, tb.face];
                         return true;
                     }
-                    *work -= 1;
-                    let q = q.map(|v| v.as_dvec3());
-                    for k in 0..3 {
-                        let next = (k + 1) % 3;
-                        if pierces(p[k], p[next], q) || pierces(q[k], q[next], p) {
-                            best.pair = [j, i];
-                            return true;
+                }
+            }
+            for k in 0..3 {
+                let next = (k + 1) % 3;
+                for h in 0..3 {
+                    let length = edge_distance(p[k], p[next], q[h], q[(h + 1) % 3]);
+                    if (length as f32) < best.distance {
+                        best.distance = length as f32;
+                        *limit_d2 = length * length;
+                        best.pair = [ta.face, tb.face];
+                    }
+                }
+            }
+            false
+        })?;
+        if crossed {
+            best.crossed = true;
+            best.distance = 0.;
+            return Ok(best);
+        }
+        // Coincident or coplanar-boundary solids can have zero vertex depth and no
+        // strict edge piercing; probe interior witnesses inside the shared AABB.
+        if best.depth <= 1e-6 && best.distance <= 1e-6 {
+            let (lo_a, hi_a) = tree_a.root_bounds();
+            let (lo_b, hi_b) = tree_b.root_bounds();
+            let ov_lo = lo_a.max(lo_b);
+            let ov_hi = hi_a.min(hi_b);
+            if (ov_hi - ov_lo).min_element() > 1e-7 {
+                let mid = (ov_lo + ov_hi) * 0.5;
+                let ha = tree_a.nearest(mid)?;
+                if pseudo_a.signed(a, mid, ha) < -1e-8 {
+                    let hb = tree_b.nearest(mid)?;
+                    if pseudo_b.signed(b, mid, hb) < -1e-8 {
+                        best.crossed = true;
+                        best.distance = 0.;
+                        best.pair = [ha.face, hb.face];
+                        return Ok(best);
+                    }
+                }
+                let slack = Vec3::splat(1e-6);
+                let box_lo = ov_lo - slack;
+                let box_hi = ov_hi + slack;
+                for (side, src, dst, t_src, p_src, t_dst, p_dst) in [
+                    (0usize, a, b, &tree_a, &pseudo_a, &tree_b, &pseudo_b),
+                    (1usize, b, a, &tree_b, &pseudo_b, &tree_a, &pseudo_a),
+                ] {
+                    for (face, &t) in src.indices.as_chunks::<3>().0.iter().enumerate() {
+                        let p3 = points(src, t);
+                        let f_lo = p3[0].min(p3[1]).min(p3[2]);
+                        let f_hi = p3[0].max(p3[1]).max(p3[2]);
+                        if f_hi.cmplt(box_lo).any() || f_lo.cmpgt(box_hi).any() {
+                            continue;
                         }
-                        for h in 0..3 {
-                            let length = edge_distance(p[k], p[next], q[h], q[(h + 1) % 3]) as f32;
-                            if length < best.distance {
-                                best.distance = length;
-                                best.pair = [j, i];
+                        if *work == 0 {
+                            return Err(
+                                "contact search limit, simplify operands or reduce sample count"
+                                    .into(),
+                            );
+                        }
+                        *work -= 1;
+                        let c = (p3[0] + p3[1] + p3[2]) / 3.;
+                        let hc = t_dst.nearest(c)?;
+                        if p_dst.signed(dst, c, hc) < -1e-6 {
+                            best.crossed = true;
+                            best.distance = 0.;
+                            best.pair = if side == 0 {
+                                [face, hc.face]
+                            } else {
+                                [hc.face, face]
+                            };
+                            return Ok(best);
+                        }
+                        if let Ok(n) = unit(area(p3), "contact face") {
+                            let min_edge = p3[0]
+                                .distance(p3[1])
+                                .min(p3[1].distance(p3[2]))
+                                .min(p3[2].distance(p3[0]));
+                            let eps0 = (min_edge * 1e-3).clamp(1e-7, 1e-4);
+                            for eps in [eps0, eps0 * 0.01] {
+                                let w = c - n * eps;
+                                if p_src.signed(src, w, t_src.nearest(w)?) < -1e-8 {
+                                    let hd = t_dst.nearest(w)?;
+                                    if p_dst.signed(dst, w, hd) < -1e-8 {
+                                        best.crossed = true;
+                                        best.distance = 0.;
+                                        best.pair = if side == 0 {
+                                            [face, hd.face]
+                                        } else {
+                                            [hd.face, face]
+                                        };
+                                        return Ok(best);
+                                    }
+                                    break;
+                                }
                             }
                         }
                     }
-                    false
-                })?;
-                if *work == 0 {
-                    return Err(
-                        "contact search limit, simplify operands or reduce sample count".into(),
-                    );
-                }
-                if cross {
-                    best.crossed = true;
-                    best.distance = 0.;
-                    return Ok(best);
                 }
             }
         }
