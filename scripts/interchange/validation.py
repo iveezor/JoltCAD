@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import os
 from pathlib import Path
 import tempfile
 
@@ -30,7 +31,9 @@ from .gltf import Model, glb
 from .measure import MeshStats
 from . import visual
 
-DEFAULT_MODULES = ROOT / "target/design129/interchange-node/node_modules"
+DEFAULT_MODULES = Path(
+    os.environ.get("JOLTCAD_INTERCHANGE_MODULES") or (ROOT / "interchange-node/node_modules")
+)
 WARNING_POLICY = {
     "MESH_PRIMITIVE_GENERATED_TANGENT_SPACE": "JoltCAD exports normals and UVs. The target computes tangents for the normal map.",
 }
@@ -273,6 +276,16 @@ DISTRIBUTIONS = {
 
 
 def pinned_modules(source, stage):
+    require(
+        source is not None,
+        "set --node-modules or JOLTCAD_INTERCHANGE_MODULES; see docs/interchange.md",
+    )
+    source = Path(source)
+    require(
+        source.is_dir(),
+        f"interchange node modules not found at {source}. Set --node-modules or "
+        "JOLTCAD_INTERCHANGE_MODULES (see docs/interchange.md)",
+    )
     target = stage / "node_modules"
     for name, (filename, sha) in DISTRIBUTIONS.items():
         data = read(relative(Path(source), name), MIB)

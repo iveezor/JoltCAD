@@ -446,6 +446,25 @@ def load(
     return report
 
 
+def splice_before_require(source, patch):
+    last_op = last_start = None
+    for line in re.finditer(rb"[^\n]+", source):
+        for command in re.finditer(rb"[^;]+", line[0].split(b"//", 1)[0]):
+            match = re.search(rb"\S+", command[0])
+            if match:
+                last_op = match[0]
+                last_start = line.start() + command.start() + match.start()
+    body = patch.rstrip(b"\r\n") + b"\n"
+    if last_op == b"require":
+        line_start = source.rfind(b"\n", 0, last_start) + 1
+        insert_at = line_start if not source[line_start:last_start].strip() else last_start
+        prefix, suffix = source[:insert_at], source[insert_at:]
+        sep = b"\n" if prefix and not prefix.endswith(b"\n") else b""
+        return prefix + sep + body + suffix
+    sep = b"\n" if source and not source.endswith(b"\n") else b""
+    return source + sep + body
+
+
 def edit(index_path, key, patch, out, revision, binary=None):
     """Publish immutable blobs first and a fresh sibling index last. No historical index is mutated."""
     index_path, patch, out = Path(index_path).absolute(), Path(patch), Path(out).absolute()
@@ -464,7 +483,7 @@ def edit(index_path, key, patch, out, revision, binary=None):
     source, deps = expand(previous, cache.get)
     changes = read(patch, RECIPE_MAX)
     require(any(commands(changes)), "empty edit")
-    updated = source + b"\n" + changes
+    updated = splice_before_require(source, changes)
     require(len(updated) <= RECIPE_MAX, "edited section exceeds 4 MiB, split the section")
     for name in assets(changes):
         if name not in deps:

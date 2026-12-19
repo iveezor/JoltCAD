@@ -136,7 +136,9 @@ def face_names(shape, prefix, known=None, builder=None, generated=None):
             descendants.intersection_update(faces)
         for i, face in enumerate(sorted(descendants, key=face_key), 1):
             if face not in tags.values():
-                tags[label if len(descendants) == 1 else f"{label}#{i}"] = face
+                candidate = label if len(descendants) == 1 else f"{label}#{i}"
+                if candidate not in tags:
+                    tags[candidate] = face
     i = 1
     for face in sorted(faces - set(tags.values()), key=face_key):
         while f"{prefix}.face{i}" in tags:

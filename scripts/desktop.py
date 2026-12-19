@@ -26,11 +26,19 @@ def run(*args, cwd=ROOT, **kwargs):
 def windows(folder, build, cargo, source, version):
     shutil.copy2(build / "joltcad.exe", folder / "joltcad-cli.exe")
     sdk = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
-    rc = max(sdk.glob("10.*/x64/rc.exe"), key=lambda p: tuple(map(int, p.parents[1].name.split("."))))
+    candidates = [
+        p for p in sdk.glob("10.*/x64/rc.exe")
+        if all(part.isdigit() for part in p.parents[1].name.split("."))
+    ]
+    if not candidates:
+        raise SystemExit(f"Windows SDK rc.exe not found under {sdk}")
+    rc = max(candidates, key=lambda p: tuple(map(int, p.parents[1].name.split("."))))
+    core_version = version.split("-", 1)[0].split("+", 1)[0]
+    numeric = ",".join((core_version.split(".") + ["0", "0", "0", "0"])[:4])
     script = source / "app.rc"
     script.write_text(f'1 ICON "docs/icons/JoltCAD.ico"\n1 VERSIONINFO\n'
-                      f'FILEVERSION {version.replace(".", ",")},0\n'
-                      f'PRODUCTVERSION {version.replace(".", ",")},0\n'
+                      f'FILEVERSION {numeric}\n'
+                      f'PRODUCTVERSION {numeric}\n'
                       'FILETYPE 1\nBEGIN\n BLOCK "StringFileInfo"\n BEGIN\n'
                       '  BLOCK "040904B0"\n  BEGIN\n'
                       '   VALUE "FileDescription", "JoltCAD"\n'
@@ -94,12 +102,11 @@ def package(tmp, host):
         flags += ["-C", "target-feature=+crt-static"]
     env = {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags), "MACOSX_DEPLOYMENT_TARGET": "13.0"}
 
-    # Both Windows executables carry Vulkan and Direct3D. Reduce host dispatch
-    # and shader compiler code without changing geometry, image or shader math.
+    # Cargo.toml already sets opt-level="z" for cross-platform GPU crates;
+    # keep Windows-only binding overrides here so non-Windows builds stay warning-free.
     compact_gpu = []
     if os.name == "nt":
-        for dep in ("wgpu", "wgpu-core", "wgpu-types", "wgpu-hal", "wgpu-naga-bridge",
-                    "naga", "naga-types", "ash", "gpu-allocator", "windows", "windows-core"):
+        for dep in ("windows", "windows-core"):
             compact_gpu.extend(("--config", f'profile.distribution.package.{dep}.opt-level="z"'))
 
     def cargo(action, *args):
@@ -131,10 +138,15 @@ def package(tmp, host):
         "4. Ask your client to inspect the scene before editing. See README.md and docs/ai-clients.md.\n"
         "Read LICENSE and THIRD_PARTY.txt. This build has no verified publisher signature.\n")
     out = tmp / f"JoltCAD-{version}-{HOSTS[host]}.zip"
-    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in sorted(folder.rglob("*")):
             if p.is_file():
-                z.write(p, p.relative_to(tmp))
+                info = zipfile.ZipInfo(p.relative_to(tmp).as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
+                info.create_system = 3
+                info.compress_type = zipfile.ZIP_DEFLATED
+                mode = 0o755 if (os.name != "nt" and p.stat().st_mode & 0o111) else 0o644
+                info.external_attr = (0o100000 | mode) << 16
+                z.writestr(info, p.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
     extracted = tmp / "Test installation"
     extracted.mkdir()
     if os.name == "nt":

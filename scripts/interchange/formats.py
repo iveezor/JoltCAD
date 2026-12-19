@@ -153,18 +153,24 @@ def read_mtl(group, name):
             require(all(0 <= v <= 1 for v in rgb), "Kd expected in 0..1")
             pbr["baseColorFactor"] = [*rgb, pbr.get("baseColorFactor", [1] * 4)[3]]
         elif op in ("Pm", "Pr"):
+            require(len(fields) >= 1, f"expected scalar for MTL {op}")
             value = finite(float(fields[0]))
             require(0 <= value <= 1, "Pm and Pr expected in 0..1")
             pbr["metallicFactor" if op == "Pm" else "roughnessFactor"] = value
         elif op in ("d", "Tr"):
+            require(len(fields) >= 1, f"expected scalar for MTL {op}")
             value = finite(float(fields[0]))
             require(0 <= value <= 1, "opacity expected in 0..1")
             pbr.setdefault("baseColorFactor", [1] * 4)[3] = value if op == "d" else 1 - value
             if pbr["baseColorFactor"][3] < 1:
                 mat["alphaMode"] = "BLEND"
-        elif op == "map_Kd" and not fields[0].startswith("-"):
-            raw = group.resource(relative(path.parent, " ".join(fields)), 64 * MIB)
-            pbr["baseColorTexture"] = group.writer.texture(raw)
+        elif op == "map_Kd":
+            require(len(fields) >= 1, "expected texture path after map_Kd")
+            if fields[0].startswith("-"):
+                group.notices.add(f"MTL {op}: omitted from snapshot and recipe")
+            else:
+                raw = group.resource(relative(path.parent, " ".join(fields)), 64 * MIB)
+                pbr["baseColorTexture"] = group.writer.texture(raw)
         else:
             group.notices.add(f"MTL {op}: omitted from snapshot and recipe")
 
@@ -253,7 +259,7 @@ def stl(group, raw):
         if op == "solid":
             name = " ".join(fields) or group.path.stem
         elif op == "facet":
-            require(normal is None and fields[0] == "normal", "invalid STL facet")
+            require(normal is None and len(fields) == 4 and fields[0] == "normal", "invalid STL facet")
             normal = vector(tuple(map(float, fields[1:])))
         elif op == "vertex":
             require(normal is not None and len(vertices) < 3, "unexpected STL vertex")
@@ -281,16 +287,26 @@ def ply(group, raw):
         if row[0] == "end_header":
             break
         if row[0] == "format":
-            require(row[2] == "1.0", "expected PLY 1.0")
+            require(len(row) == 3 and row[2] == "1.0", "expected PLY 1.0")
+            require(
+                row[1] in ("ascii", "binary_little_endian", "binary_big_endian"),
+                "unsupported PLY format",
+            )
             endian = {"ascii": "", "binary_little_endian": "<", "binary_big_endian": ">"}[row[1]]
         elif row[0] == "element":
+            require(len(row) == 3, "invalid PLY element")
             current = []
             elements.append((row[1], integer(int(row[2]), 0, MAX_ROWS), current))
         elif row[0] == "property":
-            require(current is not None and len(current) < 64, "unexpected PLY property")
+            require(current is not None and len(current) < 64 and len(row) >= 3, "unexpected PLY property")
             if row[1] == "list":
+                require(
+                    len(row) == 5 and row[2] in PLY_TYPES and row[3] in PLY_TYPES,
+                    "invalid PLY list property",
+                )
                 current.append((row[4], PLY_TYPES[row[3]], PLY_TYPES[row[2]]))
             else:
+                require(len(row) == 3 and row[1] in PLY_TYPES, "invalid PLY property")
                 current.append((row[2], PLY_TYPES[row[1]], None))
         else:
             require(row[0] in ("comment", "obj_info"), "unknown PLY header entry")
@@ -307,13 +323,16 @@ def ply(group, raw):
         for key, _, _ in props:
             if key not in allowed:
                 group.notices.add(f"PLY {name}.{key} omitted")
+        prop_types = {key: code for key, code, _ in props}
         for _ in range(count):
             values = iter(stream.readline(65536).split()) if not endian else None
 
             def get(code):
                 if endian:
                     fmt = struct.Struct(endian + code)
-                    return finite(fmt.unpack(stream.read(fmt.size))[0])
+                    chunk = stream.read(fmt.size)
+                    require(len(chunk) == fmt.size, "truncated binary PLY row")
+                    return finite(fmt.unpack(chunk)[0])
                 value = next(values, None)
                 require(value is not None, "truncated ASCII PLY row")
                 return finite(float(value) if code in "fd" else int(value))
@@ -327,20 +346,32 @@ def ply(group, raw):
             if not endian:
                 require(next(values, None) is None, "extra ASCII PLY property")
             if name == "vertex":
+                require("x" in row and "y" in row and "z" in row, "PLY vertex missing x, y or z")
                 p = group.point([row[k] for k in "xyz"])
                 uv = next(
                     (
                         (row[u], 1 - row[v])
                         for u, v in (("s", "t"), ("u", "v"), ("texture_u", "texture_v"))
-                        if u in row
+                        if u in row and v in row
                     ),
                     None,
                 )
-                normal = unit(group.direction([row["n" + k] for k in "xyz"])) if "nx" in row else None
+                normal = (
+                    unit(group.direction([row["n" + k] for k in "xyz"]))
+                    if all("n" + k in row for k in "xyz")
+                    else None
+                )
                 color = None
-                if "red" in row:
-                    color = tuple(row.get(k, 255) / 255 for k in ("red", "green", "blue", "alpha"))
-                    require(all(0 <= c <= 1 for c in color), "8-bit PLY colors expected")
+                if "red" in row and "green" in row and "blue" in row:
+                    channels = []
+                    for k in ("red", "green", "blue", "alpha"):
+                        if k in row:
+                            v = row[k]
+                            channels.append(v if prop_types[k] in "fd" else v / 255)
+                        else:
+                            channels.append(1.0)
+                    color = tuple(channels)
+                    require(all(0 <= c <= 1 for c in color), "PLY colors expected in 0..1 or 0..255")
                 verts.append((p, uv, normal, color))
             elif name == "face":
                 ids = row.get("vertex_indices", row.get("vertex_index"))

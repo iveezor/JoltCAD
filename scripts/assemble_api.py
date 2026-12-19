@@ -1,4 +1,5 @@
 """Build the single handoff document from the tested source chapters."""
+from functools import lru_cache
 from pathlib import Path
 import re
 import sys
@@ -13,6 +14,12 @@ CHAPTERS = (
 )
 
 
+@lru_cache(maxsize=None)
+def heading_anchor(path):
+    heading = (BASE / "docs" / path).read_text(encoding="utf-8").splitlines()[0]
+    return re.sub(r"[^a-z0-9 _-]", "", heading.lstrip("# ").lower()).replace(" ", "-")
+
+
 def link(match):
     path = match[1]
     if path.startswith(("#", "/", "mailto:")) or "://" in path:
@@ -20,9 +27,7 @@ def link(match):
     # The compact install ships this assembled reference without source chapters.
     # Internal links must work when the reader opens API.md on its own.
     if path.endswith(".md") and path[:-3] in CHAPTERS:
-        heading = (BASE / "docs" / path).read_text(encoding="utf-8").splitlines()[0]
-        anchor = re.sub(r"[^a-z0-9 _-]", "", heading.lstrip("# ").lower()).replace(" ", "-")
-        return "](#" + anchor + ")"
+        return "](#" + heading_anchor(path) + ")"
     return "](" + (path[3:] if path.startswith("../") else "docs/" + path) + ")"
 
 
@@ -45,10 +50,16 @@ def chapter(name):
     return "\n".join(lines)
 
 
-content = "\n\n".join(map(chapter, CHAPTERS)) + "\n"
-output = BASE / "API.md"
-if "--check" in sys.argv:
-    if output.read_text(encoding="utf-8") != content:
-        raise SystemExit("Rebuild API.md via python3 scripts/assemble_api.py")
-else:
-    output.write_text(content, encoding="utf-8", newline="\n")
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    content = "\n\n".join(map(chapter, CHAPTERS)) + "\n"
+    output = BASE / "API.md"
+    if "--check" in args:
+        if output.read_text(encoding="utf-8") != content:
+            raise SystemExit("Rebuild API.md via python3 scripts/assemble_api.py")
+    else:
+        output.write_text(content, encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    main()

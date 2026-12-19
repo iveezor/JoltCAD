@@ -102,9 +102,11 @@ def read_limits(source, spec):
     limits = {}
     for f in commands(source):
         if f[0] == "jointlimit":
+            require(len(f) >= 3, "invalid jointlimit command")
             if f[2] == "off":
                 limits.pop(f[1], None)
             else:
+                require(len(f) >= 4, "invalid jointlimit bounds")
                 limits[f[1]] = [[float(k) for k in q.split(",")] for q in f[2:4]]
     for joint, value in spec.get("limits", {}).items():
         require(ID.fullmatch(joint), "invalid joint limit name")
@@ -173,8 +175,8 @@ def effects(folder, nodes):
     require(doc["anchor"]["name"] in nodes, "missing effect reference node")
     vector(doc["anchor"]["frame"], 12)
     vector(doc["anchor"]["size"])
-    lighting = doc["lighting"]
-    if lighting["enabled"]:
+    lighting = doc.get("lighting") or {}
+    if lighting.get("enabled"):
         require(
             0 <= finite(lighting["clock"]) <= 24 and finite(lighting["brightness"]) >= 0,
             "invalid native lighting",
@@ -515,7 +517,7 @@ def deliver(
                     files.append("Model.glb")
                     write(folder / files[0], model.original)
                 losses = [
-                    f"{f[0]} {f[1]}: native Studio effect omitted"
+                    f"{' '.join(f[:2])}: native Studio effect omitted"
                     for f in commands(data)
                     if f[0]
                     in ("panel", "beam", "light", "particles", "hologram", "wave", "fx", "lighting")

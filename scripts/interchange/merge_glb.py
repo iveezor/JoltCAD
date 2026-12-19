@@ -18,7 +18,26 @@ def combine(stage, sections):
         "scenes": [{"nodes": []}],
     }
     binary = bytearray()
-    allowed = {"KHR_materials_unlit", "KHR_mesh_quantization", "KHR_texture_transform"}
+    extension_textures = {
+        "KHR_materials_ior": (),
+        "KHR_materials_emissive_strength": (),
+        "KHR_materials_transmission": ("transmissionTexture",),
+        "KHR_materials_sheen": ("sheenColorTexture", "sheenRoughnessTexture"),
+        "KHR_materials_iridescence": ("iridescenceTexture", "iridescenceThicknessTexture"),
+        "KHR_materials_clearcoat": (
+            "clearcoatTexture",
+            "clearcoatRoughnessTexture",
+            "clearcoatNormalTexture",
+        ),
+        "KHR_materials_anisotropy": ("anisotropyTexture",),
+        "KHR_materials_volume": ("thicknessTexture",),
+    }
+    allowed = {
+        "KHR_materials_unlit",
+        "KHR_mesh_quantization",
+        "KHR_texture_transform",
+        *extension_textures,
+    }
     arrays = (
         "bufferViews",
         "accessors",
@@ -41,9 +60,9 @@ def combine(stage, sections):
                 require(set(doc[key]) <= allowed, "combine would reindex unknown extension data")
                 root[key] = sorted(set(root.get(key, [])) | set(doc[key]))
         offsets = {k: len(root.get(k, [])) for k in arrays}
-        for view in doc["bufferViews"]:
+        for view in doc.get("bufferViews", []):
             view["byteOffset"] = view.get("byteOffset", 0) + len(binary)
-        for acc in doc["accessors"]:
+        for acc in doc.get("accessors", []):
             shift(acc, "bufferView", offsets["bufferViews"])
             if "sparse" in acc:
                 for k in ("indices", "values"):
@@ -64,11 +83,16 @@ def combine(stage, sections):
                 ):
                     if key in container:
                         shift(container[key], "index", offsets["textures"])
+            for ext_name, block in material.get("extensions", {}).items():
+                if isinstance(block, dict):
+                    for key in extension_textures.get(ext_name, ()):
+                        if isinstance(block.get(key), dict):
+                            shift(block[key], "index", offsets["textures"])
             # Studio sidecar indices have no corresponding file in the combined GLB.
             if isinstance(material.get("extras"), dict):
                 material["extras"].pop("joltMaps", None)
-        for mesh in doc["meshes"]:
-            for p in mesh["primitives"]:
+        for mesh in doc.get("meshes", []):
+            for p in mesh.get("primitives", []):
                 shift(p, "indices", offsets["accessors"])
                 shift(p, "material", offsets["materials"])
                 for attrs in [p["attributes"], *p.get("targets", [])]:
@@ -77,7 +101,7 @@ def combine(stage, sections):
         for name, array in (("node", "nodes"), ("clip", "animations"), ("skin", "skins")):
             for i, item in enumerate(doc.get(array, [])):
                 item["name"] = section["id"] + "." + (item.get("name") or f"{name}{i}")
-        for node in doc["nodes"]:
+        for node in doc.get("nodes", []):
             for key in ("mesh", "skin", "camera"):
                 shift(node, key, offsets["meshes" if key == "mesh" else key + "s"])
             if "children" in node:
@@ -87,12 +111,14 @@ def combine(stage, sections):
             shift(skin, "inverseBindMatrices", offsets["accessors"])
             skin["joints"] = [i + offsets["nodes"] for i in skin["joints"]]
         for clip in doc.get("animations", []):
-            for channel in clip["channels"]:
+            for channel in clip.get("channels", []):
                 shift(channel["target"], "node", offsets["nodes"])
-            for sampler in clip["samplers"]:
+            for sampler in clip.get("samplers", []):
                 for key in ("input", "output"):
                     shift(sampler, key, offsets["accessors"])
-        root["scenes"][0]["nodes"].extend(i + offsets["nodes"] for i in doc["scenes"][0]["nodes"])
+        root["scenes"][0]["nodes"].extend(
+            i + offsets["nodes"] for i in doc["scenes"][0].get("nodes", [])
+        )
         for key in arrays:
             if doc.get(key):
                 root.setdefault(key, []).extend(doc[key])

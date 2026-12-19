@@ -110,13 +110,37 @@ class Journal:
         self.modified[span] = text
 
     def render(self):
+        insert_at = None
+        if self.additions and self.rows and self.rows[-1][0] == "require":
+            insert_at = self.spans[-1][0][0]
+            line_start = self.text.rfind("\n", 0, insert_at) + 1
+            if not self.text[line_start:insert_at].strip():
+                insert_at = line_start
         result, cursor = [], 0
+        inserted = False
         for (start, end), value in sorted(self.modified.items()):
+            if insert_at is not None and not inserted and insert_at <= start:
+                result.append(self.text[cursor:insert_at])
+                prefix = "".join(result)
+                sep = "\n" if prefix and not prefix.endswith("\n") else ""
+                result.extend((sep, "\n".join(self.additions), "\n"))
+                cursor = insert_at
+                inserted = True
             result.extend((self.text[cursor:start], value))
             cursor = end
-        result.append(self.text[cursor:])
-        if self.additions:
-            result.extend(("\n", "\n".join(self.additions), "\n"))
+        if self.additions and not inserted:
+            if insert_at is not None:
+                result.append(self.text[cursor:insert_at])
+                prefix = "".join(result)
+                sep = "\n" if prefix and not prefix.endswith("\n") else ""
+                result.extend((sep, "\n".join(self.additions), "\n", self.text[insert_at:]))
+            else:
+                result.append(self.text[cursor:])
+                prefix = "".join(result)
+                sep = "\n" if prefix and not prefix.endswith("\n") else ""
+                result.extend((sep, "\n".join(self.additions), "\n"))
+        else:
+            result.append(self.text[cursor:])
         return "".join(result).encode()
 
 

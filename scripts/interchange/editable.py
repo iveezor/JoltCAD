@@ -461,14 +461,14 @@ class Plan:
                     normals = model.rows(attrs["NORMAL"])
                     # Preserve smooth silhouettes on meshes carrying non-facet normals.
                     if any(
-                        dot(
+                        min(dot(face_n, normals[a]), dot(face_n, normals[b]), dot(face_n, normals[c]))
+                        < 0.9999
+                        for a, b, c in faces
+                        for face_n in (
                             unit(
                                 cross(sub(positions[b], positions[a]), sub(positions[c], positions[a]))
                             ),
-                            normals[a],
                         )
-                        < 0.9999
-                        for a, b, c in faces
                     ):
                         self.geometry.append(f"shade {name} 60")
             for op, value, default in (

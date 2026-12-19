@@ -56,16 +56,20 @@ class RGB:
 
     def highlight(self, mask):
         require(len(mask) == self.w * self.h, "selection mask size mismatch")
-        out = bytearray(self.data)
+        src = self.data
+        out = bytearray(len(src))
         for i, selected in enumerate(mask):
             k = i * 3
+            r, g, b = src[k], src[k + 1], src[k + 2]
             if selected:
-                out[k : k + 3] = bytes(
-                    ((2 * a + b) // 3 for a, b in zip((255, 71, 153), self.data[k : k + 3]))
-                )
+                out[k] = (510 + r) // 3
+                out[k + 1] = (142 + g) // 3
+                out[k + 2] = (306 + b) // 3
             else:
-                v = sum(self.data[k : k + 3]) // 6
-                out[k : k + 3] = bytes([v, v, v])
+                v = (r + g + b) // 6
+                out[k] = v
+                out[k + 1] = v
+                out[k + 2] = v
         return RGB(self.w, self.h, bytes(out))
 
 
@@ -144,25 +148,46 @@ def strip(images):
 
 def delta(a, b, threshold=8, region=None, paint=False):
     require((a.w, a.h) == (b.w, b.h), "fixed views must have the same dimensions", "view")
+    w, h = a.w, a.h
+    if region is not None:
+        require(len(region) == w * h, "region mask size mismatch")
+    ad, bd = a.data, b.data
+    data = bytearray(len(ad)) if paint else None
+    if ad == bd:
+        return {"pixels": 0, "mean_rgb": 0.0}, RGB(w, h, bytes(data)) if paint else None
     pixels, error = 0, 0
-    xmin, xmax, ymin, ymax = a.w, 0, a.h, 0
-    data = bytearray(len(a.data)) if paint else None
-    for i in range(0, len(a.data), 3):
-        j = i // 3
+    xmin, xmax, ymin, ymax = w, 0, h, 0
+    for j in range(w * h):
         if region is not None and not region[j]:
             continue
-        r = abs(a.data[i] - b.data[i])
-        g = abs(a.data[i + 1] - b.data[i + 1])
-        blue = abs(a.data[i + 2] - b.data[i + 2])
+        i = j * 3
+        r = ad[i] - bd[i]
+        if r < 0:
+            r = -r
+        g = ad[i + 1] - bd[i + 1]
+        if g < 0:
+            g = -g
+        blue = ad[i + 2] - bd[i + 2]
+        if blue < 0:
+            blue = -blue
         error += r + g + blue
         if paint:
-            data[i : i + 3] = bytes((min(255, r * 4), min(255, g * 4), min(255, blue * 4)))
-        if max(r, g, blue) > threshold:
+            data[i] = 255 if r > 63 else r << 2
+            data[i + 1] = 255 if g > 63 else g << 2
+            data[i + 2] = 255 if blue > 63 else blue << 2
+        if r > threshold or g > threshold or blue > threshold:
             pixels += 1
-            x, y = j % a.w, j // a.w
-            xmin, xmax, ymin, ymax = min(xmin, x), max(xmax, x), min(ymin, y), max(ymax, y)
-    area = a.w * a.h if region is None else sum(region)
+            x, y = j % w, j // w
+            if x < xmin:
+                xmin = x
+            if x > xmax:
+                xmax = x
+            if y < ymin:
+                ymin = y
+            if y > ymax:
+                ymax = y
+    area = w * h if region is None else sum(region)
     result = {"pixels": pixels, "mean_rgb": round(error / max(1, 3 * area), 6)}
     if pixels:
         result["crop"] = [xmin, ymin, xmax - xmin + 1, ymax - ymin + 1]
-    return result, RGB(a.w, a.h, bytes(data)) if paint else None
+    return result, RGB(w, h, bytes(data)) if paint else None

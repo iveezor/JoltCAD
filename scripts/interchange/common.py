@@ -224,6 +224,7 @@ def engine(explicit=None):
         return executable(explicit or os.environ["JOLTCAD_BIN"], "joltcad")
     for path in (
         ROOT / "joltcad-cli.exe",
+        ROOT / "JoltCAD.app/Contents/MacOS/joltcad",
         ROOT / "target/release/joltcad",
         ROOT / "target/release/joltcad.exe",
         ROOT / "joltcad",

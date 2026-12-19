@@ -76,7 +76,8 @@ local function buildJoltPreview(model, raw, textures)
             end
             return service:CreateMeshPartAsync(Content.fromObject(editable),{CollisionFidelity=Enum.CollisionFidelity.Box})
         end)
-        if not success then editable:Destroy() error(part,0) end
+        editable:Destroy()
+        if not success then error(part,0) end
         part.Parent=model
         return {part=part,center=center,size=(hi-lo)*metre}
     end

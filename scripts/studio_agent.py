@@ -136,7 +136,13 @@ def packet(bundle, view=None):
                 # still need the full atlas.
                 if all(sh == sheets[0] for sh in sheets) and not any(
                         it.get("sprite") == asset["file"] for it in fx["items"]):
-                    frame = math.floor(view["time"] * sheets[0]["fps"]) % math.prod(grid)
+                    fps = sheets[0]["fps"]
+                    require(
+                        isinstance(fps, (int, float)) and not isinstance(fps, bool)
+                        and math.isfinite(fps) and fps >= 0 and math.isfinite(view["time"] * fps),
+                        "Invalid sprite playback rate or time",
+                    )
+                    frame = math.floor(view["time"] * fps) % math.prod(grid)
                     asset.update(width=size[0] // grid[0], height=size[1] // grid[1])
                     for sh in sheets:
                         sh.update(cols=1, rows=1, fps=0)
@@ -222,6 +228,8 @@ async def capture(session, studio_id, code, view, path):
     cleanup = (SCRIPTS / "StudioStage.luau").read_text(encoding="utf-8")
     cleanup += "\nreturn restoreJoltStage(" + json.dumps(token) + ")"
     live = view.get("live")
+    primary_failed = False
+    restored = None
     try:
         result = await dispatch(session, studio_id, code, False)
         require(result.get("captureId") == token, "Stage did not confirm the camera")
@@ -233,8 +241,15 @@ async def capture(session, studio_id, code, view, path):
                                             read_timeout_seconds=timedelta(seconds=20))
             images = [c for c in reply.content if c.type == "image"]
             require(not reply.isError and len(images) == 1, "Studio did not return a viewport frame")
+    except BaseException:
+        primary_failed = True
+        raise
     finally:
-        restored = await request(session, "execute_luau", studio_id=studio_id, datamodel_type="Edit", code=cleanup)
+        try:
+            restored = await request(session, "execute_luau", studio_id=studio_id, datamodel_type="Edit", code=cleanup)
+        except BaseException:
+            if not primary_failed:
+                raise
     require(restored == "restored", "Capture expired or the stage changed. Retry with an idle viewport.")
     if live:
         return dict(result, live=live, restored=True)

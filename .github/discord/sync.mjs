@@ -41,7 +41,12 @@ function hook(value) {
         await sleep(Math.min(60000, (Number(json.retry_after) || 2) * 1000 + 250));
         continue;
       }
-      if (!res.ok) throw Error('Discord HTTP ' + res.status + ', code ' + Number(json.code));
+      if (!res.ok) {
+        const err = Error('Discord HTTP ' + res.status + ', code ' + Number(json.code));
+        err.status = res.status;
+        err.code = Number(json.code);
+        throw err;
+      }
       if (json.channel_id !== channel || (method === 'GET' ? json.id : json.webhook_id) !== id)
         throw Error('Wrong webhook or destination channel');
       return json;
@@ -82,19 +87,32 @@ if (jobs.length || process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' || !see
 for (const { name, index, data, hash, old } of jobs) {
   const filename = name + '.jpg';
   if (old && !/^\d{17,20}$/.test(old.id)) throw Error('Invalid delivery record');
-  const form = new FormData();
-  data.attachments = [{ id: 0, filename }];
-  if (!old) data.flags = 32768 | 4096;
-  form.append('payload_json', JSON.stringify(data));
   const art = readFileSync(new URL(filename, import.meta.url));
-  form.append('files[0]', new Blob([art], { type: 'image/jpeg' }), filename);
-  const msg = await hooks[name](old ? 'PATCH' : 'POST',
-    (old ? '/messages/' + old.id : '') + '?wait=true&with_components=true', form);
+  const buildForm = (isNew) => {
+    const payload = { ...data, attachments: [{ id: 0, filename }] };
+    if (isNew) payload.flags = 32768 | 4096;
+    const form = new FormData();
+    form.append('payload_json', JSON.stringify(payload));
+    form.append('files[0]', new Blob([art], { type: 'image/jpeg' }), filename);
+    return form;
+  };
+  let msg, updated = Boolean(old);
+  if (old) {
+    try {
+      msg = await hooks[name]('PATCH', '/messages/' + old.id + '?wait=true&with_components=true', buildForm(false));
+    } catch (err) {
+      if (err.status !== 404) throw err;
+      updated = false;
+      msg = await hooks[name]('POST', '?wait=true&with_components=true', buildForm(true));
+    }
+  } else {
+    msg = await hooks[name]('POST', '?wait=true&with_components=true', buildForm(true));
+  }
   if (!/^\d{17,20}$/.test(msg.id)) throw Error('No Discord receipt');
   state.posts[index] = { id: msg.id, hash };
   state.saved = Date.now();
   save(state);
-  console.log((old ? 'Updated ' : 'Published ') + index);
+  console.log((updated ? 'Updated ' : 'Published ') + index);
 }
 if (!seeded || jobs.length || Date.now() - state.saved > 86400000) {
   state.saved = Date.now();

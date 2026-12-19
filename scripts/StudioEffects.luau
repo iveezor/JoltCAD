@@ -230,6 +230,7 @@ local function applyJoltEffects(model, data, options)
         return point
     end
     local function strokePoint(name, fx, k)
+        assert(type(fx.stroke) == "table" and type(fx.pulse) == "table" and type(k) == "table", "Invalid stroke data")
         local p = pointAt(name, CFrame.new(vec(k.position)))
         local drift, fork, phase = vec(k.drift), vec(k.fork), vec(k.phase)
         local side, up = vec(fx.stroke.side), vec(fx.stroke.up)
@@ -256,7 +257,12 @@ local function applyJoltEffects(model, data, options)
         return p
     end
     local function attachment(item)
-        if item.stroke then return strokePoint(item.name, item, item.stroke.branches[1][9]) end
+        if item.stroke then
+            assert(type(item.stroke) == "table" and type(item.stroke.branches) == "table"
+                and type(item.stroke.branches[1]) == "table" and type(item.stroke.branches[1][9]) == "table",
+                "Invalid stroke branches")
+            return strokePoint(item.name, item, item.stroke.branches[1][9])
+        end
         return pointAt(item.name, CFrame.new(vec(item.position)) * orientation)
     end
     local function intensity(item, fx)
@@ -459,6 +465,7 @@ local function applyJoltEffects(model, data, options)
         end
         local speed, alpha = number(fx.speed, -10, 10), number(fx.opacity, 0, 1)
         if fx.stroke then
+            assert(type(fx.stroke) == "table" and type(fx.stroke.branches) == "table", "Invalid stroke branches")
             local rows = fx.stroke.branches
             assert(#rows >= 1 and #rows <= 7, "Invalid stroke count")
             local group
@@ -623,7 +630,7 @@ end)
         folder:Destroy()
         error(failure, 0)
     end
-    local useLighting = options.lighting == true and data.lighting.enabled == true
+    local useLighting = options.lighting == true and data.lighting ~= nil and data.lighting.enabled == true
     local before = {}
     local token
     if options.recording ~= false then

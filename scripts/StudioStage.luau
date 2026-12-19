@@ -47,7 +47,7 @@ local function captureJoltStage(packet, model, result)
     local half = Vector3.new(table.unpack(profile.half))
     assert(half.X >= 0 and half.Y >= 0 and half.Z >= 0 and half.Magnitude < 1e7
         and center.Magnitude < 1e8 and profile.verticalFov == 50
-        and profile.fit == 0.81, "Invalid camera envelope")
+        and type(profile.fit) == "number" and math.abs(profile.fit - 0.81) < 1e-6, "Invalid camera envelope")
     local az = math.rad(packet.view.az)
     local el = math.rad(packet.view.el)
     local right = Vector3.new(math.cos(az), 0, -math.sin(az))

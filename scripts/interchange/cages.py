@@ -137,11 +137,16 @@ def create(plan, rig):
                 plan.blockers.append(f"{name}: cage exceeds 65,535 fields")
                 continue
             if total > 4 * 1024 * 1024:
-                plan.blockers.append("journal exceeds 4 MiB")
+                if "journal exceeds 4 MiB" not in plan.blockers:
+                    plan.blockers.append("journal exceeds 4 MiB")
                 continue
             cmd = " ".join(
                 ["polycage", name, surface, *(xyz(v) for v in vertices), "/", *polygons, ":" + slots[0]]
             )
+            if total + len(cmd) > 4 * 1024 * 1024:
+                if "journal exceeds 4 MiB" not in plan.blockers:
+                    plan.blockers.append("journal exceeds 4 MiB")
+                continue
             total += len(cmd)
             plan.geometry.append(cmd)
             for material, ids in slot_faces.items():

@@ -239,7 +239,10 @@ def check_views(engine, asset, root, graph, original, audit):
     for rule in limits.get("masks", []):
         key = rule["image"]
         view = refs[key]["view"]
-        mask = bytes(x > 127 for x in asset(key).data[0::3])
+        raw = asset(key).data
+        mask = bytes(
+            raw[i] > 127 or raw[i + 1] > 127 or raw[i + 2] > 127 for i in range(0, len(raw), 3)
+        )
         require(any(mask), f"mask {key} is empty", "mask")
         if rule.get("mode") == "direct":
             names = touched(direct(original, audit))

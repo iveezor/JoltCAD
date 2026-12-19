@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -41,7 +42,19 @@ def main(argv):
         )
         if result != {"FINISHED"}:
             raise RuntimeError("Blender failed to save the project")
-        os.link(temporary, destination)
+        try:
+            os.link(temporary, destination)
+        except FileExistsError:
+            raise
+        except OSError:  # FAT32, exFAT and FUSE mounts may not implement hard links.
+            with destination.open("xb") as out:
+                try:
+                    with temporary.open("rb") as src:
+                        shutil.copyfileobj(src, out)
+                except BaseException:
+                    out.close()
+                    destination.unlink(missing_ok=True)
+                    raise
     print(f"Saved {destination}")
 
 

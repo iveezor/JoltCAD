@@ -58,9 +58,11 @@ def mesh_source(path, unit):
         mesh.apply_scale(UNITS[unit])
     else:
         require(unit is None, "GLB units are metres, omit --unit")
-        magic, version, length, size, kind = struct.unpack("<4sIII4s", data[:20])
+        require(len(data) >= 20, "truncated GLB header")
+        magic, version, length, size, kind = struct.unpack_from("<4sIII4s", data, 0)
         require(magic == b"glTF" and version == 2 and length == len(data)
-                and kind == b"JSON" and size <= 4 * 1024**2, "invalid or oversized GLB header")
+                and kind == b"JSON" and size <= 4 * 1024**2 and 20 + size <= length,
+                "invalid or oversized GLB header")
         check_glb(json.loads(data[20:20 + size]), length)
         scene = trimesh.load_scene(stream, file_type="glb", process=False, skip_materials=True)
         require(sum(len(scene.geometry[scene.graph[k][1]].faces) for k in scene.graph.nodes_geometry)

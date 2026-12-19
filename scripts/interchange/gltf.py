@@ -483,7 +483,12 @@ class Model:
             require(len(ids) % 3 == 0, "partial triangle")
             faces = list(zip(ids[::3], ids[1::3], ids[2::3]))
         elif mode == 5:
-            faces = [(ids[j + (j % 2)], ids[j + 1 - (j % 2)], ids[j + 2]) for j in range(len(ids) - 2)]
+            faces = [
+                (a, b, c)
+                for j in range(len(ids) - 2)
+                for a, b, c in ((ids[j + (j % 2)], ids[j + 1 - (j % 2)], ids[j + 2]),)
+                if a != b and b != c and a != c
+            ]
         else:
             faces = [(ids[0], ids[j], ids[j + 1]) for j in range(1, len(ids) - 1)]
         if "material" in primitive:

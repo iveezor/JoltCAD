@@ -248,7 +248,8 @@ class Values:
         if kind in ("path", "field"):
             return items(raw, 2, 512, kind)
         if isinstance(raw, str):
-            require(SUFFIX.fullmatch(raw.lstrip("+-")), "use number + unit or =formula", "unit")
+            stripped = raw[1:] if raw[:1] in "+-" else raw
+            require(SUFFIX.fullmatch(stripped), "use number + unit or =formula", "unit")
             raw = evaluate(syntax(raw), self.lookup)
         if isinstance(raw, Qty):
             val = raw.as_unit("scalar" if kind == "count" else kind)

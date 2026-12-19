@@ -77,9 +77,9 @@ local function apply()
     local current=selection:Get()
     assert(model:IsDescendantOf(workspace) and #current == 1 and current[1] == model, "Re-select the imported model")
     local lighting = wantLighting
+    applyJoltEffects(model, data, {lighting=lighting})
     wantLighting = false
     lightingButton:SetActive(false)
-    applyJoltEffects(model, data, {lighting=lighting})
     print("JoltCAD applied",#data.items,"effects to",model.Name)
 end
 local function click(button,fn)
