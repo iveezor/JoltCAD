@@ -1,6 +1,6 @@
 //! Desktop updates are installed beside each other. Never overwrite an open
 //! executable or a user's project. Source builds don't participate.
-use base64::{Engine, engine::general_purpose::STANDARD};
+use crate::media::base64_decode;
 use ring::{digest, signature};
 use serde_json::Value;
 use std::{
@@ -85,9 +85,7 @@ struct Release {
     files: Value,
 }
 fn public_key() -> Result<Vec<u8>> {
-    let der = STANDARD
-        .decode(PUBLIC.lines().nth(1).unwrap_or_default())
-        .map_err(|e| e.to_string())?;
+    let der = base64_decode(PUBLIC.lines().nth(1).unwrap_or_default())?;
     der.get(12..44)
         .map(Vec::from)
         .ok_or("Invalid embedded key".into())

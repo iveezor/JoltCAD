@@ -5,12 +5,66 @@ use std::{collections::HashMap, path::Path, sync::Arc};
 type Res<T> = Result<T, String>;
 
 pub(crate) fn linear(c: u8) -> f32 {
-    let x = c as f32 / 255.;
-    if x <= 0.04045 {
-        x / 12.92
-    } else {
-        ((x + 0.055) / 1.055).powf(2.4)
+    crate::media::srgb_to_linear_u8(c)
+}
+
+pub(crate) fn cdt_triangulate(
+    uv: &[Vec2],
+    border: &[[usize; 2]],
+    creases: &[[usize; 2]],
+    max_faces: usize,
+) -> Res<Vec<[usize; 3]>> {
+    use spade::{ConstrainedDelaunayTriangulation as Cdt, Point2, Triangulation};
+    use std::collections::BTreeSet;
+    let ordered = |[a, b]: [usize; 2]| [a.min(b), a.max(b)];
+    if uv.len() > max_faces || uv.iter().any(|p| !p.is_finite()) {
+        return Err("invalid cap coordinates or excessive detail".into());
     }
+    let points = uv
+        .iter()
+        .map(|p| Point2::new(p.x as f64, p.y as f64))
+        .collect();
+    let boundaries = border.iter().copied().map(ordered).collect::<BTreeSet<_>>();
+    let edges = border.iter().chain(creases).copied().collect::<Vec<_>>();
+    let mut conflict = false;
+    let cdt = Cdt::<Point2<f64>>::try_bulk_load_cdt(points, edges, |_| conflict = true)
+        .map_err(|_| "cap coordinates out of range")?;
+    if conflict
+        || cdt.num_vertices() != uv.len()
+        || cdt.num_constraints() != border.len() + creases.len()
+    {
+        return Err("crossing, touching or duplicate boundaries".into());
+    }
+    let mut adj = vec![vec![]; cdt.num_all_faces()];
+    for e in cdt.undirected_edges() {
+        let d = e.as_directed();
+        let (a, b) = (d.face().index(), d.rev().face().index());
+        let cross = e.is_constraint_edge()
+            && boundaries.contains(&ordered([d.from().index(), d.to().index()]));
+        adj[a].push((b, cross));
+        adj[b].push((a, cross));
+    }
+    let mut seen = vec![None; adj.len()];
+    let mut stack = vec![(cdt.outer_face().index(), false)];
+    while let Some((i, inside)) = stack.pop() {
+        if let Some(v) = seen[i] {
+            if v != inside {
+                return Err("ambiguous cap boundary".into());
+            }
+            continue;
+        }
+        seen[i] = Some(inside);
+        stack.extend(adj[i].iter().map(|&(j, x)| (j, inside ^ x)));
+    }
+    let out = cdt
+        .inner_faces()
+        .filter(|f| seen[f.index()] == Some(true))
+        .map(|f| f.vertices().map(|v| v.index()))
+        .collect::<Vec<_>>();
+    if out.is_empty() || out.len() > max_faces {
+        return Err("invalid cap triangulation".into());
+    }
+    Ok(out)
 }
 
 pub fn material(args: &[&str], dir: &Path) -> Res<Material> {

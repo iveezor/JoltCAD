@@ -348,7 +348,7 @@ impl Frame {
 // Triangle packet at a visible sample. Saving barycentrics instead of material
 // and normal buffers lets shading proceed in parallel after visibility is known.
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy)]
 struct Hit {
     z: f32,
     id: u32,
@@ -356,6 +356,8 @@ struct Hit {
     b: u16,
     c: u16,
 }
+unsafe impl bytemuck::Zeroable for Hit {}
+unsafe impl bytemuck::Pod for Hit {}
 const EMPTY: Hit = Hit {
     z: f32::NEG_INFINITY,
     id: 0,

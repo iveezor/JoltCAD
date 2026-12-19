@@ -14,6 +14,17 @@ impl Mesh {
             + self.uvs.capacity() * 8
             + self.indices.capacity() * 4
     }
+    pub(crate) fn bounds(&self, matrix: Option<glam::Mat4>) -> Option<(glam::Vec3, glam::Vec3)> {
+        let mut lo = glam::Vec3::splat(f32::INFINITY);
+        let mut hi = glam::Vec3::splat(f32::NEG_INFINITY);
+        for &p in &self.positions {
+            let v = glam::Vec3::from(p);
+            let q = matrix.map_or(v, |m| m.transform_point3(v));
+            lo = lo.min(q);
+            hi = hi.max(q);
+        }
+        lo.x.is_finite().then_some((lo, hi))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -127,6 +138,72 @@ pub struct Draw {
     pub matrix: glam::Mat4,
     pub mat: Material,
 }
+
+impl Draw {
+    pub(crate) fn world_bounds(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+        self.mesh.bounds(Some(self.matrix))
+    }
+    pub(crate) fn normal_matrix(&self) -> glam::Mat3 {
+        let m = glam::Mat3::from_mat4(self.matrix);
+        if m.determinant().abs() > 1e-12 {
+            m.inverse().transpose()
+        } else {
+            glam::Mat3::IDENTITY
+        }
+    }
+    pub(crate) fn tri_world(&self, tri: usize) -> [glam::Vec3; 3] {
+        let base = tri * 3;
+        [0, 1, 2].map(|k| {
+            self.matrix.transform_point3(glam::Vec3::from(
+                self.mesh.positions[self.mesh.indices[base + k] as usize],
+            ))
+        })
+    }
+    pub(crate) fn tri_uvs(&self, tri: usize) -> [glam::Vec2; 3] {
+        let base = tri * 3;
+        [0, 1, 2].map(|k| glam::Vec2::from(self.mesh.uvs[self.mesh.indices[base + k] as usize]))
+    }
+    pub(crate) fn face_normal(&self, tri: usize) -> glam::Vec3 {
+        let [a, b, c] = self.tri_world(tri);
+        (b - a).cross(c - a).normalize_or_zero()
+    }
+    pub(crate) fn bake_world_mesh(&self) -> Mesh {
+        let nm = self.normal_matrix();
+        let flip = self.matrix.determinant() < 0.;
+        let positions = self
+            .mesh
+            .positions
+            .iter()
+            .map(|&p| self.matrix.transform_point3(glam::Vec3::from(p)).to_array())
+            .collect();
+        let normals = self
+            .mesh
+            .normals
+            .iter()
+            .map(|&n| {
+                let v = (nm * glam::Vec3::from(n)).normalize_or_zero();
+                (if flip { -v } else { v }).to_array()
+            })
+            .collect();
+        let mut indices = self.mesh.indices.clone();
+        if flip {
+            for tri in indices.chunks_exact_mut(3) {
+                tri.swap(1, 2);
+            }
+        }
+        Mesh {
+            positions,
+            normals,
+            uvs: self.mesh.uvs.clone(),
+            indices,
+        }
+    }
+}
+
+#[doc(hidden)]
+pub mod media;
+#[doc(hidden)]
+pub mod parse;
 
 mod finish;
 pub use finish::{Alpha, Finish};

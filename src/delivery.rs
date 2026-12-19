@@ -71,13 +71,14 @@ pub(crate) fn bundle(dir: &Path, build: impl FnOnce(&mut Output) -> Res<String>)
     result
 }
 /// Single-file, offline Roblox Studio plugin. No source is read from a model.
-pub const STUDIO_PLUGIN: &str = concat!(
-    crate::studio_bridge::studio_effects_source!(),
-    "\n",
-    include_str!("../scripts/StudioPreview.luau"),
-    "\n",
-    include_str!("../scripts/StudioPlugin.luau"),
-);
+pub fn studio_plugin() -> String {
+    format!(
+        "{}\n{}\n{}",
+        crate::studio_bridge::effects_source(),
+        include_str!("../scripts/StudioPreview.luau"),
+        include_str!("../scripts/StudioPlugin.luau"),
+    )
+}
 
 pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
     let (limit, selector) = match opts {
@@ -133,7 +134,7 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
         for (name, bytes) in extras {
             out.put(&name, &bytes)?;
         }
-        out.put("JoltCAD.lua", STUDIO_PLUGIN.as_bytes())?;
+        out.put("JoltCAD.lua", studio_plugin().as_bytes())?;
         out.put("Import.txt", include_bytes!("../docs/studio-import.txt"))?;
         if scene.rig.is_empty() {
             out.put(

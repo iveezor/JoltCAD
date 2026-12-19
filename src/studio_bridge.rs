@@ -9,21 +9,11 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 const M_PER_STUD: f32 = 0.28;
-// Studio has no runtime Luau compiler. Embed the same trusted motion helpers
-// as Edit functions and as literal source for the generated Play script.
-macro_rules! studio_effects_source {
-    () => {
-        concat!(
-            include_str!("../scripts/StudioMotion.luau"),
-            "\nlocal joltMotionSource = [==[\n",
-            include_str!("../scripts/StudioMotion.luau"),
-            "\n]==]\n",
-            include_str!("../scripts/StudioEffects.luau")
-        )
-    };
+const MOTION: &str = include_str!("../scripts/StudioMotion.luau");
+const EFFECTS: &str = include_str!("../scripts/StudioEffects.luau");
+pub(crate) fn effects_source() -> String {
+    format!("{MOTION}\nlocal joltMotionSource = [==[\n{MOTION}\n]==]\n{EFFECTS}")
 }
-pub(crate) use studio_effects_source;
-const APPLY: &str = studio_effects_source!();
 type Bundle = Vec<(String, Vec<u8>)>;
 
 fn y_up(p: Vec3) -> Vec3 {
@@ -254,12 +244,13 @@ pub fn files(scene: &Scene, plan: &Prepared) -> Result<Bundle, String> {
         "schema":"joltcad.effects.v1","unit":"stud","anchor":reference,"items":items,"assets":assets,
         "lighting":{"enabled":effects.mode==Mode::Studio,"clock":effects.clock,"brightness":effects.brightness,"ambient":effects.ambient}
     });
+    let apply = effects_source();
     let source = format!(
         r#"-- Select one imported JoltCAD Model in Studio Edit mode. Review, then run in Command Bar.
 -- Optional ID overrides use ["Effect001.png"] = "1234567890" in assets.
 -- Change lighting to true only if this scene should set global place lighting.
 local options = {{ assets = {{}}, lighting = false }}
-{APPLY}
+{apply}
 local selected = game:GetService("Selection"):Get()
 assert(#selected == 1, "Select one imported Model")
 local data = game:GetService("HttpService"):JSONDecode({})

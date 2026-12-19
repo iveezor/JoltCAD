@@ -19,11 +19,13 @@ const SHADOW: w::TextureFormat = w::TextureFormat::R32Float;
 const DEPTH: w::TextureFormat = w::TextureFormat::Depth32Float;
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
+#[derive(Clone, Copy)]
 struct Object {
     world: [[f32; 4]; 4],
     first: [u32; 4],
 }
+unsafe impl bytemuck::Zeroable for Object {}
+unsafe impl bytemuck::Pod for Object {}
 type Camera = [[f32; 4]; 5];
 fn camera(f: &Frame, size: (u32, u32), shadow: Option<&KeyShadow>) -> Camera {
     let wh = vec2(size.0 as f32, size.1 as f32);

@@ -458,28 +458,30 @@ impl Export {
         let mut json =
             Vec::with_capacity(512 + self.nodes.len() * 192 + self.buffer.accessors.len() * 192);
         serde_json::to_writer(&mut json, &self).map_err(|e| e.to_string())?;
-        json.resize(json.len().next_multiple_of(4), b' ');
-        // Reuse the binary buffer for the final container. Large scenes often
-        // have enough spare capacity for the much smaller JSON header.
-        let mut out = self.buffer.bytes;
-        let bin_len = out.len();
-        let total = u32::try_from(28u64 + json.len() as u64 + bin_len as u64)
-            .map_err(|_| "GLB exceeds 4 GiB limit")?;
-        out.try_reserve_exact(28 + json.len())
-            .map_err(|_| "insufficient memory for GLB")?;
-        out.resize(total as usize, 0);
-        let end = 20 + json.len();
-        out.copy_within(0..bin_len, end + 8);
-        out[..4].copy_from_slice(b"glTF");
-        out[4..8].copy_from_slice(&2_u32.to_le_bytes());
-        out[8..12].copy_from_slice(&total.to_le_bytes());
-        out[12..16].copy_from_slice(&(json.len() as u32).to_le_bytes());
-        out[16..20].copy_from_slice(b"JSON");
-        out[20..end].copy_from_slice(&json);
-        out[end..end + 4].copy_from_slice(&(bin_len as u32).to_le_bytes());
-        out[end + 4..end + 8].copy_from_slice(b"BIN\0");
-        Ok(out)
+        pack_glb(json, self.buffer.bytes)
     }
+}
+
+pub(crate) fn pack_glb(mut json: Vec<u8>, mut out: Vec<u8>) -> Result<Vec<u8>, String> {
+    json.resize(json.len().next_multiple_of(4), b' ');
+    out.resize(out.len().next_multiple_of(4), 0);
+    let bin_len = out.len();
+    let total = u32::try_from(28u64 + json.len() as u64 + bin_len as u64)
+        .map_err(|_| "GLB exceeds 4 GiB limit")?;
+    out.try_reserve_exact(28 + json.len())
+        .map_err(|_| "insufficient memory for GLB")?;
+    out.resize(total as usize, 0);
+    let end = 20 + json.len();
+    out.copy_within(0..bin_len, end + 8);
+    out[..4].copy_from_slice(b"glTF");
+    out[4..8].copy_from_slice(&2_u32.to_le_bytes());
+    out[8..12].copy_from_slice(&total.to_le_bytes());
+    out[12..16].copy_from_slice(&(json.len() as u32).to_le_bytes());
+    out[16..20].copy_from_slice(b"JSON");
+    out[20..end].copy_from_slice(&json);
+    out[end..end + 4].copy_from_slice(&(bin_len as u32).to_le_bytes());
+    out[end + 4..end + 8].copy_from_slice(b"BIN\0");
+    Ok(out)
 }
 
 pub fn glb(items: &[(String, Draw)]) -> Result<Vec<u8>, String> {

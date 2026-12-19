@@ -1,6 +1,6 @@
 mod operations;
 mod transport;
-use base64::{Engine, engine::general_purpose::STANDARD};
+use joltcad::media::base64_encode;
 use joltcad::{
     presence::{Channel, Client},
     projects,
@@ -256,7 +256,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     joltcad::operation::stage("encode");
     let mut blocks = vec![json!({"type":"text","text":response.text})];
     if let Some(png) = response.png {
-        blocks.push(json!({"type":"image","mimeType":"image/png","data":STANDARD.encode(png)}))
+        blocks.push(json!({"type":"image","mimeType":"image/png","data":base64_encode(&png)}))
     }
     let mut result = Value::Object(serde_json::Map::new());
     result["content"] = Value::Array(blocks);
