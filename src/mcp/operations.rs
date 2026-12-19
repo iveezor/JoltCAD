@@ -9,6 +9,13 @@ struct Record {
     status: &'static str,
     rev: String,
     error: Option<String>,
+    retryable: bool,
+}
+fn is_retryable(error: &str) -> bool {
+    error.starts_with("cancelled")
+        || error.starts_with("deadline exceeded")
+        || error.contains("document busy")
+        || error.starts_with("The active project changed")
 }
 #[derive(Default)]
 pub(super) struct Receipts(VecDeque<Record>);
@@ -99,10 +106,13 @@ pub(super) fn invoke(peer: &mut Peer, frame: &transport::Frame) -> Value {
     job::cache(peer.session.is_some());
     let mut remember = false;
     let mut replay = false;
+    let receipt = code
+        .strip_prefix("receipt")
+        .filter(|s| s.starts_with(char::is_whitespace))
+        .map(str::trim);
     let result = (|| -> Result<Value, String> {
         parsed?;
         job::checkpoint()?;
-        let receipt = code.strip_prefix("receipt ");
         if (id.is_some() || receipt.is_some())
             && peer.follow
             && peer.session.is_some()
@@ -111,7 +121,7 @@ pub(super) fn invoke(peer: &mut Peer, frame: &transport::Frame) -> Value {
             return Err("The active project changed. Call workspace before continuing.".into());
         }
         if let Some(name) = receipt
-            && args.as_object().is_some_and(|a| a.len() == 1)
+            && args.as_object().is_some_and(|a| !has_edit_args(a))
             && let Some(r) = peer.receipts.find(name)
         {
             return Ok(text(format!(
@@ -127,16 +137,18 @@ pub(super) fn invoke(peer: &mut Peer, frame: &transport::Frame) -> Value {
             if tag.as_deref() != Some(&r.tag) {
                 return Err("op_id conflict. A different request used this ID.".into());
             }
-            replay = true;
-            if let Some(e) = &r.error {
-                return Err(e.clone());
+            if !r.retryable {
+                replay = true;
+                if let Some(e) = &r.error {
+                    return Err(e.clone());
+                }
+                return Ok(text(format!(
+                    "rev={} replayed=true outcome={} recorded_rev={}",
+                    current(peer)?,
+                    r.status,
+                    r.rev
+                )));
             }
-            return Ok(text(format!(
-                "rev={} replayed=true outcome={} recorded_rev={}",
-                current(peer)?,
-                r.status,
-                r.rev
-            )));
         }
         remember = true;
         call(peer, args)
@@ -166,7 +178,14 @@ pub(super) fn invoke(peer: &mut Peer, frame: &transport::Frame) -> Value {
             (failure(&e), status, Some(e))
         }
     };
-    if remember && let (Some(id), Some(tag)) = (id, tag) {
+    let queue_abort = !remember
+        && receipt.is_none()
+        && matches!(status, "cancelled" | "deadline")
+        && id.is_some_and(|id| !peer.receipts.find(id).is_some_and(|r| !r.retryable));
+    if (remember || queue_abort)
+        && let (Some(id), Some(tag)) = (id, tag)
+    {
+        let retryable = reason.as_deref().is_some_and(is_retryable);
         peer.receipts.remember(Record {
             id: id.into(),
             tag,
@@ -177,6 +196,7 @@ pub(super) fn invoke(peer: &mut Peer, frame: &transport::Frame) -> Value {
                 .map_or("none", Session::revision)
                 .to_owned(),
             error: reason,
+            retryable,
         });
     }
     let timing = scope.finish(

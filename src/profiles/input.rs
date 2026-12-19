@@ -299,7 +299,7 @@ impl<'a> Doc<'a> {
         for a in list(&root, "accessors")? {
             acc.push(Stream::read(a, &root, &views)?);
         }
-        let mut families = HashMap::<(usize, usize), usize>::new();
+        let mut families = HashMap::<(usize, usize), Vec<usize>>::new();
         let mut records = Vec::<Vec<Column>>::new();
         let mut layouts = HashMap::new();
         let mut meshes = Vec::new();
@@ -373,15 +373,19 @@ impl<'a> Doc<'a> {
                 // Reindex their union once. Conflicting semantics and morph
                 // sets retain independent remaps.
                 let key = (indices, position);
-                let geometry = if let Some(&id) = families.get(&key)
-                    && (records[id] == columns
-                        || columns.iter().all(|c| c.target.is_none())
-                            && records[id].iter().all(|c| {
-                                c.target.is_none()
-                                    && columns
-                                        .iter()
-                                        .all(|other| c.name != other.name || c.id == other.id)
-                            })) {
+                let matched = families.get(&key).and_then(|ids| {
+                    ids.iter().copied().find(|&id| {
+                        records[id] == columns
+                            || columns.iter().all(|c| c.target.is_none())
+                                && records[id].iter().all(|c| {
+                                    c.target.is_none()
+                                        && columns
+                                            .iter()
+                                            .all(|other| c.name != other.name || c.id == other.id)
+                                })
+                    })
+                });
+                let geometry = if let Some(id) = matched {
                     for c in &columns {
                         if !records[id].contains(c) {
                             records[id].push(c.clone());
@@ -391,7 +395,7 @@ impl<'a> Doc<'a> {
                 } else {
                     let next = records.len();
                     records.push(columns.clone());
-                    families.entry(key).or_insert(next);
+                    families.entry(key).or_default().push(next);
                     next
                 };
                 let next = layouts.len();

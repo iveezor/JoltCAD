@@ -83,7 +83,18 @@ fn index_stream(input: &[u8], stride: usize) -> Res<Vec<u8>> {
     Ok(out)
 }
 
-type Sidecars = (Vec<(String, Vec<u8>)>, Vec<Value>);
+type Sidecars = (Vec<(String, Vec<u8>)>, Vec<Value>, usize);
+
+static SRGB_LUT: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let v = i as f32 / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
 
 // GPU clients that explicitly select DDS can upload straight RGBA8 mip
 // chains without a PNG decoder. GLB consumers retain the original PNGs.
@@ -155,9 +166,10 @@ impl Textures {
         })
     }
 
-    pub fn sidecars(&self, doc: &Doc<'_>, mut budget: usize) -> Res<Sidecars> {
+    pub fn sidecars(&self, doc: &Doc<'_>, mut budget: usize, query: bool) -> Res<Sidecars> {
         let mut files = Vec::new();
         let mut info = Vec::new();
+        let mut total_bytes = 0;
         let mut keys = BTreeMap::<(usize, Role), std::collections::BTreeSet<usize>>::new();
         for &(id, role) in self.slots.iter().flatten() {
             keys.entry((self.sources[id], role)).or_default().insert(id);
@@ -168,19 +180,28 @@ impl Textures {
                 return Err("DDS sidecars require an embedded static 8-bit PNG".into());
             }
             let file = format!("Texture{img:03}_{}.dds", role.name());
-            let (bytes, w, h, levels) = dds(doc.views[self.views[img]], role, budget)?;
-            budget -= bytes.len();
+            let (bytes, w, h, levels, size) = dds(doc.views[self.views[img]], role, budget, query)?;
+            budget -= size;
+            total_bytes += size;
             info.push(
                 json!({"file":file, "image":img, "textures":textures, "role":role.name(),
                 "format": if role == Role::Srgb {"RGBA8_UNORM_SRGB"} else {"RGBA8_UNORM"},
-                "width":w,"height":h,"levels":levels, "bytes":bytes.len()}),
+                "width":w,"height":h,"levels":levels, "bytes":size}),
             );
-            files.push((file, bytes));
+            if !query {
+                files.push((file, bytes));
+            }
         }
-        Ok((files, info))
+        Ok((files, info, total_bytes))
     }
 }
-fn dds(png: &[u8], role: Role, budget: usize) -> Res<(Vec<u8>, usize, usize, u32)> {
+fn dds(
+    png: &[u8],
+    role: Role,
+    budget: usize,
+    query: bool,
+) -> Res<(Vec<u8>, usize, usize, u32, usize)> {
+    use rayon::prelude::*;
     let mut decoder = png::Decoder::new(png);
     decoder.set_transformations(png::Transformations::EXPAND);
     decoder.set_ignore_iccp_chunk(true);
@@ -204,6 +225,9 @@ fn dds(png: &[u8], role: Role, budget: usize) -> Res<(Vec<u8>, usize, usize, u32
             .sum::<usize>();
     if expected > budget {
         return Err("texture sidecars exceed the bundle limit".into());
+    }
+    if query {
+        return Ok((Vec::new(), w, h, levels, expected));
     }
     let mut bytes = Vec::new();
     bytes
@@ -243,37 +267,50 @@ fn dds(png: &[u8], role: Role, budget: usize) -> Res<(Vec<u8>, usize, usize, u32
             data[4 * i..4 * i + 4].copy_from_slice(&rgba);
         }
     }
+    let lut = &*SRGB_LUT;
+    let token = operation::token();
     let (mut sw, mut sh, mut start) = (w, h, 148);
     for _ in 1..levels {
         let next = bytes.len();
         let (dw, dh) = ((sw / 2).max(1), (sh / 2).max(1));
-        for y in 0..dh {
+        bytes.resize(next + dw * dh * 4, 0);
+        let (prefix, dst) = bytes.split_at_mut(next);
+        let src = &prefix[start..];
+        let fill_row = |(y, row): (usize, &mut [u8])| -> Res<()> {
             if y.is_multiple_of(32) {
-                operation::checkpoint()?;
+                token.check()?;
             }
+            let y0 = y * sh / dh;
+            let y1 = (y + 1) * sh / dh;
             for x in 0..dw {
+                let x0 = x * sw / dw;
+                let x1 = (x + 1) * sw / dw;
                 let mut sum = Vec3::ZERO;
                 let mut alpha = 0.;
                 let mut count = 0.;
                 // Integer endpoints cover odd-sized edge texels too.
-                for j in y * sh / dh..(y + 1) * sh / dh {
-                    for i in x * sw / dw..(x + 1) * sw / dw {
-                        let idx = start + 4 * (j * sw + i);
-                        let rgb =
-                            Vec3::from_array(std::array::from_fn(|k| bytes[idx + k] as f32 / 255.));
-                        let a = bytes[idx + 3] as f32 / 255.;
+                for j in y0..y1 {
+                    for i in x0..x1 {
+                        let idx = 4 * (j * sw + i);
+                        let a = src[idx + 3] as f32 / 255.;
                         sum += match role {
                             Role::Srgb => {
-                                rgb.map(|v| {
-                                    if v <= 0.04045 {
-                                        v / 12.92
-                                    } else {
-                                        ((v + 0.055) / 1.055).powf(2.4)
-                                    }
-                                }) * a
+                                Vec3::new(
+                                    lut[src[idx] as usize],
+                                    lut[src[idx + 1] as usize],
+                                    lut[src[idx + 2] as usize],
+                                ) * a
                             }
-                            Role::Linear => rgb,
-                            Role::Normal => rgb * 2. - Vec3::ONE,
+                            Role::Linear => Vec3::new(
+                                src[idx] as f32 / 255.,
+                                src[idx + 1] as f32 / 255.,
+                                src[idx + 2] as f32 / 255.,
+                            ),
+                            Role::Normal => Vec3::new(
+                                src[idx] as f32 / 255. * 2. - 1.,
+                                src[idx + 1] as f32 / 255. * 2. - 1.,
+                                src[idx + 2] as f32 / 255. * 2. - 1.,
+                            ),
                         };
                         count += 1.;
                         alpha += a;
@@ -290,14 +327,24 @@ fn dds(png: &[u8], role: Role, budget: usize) -> Res<(Vec<u8>, usize, usize, u32
                     Role::Linear => sum / count,
                     Role::Normal => sum.try_normalize().unwrap_or(Vec3::Z) * 0.5 + Vec3::splat(0.5),
                 };
-                for v in [mean.x, mean.y, mean.z, alpha / count] {
-                    bytes.push((v * 255.).round() as u8);
-                }
+                let dst_px = &mut row[4 * x..4 * x + 4];
+                dst_px[0] = (mean.x * 255.).round().clamp(0., 255.) as u8;
+                dst_px[1] = (mean.y * 255.).round().clamp(0., 255.) as u8;
+                dst_px[2] = (mean.z * 255.).round().clamp(0., 255.) as u8;
+                dst_px[3] = (alpha / count * 255.).round().clamp(0., 255.) as u8;
             }
+            Ok(())
+        };
+        if dw * dh >= 4096 {
+            dst.par_chunks_mut(dw * 4)
+                .enumerate()
+                .try_for_each(fill_row)?;
+        } else {
+            dst.chunks_mut(dw * 4).enumerate().try_for_each(fill_row)?;
         }
         start = next;
         sw = dw;
         sh = dh;
     }
-    Ok((bytes, w, h, levels))
+    Ok((bytes, w, h, levels, expected))
 }

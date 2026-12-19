@@ -2,11 +2,15 @@
 //! Per-window records are valid only while their owner holds a shared OS lock.
 use crate::{presence, session};
 use std::{
-    fs::{self, File, TryLockError},
+    collections::HashSet,
+    fs::{self, File, OpenOptions, TryLockError},
+    io::Write,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 type Res<T> = Result<T, String>;
+static WINDOW_SEQ: AtomicU64 = AtomicU64::new(0);
 pub fn folder() -> Res<PathBuf> {
     let dir = std::env::home_dir()
         .ok_or("Cannot locate home folder")?
@@ -17,11 +21,24 @@ pub fn folder() -> Res<PathBuf> {
 
 pub fn fresh() -> Res<PathBuf> {
     let dir = folder()?;
+    let existing: HashSet<u32> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name();
+            let s = name.to_str()?;
+            s.strip_prefix("Untitled-")?
+                .strip_suffix(".forge")?
+                .parse::<u32>()
+                .ok()
+        })
+        .collect();
     for n in 1..=999999 {
-        let path = dir.join(format!("Untitled-{n:03}.forge"));
-        if path.symlink_metadata().is_ok() {
+        if existing.contains(&n) {
             continue;
         }
+        let path = dir.join(format!("Untitled-{n:03}.forge"));
         match session::write_atomic(&path, b"", false) {
             Ok(()) => return Ok(path),
             Err(_) if path.symlink_metadata().is_ok() => continue,
@@ -52,11 +69,31 @@ impl Window {
             .duration_since(UNIX_EPOCH)
             .ok()?
             .as_nanos();
-        let record = dir.join(format!("{nanos:032}-{}.json", std::process::id()));
+        let seq = WINDOW_SEQ.fetch_add(1, Ordering::Relaxed);
+        let record = dir.join(format!("{nanos:032}-{}-{seq:06}.json", std::process::id()));
         let path = std::path::absolute(path).ok()?;
-        session::write_atomic(&record, &serde_json::to_vec(&path).ok()?, false).ok()?;
-        let lock = File::open(&record).ok()?;
-        lock.lock_shared().ok()?;
+        let data = serde_json::to_vec(&path).ok()?;
+        let temp = crate::parse::temp_path(&dir, ".win", ".tmp");
+        let mut opts = OpenOptions::new();
+        opts.read(true).write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut lock = opts.open(&temp).ok()?;
+        let published = (|| -> std::io::Result<()> {
+            lock.write_all(&data)?;
+            lock.sync_all()?;
+            // Hold the shared lock BEFORE publishing so active() never sees an unlocked record.
+            lock.lock_shared()?;
+            fs::rename(&temp, &record)
+        })();
+        if published.is_err() {
+            drop(lock);
+            let _ = fs::remove_file(&temp);
+            return None;
+        }
         Some(Self {
             record,
             lock: Some(lock),
@@ -90,26 +127,46 @@ impl Drop for Window {
 }
 
 fn active() -> Option<(PathBuf, PathBuf)> {
-    let mut records = fs::read_dir(registry()?)
+    let dir = registry()?;
+    let _guard = presence::probe_lock(&dir);
+    let mut records = fs::read_dir(&dir)
         .ok()?
         .flatten()
         .map(|f| f.path())
         .filter(|p| p.extension().is_some_and(|e| e == "json"))
         .collect::<Vec<_>>();
     records.sort_unstable();
-    records.into_iter().rev().find_map(|record| {
-        let meta = record.symlink_metadata().ok()?;
+    let mut found = None;
+    for record in records.into_iter().rev() {
+        let Ok(meta) = record.symlink_metadata() else {
+            continue;
+        };
         if !meta.is_file() || meta.len() > 65536 {
-            return None;
+            continue;
         }
-        let f = File::options().read(true).write(true).open(&record).ok()?;
-        if !matches!(f.try_lock(), Err(TryLockError::WouldBlock)) {
-            return None;
+        let Ok(f) = File::options().read(true).write(true).open(&record) else {
+            continue;
+        };
+        match f.try_lock() {
+            Err(TryLockError::WouldBlock) => {
+                if found.is_none()
+                    && let Ok(path) = serde_json::from_reader::<_, PathBuf>(f)
+                    && path.is_absolute()
+                    && path.extension().is_some_and(|s| s == "forge")
+                {
+                    found = Some((record, path));
+                }
+            }
+            Ok(()) => {
+                // Crashed/dead viewport record: reclaim while holding the probe lock.
+                drop(f);
+                let _ = fs::remove_file(&record);
+                let _ = fs::remove_file(record.with_extension("new"));
+            }
+            Err(_) => {}
         }
-        let path: PathBuf = serde_json::from_reader(f).ok()?;
-        (path.is_absolute() && path.extension().is_some_and(|s| s == "forge"))
-            .then_some((record, path))
-    })
+    }
+    found
 }
 pub fn current() -> Res<PathBuf> {
     match active() {
@@ -128,8 +185,17 @@ pub fn new_for_view(current: &Path) -> Res<PathBuf> {
     }
     let new = fresh()?;
     let request = record.with_extension("new");
-    session::write_atomic(&request, new.file_name().unwrap().as_encoded_bytes(), false)?;
+    if let Err(e) =
+        session::write_atomic(&request, new.file_name().unwrap().as_encoded_bytes(), false)
+    {
+        let _ = fs::remove_file(&new);
+        return Err(e);
+    }
     for _ in 0..100 {
+        if let Err(e) = crate::operation::checkpoint() {
+            let _ = fs::remove_file(&request);
+            return Err(e);
+        }
         std::thread::sleep(std::time::Duration::from_millis(40));
         if active().is_some_and(|(_, path)| path == new) {
             return Ok(new);

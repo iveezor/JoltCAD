@@ -1,10 +1,14 @@
 //! Desktop updates are installed beside each other. Never overwrite an open
 //! executable or a user's project. Source builds don't participate.
-use crate::media::base64_decode;
+use crate::{
+    media::base64_decode,
+    parse::{sha256_bytes_hex, sha256_finish, temp_path},
+};
 use ring::{digest, signature};
 use serde_json::Value;
 use std::{
-    env, fs, io,
+    env, fs,
+    io::{self, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -62,12 +66,27 @@ fn root() -> Result<PathBuf> {
     Ok(dir.join("JoltCAD/updates").join(platform()?))
 }
 
-fn sha(bytes: &[u8]) -> String {
-    digest::digest(&digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+fn sha_file(path: &Path, limit: usize) -> Result<String> {
+    let m = path.symlink_metadata().map_err(|e| e.to_string())?;
+    if !m.is_file() || m.len() > limit as u64 {
+        return Err("Invalid update file".into());
+    }
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut ctx = digest::Context::new(&digest::SHA256);
+    let mut buf = [0u8; 65536];
+    let mut total = 0u64;
+    loop {
+        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        if total > limit as u64 {
+            return Err("Invalid update file".into());
+        }
+        ctx.update(&buf[..n]);
+    }
+    Ok(sha256_finish(ctx))
 }
 fn read(path: &Path, limit: usize) -> Result<Vec<u8>> {
     let m = path.symlink_metadata().map_err(|e| e.to_string())?;
@@ -129,7 +148,7 @@ fn verify(data: &[u8], key: &[u8], target: &str) -> Result<Release> {
 }
 fn executable(dir: &Path, release: &Release, name: &str) -> Result<PathBuf> {
     let p = dir.join("JoltCAD").join(name);
-    if release.files[name].as_str() != Some(&sha(&read(&p, LIMIT)?)) {
+    if release.files[name].as_str() != Some(&sha_file(&p, LIMIT)?) {
         return Err("Installed program did not match its signed digest".into());
     }
     Ok(p)
@@ -202,9 +221,17 @@ fn system(tool: &str) -> Command {
         cmd
     }
     #[cfg(not(windows))]
-    Command::new(Path::new("/usr/bin").join(tool))
+    {
+        for dir in ["/usr/bin", "/bin", "/usr/local/bin"] {
+            let candidate = Path::new(dir).join(tool);
+            if candidate.is_file() {
+                return Command::new(candidate);
+            }
+        }
+        Command::new(tool)
+    }
 }
-fn download(url: &str, path: &Path, limit: usize) -> Result<Vec<u8>> {
+fn download(url: &str, path: &Path, limit: usize) -> Result<()> {
     let result = system("curl")
         .args([
             "-q",
@@ -231,7 +258,11 @@ fn download(url: &str, path: &Path, limit: usize) -> Result<Vec<u8>> {
     if !result.status.success() {
         return Err("Cannot reach GitHub releases".into());
     }
-    read(path, limit)
+    let m = path.symlink_metadata().map_err(|e| e.to_string())?;
+    if !m.is_file() || m.len() > limit as u64 {
+        return Err("Invalid update file".into());
+    }
+    Ok(())
 }
 fn unpack(archive: &Path, dir: &Path) -> Result<()> {
     let mut cmd = if cfg!(target_os = "macos") {
@@ -277,7 +308,7 @@ fn stage(
     key: &[u8],
     target: &str,
     check_only: bool,
-    fetch: impl Fn(&str, &Path, usize) -> Result<Vec<u8>>,
+    fetch: impl Fn(&str, &Path, usize) -> Result<()>,
 ) -> Result<String> {
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let mut nonce = [0; 12];
@@ -285,7 +316,7 @@ fn stage(
     ring::rand::SystemRandom::new()
         .fill(&mut nonce)
         .map_err(|_| "Cannot create staging area")?;
-    let path = root.join(format!(".stage-{}", sha(&nonce)));
+    let path = root.join(format!(".stage-{}", sha256_bytes_hex(&nonce)));
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -297,11 +328,13 @@ fn stage(
     #[cfg(not(unix))]
     fs::create_dir(&path).map_err(|e| e.to_string())?;
     let tmp = Stage(path);
-    let record = fetch(
+    let record_path = tmp.0.join(RECORD);
+    fetch(
         &format!("{ORIGIN}/latest/download/{RECORD}"),
-        &tmp.0.join(RECORD),
+        &record_path,
         65536,
     )?;
+    let record = read(&record_path, 65536)?;
     let release = verify(&record, key, target)?;
     if release.build <= build() {
         return Ok("Up to date".into());
@@ -315,33 +348,36 @@ fn stage(
         return Ok(format!("{} available", release.tag));
     }
     let file = tmp.0.join(&release.asset);
-    let bytes = fetch(
+    fetch(
         &format!("{ORIGIN}/download/{}/{}", release.tag, release.asset),
         &file,
         LIMIT,
     )?;
-    if sha(&bytes) != release.hash {
+    if sha_file(&file, LIMIT)? != release.hash {
         return Err("Update checksum rejected".into());
     }
-    drop(bytes);
     unpack(&file, &tmp.0)?;
     fs::remove_file(file).map_err(|e| e.to_string())?;
     for name in programs() {
         executable(&tmp.0, &release, name)?;
     }
     let dest = root.join(release.build.to_string());
-    fs::rename(&tmp.0, &dest)
-        .or_else(|e| {
-            if programs()
-                .iter()
-                .all(|n| executable(&dest, &release, n).is_ok())
-            {
-                Ok(())
-            } else {
-                Err(e)
-            }
-        })
-        .map_err(|e: io::Error| e.to_string())?;
+    if let Err(first) = fs::rename(&tmp.0, &dest) {
+        if programs()
+            .iter()
+            .all(|n| executable(&dest, &release, n).is_ok())
+        {
+            return Ok("Update ready · Reopen JoltCAD".into());
+        }
+        // Remove a corrupt/partial prior install directory for this build so self-update heals.
+        let corrupt = temp_path(root, ".corrupt", "");
+        if dest.exists() && fs::rename(&dest, &corrupt).is_ok() {
+            let _ = fs::remove_dir_all(&corrupt);
+            fs::rename(&tmp.0, &dest).map_err(|e: io::Error| e.to_string())?;
+        } else {
+            return Err(first.to_string());
+        }
+    }
     Ok("Update ready · Reopen JoltCAD".into())
 }
 
@@ -364,7 +400,7 @@ mod tests {
     use serde_json::json;
     fn signed(pair: &Ed25519KeyPair, build: u64, chunks: &[u8], files: Value) -> Vec<u8> {
         let v = json!({"format":"joltcad-update-v1","tag":"v7.1.2","build":build,
-            "targets":{"linux-x86_64":{"name":"JoltCAD-7.1.2-linux-x86_64.tar.gz","sha256":sha(chunks),"files":files}}});
+            "targets":{"linux-x86_64":{"name":"JoltCAD-7.1.2-linux-x86_64.tar.gz","sha256":sha256_bytes_hex(chunks),"files":files}}});
         let payload = serde_json::to_vec(&v).unwrap();
         [pair.sign(&payload).as_ref(), &payload].concat()
     }
@@ -406,7 +442,12 @@ mod tests {
             .unwrap()
             .stdout;
         let version = build() + 1;
-        let rec = signed(&pair, version, &body, json!({name:sha(b"verified")}));
+        let rec = signed(
+            &pair,
+            version,
+            &body,
+            json!({name:sha256_bytes_hex(b"verified")}),
+        );
         let cache = tmp.0.join("test cache");
         let try_stage = |record: &[u8], package: &[u8], check| {
             stage(&cache, key, "linux-x86_64", check, |url, path, _| {
@@ -416,7 +457,7 @@ mod tests {
                     package
                 };
                 fs::write(path, b).unwrap();
-                Ok(b.to_owned())
+                Ok(())
             })
         };
         assert!(try_stage(&rec, b"wrong", true).is_ok());
@@ -427,12 +468,20 @@ mod tests {
         assert_eq!(versions.len(), 1);
         let (path, r) = &versions[0];
         let prog = executable(path, r, name).unwrap();
-        let damaged = signed(&pair, version + 1, &body, json!({name:sha(b"tampered")}));
+        let damaged = signed(
+            &pair,
+            version + 1,
+            &body,
+            json!({name:sha256_bytes_hex(b"tampered")}),
+        );
         assert!(try_stage(&damaged, &body, false).is_err());
         assert_eq!(fs::read(&prog).unwrap(), b"verified");
         assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
         fs::write(&prog, b"replaced").unwrap();
         assert!(executable(path, r, name).is_err());
+        // Re-staging the same build heals a corrupt install directory.
+        try_stage(&rec, &body, false).unwrap();
+        assert_eq!(fs::read(&prog).unwrap(), b"verified");
         assert_eq!(fs::read(p).unwrap(), b"verified");
     }
 }

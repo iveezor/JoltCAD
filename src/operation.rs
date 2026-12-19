@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
-    io::Write,
+    io::{Seek, SeekFrom, Write},
+    marker::PhantomData,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -86,7 +87,7 @@ thread_local! {
     static JOB:RefCell<Option<Job>>=const{RefCell::new(None)};
 }
 #[must_use]
-pub struct Scope;
+pub struct Scope(PhantomData<*const ()>);
 impl Drop for Scope {
     fn drop(&mut self) {
         JOB.with_borrow_mut(Option::take);
@@ -116,7 +117,7 @@ pub fn begin(
         preview_hit: false,
     }));
     stage("dispatch");
-    Scope
+    Scope(PhantomData)
 }
 #[inline]
 pub fn token() -> Token {
@@ -186,7 +187,7 @@ pub fn stage(name: &'static str) {
                 return;
             }
             let now = Instant::now();
-            *j.phases.entry(j.stage).or_default() += now - j.last;
+            *j.phases.entry(j.stage).or_default() += now.saturating_duration_since(j.last);
             j.stage = name;
             j.last = now;
             j.visits += 1;
@@ -212,7 +213,7 @@ impl Scope {
     pub fn finish(self, outcome: &'static str, client_ms: &Value) -> Value {
         let mut j = JOB.take().expect("active operation");
         let now = Instant::now();
-        *j.phases.entry(j.stage).or_default() += now - j.last;
+        *j.phases.entry(j.stage).or_default() += now.saturating_duration_since(j.last);
         let phases = j
             .phases
             .iter()
@@ -226,7 +227,7 @@ impl Scope {
             _ => "unknown",
         };
         let data = json!({"v":1,"event":"request","unix_ms":wall_ms(),"outcome":outcome,
-          "elapsed_us":(now-j.start).as_micros() as u64,"cache":j.cache,"preview_hit":j.preview_hit,
+          "elapsed_us":now.saturating_duration_since(j.start).as_micros() as u64,"cache":j.cache,"preview_hit":j.preview_hit,
           "phases_us":phases,"client_ms":client_ms});
         persist(&data);
         data
@@ -264,7 +265,9 @@ fn persist(row: &Value) {
         return;
     }
     let mut options = OpenOptions::new();
-    options.create(true).read(true).append(true);
+    // Use write(true) + explicit seek(End(0)) under the exclusive lock instead
+    // of append(true), so Windows set_len(0) rotation has FILE_WRITE_DATA.
+    options.create(true).read(true).write(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -313,6 +316,9 @@ fn persist(row: &Value) {
             return;
         }
     }
+    if f.seek(SeekFrom::End(0)).is_err() {
+        return;
+    }
     let mut line = row.to_string();
     line.push('\n');
     let _ = f.write_all(line.as_bytes());
@@ -327,15 +333,11 @@ pub(crate) fn viewer_ready(load: Instant, last_write: Option<SystemTime>) {
     );
 }
 
-fn digest_key(data: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, data)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
 pub fn prefix(id: &str) -> String {
-    format!("// forge:operation {} ", digest_key(id.as_bytes()))
+    format!(
+        "// forge:operation {} ",
+        crate::parse::sha256_bytes_hex(id.as_bytes())
+    )
 }
 pub fn tag(id: &str, args: &Value) -> String {
     let mut canonical = args.clone();
@@ -347,7 +349,7 @@ pub fn tag(id: &str, args: &Value) -> String {
     format!(
         "{}{}\n",
         prefix(id),
-        digest_key(canonical.to_string().as_bytes())
+        crate::parse::sha256_bytes_hex(canonical.to_string().as_bytes())
     )
 }
 pub fn valid_id(id: &str) -> bool {

@@ -184,12 +184,11 @@ pub(super) fn finish(
     let remaining = MAX_BYTES
         .checked_sub(built.bytes.len() + ranges.len() + fallback)
         .ok_or("delivery bundle exceeds 1 GiB")?;
-    let (textures, dds) = if opts.dds {
-        tex.sidecars(doc, remaining)?
+    let (textures, dds, texture_bytes) = if opts.dds {
+        tex.sidecars(doc, remaining, opts.query)?
     } else {
-        (Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), 0)
     };
-    let texture_bytes: usize = textures.iter().map(|(_, data)| data.len()).sum();
     let mut manifest = json!({
         "version":1, "profile":opts.mode.name(), "model":"Model.glb", "ranges":"ranges.json",
         "clip":opts.clip,"panels":opts.panels.as_deref().unwrap_or("panels=0"),

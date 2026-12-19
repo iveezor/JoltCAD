@@ -248,8 +248,13 @@ impl Writer {
             self.quantized = true;
         }
         if bounds {
-            desc["min"] = json!(&lo[..base.dim]);
-            desc["max"] = json!(&hi[..base.dim]);
+            if !quant && base.ty == FLOAT {
+                desc["min"] = json!(&lo[..base.dim]);
+                desc["max"] = json!(&hi[..base.dim]);
+            } else {
+                desc["min"] = json!(lo[..base.dim].iter().map(|&v| v as i64).collect::<Vec<_>>());
+                desc["max"] = json!(hi[..base.dim].iter().map(|&v| v as i64).collect::<Vec<_>>());
+            }
         }
         self.stream(start, desc, width, ARRAY, opts.compress)
     }

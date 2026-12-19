@@ -21,24 +21,49 @@ pub(super) struct Assets {
     uncertain: bool,
 }
 
+struct Capture {
+    assets: Option<Assets>,
+    touched: bool,
+}
+
 thread_local! {
-    static ACTIVE: RefCell<Option<Assets>> = const { RefCell::new(None) };
+    static ACTIVE: RefCell<Option<Capture>> = const { RefCell::new(None) };
 }
 
 impl Assets {
     pub fn compile(path: &Path, text: &str) -> Res<(Scene, Self)> {
-        Self::default().capture(|| compile(path, text))
+        let (scene, assets, _) = Self::default().capture(|| compile(path, text))?;
+        Ok((scene, assets))
     }
-    pub fn capture<T>(self, work: impl FnOnce() -> Res<T>) -> Res<(T, Self)> {
-        struct Reset(Option<Assets>);
+    pub fn capture<T>(self, work: impl FnOnce() -> Res<T>) -> Res<(T, Self, bool)> {
+        struct Reset(Option<Capture>);
         impl Drop for Reset {
             fn drop(&mut self) {
                 ACTIVE.set(self.0.take());
             }
         }
-        let _reset = Reset(ACTIVE.replace(Some(self)));
+        let _reset = Reset(ACTIVE.replace(Some(Capture {
+            assets: Some(self),
+            touched: false,
+        })));
         let value = work()?;
-        Ok((value, ACTIVE.take().expect("scoped image tracking")))
+        let cap = ACTIVE.take().expect("scoped image tracking");
+        Ok((value, cap.assets.expect("captured assets"), cap.touched))
+    }
+    pub fn detect<T>(work: impl FnOnce() -> Res<T>) -> Res<(T, bool)> {
+        struct Reset(Option<Capture>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                ACTIVE.set(self.0.take());
+            }
+        }
+        let _reset = Reset(ACTIVE.replace(Some(Capture {
+            assets: None,
+            touched: false,
+        })));
+        let value = work()?;
+        let cap = ACTIVE.take().expect("scoped image tracking");
+        Ok((value, cap.touched))
     }
     pub fn valid(&self, path: &Path) -> bool {
         !self.uncertain
@@ -57,7 +82,7 @@ fn fingerprint(path: &Path) -> Option<Fingerprint> {
     }
     let mut input = File::open(path).ok()?.take(MAX + 1);
     let mut hash = Context::new(&SHA256);
-    let mut buf = [0; 16384];
+    let mut buf = [0; 8192];
     loop {
         let n = input.read(&mut buf).ok()?;
         if n == 0 {
@@ -72,8 +97,10 @@ fn fingerprint(path: &Path) -> Option<Fingerprint> {
 }
 
 fn record(name: &str, hash: Option<Fingerprint>) {
-    ACTIVE.with_borrow_mut(|state| {
-        let Some(state) = state else { return };
+    ACTIVE.with_borrow_mut(|slot| {
+        let Some(state) = slot.as_mut().and_then(|c| c.assets.as_mut()) else {
+            return;
+        };
         let Some(hash) = hash else {
             state.uncertain = true;
             return;
@@ -93,7 +120,14 @@ fn record(name: &str, hash: Option<Fingerprint>) {
     });
 }
 pub(crate) fn effect(name: &str, bytes: &[u8]) {
-    if ACTIVE.with_borrow(Option::is_some) {
+    let track = ACTIVE.with_borrow_mut(|slot| {
+        let Some(cap) = slot.as_mut() else {
+            return false;
+        };
+        cap.touched = true;
+        cap.assets.is_some()
+    });
+    if track {
         record(name, digest(&SHA256, bytes).as_ref().try_into().ok());
     }
 }
@@ -107,13 +141,12 @@ pub(crate) struct ImageFile {
 }
 impl ImageFile {
     pub fn new(file: File) -> Self {
-        Self {
-            file,
-            pos: 0,
-            hash: ACTIVE
-                .with_borrow(Option::is_some)
-                .then(|| Context::new(&SHA256)),
-        }
+        let hash = ACTIVE.with_borrow_mut(|slot| {
+            let cap = slot.as_mut()?;
+            cap.touched = true;
+            cap.assets.as_ref().map(|_| Context::new(&SHA256))
+        });
+        Self { file, pos: 0, hash }
     }
     pub fn finish(mut self, name: &str) -> Res<()> {
         if self.hash.is_some() {

@@ -2,13 +2,13 @@
 use crate::{
     Draw, Scene,
     effects::{Effect, Face, Kind, Mode, Sheet},
+    parse::{M_PER_STUD, y_up},
     studio::Prepared,
 };
 use glam::Vec3;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-const M_PER_STUD: f32 = 0.28;
 const MOTION: &str = include_str!("../scripts/StudioMotion.luau");
 const EFFECTS: &str = include_str!("../scripts/StudioEffects.luau");
 pub(crate) fn effects_source() -> String {
@@ -16,34 +16,31 @@ pub(crate) fn effects_source() -> String {
 }
 type Bundle = Vec<(String, Vec<u8>)>;
 
-fn y_up(p: Vec3) -> Vec3 {
-    Vec3::new(p.x, p.z, -p.y)
-}
-
 pub(crate) fn studs(p: Vec3) -> [f32; 3] {
     (y_up(p) / M_PER_STUD).to_array()
 }
 
-// Roblox CFrame.new expects translation followed by a row-major rotation.
+// Roblox CFrame.new expects translation followed by a row-major orthonormal rotation.
 pub(crate) fn frame(center: Vec3, right: Vec3, up: Vec3) -> [f32; 12] {
     let [x, y, z] = studs(center);
-    let r = y_up(right).normalize();
-    let u = y_up(up).normalize();
-    let n = r.cross(u);
+    let r = y_up(right).try_normalize().unwrap_or(Vec3::X);
+    let n = r
+        .cross(y_up(up))
+        .try_normalize()
+        .or_else(|| {
+            let fallback = if r.y.abs() < 0.9 { Vec3::Y } else { Vec3::Z };
+            r.cross(fallback).try_normalize()
+        })
+        .unwrap_or(Vec3::Z);
+    let u = n.cross(r);
     [x, y, z, r.x, u.x, n.x, r.y, u.y, n.y, r.z, u.z, n.z]
 }
 
 fn bounds(draw: &Draw, baked: bool) -> (Vec3, Vec3) {
-    let mut lo = Vec3::splat(f32::INFINITY);
-    let mut hi = -lo;
-    for p in &draw.mesh.positions {
-        let mut p = Vec3::from(*p);
-        if baked {
-            p = draw.matrix.transform_point3(p);
-        }
-        lo = lo.min(p);
-        hi = hi.max(p);
-    }
+    let (lo, hi) = draw
+        .mesh
+        .bounds(baked.then_some(draw.matrix))
+        .unwrap_or((Vec3::ZERO, Vec3::ZERO));
     ((lo + hi) * 0.5, hi - lo)
 }
 
@@ -138,7 +135,15 @@ pub fn files(scene: &Scene, plan: &Prepared) -> Result<Bundle, String> {
         }
     }
     let (_, reference) = primary.ok_or("Studio effects need a reference part")?;
-    let originals: HashMap<_, _> = scene.draws().into_iter().collect();
+    let originals: HashMap<_, _> = if effects
+        .items
+        .values()
+        .any(|fx| matches!(fx, Effect::Panel { .. }))
+    {
+        scene.draws().into_iter().collect()
+    } else {
+        HashMap::new()
+    };
     let mut items = vec![];
     for (id, fx) in &effects.items {
         let mut item = match fx {

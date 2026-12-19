@@ -1,16 +1,19 @@
 //! Studio export is non-destructive. Partition one closed solid at a time.
 //! Clipping preserves exterior triangles as planar pieces. New faces seal each cut.
-use crate::{Draw, Mesh, Scene, surface};
+use crate::{
+    Draw, Mesh, Scene,
+    parse::{M_PER_STUD, f32_key},
+    surface,
+};
 use glam::{Vec2, Vec3};
 use serde_json::json;
-use spade::{ConstrainedDelaunayTriangulation as Cdt, Point2, Triangulation};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
 type Res<T> = Result<T, String>;
 pub const LIMIT: usize = 20000;
-const MAX_EXTENT_METERS: f32 = 2048. * 0.28;
+const MAX_EXTENT_METERS: f32 = 2048. * M_PER_STUD;
 
 #[derive(Clone, Copy)]
 struct Vertex {
@@ -44,13 +47,13 @@ impl Vertex {
         }
     }
 }
-fn bits(x: f32) -> u32 {
-    if x == 0. { 0 } else { x.to_bits() }
-}
+type VertexKey = ([u32; 3], [u32; 3], [u32; 2]);
+
 #[derive(Default)]
 struct Half {
     mesh: Mesh,
     original: HashMap<u32, u32>,
+    cut: HashMap<VertexKey, u32>,
 }
 impl Half {
     fn push(&mut self, v: Vertex) -> u32 {
@@ -59,6 +62,19 @@ impl Half {
         self.mesh.normals.push(v.n.to_array());
         self.mesh.uvs.push(v.t.to_array());
         id
+    }
+    fn push_cut(&mut self, v: Vertex) -> u32 {
+        let key = (
+            v.p.to_array().map(f32_key),
+            v.n.to_array().map(f32_key),
+            v.t.to_array().map(f32_key),
+        );
+        if let Some(&i) = self.cut.get(&key) {
+            return i;
+        }
+        let i = self.push(v);
+        self.cut.insert(key, i);
+        i
     }
     fn keep(&mut self, id: u32, v: Vertex) -> u32 {
         if let Some(&i) = self.original.get(&id) {
@@ -80,7 +96,7 @@ fn cap(halves: &mut [Half; 2], segments: &[[Vec3; 2]], axis: usize) -> Res<()> {
         .iter()
         .map(|seg| {
             seg.map(|p| {
-                *map.entry(p.to_array().map(bits)).or_insert_with(|| {
+                *map.entry(p.to_array().map(f32_key)).or_insert_with(|| {
                     points.push(p);
                     points.len() - 1
                 })
@@ -91,39 +107,8 @@ fn cap(halves: &mut [Half; 2], segments: &[[Vec3; 2]], axis: usize) -> Res<()> {
         return Err("non-simple cut".into());
     }
     let project = |p: Vec3| Vec2::new(p[(axis + 1) % 3], p[(axis + 2) % 3]);
-    let xy = points
-        .iter()
-        .map(|&p| {
-            let v = project(p);
-            Point2::new(v.x as f64, v.y as f64)
-        })
-        .collect();
-    let mut conflict = false;
-    let cdt = Cdt::<Point2<f64>>::try_bulk_load_cdt(xy, edges, |_| conflict = true)
-        .map_err(|e| e.to_string())?;
-    if conflict || cdt.num_vertices() != points.len() || cdt.num_constraints() != segments.len() {
-        return Err("invalid contour".into());
-    }
-    // Cross each contour once to toggle interior parity. Works for holes and multiple solids.
-    let mut graph = vec![vec![]; cdt.num_all_faces()];
-    for edge in cdt.undirected_edges() {
-        let e = edge.as_directed();
-        let (a, b) = (e.face().index(), e.rev().face().index());
-        graph[a].push((b, edge.is_constraint_edge()));
-        graph[b].push((a, edge.is_constraint_edge()));
-    }
-    let mut inside = vec![None; graph.len()];
-    let mut stack = vec![(cdt.outer_face().index(), false)];
-    while let Some((i, parity)) = stack.pop() {
-        if let Some(was) = inside[i] {
-            if was != parity {
-                return Err("ambiguous cut".into());
-            }
-            continue;
-        }
-        inside[i] = Some(parity);
-        stack.extend(graph[i].iter().map(|&(j, toggle)| (j, parity ^ toggle)));
-    }
+    let xy: Vec<Vec2> = points.iter().map(|&p| project(p)).collect();
+    let faces = surface::cdt_triangulate(&xy, &edges, &[], 2_000_000)?;
     for (side, h) in halves.iter_mut().enumerate() {
         let n = Vec3::AXES[axis] * if side == 0 { 1. } else { -1. };
         let start = h.mesh.positions.len() as u32;
@@ -134,11 +119,8 @@ fn cap(halves: &mut [Half; 2], segments: &[[Vec3; 2]], axis: usize) -> Res<()> {
                 t: project(p),
             });
         }
-        for face in cdt.inner_faces() {
-            if inside[face.index()] != Some(true) {
-                continue;
-            }
-            let mut tri = face.vertices().map(|v| start + v.index() as u32);
+        for &face in &faces {
+            let mut tri = face.map(|v| start + v as u32);
             if side == 1 {
                 tri.swap(1, 2)
             }
@@ -176,7 +158,7 @@ fn split(m: &Mesh, axis: usize, d: f32) -> Res<[Mesh; 2]> {
                 edge[count] = v.p;
                 count += 1;
                 for s in 0..2 {
-                    poly[s][lens[s]] = halves[s].push(v);
+                    poly[s][lens[s]] = halves[s].push_cut(v);
                     lens[s] += 1;
                 }
             }
@@ -311,28 +293,22 @@ impl Prepared {
                 d.matrix.z_axis.length(),
             );
             for (i, m) in parts.iter().enumerate() {
-                let mut lo = Vec3::splat(f32::INFINITY);
-                let mut hi = -lo;
-                let (mut local_lo, mut local_hi) = (lo, hi);
-                let mut rest = bound.then(|| Vec::with_capacity(m.positions.len()));
-                for &p in &m.positions {
-                    let q = d.matrix.transform_point3(p.into());
-                    lo = lo.min(q);
-                    hi = hi.max(q);
-                    if let Some(positions) = &mut rest {
-                        positions.push(q.to_array());
-                    } else {
-                        local_lo = local_lo.min(p.into());
-                        local_hi = local_hi.max(p.into());
-                    }
-                }
+                let (lo, hi) = m
+                    .bounds(Some(d.matrix))
+                    .ok_or_else(|| format!("{name}: zero thickness"))?;
                 // Only unbound nodes retain their local axes. Rotation can hide
                 // an oversized local dimension in the world-aligned bounds.
-                let local_size = if let Some(positions) = rest {
+                let local_size = if bound {
+                    let positions: Vec<[f32; 3]> = m
+                        .positions
+                        .iter()
+                        .map(|&p| d.matrix.transform_point3(p.into()).to_array())
+                        .collect();
                     crate::rig::check_rest_faces(&m.indices, &positions)
                         .map_err(|e| format!("{name}: {e}"))?;
                     Vec3::ZERO
                 } else {
+                    let (local_lo, local_hi) = m.bounds(None).unwrap();
                     (local_hi - local_lo) * scale
                 };
                 // Recovering scale from rotated axes can round up at the exact limit.
@@ -400,17 +376,30 @@ impl Prepared {
     }
     pub fn manifest(&self, files: &[String]) -> Res<Vec<u8>> {
         let textures = self.textures();
-        let parts:Vec<_>=self.draws.iter().zip(&self.sources).map(|((id,d),source)|{
-            let [texture,roughness,metalness,normal]=d.mat.channels().map(|arc|arc.and_then(|tex|textures.iter().position(|v|std::ptr::eq(*v,tex.as_ref()))).map(|i|format!("Texture{:03}.png",i+1)));
-            let mut info=json!({
-                "node":id, "source":source, "triangles":d.mesh.indices.len()/3, "vertices":d.mesh.positions.len(),
-                "normalMap":normal,"roughnessMap":roughness,"metalnessMap":metalness,"baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
-            });
-            if d.mat.maps.active(){
-                info["maps"]=json!({"roughness":roughness,"metalness":metalness,"normal":normal});
-            }
-            info
-        }).collect();
+        let tex_index: HashMap<*const crate::Texture, usize> = textures
+            .iter()
+            .enumerate()
+            .map(|(i, &t)| (t as *const _, i))
+            .collect();
+        let parts: Vec<_> = self
+            .draws
+            .iter()
+            .zip(&self.sources)
+            .map(|((id, d), source)| {
+                let [texture, roughness, metalness, normal] = d.mat.channels().map(|arc| {
+                    arc.and_then(|tex| tex_index.get(&Arc::as_ptr(tex)))
+                        .map(|&i| format!("Texture{:03}.png", i + 1))
+                });
+                let mut info = json!({
+                    "node":id, "source":source, "triangles":d.mesh.indices.len()/3, "vertices":d.mesh.positions.len(),
+                    "normalMap":normal,"roughnessMap":roughness,"metalnessMap":metalness,"baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
+                });
+                if d.mat.maps.active() {
+                    info["maps"] = json!({"roughness":roughness,"metalness":metalness,"normal":normal});
+                }
+                info
+            })
+            .collect();
         serde_json::to_vec_pretty(&json!({"generator":"JoltCAD","unit":"meter","mergeMeshes":false,"files":files,"maxTriangles":self.limit,
             "sourceTriangles":self.before,"trianglesIncludingCuts":self.after,"parts":parts})).map_err(|e|e.to_string())
     }

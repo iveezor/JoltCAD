@@ -326,7 +326,9 @@ impl Plan {
                 matrix: if mode == Mode::Gpu {
                     [0; 16]
                 } else {
-                    p.matrix.to_cols_array().map(f32::to_bits)
+                    p.matrix
+                        .to_cols_array()
+                        .map(|x| if x == 0. { 0 } else { x.to_bits() })
                 },
                 mesh: (mode == Mode::Gpu).then_some(prim.geometry),
             });

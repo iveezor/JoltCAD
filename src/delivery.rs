@@ -7,11 +7,51 @@ fn err(e: std::io::Error) -> String {
 }
 
 pub fn safe(s: &str) -> bool {
-    !s.is_empty()
-        && !s.starts_with('.')
-        && s.len() <= 128
-        && s.bytes()
+    if s.is_empty()
+        || s.starts_with('.')
+        || s.ends_with('.')
+        || s.len() > 128
+        || !s
+            .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return false;
+    }
+    let stem = s.split('.').next().unwrap_or("");
+    if matches!(stem.len(), 3 | 4) {
+        let mut up = [0u8; 4];
+        for (dst, &src) in up.iter_mut().zip(stem.as_bytes()) {
+            *dst = src.to_ascii_uppercase();
+        }
+        if matches!(
+            &up[..stem.len()],
+            b"CON"
+                | b"PRN"
+                | b"AUX"
+                | b"NUL"
+                | b"COM1"
+                | b"COM2"
+                | b"COM3"
+                | b"COM4"
+                | b"COM5"
+                | b"COM6"
+                | b"COM7"
+                | b"COM8"
+                | b"COM9"
+                | b"LPT1"
+                | b"LPT2"
+                | b"LPT3"
+                | b"LPT4"
+                | b"LPT5"
+                | b"LPT6"
+                | b"LPT7"
+                | b"LPT8"
+                | b"LPT9"
+        ) {
+            return false;
+        }
+    }
+    true
 }
 pub(crate) struct Output<'a> {
     path: &'a Path,
@@ -32,22 +72,30 @@ impl Output<'_> {
             .write(true)
             .open(self.path.join(name))
             .map_err(err)?;
-        f.write_all(data).and_then(|_| f.sync_all()).map_err(err)
+        f.write_all(data).map_err(err)
     }
 }
 pub(crate) fn bundle(dir: &Path, build: impl FnOnce(&mut Output) -> Res<String>) -> Res<String> {
     if dir.try_exists().map_err(err)? || dir.file_name().is_none() {
         return Err("choose an unused folder".into());
     }
-    let stage = dir.with_file_name(format!(
-        ".forge-bundle-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    ));
-    fs::create_dir(&stage).map_err(err)?;
+    let parent = dir
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let stage = {
+        let mut attempt = 0;
+        loop {
+            let candidate = crate::parse::temp_path(parent, ".forge-bundle", "");
+            match fs::create_dir(&candidate) {
+                Ok(()) => break candidate,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 8 => {
+                    attempt += 1;
+                }
+                Err(e) => return Err(err(e)),
+            }
+        }
+    };
     let mut output = Output {
         path: &stage,
         bytes: 0,
@@ -106,22 +154,11 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
         // Separate lossless copies make material repair possible even if a
         // Studio importer version fails to attach the embedded images.
         for (i, tex) in plan.textures().iter().enumerate() {
-            let mut data = Vec::new();
-            {
-                let mut encoder = png::Encoder::new(&mut data, tex.width, tex.height);
-                encoder.set_color(if tex.is_grayscale() {
-                    png::ColorType::Grayscale
-                } else {
-                    png::ColorType::Rgb
-                });
-                encoder.set_depth(png::BitDepth::Eight);
-                encoder.set_compression(png::Compression::Fast);
-                let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-                writer
-                    .write_image_data(&tex.rgb)
-                    .map_err(|e| e.to_string())?;
-                writer.finish().map_err(|e| e.to_string())?;
-            }
+            let data = if tex.is_grayscale() {
+                crate::media::encode_gray_png(tex.width, tex.height, &tex.rgb, true)?
+            } else {
+                crate::media::encode_rgb_png(tex.width, tex.height, &tex.rgb, true)?
+            };
             out.put(&format!("Texture{:03}.png", i + 1), &data)?;
         }
         out.put("manifest.json", &plan.manifest(&files)?)?;
@@ -209,8 +246,19 @@ pub fn frames(scene: &Scene, clip: &str, dir: &Path, opts: &[&str]) -> Res<Strin
         angle(4, 18.)?,
     );
     let count = (duration * fps as f32).ceil() as u32;
-    if !(1..=60).contains(&fps) || count > 600 || w as u64 * h as u64 > 2_097_152 {
-        return Err("frames needs 1..60 fps, <=600 frames, <=2,097,152 pixels per frame".into());
+    if !(1..=60).contains(&fps)
+        || !(1..=600).contains(&count)
+        || !(1..=4096).contains(&w)
+        || !(1..=4096).contains(&h)
+        || w as u64 * h as u64 > 2_097_152
+    {
+        return Err(
+            "frames needs 1..60 fps, 1..600 frames, sides 1..4096 and <=2,097,152 pixels per frame"
+                .into(),
+        );
+    }
+    if !az.is_finite() || !el.is_finite() || !(-90.0..=90.0).contains(&el) {
+        return Err("finite azimuth and elevation -90..90 required".into());
     }
     let reference = if fx.is_some() {
         match scene.playing_clip() {

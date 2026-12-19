@@ -4,7 +4,7 @@ use joltcad::media::base64_encode;
 use joltcad::{
     presence::{Channel, Client},
     projects,
-    session::{Request, Session},
+    session::{Preview, Request, Session},
 };
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
@@ -38,6 +38,72 @@ fn tool() -> Value {
         }}
     })
 }
+fn has_edit_args(a: &serde_json::Map<String, Value>) -> bool {
+    a.contains_key("rev") || a.contains_key("replace") || a.contains_key("preview")
+}
+
+type PreviewSpec = (Option<(u32, u32, f32, f32)>, f32, Option<Preview>);
+
+fn parse_preview(raw: Option<&Value>) -> Result<PreviewSpec, String> {
+    let Some(p) = raw else {
+        return Ok((None, 0., None));
+    };
+    const ERR: &str = "preview is quick, model, material, view, {eye,target,fov} or [azimuth,elevation, optional seconds, optional endSeconds]";
+    match p {
+        Value::String(s) => {
+            let (frame, sheet) = match s.as_str() {
+                "quick" => ((320, 256, 32., 22.), Preview::Quick),
+                "model" => ((640, 512, 32., 22.), Preview::Model),
+                "material" => ((640, 512, 32., 22.), Preview::Material),
+                "view" => ((640, 512, 32., 22.), Preview::Saved),
+                _ => {
+                    let sheet = if let Some(spec) = s.strip_prefix("review:") {
+                        Preview::Review(spec.into())
+                    } else if let Some(spec) = s.strip_prefix("draft:") {
+                        Preview::Draft(spec.into())
+                    } else if let Some(spec) = s.strip_prefix("inspect:") {
+                        Preview::Inspect(spec.into())
+                    } else {
+                        return Err(ERR.into());
+                    };
+                    ((640, 512, 32., 22.), sheet)
+                }
+            };
+            Ok((Some(frame), 0., Some(sheet)))
+        }
+        Value::Object(obj) => {
+            const USAGE: &str = "expected preview {eye:[x,y,z], target:[x,y,z], fov:55}";
+            if obj.len() != 3 {
+                return Err(USAGE.into());
+            }
+            let point = |key: &str| {
+                serde_json::from_value::<[f32; 3]>(p[key].clone()).map_err(|_| USAGE.to_string())
+            };
+            let cam = Preview::Camera(
+                point("eye")?,
+                point("target")?,
+                p["fov"].as_f64().ok_or(USAGE)? as f32,
+            );
+            Ok((Some((640, 512, 32., 22.)), 0., Some(cam)))
+        }
+        Value::Array(arr) if matches!(arr.len(), 2..=4) => {
+            let az = arr[0].as_f64().ok_or("expected azimuth")? as f32;
+            let el = arr[1].as_f64().ok_or("expected elevation")? as f32;
+            let seconds = arr
+                .get(2)
+                .map(|t| t.as_f64().ok_or("expected seconds").map(|v| v as f32))
+                .transpose()?
+                .unwrap_or(0.);
+            let end = arr
+                .get(3)
+                .map(|t| t.as_f64().ok_or("expected end seconds").map(|v| v as f32))
+                .transpose()?;
+            Ok((Some((640, 512, az, el)), seconds, end.map(Preview::Timing)))
+        }
+        _ => Err(ERR.into()),
+    }
+}
+
 fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     let a = args.as_object().ok_or("expected arguments object")?;
     if a.keys().any(|k| {
@@ -57,7 +123,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     }
     let code = args["code"].as_str().ok_or("code string required")?;
     if matches!(code.trim(), "done" | "cancel") {
-        if a.len() != 1 {
+        if has_edit_args(a) {
             return Err("Send done or cancel alone, with no other arguments".into());
         }
         if let Some(session) = peer.session.as_mut() {
@@ -83,70 +149,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         .map(|v| v.as_bool().ok_or("expected replace boolean"))
         .transpose()?
         .unwrap_or(false);
-    let mut seconds = 0.;
-    let mut end = None;
-    let model = a.get("preview").and_then(Value::as_str) == Some("model");
-    let review = a
-        .get("preview")
-        .and_then(Value::as_str)
-        .and_then(|s| s.strip_prefix("review:"));
-    let draft = a
-        .get("preview")
-        .and_then(Value::as_str)
-        .and_then(|s| s.strip_prefix("draft:"));
-    let inspection = a
-        .get("preview")
-        .and_then(Value::as_str)
-        .and_then(|s| s.strip_prefix("inspect:"));
-    let material = a.get("preview").and_then(Value::as_str) == Some("material");
-    let saved_view = a.get("preview").and_then(Value::as_str) == Some("view");
-    let camera = a
-        .get("preview")
-        .filter(|p| p.is_object())
-        .map(|p| {
-            const USAGE: &str = "expected preview {eye:[x,y,z], target:[x,y,z], fov:55}";
-            if p.as_object().unwrap().len() != 3 {
-                return Err(USAGE);
-            }
-            let point =
-                |key: &str| serde_json::from_value::<[f32; 3]>(p[key].clone()).map_err(|_| USAGE);
-            Ok((
-                point("eye")?,
-                point("target")?,
-                p["fov"].as_f64().ok_or(USAGE)? as f32,
-            ))
-        })
-        .transpose()?;
-    let preview = if args["preview"] == "quick" {
-        Some((320, 256, 32., 22.))
-    } else if review.is_some()
-        || inspection.is_some()
-        || draft.is_some()
-        || model
-        || material
-        || saved_view
-        || camera.is_some()
-    {
-        Some((640, 512, 32., 22.))
-    } else if let Some(p) = a.get("preview") {
-        let p = p.as_array().filter(|p| matches!(p.len(), 2..=4)).ok_or(
-            "preview is quick, model, material, view, {eye,target,fov} or [azimuth,elevation, optional seconds, optional endSeconds]",
-        )?;
-        if let Some(t) = p.get(2) {
-            seconds = t.as_f64().ok_or("expected seconds")? as f32;
-        }
-        if let Some(t) = p.get(3) {
-            end = Some(t.as_f64().ok_or("expected end seconds")? as f32)
-        }
-        Some((
-            640,
-            512,
-            p[0].as_f64().ok_or("expected azimuth")? as f32,
-            p[1].as_f64().ok_or("expected elevation")? as f32,
-        ))
-    } else {
-        None
-    };
+    let (preview, seconds, sheet) = parse_preview(a.get("preview"))?;
     peer.connect();
     let op = code.trim();
     if peer.follow {
@@ -159,7 +162,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         }
     }
     if op == "project new" {
-        if a.len() != 1 {
+        if has_edit_args(a) {
             return Err("Send project new alone".into());
         }
         let path = if peer.follow {
@@ -199,25 +202,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         replace,
         preview,
     };
-    let result = if args["preview"] == "quick" {
-        session.apply_quick(request, peer.authorized)
-    } else if let Some(spec) = draft {
-        session.apply_draft_view(request, peer.authorized, spec)
-    } else if let Some(spec) = inspection {
-        session.apply_inspection(request, peer.authorized, spec)
-    } else if let Some(spec) = review {
-        session.apply_review(request, peer.authorized, spec)
-    } else if model {
-        session.apply_model(request, peer.authorized)
-    } else if saved_view {
-        session.apply_saved_view(request, peer.authorized)
-    } else if material {
-        session.apply_material(request, peer.authorized)
-    } else if let Some((eye, target, fov)) = camera {
-        session.apply_camera(request, peer.authorized, eye, target, fov)
-    } else {
-        session.apply_mcp(request, seconds, peer.authorized, end)
-    };
+    let result = session.apply_preview(request, seconds, peer.authorized, sheet);
     if !peer.authorized && session.has_work() {
         peer.asked = true;
     }
@@ -261,7 +246,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     let mut result = Value::Object(serde_json::Map::new());
     result["content"] = Value::Array(blocks);
     #[cfg(feature = "command-audit")]
-    if continuing {
+    if continuing || op == "project new" {
         joltcad::observe_commands("project");
     }
     result["_saved"] = Value::Bool(response.saved);

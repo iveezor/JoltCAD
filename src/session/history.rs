@@ -17,7 +17,6 @@ struct Entry {
     meta: Meta,
     suffix: String,
     scene: Option<Arc<Scene>>,
-    cost: usize,
 }
 #[derive(Default)]
 pub(super) struct History {
@@ -83,45 +82,60 @@ impl History {
         new: &Scene,
         length: usize,
     ) {
-        let cost = old.history_cost(new);
         let mut entry = Entry {
             bytes: source.len(),
             meta,
             suffix: String::new(),
-            scene: (cost <= crate::resources::history_limit()).then_some(old),
-            cost,
+            scene: Some(old),
         };
         let (target, other) = match op {
             "undo" => {
                 self.past.pop_back();
                 entry.suffix = source[length..].into();
-                (&mut self.future, &self.past)
+                (&mut self.future, &mut self.past)
             }
             "redo" => {
                 self.future.pop_back();
-                (&mut self.past, &self.future)
+                (&mut self.past, &mut self.future)
             }
             _ => {
                 self.future.clear();
-                (&mut self.past, &self.future)
+                (&mut self.past, &mut self.future)
             }
         };
         target.push_back(entry);
         if target.len() > DEPTH {
             target.pop_front();
         }
+        // Retain entries closest to the current head (alternating target and
+        // other outward) and recompute incremental cost against the live scene.
         let mut budget = crate::resources::history_limit();
-        for entry in other.iter().rev() {
-            if entry.scene.is_some() {
-                budget = budget.saturating_sub(entry.cost);
+        let (mut prev_target, mut prev_other): (Option<Arc<Scene>>, Option<Arc<Scene>>) =
+            (None, None);
+        let steps = target.len().max(other.len());
+        for i in 0..steps {
+            if let Some(idx) = target.len().checked_sub(1 + i) {
+                let entry = &mut target[idx];
+                if let Some(scene) = &entry.scene {
+                    let cost = scene.history_cost(prev_target.as_deref().unwrap_or(new));
+                    if cost > budget {
+                        entry.scene = None;
+                    } else {
+                        budget -= cost;
+                        prev_target = Some(scene.clone());
+                    }
+                }
             }
-        }
-        for entry in target.iter_mut().rev() {
-            if entry.scene.is_some() {
-                if entry.cost > budget {
-                    entry.scene = None;
-                } else {
-                    budget -= entry.cost;
+            if let Some(idx) = other.len().checked_sub(1 + i) {
+                let entry = &mut other[idx];
+                if let Some(scene) = &entry.scene {
+                    let cost = scene.history_cost(prev_other.as_deref().unwrap_or(new));
+                    if cost > budget {
+                        entry.scene = None;
+                    } else {
+                        budget -= cost;
+                        prev_other = Some(scene.clone());
+                    }
                 }
             }
         }

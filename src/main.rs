@@ -36,6 +36,13 @@ joltcad help [command]
 joltcad capabilities [group|command [offset]]  versioned JSON
 Session only (standalone): trial BATCH, source [offset], workspace, build, export, studio, uvkit, frames, shots, trace, reference, lod, motionlod, deliver, texkit, examine, bodysheet, clear, undo, redo.
 Use joltcad run SCENE.forge --rev REV [--replace] CODE for guarded edits.";
+fn open_existing(path: &Path) -> Result<Session, String> {
+    if !path.is_file() {
+        return Err("input scene missing".into());
+    }
+    Session::open(path)
+}
+
 fn watch(path: &Path) -> Result<(), String> {
     let mut previous = None;
     let mut current = std::path::PathBuf::new();
@@ -159,8 +166,15 @@ fn run() -> Result<(), String> {
             };
             let input;
             let code = if *code == "-" {
-                input = std::io::read_to_string(std::io::stdin().take(65537))
+                let mut bytes = Vec::new();
+                std::io::stdin()
+                    .take(65537)
+                    .read_to_end(&mut bytes)
                     .map_err(|e| e.to_string())?;
+                if bytes.len() > 65536 {
+                    return Err("code exceeds 64 KiB".into());
+                }
+                input = String::from_utf8(bytes).map_err(|e| e.to_string())?;
                 &input
             } else {
                 *code
@@ -174,12 +188,12 @@ fn run() -> Result<(), String> {
             output(response.text)
         }
         ["studio", _, folder, opts @ ..] => output(delivery::studio_bundle(
-            Session::open(path)?.scene(),
+            open_existing(path)?.scene(),
             Path::new(folder),
             opts,
         )?),
         ["uvkit", _, id, folder, opts @ ..] => output(delivery::uvkit(
-            Session::open(path)?.scene(),
+            open_existing(path)?.scene(),
             id,
             Path::new(folder),
             opts,
@@ -192,28 +206,23 @@ fn run() -> Result<(), String> {
             };
             output(report)
         }
-        ["shots", _, folder, opts @ ..] => {
-            if !path.is_file() {
-                return Err("input scene missing".into());
-            }
-            output(delivery::shots(
-                Session::open(path)?.scene(),
-                Path::new(folder),
-                opts,
-            )?)
-        }
+        ["shots", _, folder, opts @ ..] => output(delivery::shots(
+            open_existing(path)?.scene(),
+            Path::new(folder),
+            opts,
+        )?),
         ["frames", _, clip, folder, opts @ ..] => output(delivery::frames(
-            Session::open(path)?.scene(),
+            open_existing(path)?.scene(),
             clip,
             Path::new(folder),
             opts,
         )?),
         ["export", _, out, opts @ ..] if out.ends_with(".glb") => {
-            let session = Session::open(path)?;
+            let session = open_existing(path)?;
             session::write_atomic(Path::new(out), &session.scene().export_glb(opts)?, false)
         }
         ["render", _, out, camera] if out.ends_with(".png") => {
-            let session = Session::open(path)?;
+            let session = open_existing(path)?;
             session::write_atomic(
                 Path::new(out),
                 &view::render_saved(session.scene(), camera)?,
@@ -223,10 +232,7 @@ fn run() -> Result<(), String> {
         ["render", _, out, opts @ ..]
             if out.ends_with(".png") && matches!(opts.len(), 0 | 2 | 4 | 5) =>
         {
-            if !path.is_file() {
-                return Err("input scene missing".into());
-            }
-            let session = Session::open(path)?;
+            let session = open_existing(path)?;
             let get = |i: usize, default: &str| opts.get(i).copied().unwrap_or(default).to_owned();
             let scene = session.scene();
             let width = get(0, "1280").parse().map_err(|_| "width")?;

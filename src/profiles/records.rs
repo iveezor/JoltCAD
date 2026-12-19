@@ -125,7 +125,11 @@ fn optimize(
     if cache.inserted >= before {
         return Ok(None);
     }
-    *indices = order.iter().flat_map(|&i| faces[i as usize]).collect();
+    let mut out = Vec::with_capacity(indices.len());
+    for &i in &order {
+        out.extend_from_slice(&faces[i as usize]);
+    }
+    *indices = out;
     Ok(Some((order, cache.inserted)))
 }
 

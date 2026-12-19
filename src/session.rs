@@ -16,8 +16,9 @@ type Res<T> = Result<T, String>;
 pub(crate) const MAX: usize = 4 * 1024 * 1024;
 const SEPARATOR: &str = "// forge:batch\n";
 const NO_EOL: &str = "// forge:no-eol\n";
+#[doc(hidden)]
 #[derive(Clone, Debug, PartialEq)]
-enum Sheet {
+pub enum Preview {
     Quick,
     Review(String),
     Inspect(String),
@@ -39,7 +40,7 @@ struct Draft {
 struct PreviewKey {
     frame: (u32, u32, f32, f32),
     time: f32,
-    sheet: Option<Sheet>,
+    sheet: Option<Preview>,
 }
 pub struct Session {
     last_preview: Option<(PreviewKey, Vec<u8>)>,
@@ -109,7 +110,7 @@ fn unchanged(path: &Path, expected: &str) -> Res<bool> {
                 return Ok(false);
             }
             let mut file = fs::File::open(path).map_err(err)?;
-            let mut buf = [0u8; 65536];
+            let mut buf = [0u8; 8192];
             for block in expected.as_bytes().chunks(buf.len()) {
                 let temp = &mut buf[..block.len()];
                 if let Err(e) = file.read_exact(temp) {
@@ -139,8 +140,7 @@ fn committed(source: &str, prefix: &str, marker: Option<&str>) -> Res<Option<Str
     let end = start + prefix.len() + 64 + 1;
     let Some(line) = source.get(start..end).filter(|line| {
         line.ends_with('\n')
-            && line[prefix.len()..]
-                .trim_end()
+            && line[prefix.len()..prefix.len() + 64]
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit())
     }) else {
@@ -160,14 +160,15 @@ pub fn build(path: &Path, input: impl Read) -> Res<String> {
     if path.extension().and_then(|s| s.to_str()) != Some("forge") {
         return Err("new project must end in .forge".into());
     }
-    let mut code = String::new();
+    let mut raw = Vec::new();
     input
         .take(MAX as u64 + 1)
-        .read_to_string(&mut code)
+        .read_to_end(&mut raw)
         .map_err(err)?;
-    if code.len() > MAX {
+    if raw.len() > MAX {
         return Err("project input exceeds 4 MiB".into());
     }
+    let code = String::from_utf8(raw).map_err(|e| e.to_string())?;
     let (scene, log, _) = Scene::default().batch(&code, parent(path))?;
     let scene = scene.ok_or("build needs scene edits")?;
     let report = scene.enforce(crate::scene::MAX_TRIS)?;
@@ -184,15 +185,31 @@ pub fn build_file(path: &Path, source: &Path) -> Res<String> {
     build(path, fs::File::open(source).map_err(err)?)
 }
 
+fn is_output_command(op: &str) -> bool {
+    matches!(
+        op,
+        "deliver"
+            | "texkit"
+            | "examine"
+            | "bodysheet"
+            | "motionlod"
+            | "reference"
+            | "studio"
+            | "uvkit"
+            | "frames"
+            | "trace"
+            | "lod"
+            | "shots"
+            | "build"
+            | "export"
+    )
+}
+
 pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
-    let temp = parent(path).join(format!(
-        ".forge-{}-{}.tmp",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    ));
+    write_atomic_parts(path, &[bytes], replace)
+}
+
+fn write_atomic_parts(path: &Path, parts: &[&[u8]], replace: bool) -> Res<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     if replace {
@@ -214,9 +231,23 @@ pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
         let _ = previous;
     }
     job::checkpoint()?;
-    let mut file = options.open(&temp).map_err(err)?;
+    let (temp, mut file) = {
+        let mut attempt = 0;
+        loop {
+            let temp = crate::parse::temp_path(parent(path), ".forge", ".tmp");
+            match options.open(&temp) {
+                Ok(f) => break (temp, f),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 8 => {
+                    attempt += 1;
+                }
+                Err(e) => return Err(err(e)),
+            }
+        }
+    };
     let result = (|| {
-        file.write_all(bytes).map_err(err)?;
+        for chunk in parts {
+            file.write_all(chunk).map_err(err)?;
+        }
         file.sync_all().map_err(err)?;
         drop(file);
         job::stage("publish");
@@ -224,7 +255,35 @@ pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
         if replace {
             fs::rename(&temp, path).map_err(err)
         } else {
-            fs::hard_link(&temp, path).map_err(err)
+            match fs::hard_link(&temp, path) {
+                Ok(()) => Ok(()),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied
+                    ) && !path.try_exists().unwrap_or(true) =>
+                {
+                    // Fallback for non-hardlink filesystems (FAT32, exFAT, FUSE).
+                    let mut direct = OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(path)
+                        .map_err(err)?;
+                    let write_res = (|| {
+                        for chunk in parts {
+                            direct.write_all(chunk)?;
+                        }
+                        direct.sync_all()
+                    })();
+                    if let Err(we) = write_res {
+                        drop(direct);
+                        let _ = fs::remove_file(path);
+                        return Err(err(we));
+                    }
+                    Ok(())
+                }
+                Err(e) => Err(err(e)),
+            }
         }
     })();
     if !replace || result.is_err() {
@@ -272,11 +331,7 @@ impl Session {
         Ok(self.revision())
     }
     pub fn apply(&mut self, req: Request<'_>) -> Res<Response> {
-        self.apply_at(req, 0.)
-    }
-    /// Sample the optional PNG at a nonnegative time without changing playback.
-    pub fn apply_at(&mut self, req: Request<'_>, seconds: f32) -> Res<Response> {
-        self.apply_guarded(req, seconds, true)
+        self.apply_inner(req, 0., true, false, None)
     }
     pub fn has_work(&self) -> bool {
         !self.source.trim().is_empty()
@@ -288,17 +343,25 @@ impl Session {
             self.path.file_name().unwrap_or_default()
         )
     }
-    /// Check the previous work after acquiring the same lock as the commit.
-    pub fn apply_guarded(
-        &mut self,
-        req: Request<'_>,
-        seconds: f32,
-        allow_existing: bool,
-    ) -> Res<Response> {
-        self.apply_inner(req, seconds, allow_existing, false, None)
-    }
     pub fn discard_draft(&mut self) {
         self.draft = None
+    }
+    #[doc(hidden)]
+    pub fn apply_preview(
+        &mut self,
+        mut req: Request<'_>,
+        seconds: f32,
+        allow_existing: bool,
+        sheet: Option<Preview>,
+    ) -> Res<Response> {
+        match &sheet {
+            Some(Preview::Quick) => req.preview = Some((320, 256, 32., 22.)),
+            Some(Preview::Draft(_)) => req.preview = Some((640, 512, 32., 22.)),
+            Some(Preview::Timing(_)) | None => {}
+            Some(_) if req.preview.is_none() => req.preview = Some((640, 512, 32., 22.)),
+            Some(_) => {}
+        }
+        self.apply_inner(req, seconds, allow_existing, true, sheet)
     }
     pub fn apply_mcp(
         &mut self,
@@ -307,40 +370,18 @@ impl Session {
         allow_existing: bool,
         end: Option<f32>,
     ) -> Res<Response> {
-        self.apply_inner(req, seconds, allow_existing, true, end.map(Sheet::Timing))
+        self.apply_preview(req, seconds, allow_existing, end.map(Preview::Timing))
     }
-    pub fn apply_quick(&mut self, mut req: Request<'_>, allow_existing: bool) -> Res<Response> {
-        req.preview = Some((320, 256, 32., 22.));
-        self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Quick))
+    pub fn apply_quick(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
+        self.apply_preview(req, 0., allow_existing, Some(Preview::Quick))
     }
-    pub fn apply_review(
+    pub fn apply_draft_view(
         &mut self,
         req: Request<'_>,
         allow_existing: bool,
         spec: &str,
     ) -> Res<Response> {
-        self.apply_inner(
-            req,
-            0.,
-            allow_existing,
-            true,
-            Some(Sheet::Review(spec.into())),
-        )
-    }
-    pub fn apply_draft_view(
-        &mut self,
-        mut req: Request<'_>,
-        allow_existing: bool,
-        spec: &str,
-    ) -> Res<Response> {
-        req.preview = Some((640, 512, 32., 22.));
-        self.apply_inner(
-            req,
-            0.,
-            allow_existing,
-            true,
-            Some(Sheet::Draft(spec.into())),
-        )
+        self.apply_preview(req, 0., allow_existing, Some(Preview::Draft(spec.into())))
     }
     pub fn apply_inspection(
         &mut self,
@@ -348,22 +389,7 @@ impl Session {
         allow_existing: bool,
         spec: &str,
     ) -> Res<Response> {
-        self.apply_inner(
-            req,
-            0.,
-            allow_existing,
-            true,
-            Some(Sheet::Inspect(spec.into())),
-        )
-    }
-    pub fn apply_model(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
-        self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Model))
-    }
-    pub fn apply_material(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
-        self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Material))
-    }
-    pub fn apply_saved_view(&mut self, req: Request<'_>, allow_existing: bool) -> Res<Response> {
-        self.apply_inner(req, 0., allow_existing, true, Some(Sheet::Saved))
+        self.apply_preview(req, 0., allow_existing, Some(Preview::Inspect(spec.into())))
     }
     pub fn apply_camera(
         &mut self,
@@ -373,12 +399,11 @@ impl Session {
         target: [f32; 3],
         fov: f32,
     ) -> Res<Response> {
-        self.apply_inner(
+        self.apply_preview(
             req,
             0.,
             allow_existing,
-            true,
-            Some(Sheet::Camera(eye, target, fov)),
+            Some(Preview::Camera(eye, target, fov)),
         )
     }
     fn apply_inner(
@@ -387,7 +412,7 @@ impl Session {
         seconds: f32,
         allow_existing: bool,
         mcp: bool,
-        sheet: Option<Sheet>,
+        sheet: Option<Preview>,
     ) -> Res<Response> {
         job::stage("parse");
         job::checkpoint()?;
@@ -472,35 +497,22 @@ impl Session {
             let body = raw[5..].trim();
             if req.replace
                 || body.is_empty()
-                || matches!(
-                    body.split_whitespace().next(),
-                    Some(
-                        "undo"
-                            | "redo"
-                            | "clear"
-                            | "source"
-                            | "changes"
-                            | "receipt"
-                            | "workspace"
-                            | "texkit"
-                            | "examine"
-                            | "bodysheet"
-                            | "motionlod"
-                            | "reference"
-                            | "deliver"
-                            | "studio"
-                            | "uvkit"
-                            | "frames"
-                            | "trace"
-                            | "lod"
-                            | "shots"
-                            | "build"
-                            | "export"
-                            | "start"
-                            | "trial"
-                            | "accept"
-                    )
-                )
+                || body.split_whitespace().next().is_some_and(|op| {
+                    is_output_command(op)
+                        || matches!(
+                            op,
+                            "undo"
+                                | "redo"
+                                | "clear"
+                                | "source"
+                                | "changes"
+                                | "receipt"
+                                | "workspace"
+                                | "start"
+                                | "trial"
+                                | "accept"
+                        )
+                })
             {
                 return Err(
                     "trial or start needs a scene batch without replace or session commands".into(),
@@ -558,6 +570,8 @@ impl Session {
         let mut appended = None;
         let mut restored = None;
         let mut assets = Assets::default();
+        let mut touched_assets = false;
+        let code_first = code.split_whitespace().next();
         if matches!(code, "undo" | "redo") {
             let (scene, new, meta) =
                 self.history
@@ -566,25 +580,7 @@ impl Session {
             update = Some((scene, new));
         } else if code == "clear" {
             update = Some((Arc::default(), String::new()));
-        } else if matches!(
-            code.split_whitespace().next(),
-            Some(
-                "deliver"
-                    | "texkit"
-                    | "examine"
-                    | "bodysheet"
-                    | "motionlod"
-                    | "reference"
-                    | "studio"
-                    | "uvkit"
-                    | "frames"
-                    | "trace"
-                    | "lod"
-                    | "shots"
-                    | "build"
-                    | "export"
-            )
-        ) {
+        } else if code_first.is_some_and(is_output_command) {
             if req.replace || req.preview.is_some() {
                 return Err("output command must be alone".into());
             }
@@ -652,7 +648,8 @@ impl Session {
             let end = (start + limit).min(ids.len());
             text=serde_json::json!({"from":revision,"draft":token.is_some(),"total":ids.len(),"offset":start,
                 "next":(end<ids.len()).then_some(end),"reused_meshes":reused,"ids":&ids[start..end]}).to_string();
-        } else if let Some(id) = code.strip_prefix("receipt ") {
+        } else if code_first == Some("receipt") {
+            let id = code["receipt".len()..].trim();
             if req.replace || req.preview.is_some() || !job::valid_id(id) {
                 return Err("receipt OP_ID must be alone".into());
             }
@@ -670,11 +667,11 @@ impl Session {
                 "version": env!("CARGO_PKG_VERSION"),
             })
             .to_string();
-        } else if code == "source" || code.starts_with("source ") {
+        } else if code_first == Some("source") {
             if req.replace {
                 return Err("source is read only".into());
             }
-            let offset = code[6..].trim();
+            let offset = code["source".len()..].trim();
             let offset = if offset.is_empty() {
                 0
             } else {
@@ -703,20 +700,25 @@ impl Session {
             // Queries and incremental edits need no blank scene.
             let empty = req.replace.then(Scene::default);
             let base = empty.as_ref().unwrap_or(&self.scene);
-            if !req.replace {
-                assets = self.meta.assets.clone();
-            }
-            let (s, log, answer) = if trial || !code.contains(".png") {
-                base.batch(code, dir)?
+            let (s, log, answer) = if trial {
+                let (batch, touched) = Assets::detect(|| base.batch(code, dir))?;
+                touched_assets = touched;
+                batch
             } else {
-                let (batch, updated) = assets.capture(|| base.batch(code, dir))?;
+                let seed = if req.replace {
+                    Assets::default()
+                } else {
+                    self.meta.assets.clone()
+                };
+                let (batch, updated, touched) = seed.capture(|| base.batch(code, dir))?;
                 assets = updated;
+                touched_assets = touched;
                 batch
             };
             text = answer;
             if let Some(scene) = s {
-                // Build the small suffix separately. Trials validate the same
-                // limits but never allocate another copy of the old journal.
+                // Build only the small suffix. Commits stream self.source + suffix
+                // directly without allocating another 4 MiB String copy.
                 let mut new = String::new();
                 let previous = if req.replace {
                     0
@@ -744,8 +746,8 @@ impl Session {
                 {
                     new += tag;
                 }
-                let prefix = if req.replace { "" } else { &self.source };
-                if new.len() + prefix.len() > MAX || count > crate::scene::MAX_COMMANDS {
+                let prefix_len = if req.replace { 0 } else { self.source.len() };
+                if new.len() + prefix_len > MAX || count > crate::scene::MAX_COMMANDS {
                     return Err(
                         "scene history exceeds 4 MiB or 65536 commands, compact with replace"
                             .into(),
@@ -753,12 +755,6 @@ impl Session {
                 }
                 if !req.replace {
                     appended = Some(count);
-                }
-                if !trial && !prefix.is_empty() {
-                    let mut full = String::with_capacity(prefix.len() + new.len());
-                    full.push_str(prefix);
-                    full.push_str(&new);
-                    new = full;
                 }
                 update = Some((Arc::new(scene), new))
             } else if req.replace || start {
@@ -776,15 +772,15 @@ impl Session {
             self.discard_draft();
             return Err("draft artwork changed. Retry trial to review the new images".into());
         }
-        // Review reads a reference image. A trial with sibling images may
-        // read different bytes on every run. Never share those trial renders.
+        // Review reads a reference image. A trial that read sibling images may
+        // consume different bytes on every run. Never share those trial renders.
         let reusable = update.is_some()
             && !special
-            && !code.contains(".png")
-            && !matches!(sheet, Some(Sheet::Review(_) | Sheet::Inspect(_)));
+            && !touched_assets
+            && !matches!(sheet, Some(Preview::Review(_) | Preview::Inspect(_)));
         let key = req
             .preview
-            .filter(|_| (!trial && !matches!(sheet, Some(Sheet::Review(_)))) || reusable)
+            .filter(|_| (!trial && !matches!(sheet, Some(Preview::Review(_)))) || reusable)
             .map(|frame| PreviewKey {
                 frame,
                 time: seconds,
@@ -813,7 +809,7 @@ impl Session {
         } else {
             req.preview
                 .map(|(w, h, az, el)| match sheet {
-                    Some(Sheet::Review(spec)) => {
+                    Some(Preview::Review(spec)) => {
                         let (name, file) = spec
                             .split_once(':')
                             .map_or((spec.as_str(), None), |(n, f)| (n, Some(f)));
@@ -834,21 +830,21 @@ impl Session {
                         );
                         Ok(png)
                     }
-                    Some(Sheet::Draft(spec)) => view::compute::draft(scene, &spec),
-                    Some(Sheet::Inspect(spec)) => scene.inspection_preview(&spec),
-                    Some(Sheet::Quick) => view::quick(scene),
-                    Some(Sheet::Model) => view::model_sheet(scene),
-                    Some(Sheet::Material) => view::material_sheet(scene),
-                    Some(Sheet::Saved) => {
+                    Some(Preview::Draft(spec)) => view::compute::draft(scene, &spec),
+                    Some(Preview::Inspect(spec)) => scene.inspection_preview(&spec),
+                    Some(Preview::Quick) => view::quick(scene),
+                    Some(Preview::Model) => view::model_sheet(scene),
+                    Some(Preview::Material) => view::material_sheet(scene),
+                    Some(Preview::Saved) => {
                         let (eye, target, fov) = scene
                             .viewpoint()
                             .ok_or("set viewpoint first. See help camera")?;
                         view::render_camera(scene, seconds, w, h, eye, target, fov)
                     }
-                    Some(Sheet::Camera(eye, target, fov)) => {
+                    Some(Preview::Camera(eye, target, fov)) => {
                         view::render_camera(scene, seconds, w, h, eye, target, fov)
                     }
-                    Some(Sheet::Timing(end)) => view::timing_sheet(scene, seconds, end, az, el),
+                    Some(Preview::Timing(end)) => view::timing_sheet(scene, seconds, end, az, el),
                     None => view::render_scene(scene, seconds, w, h, az, el),
                 })
                 .transpose()?
@@ -888,25 +884,34 @@ impl Session {
                 return Err("document changed externally, retry".into());
             }
             job::stage("commit");
-            write_atomic(&self.path, new.as_bytes(), true)?;
+            if appended.is_some() {
+                write_atomic_parts(&self.path, &[self.source.as_bytes(), new.as_bytes()], true)?;
+            } else {
+                write_atomic(&self.path, new.as_bytes(), true)?;
+            }
             job::stage("history");
-            let meta = if let Some(metadata) = restored {
-                metadata
+            let (meta, new_len) = if let Some(metadata) = restored {
+                (metadata, new.len())
             } else if appended.is_some() {
                 let prefix =
                     u64::from_str_radix(&self.meta.revision, 16).expect("internal FNV revision");
-                let suffix = &new[self.source.len()..];
-                Meta {
-                    revision: extend_revision(prefix, suffix),
-                    count: appended,
-                    assets,
-                }
+                (
+                    Meta {
+                        revision: extend_revision(prefix, &new),
+                        count: appended,
+                        assets,
+                    },
+                    self.source.len() + new.len(),
+                )
             } else {
-                Meta {
-                    revision: revision(&new),
-                    count: None,
-                    assets,
-                }
+                (
+                    Meta {
+                        revision: revision(&new),
+                        count: None,
+                        assets,
+                    },
+                    new.len(),
+                )
             };
             let old = std::mem::replace(&mut self.scene, scene);
             let old_meta = std::mem::replace(&mut self.meta, meta);
@@ -914,10 +919,14 @@ impl Session {
                 self.history = History::default();
             } else {
                 self.history
-                    .record(code, old, old_meta, &self.source, &self.scene, new.len());
+                    .record(code, old, old_meta, &self.source, &self.scene, new_len);
             }
             self.discard_draft();
-            self.source = new;
+            if appended.is_some() {
+                self.source.push_str(&new);
+            } else {
+                self.source = new;
+            }
             self.baseline = None;
             self.last_preview = self
                 .trial_preview

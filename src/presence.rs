@@ -1,7 +1,6 @@
 //! Local, per-document MCP presence. Separate from the short-lived scene write
 //! lock. An empty file alone never counts as a connection: the OS releases the
 //! lock even if the MCP process is killed without closing its session.
-use ring::digest::{SHA256, digest};
 use std::{
     env,
     fs::{self, File, OpenOptions, TryLockError},
@@ -45,13 +44,8 @@ fn key(path: &Path) -> Option<String> {
     let path = path.parent()?.canonicalize().ok()?.join(path.file_name()?);
     #[cfg(windows)]
     let path = PathBuf::from(path.to_string_lossy().to_lowercase());
-    let hash = digest(&SHA256, path.as_os_str().as_encoded_bytes());
-    Some(
-        hash.as_ref()[..16]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect(),
-    )
+    let hash = crate::parse::sha256_bytes_hex(path.as_os_str().as_encoded_bytes());
+    Some(hash[..32].to_owned())
 }
 
 fn marker(path: &Path, create: bool) -> Option<File> {
@@ -75,7 +69,7 @@ fn marker(path: &Path, create: bool) -> Option<File> {
 fn share(path: &Path) -> Option<File> {
     let f = marker(path, true)?;
     // A viewer probing an idle marker briefly takes an exclusive lock.
-    for _ in 0..3 {
+    for _ in 0..10 {
         match f.try_lock_shared() {
             Ok(()) => return Some(f),
             Err(TryLockError::WouldBlock) => {
@@ -87,8 +81,28 @@ fn share(path: &Path) -> Option<File> {
     None
 }
 
+// Serialize concurrent status probes so two viewports polling an idle marker
+// never interpret each other's exclusive probe lock as a live client.
+pub(crate) fn probe_lock(dir: &Path) -> Option<File> {
+    let path = dir.join(".probe.lock");
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let file = opts.open(path).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
 fn held(path: &Path) -> bool {
-    marker(path, false).is_some_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
+    let Some(file) = marker(path, false) else {
+        return false;
+    };
+    let _guard = path.parent().and_then(probe_lock);
+    matches!(file.try_lock(), Err(TryLockError::WouldBlock))
 }
 
 impl Channel {
