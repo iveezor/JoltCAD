@@ -1,14 +1,16 @@
 //! Compact, deterministic linked assemblies. Instance zero is the original kit.
 use super::{MAX_OBJECTS, MAX_TRIS, Quat, Res, Scene, Vec3, id, scalar, vec3};
+use crate::parse;
 
 fn count(s: &str) -> Res<usize> {
-    s.parse::<usize>()
-        .ok()
-        .filter(|i| (1..=MAX_OBJECTS).contains(i))
-        .ok_or_else(|| "pattern count must be 1..32768".into())
+    parse::count(s, 1, MAX_OBJECTS, "pattern count")
 }
 fn point(s: &str) -> Res<Vec3> {
-    vec3(&s.split(',').take(4).collect::<Vec<_>>())
+    let p = parse::split::<3>(s, "point")?;
+    if p.iter().any(|v| v.abs() > 1e6) {
+        return Err("expected coordinates within ±1e6".into());
+    }
+    Ok(Vec3::from(p))
 }
 
 type Placement = (Vec3, Quat);

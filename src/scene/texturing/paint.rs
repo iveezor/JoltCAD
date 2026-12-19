@@ -57,9 +57,18 @@ fn pair(s: &str) -> Res<Vec2> {
     Ok(Vec2::new(scalar(x)?, scalar(y)?))
 }
 fn color(value: &str) -> Res<Vec3> {
-    Ok(Vec3::from(
-        surface::material(&[value], Path::new("."))?.color,
-    ))
+    crate::parse::hex_linear(value).map(Vec3::from)
+}
+
+fn path_bounds(path: &[Vec2], radius: f32) -> (Vec2, Vec2) {
+    let mut lo = Vec2::INFINITY;
+    let mut hi = Vec2::NEG_INFINITY;
+    for &p in path {
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    let pad = Vec2::splat(radius + 1.0);
+    (lo - pad, hi + pad)
 }
 
 fn path(points: &[&str], r: &str, size: u32) -> Res<(Vec<Vec2>, f32)> {
@@ -93,8 +102,24 @@ fn coverage(p: Vec2, path: &[Vec2], radius: f32) -> f32 {
 
 enum Brush {
     Fill(Vec3),
-    Path(Vec3, Vec<Vec2>, f32),
-    Clone(Vec2, Vec<Vec2>, f32, Texture),
+    Path {
+        color: Vec3,
+        path: Vec<Vec2>,
+        radius: f32,
+        lo: Vec2,
+        hi: Vec2,
+    },
+    Clone {
+        delta: Vec2,
+        path: Vec<Vec2>,
+        radius: f32,
+        lo: Vec2,
+        hi: Vec2,
+        size: u32,
+        origin: [usize; 2],
+        dim: [usize; 2],
+        patch: Vec<[u8; 3]>,
+    },
     Vertex(HashMap<u32, Vec3>),
     Project {
         tex: Texture,
@@ -114,11 +139,43 @@ impl Brush {
             ["fill", c] => Self::Fill(color(c)?),
             ["path", c, r, points @ ..] => {
                 let (p, r) = path(points, r, tex.width)?;
-                Self::Path(color(c)?, p, r)
+                let (lo, hi) = path_bounds(&p, r);
+                Self::Path {
+                    color: color(c)?,
+                    path: p,
+                    radius: r,
+                    lo,
+                    hi,
+                }
             }
             ["clone", delta, r, points @ ..] => {
                 let (p, r) = path(points, r, tex.width)?;
-                Self::Clone(pair(delta)?, p, r, tex.clone())
+                let delta = pair(delta)?;
+                let (lo, hi) = path_bounds(&p, r);
+                let size = tex.width as i32;
+                let x0 = (lo.x + delta.x).floor().clamp(0., size as f32) as usize;
+                let y0 = (lo.y + delta.y).floor().clamp(0., size as f32) as usize;
+                let x1 = ((hi.x + delta.x).ceil() + 1.).clamp(0., size as f32) as usize;
+                let y1 = ((hi.y + delta.y).ceil() + 1.).clamp(0., size as f32) as usize;
+                let (pw, ph) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+                let src = tex.rgb.as_chunks::<3>().0;
+                let w = tex.width as usize;
+                let mut patch = Vec::with_capacity(pw * ph);
+                for y in y0..y0 + ph {
+                    let row = y * w + x0;
+                    patch.extend_from_slice(&src[row..row + pw]);
+                }
+                Self::Clone {
+                    delta,
+                    path: p,
+                    radius: r,
+                    lo,
+                    hi,
+                    size: tex.width,
+                    origin: [x0, y0],
+                    dim: [pw, ph],
+                    patch,
+                }
             }
             ["vertex", colors @ ..] if !colors.is_empty() && colors.len() <= 65536 => {
                 let mut map = HashMap::new();
@@ -160,14 +217,46 @@ impl Brush {
     fn sample(&self, d: &Draw, f: usize, b: Vec3, p: Vec2) -> (Vec3, f32) {
         match self {
             Self::Fill(color) => (*color, 1.),
-            Self::Path(color, path, r) => (*color, coverage(p, path, *r)),
-            Self::Clone(delta, path, r, t) => {
-                let q = p + *delta;
-                if q.min_element() < 0. || q.max_element() >= t.width as f32 {
+            Self::Path {
+                color,
+                path,
+                radius,
+                lo,
+                hi,
+            } => {
+                if p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y {
+                    return (*color, 0.);
+                }
+                (*color, coverage(p, path, *radius))
+            }
+            Self::Clone {
+                delta,
+                path,
+                radius,
+                lo,
+                hi,
+                size,
+                origin,
+                dim,
+                patch,
+            } => {
+                if p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y {
                     return (Vec3::ZERO, 0.);
                 }
-                let i = q.y as usize * t.width as usize + q.x as usize;
-                (linear(t.rgb.as_chunks::<3>().0[i]), coverage(p, path, *r))
+                let q = p + *delta;
+                if q.min_element() < 0. || q.max_element() >= *size as f32 {
+                    return (Vec3::ZERO, 0.);
+                }
+                let (qx, qy) = (q.x as usize, q.y as usize);
+                if qx < origin[0]
+                    || qy < origin[1]
+                    || qx - origin[0] >= dim[0]
+                    || qy - origin[1] >= dim[1]
+                {
+                    return (Vec3::ZERO, 0.);
+                }
+                let idx = (qy - origin[1]) * dim[0] + (qx - origin[0]);
+                (linear(patch[idx]), coverage(p, path, *radius))
             }
             Self::Vertex(map) => {
                 let ids = d.mesh.indices.as_chunks::<3>().0[f];
@@ -211,25 +300,15 @@ impl Brush {
 }
 
 pub(super) fn stencil(dir: &Path, file: &str, size: u32, binary: bool) -> Res<Vec<u8>> {
-    let mut image = surface::read_texture(dir, file)?;
+    let msg = if binary {
+        "approval mask requires only black or white"
+    } else {
+        "stencil must be grayscale"
+    };
+    let image = surface::read_grayscale(dir, file, true, binary, msg)?;
     if image.width != size || image.height != size {
         return Err(format!("mask must be {size}x{size}"));
     }
-    if image
-        .rgb
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .any(|&[r, g, b]| r != b || r != g || binary && r != 0 && r != 255)
-    {
-        return Err(if binary {
-            "approval mask requires only black or white"
-        } else {
-            "stencil must be grayscale"
-        }
-        .into());
-    }
-    image.compact_red();
     Ok(image.rgb)
 }
 
@@ -442,7 +521,7 @@ pub(super) fn apply(s: &mut Scene, name: &str, label: &str, args: &[&str], dir: 
         if s.atlas_mats.contains(key) && s.objects.iter().all(|(id, o)| id == name || &o.mat != key)
         {
             single_material(s, name)?;
-            mat.name = d.mat.name;
+            mat.name = Some(Arc::from(key.as_str()));
             Arc::make_mut(&mut s.materials).insert(key.clone(), mat);
             return s.texture_budget();
         }

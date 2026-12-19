@@ -24,15 +24,18 @@ pub(crate) fn repack_finish(
         crate::operation::checkpoint()?;
         let mut tex = empty(size);
         let px = pixels(&mut tex.rgb);
+        if slot == 4 {
+            px.fill([128, 128, 255]);
+        }
         let mut mask = vec![0; px.len()];
+        let mut active_mask = vec![0; px.len()];
         raster(items, Some(meshes), size, &mut mask, |k, i, face, b, _| {
             let d = &items[k].1;
             let Some(f) = d.mat.finish.as_ref().filter(|f| active(f, slot)) else {
                 return;
             };
-            let m = &d.mesh;
-            let ids = m.indices.as_chunks::<3>().0[face].map(|v| v as usize);
-            let [a0, a1, a2] = ids.map(|v| Vec2::from(m.uvs[v]));
+            active_mask[i] = 255;
+            let [a0, a1, a2] = d.tri_uvs(face);
             let uv = a0 * b.x + a1 * b.y + a2 * b.z;
             let mut v = f.channels()[slot].map_or(Vec3::new(1., 0.5, 1.), |t| {
                 crate::view::sample_map(t, uv, slot == 0)
@@ -42,10 +45,7 @@ pub(crate) fn repack_finish(
                 return;
             }
             if matches!(slot, 2 | 4) {
-                let [n0, n1, n2] = ids.map(|v| Vec3::from(m.normals[v]));
-                let n = (n0 * b.x + n1 * b.y + n2 * b.z).normalize_or(Vec3::Z);
-                let basis = |mesh: &Mesh| crate::view::tangent_frame(mesh, face, n, Mat3::IDENTITY);
-                let transform = basis(&meshes[k]).transpose() * basis(m);
+                let transform = repack_tangent(&d.mesh, &meshes[k], face, b, d);
                 if slot == 2 {
                     let direction = (v.truncate() * 2. - 1.).normalize_or(Vec2::X);
                     let from = Vec2::from_angle(f.angle).rotate(direction);
@@ -60,7 +60,7 @@ pub(crate) fn repack_finish(
             }
             px[i] = v.to_array().map(|x| (x * 255.).round() as u8);
         })?;
-        bleed(&mut tex, mask, padding);
+        bleed_in_place(&mut tex, &mut active_mask, padding);
         let page = Arc::new(tex);
         let mut next = HashMap::new();
         for (_, d) in items.iter_mut() {

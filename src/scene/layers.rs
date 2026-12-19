@@ -1,11 +1,9 @@
 //! Portable, reusable surface recipes. A bake is an explicit operation.
 //! Keep only weak links to inputs and outputs for local re-evaluation.
 use super::*;
-use crate::{SurfaceMaps, view};
-use finishes::number;
+use crate::{SurfaceMaps, parse, view};
 use glam::{Mat3, Vec2};
 use serde_json::json;
-use std::collections::BTreeSet;
 use std::sync::Weak;
 
 pub(super) const HELP:&str="layer name baseMat detailMat [amount=1 edge=0 cavity=0 radius_mm=1 noise=0 frequency=20 direction=x,y,z height=z0,z1 contact=id,mm paint=file.png material=id seed=0]
@@ -135,40 +133,34 @@ fn recipe(
         material: None,
         seed: 0,
     };
-    let mut seen = BTreeSet::new();
-    for a in args {
-        let (k, v) = a.split_once('=').ok_or("expected layer key=value")?;
-        if !seen.insert(k) {
-            return Err(format!("duplicate layer setting {k}"));
-        }
-        let pair = || v.split_once(',').ok_or("expected comma-separated pair");
-        let unit = || number(k, v, 0., 1.);
+    let parsed = parse::Options::parse(args, &[])?;
+    for (k, v) in parsed.0 {
+        let unit = || parse::bounded(v, 0., 1., k);
         match k {
             "amount" => r.amount = unit()?,
-            "edge" => r.edge = number(k, v, 0., 10.)?,
-            "cavity" => r.cavity = number(k, v, 0., 10.)?,
-            "radius_mm" => r.radius = number(k, v, 0.001, 1e6)?,
+            "edge" => r.edge = parse::bounded(v, 0., 10., k)?,
+            "cavity" => r.cavity = parse::bounded(v, 0., 10., k)?,
+            "radius_mm" => r.radius = parse::bounded(v, 0.001, 1e6, k)?,
             "noise" => r.noise = unit()?,
-            "frequency" => r.frequency = number(k, v, 0.001, 1e6)?,
+            "frequency" => r.frequency = parse::bounded(v, 0.001, 1e6, k)?,
             "direction" => {
                 r.direction = Some(
-                    vec3(&v.split(',').collect::<Vec<_>>())?
+                    Vec3::from(parse::split::<3>(v, k)?)
                         .try_normalize()
                         .ok_or("direction must be nonzero")?,
                 )
             }
             "height" => {
-                let (a, b) = pair()?;
-                let range = (scalar(a)?, scalar(b)?);
-                if range.0 == range.1 {
-                    return Err("height endpoints must differ".into());
+                let [a, b] = parse::split::<2>(v, k)?;
+                if a.abs() > 1e6 || b.abs() > 1e6 || a == b {
+                    return Err("height endpoints must differ within ±1e6".into());
                 }
-                r.height = Some(range);
+                r.height = Some((a, b));
             }
             "contact" => {
-                let (other, mm) = pair()?;
+                let (other, mm) = v.split_once(',').ok_or("expected comma-separated pair")?;
                 s.get(other)?;
-                r.contact = Some((other.into(), number(k, mm, 0.001, 1e6)? * 0.001));
+                r.contact = Some((other.into(), parse::bounded(mm, 0.001, 1e6, k)? * 0.001));
             }
             "paint" => r.paint = Some(Arc::new(surface::read_texture(dir, v)?)),
             "material" => {
@@ -327,13 +319,11 @@ fn noise(p: Vec3, seed: u32) -> f32 {
     let w = a * a * (3. - 2. * a);
     let base = cell.to_array().map(|x| x as i32 as u32);
     let value = |x, y, z| {
-        let mut h = base[0].wrapping_add(x).wrapping_mul(0x9e3779b9)
+        let h = base[0].wrapping_add(x).wrapping_mul(0x9e3779b9)
             ^ base[1].wrapping_add(y).wrapping_mul(0x85ebca6b)
             ^ base[2].wrapping_add(z).wrapping_mul(0xc2b2ae35)
             ^ seed;
-        h = (h ^ (h >> 16)).wrapping_mul(0x7feb352d);
-        h = (h ^ (h >> 15)).wrapping_mul(0x846ca68b);
-        (h ^ (h >> 16)) as f32 / u32::MAX as f32
+        parse::mix32(h) as f32 / u32::MAX as f32
     };
     let row = |y, z| value(0, y, z) * (1. - w.x) + value(1, y, z) * w.x;
     let plane = |z| row(0, z) * (1. - w.y) + row(1, z) * w.y;
@@ -344,10 +334,6 @@ fn byte(x: f32) -> u8 {
 }
 fn pixel(tex: &mut Texture, index: usize, color: [u8; 3]) {
     tex.rgb[3 * index..3 * index + 3].copy_from_slice(&color)
-}
-fn face_uv(m: &Mesh, face: usize, w: Vec3) -> Vec2 {
-    let [a, b, c] = m.indices.as_chunks::<3>().0[face].map(|j| Vec2::from(m.uvs[j as usize]));
-    a * w.x + b * w.y + c * w.z
 }
 struct Texel {
     color: Vec3,
@@ -416,7 +402,7 @@ fn bake(
         atlas::preflight(&data, size, padding)?;
         None
     };
-    let normal = Mat3::from_mat4(d.matrix).inverse().transpose();
+    let normal = d.normal_matrix();
     let mut color = atlas::empty(size);
     let mut packed = atlas::empty(size);
     let mut norm =
@@ -443,7 +429,8 @@ fn bake(
             let [a, b, c] = m.indices.as_chunks::<3>().0[face].map(|j| Vec3::from(a[j as usize]));
             a * w.x + b * w.y + c * w.z
         };
-        let uv = face_uv(m, face, w);
+        let [u0, u1, u2] = d.tri_uvs(face);
+        let uv = u0 * w.x + u1 * w.y + u2 * w.z;
         let p = d.matrix.transform_point3(blend(&m.positions));
         let n = (normal * blend(&m.normals)).normalize_or(Vec3::Z);
         let mut factor = if select { r.amount } else { 0. };
@@ -467,10 +454,11 @@ fn bake(
         }
         if let Some((draws, tree)) = contact {
             let range = r.contact.as_ref().unwrap().1;
+            let eps = (range * 1e-3).min(1e-6);
             let closest = [n, -n]
                 .into_iter()
-                .filter_map(|dir| tree.cast(draws, p - dir * 1e-6, dir, range))
-                .map(|h| h.distance)
+                .filter_map(|dir| tree.cast(draws, p - dir * eps, dir, range + eps))
+                .map(|h| (h.distance - eps).max(0.))
                 .fold(range, f32::min);
             factor *= 1. - closest / range;
         }
@@ -504,13 +492,18 @@ fn bake(
         }
     })?;
     stop.check()?;
-    for t in [&mut color, &mut packed]
-        .into_iter()
-        .chain(norm.iter_mut())
-        .chain(emit.iter_mut())
-    {
-        atlas::bleed(t, mask.clone(), padding);
-        stop.check()?;
+    if padding > 0 {
+        let mut scratch = Vec::with_capacity(mask.len());
+        for t in [&mut color, &mut packed]
+            .into_iter()
+            .chain(norm.iter_mut())
+            .chain(emit.iter_mut())
+        {
+            scratch.clear();
+            scratch.extend_from_slice(&mask);
+            atlas::bleed_in_place(t, &mut scratch, padding);
+            stop.check()?;
+        }
     }
     let scalar = |k| {
         Some(Arc::new(Texture {
@@ -573,43 +566,23 @@ fn apply(s: &mut Scene, name: &str, selection: &str, size: &str, opts: &[&str]) 
         {
             return Err("contact source cannot be its own target".into());
         }
-        let mut material = bake(s, &id, &recipe, &binding, contact.as_ref())?;
+        let material = bake(s, &id, &recipe, &binding, contact.as_ref())?;
         binding.output = Some(Output::from(&material));
-        let key = (1..=MAX_MATERIALS)
-            .map(|i| format!("layer_{i}"))
-            .find(|key| !s.materials.contains_key(key))
-            .ok_or("512 material limit")?;
-        material.name = Some(Arc::from(key.as_str()));
-        std::sync::Arc::make_mut(&mut s.materials).insert(key.clone(), material);
-        s.atlas_mats.insert(key.clone());
+        let key = s.alloc_generated("layer", material)?;
         Arc::make_mut(&mut s.objects).get_mut(&id).unwrap().mat = key;
         Arc::make_mut(&mut s.layers).bindings.insert(id, binding);
         s.prune_generated()?;
-        if s.materials.len() > MAX_MATERIALS {
-            return Err("512 material limit".into());
-        }
     }
     Ok(())
 }
 fn read_height(dir: &Path, name: &str) -> Res<Texture> {
-    let mut tex = surface::read_texture(dir, name)?;
-    if tex
-        .rgb
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .any(|p| p[0] != p[1] || p[1] != p[2])
-    {
-        return Err("height map must be grayscale".into());
-    }
-    tex.compact_red();
-    Ok(tex)
+    surface::read_grayscale(dir, name, true, false, "height map must be grayscale")
 }
 fn normal(s: &mut Scene, id: &str, file: &str, strength: &str, wrap: &str, dir: &Path) -> Res<()> {
     let mat = std::sync::Arc::make_mut(&mut s.materials)
         .get_mut(id)
         .ok_or("unknown height material")?;
-    let strength = number("strength", strength, -64., 64.)?;
+    let strength = parse::bounded(strength, -64., 64., "strength")?;
     let repeat = match wrap {
         "repeat" => true,
         "clamp" => false,
@@ -654,11 +627,20 @@ fn displace(
     options: &[&str],
     dir: &Path,
 ) -> Res<()> {
-    let depth = number("distance_m", distance, -1000., 1000.)?;
+    let depth = parse::bounded(distance, -1000., 1000., "distance_m")?;
     let levels = options.first().copied().unwrap_or("0");
-    let mid = number("mid", options.get(1).copied().unwrap_or(".5"), 0., 1.)?;
+    let mid = parse::bounded(options.get(1).copied().unwrap_or(".5"), 0., 1., "mid")?;
     if options.len() > 2 {
         return Err("microdisplace id height.png distance_m [levels [mid]]".into());
+    }
+    s.independent(id)?;
+    s.no_regions(id)?;
+    for k in std::iter::once(id).chain(s.instances(id)) {
+        if s.rig.has_pins(k) {
+            return Err(format!(
+                "would invalidate pinned weights on {k}, unpin or unbind first"
+            ));
+        }
     }
     let tex = read_height(dir, file)?;
     let obj = s.get(id)?;
@@ -687,14 +669,17 @@ fn displace(
         accum.2 += 1;
     }
     let initial = std::mem::take(&mut m.positions);
-    m.positions = initial
-        .iter()
-        .map(|&p| {
-            let (normal, height, count) = offsets[&surface::key(p)];
-            let delta = inv * normal.normalize_or_zero() * (depth * height / count as f32);
-            (Vec3::from(p) + delta).to_array()
-        })
-        .collect();
+    let mut positions = Vec::with_capacity(initial.len());
+    for &p in &initial {
+        let (normal, height, count) = offsets[&surface::key(p)];
+        let delta = inv * normal.normalize_or_zero() * (depth * height / count as f32);
+        let q = Vec3::from(p) + delta;
+        if !q.is_finite() || q.abs().max_element() > 1e6 {
+            return Err("displaced vertex outside ±1e6".into());
+        }
+        positions.push(q.to_array());
+    }
+    m.positions = positions;
     for (i, tri) in m.indices.as_chunks::<3>().0.iter().enumerate() {
         let n = |v: &[[f32; 3]]| {
             let [a, b, c] = tri.map(|k| Vec3::from(v[k as usize]));

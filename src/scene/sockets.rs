@@ -29,13 +29,10 @@ impl Cache {
         if let Some((_, extent)) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(&p) {
             return *extent;
         }
-        let mut lo = Vec3::splat(f32::INFINITY);
-        let mut hi = -lo;
-        for pos in &o.mesh.positions {
-            let v = Vec3::from(*pos);
-            lo = lo.min(v);
-            hi = hi.max(v);
-        }
+        let extent = o
+            .mesh
+            .bounds(None)
+            .unwrap_or((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)));
         let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if map.len() >= 2 * super::MAX_OBJECTS {
             map.retain(|_, (m, _)| m.strong_count() != 0);
@@ -43,8 +40,44 @@ impl Cache {
                 map.clear();
             }
         }
-        map.insert(p, (Arc::downgrade(&o.mesh), (lo, hi)));
-        (lo, hi)
+        map.insert(p, (Arc::downgrade(&o.mesh), extent));
+        extent
+    }
+    fn snapshot<'a>(&self, objs: impl Iterator<Item = &'a Object>) -> HashMap<usize, Extent> {
+        let mut out = HashMap::new();
+        let mut missing = Vec::new();
+        {
+            let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            for o in objs {
+                let p = Arc::as_ptr(&o.mesh) as usize;
+                if out.contains_key(&p) {
+                    continue;
+                }
+                if let Some((_, extent)) = map.get(&p) {
+                    out.insert(p, *extent);
+                } else {
+                    let extent = o
+                        .mesh
+                        .bounds(None)
+                        .unwrap_or((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)));
+                    out.insert(p, extent);
+                    missing.push((p, Arc::downgrade(&o.mesh), extent));
+                }
+            }
+        }
+        if !missing.is_empty() {
+            let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if map.len() + missing.len() >= 2 * super::MAX_OBJECTS {
+                map.retain(|_, (m, _)| m.strong_count() != 0);
+                if map.len() + missing.len() >= 2 * super::MAX_OBJECTS {
+                    map.clear();
+                }
+            }
+            for (p, weak, extent) in missing {
+                map.insert(p, (weak, extent));
+            }
+        }
+        out
     }
     fn offset(&self, o: &Object, name: &str) -> Res<Vec3> {
         let socket = o
@@ -55,16 +88,22 @@ impl Cache {
         Ok(o.rotation * (o.scale * (lo + (hi - lo) * socket.fraction)))
     }
 }
-fn align(
-    bounds: &Cache,
-    parent: &Object,
+fn offset_from(extents: &HashMap<usize, Extent>, o: &Object, name: &str) -> Res<Vec3> {
+    let socket = o
+        .sockets
+        .get(name)
+        .ok_or_else(|| format!("unknown socket {name}"))?;
+    let (lo, hi) = extents[&(Arc::as_ptr(&o.mesh) as usize)];
+    Ok(o.rotation * (o.scale * (lo + (hi - lo) * socket.fraction)))
+}
+fn align_offsets(
     at: Vec3,
-    child: &Object,
+    target_off: Vec3,
+    offset: Vec3,
     id: &str,
     edge: &Attachment,
 ) -> Res<Vec3> {
-    let target = at + bounds.offset(parent, &edge.target)?;
-    let offset = bounds.offset(child, &edge.socket)?;
+    let target = at + target_off;
     let position = target - offset;
     if !position.is_finite()
         || position.abs().max_element() > 1e6
@@ -73,6 +112,22 @@ fn align(
         return Err(format!("cannot align {id}.{} within 1 mm", edge.socket));
     }
     Ok(position)
+}
+fn align(
+    bounds: &Cache,
+    parent: &Object,
+    at: Vec3,
+    child: &Object,
+    id: &str,
+    edge: &Attachment,
+) -> Res<Vec3> {
+    align_offsets(
+        at,
+        bounds.offset(parent, &edge.target)?,
+        bounds.offset(child, &edge.socket)?,
+        id,
+        edge,
+    )
 }
 
 impl Scene {
@@ -100,16 +155,11 @@ impl Scene {
                 fraction,
             },
         );
-        Arc::make_mut(&mut self.objects)
-            .get_mut(object)
-            .unwrap()
-            .sockets = sockets.clone();
+        let objects = Arc::make_mut(&mut self.objects);
+        objects.get_mut(object).unwrap().sockets = sockets.clone();
         for (child, source) in self.linked.iter() {
             if source == object {
-                Arc::make_mut(&mut self.objects)
-                    .get_mut(child)
-                    .unwrap()
-                    .sockets = sockets.clone()
+                objects.get_mut(child).unwrap().sockets = sockets.clone()
             }
         }
         Ok(())
@@ -173,6 +223,12 @@ impl Scene {
         if roots.len() < 2 {
             return Ok(false);
         }
+        let extents = self.socket_cache.snapshot(
+            self.attachments
+                .iter()
+                .flat_map(|(id, e)| [self.objects.get(id), self.objects.get(&e.parent)])
+                .flatten(),
+        );
         let token = crate::operation::token();
         let roots: Vec<_> = roots.into_iter().collect();
         let work = |&root: &&str| -> Res<Vec<(&str, Vec3)>> {
@@ -183,13 +239,13 @@ impl Scene {
                 if let Some(ids) = children.get(parent) {
                     let obj = self.get(parent)?;
                     for &id in ids {
-                        let pos = align(
-                            &self.socket_cache,
-                            obj,
+                        let edge = &self.attachments[id];
+                        let pos = align_offsets(
                             at,
-                            self.get(id)?,
+                            offset_from(&extents, obj, &edge.target)?,
+                            offset_from(&extents, self.get(id)?, &edge.socket)?,
                             id,
-                            &self.attachments[id],
+                            edge,
                         )?;
                         done.push((id, pos));
                         if children.contains_key(id) {

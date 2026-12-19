@@ -72,20 +72,7 @@ fn inputs(s: &Scene, selector: &str, require_existing: bool) -> Res<Vec<(String,
     Ok(items)
 }
 fn albedo(items: &[(String, Draw)], cfg: &Settings) -> Res<Texture> {
-    let mut tex = atlas::empty(cfg.size);
-    let mut occupied = vec![0; (cfg.size * cfg.size) as usize];
-    let pixels = tex.rgb.as_chunks_mut::<3>().0;
-    atlas::raster(items, None, cfg.size, &mut occupied, |k, i, f, w, _| {
-        let d = &items[k].1;
-        pixels[i] = match &d.mat.texture {
-            Some(t) if t.width == cfg.size && t.height == cfg.size && d.mat.color == [1.; 3] => {
-                t.rgb.as_chunks::<3>().0[i]
-            }
-            _ => atlas::srgb(atlas::albedo(d, f, w)),
-        }
-    })?;
-    atlas::bleed(&mut tex, occupied, cfg.padding);
-    Ok(tex)
+    atlas::bake_base(items, cfg.size, cfg.padding)
 }
 
 // A rebake can keep its output ID only if it replaces every user of the composite.

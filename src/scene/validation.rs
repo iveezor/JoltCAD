@@ -128,12 +128,16 @@ pub(super) fn prepare(code: &str) -> HashMap<usize, Res<Arc<Mesh>>> {
     if commands.len() < 8 {
         return HashMap::new();
     }
+    let token = crate::operation::token();
     commands
         .par_iter()
         .with_min_len(commands.len().div_ceil(16))
-        .map(|&(i, cmd)| {
+        .filter_map(|&(i, cmd)| {
+            if token.cancelled() {
+                return None;
+            }
             let fields: Vec<_> = cmd.split_whitespace().skip(2).collect();
-            (i + 1, shape("mesh", split_suffix(&fields).0))
+            Some((i + 1, shape("mesh", split_suffix(&fields).0)))
         })
         .collect()
 }

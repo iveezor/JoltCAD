@@ -74,12 +74,12 @@ pub fn unwrap(items: &Items, size: u32, padding: u32) -> Result<Vec<Mesh>> {
                     let k = i as usize;
                     let p = d.mesh.positions[k];
                     let n = d.mesh.normals[k];
-                    let bits = |x: f32| if x == 0. { 0 } else { x.to_bits() };
-                    *ids.entry((p.map(bits), n.map(bits))).or_insert_with(|| {
-                        positions.push((Vec3::from(p) * scale).into());
-                        refs.push(i);
-                        (positions.len() - 1) as u32
-                    })
+                    *ids.entry((p.map(crate::parse::f32_key), n.map(crate::parse::f32_key)))
+                        .or_insert_with(|| {
+                            positions.push((Vec3::from(p) * scale).into());
+                            refs.push(i);
+                            (positions.len() - 1) as u32
+                        })
                 })
                 .collect();
             (positions, indices, refs)
@@ -314,24 +314,34 @@ pub(crate) fn raster(
 }
 
 pub(crate) fn srgb(c: Vec3) -> [u8; 3] {
-    c.to_array().map(|x| {
-        let x = x.clamp(0., 1.);
-        let v = if x <= 0.0031308 {
-            x * 12.92
-        } else {
-            1.055 * x.powf(1. / 2.4) - 0.055
-        };
-        (v * 255.).round() as u8
-    })
+    c.to_array().map(crate::media::linear_to_srgb_u8)
 }
 pub(crate) fn albedo(d: &Draw, face: usize, bary: Vec3) -> Vec3 {
     let color = Vec3::from(d.mat.color);
     if let Some(t) = &d.mat.texture {
-        let uv = [0, 1, 2].map(|i| Vec2::from(d.mesh.uvs[d.mesh.indices[face * 3 + i] as usize]));
+        let uv = d.tri_uvs(face);
         color * crate::view::texture(t, uv[0] * bary.x + uv[1] * bary.y + uv[2] * bary.z)
     } else {
         color
     }
+}
+pub(crate) fn texel_srgb(d: &Draw, size: u32, i: usize, f: usize, b: Vec3) -> [u8; 3] {
+    match &d.mat.texture {
+        Some(t) if t.width == size && t.height == size && d.mat.color == [1.; 3] => {
+            t.rgb.as_chunks::<3>().0[i]
+        }
+        _ => srgb(albedo(d, f, b)),
+    }
+}
+pub(crate) fn bake_base(items: &Items, size: u32, padding: u32) -> Result<Texture> {
+    let mut tex = empty(size);
+    let mut occupied = vec![0; (size * size) as usize];
+    let px = pixels(&mut tex.rgb);
+    raster(items, None, size, &mut occupied, |k, i, f, w, _| {
+        px[i] = texel_srgb(&items[k].1, size, i, f, w);
+    })?;
+    bleed_in_place(&mut tex, &mut occupied, padding);
+    Ok(tex)
 }
 
 pub(crate) fn empty(size: u32) -> Texture {
@@ -345,45 +355,90 @@ fn pixels(s: &mut [u8]) -> &mut [[u8; 3]] {
     s.as_chunks_mut::<3>().0
 }
 
-/// Simultaneous 8-connected expansion. A filled sample is never changed,
-/// and only boundary pixels enter the queue. Render a fixed number of rings.
-pub(crate) fn bleed(t: &mut Texture, mut mask: Vec<u8>, padding: u32) {
-    if padding == 0 {
+fn seed_frontier(mask: &[u8], w: usize, h: usize) -> Vec<(u16, u16)> {
+    let mut frontier = Vec::new();
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            let i = row + x;
+            if mask[i] == 0 {
+                continue;
+            }
+            if (x > 0 && mask[i - 1] == 0)
+                || (x + 1 < w && mask[i + 1] == 0)
+                || (y > 0 && mask[i - w] == 0)
+                || (y + 1 < h && mask[i + w] == 0)
+            {
+                frontier.push((x as u16, y as u16));
+            }
+        }
+    }
+    frontier
+}
+
+/// Simultaneous 8-connected expansion with orthogonal-first priority per ring so
+/// axis-aligned UV edges never suffer 45-degree diagonal stealing.
+pub(crate) fn bleed_in_place(t: &mut Texture, mask: &mut [u8], padding: u32) {
+    if padding == 0 || t.width == 0 || t.height == 0 {
         return;
     }
-    let n = t.width as usize;
+    let (w, h) = (t.width as usize, t.height as usize);
     let px = pixels(&mut t.rgb);
-    let mut frontier = Vec::new();
-    for (i, &v) in mask.iter().enumerate() {
-        if v == 0 {
-            continue;
+    let mut frontier = seed_frontier(mask, w, h);
+    let mut next = Vec::new();
+    const ORTHO: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+    const DIAG: [(isize, isize); 4] = [(-1, -1), (1, -1), (-1, 1), (1, 1)];
+    for _ in 0..padding {
+        if frontier.is_empty() {
+            break;
         }
-        let x = i % n;
-        let y = i / n;
-        if (x > 0 && mask[i - 1] == 0)
-            || (x + 1 < n && mask[i + 1] == 0)
-            || (y > 0 && mask[i - n] == 0)
-            || (y + 1 < n && mask[i + n] == 0)
-        {
-            frontier.push(i as u32);
+        for offsets in [&ORTHO, &DIAG] {
+            for &(x, y) in &frontier {
+                let (xi, yi) = (x as usize, y as usize);
+                let src = px[yi * w + xi];
+                for &(dx, dy) in offsets {
+                    let nx = xi as isize + dx;
+                    let ny = yi as isize + dy;
+                    if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
+                        let (ux, uy) = (nx as usize, ny as usize);
+                        let j = uy * w + ux;
+                        if mask[j] == 0 {
+                            mask[j] = 255;
+                            px[j] = src;
+                            next.push((ux as u16, uy as u16));
+                        }
+                    }
+                }
+            }
         }
+        frontier.clear();
+        std::mem::swap(&mut frontier, &mut next);
     }
+}
+
+pub(crate) fn bleed(t: &mut Texture, mut mask: Vec<u8>, padding: u32) {
+    bleed_in_place(t, &mut mask, padding);
+}
+
+pub(crate) fn bleed_mask(mask: &mut [u8], w: u32, h: u32, padding: u32) {
+    if padding == 0 || w == 0 || h == 0 {
+        return;
+    }
+    let (w, h) = (w as usize, h as usize);
+    let mut frontier = seed_frontier(mask, w, h);
     let mut next = Vec::new();
     for _ in 0..padding {
         if frontier.is_empty() {
             break;
         }
-        for &i in &frontier {
-            let i = i as usize;
-            let x = i % n;
-            let y = i / n;
-            for yy in y.saturating_sub(1)..=(y + 1).min(n - 1) {
-                for xx in x.saturating_sub(1)..=(x + 1).min(n - 1) {
-                    let j = yy * n + xx;
+        for &(x, y) in &frontier {
+            let (xi, yi) = (x as usize, y as usize);
+            for yy in yi.saturating_sub(1)..=(yi + 1).min(h - 1) {
+                for xx in xi.saturating_sub(1)..=(xi + 1).min(w - 1) {
+                    let j = yy * w + xx;
                     if mask[j] == 0 {
                         mask[j] = 255;
-                        px[j] = px[i];
-                        next.push(j as u32);
+                        next.push((xx as u16, yy as u16));
                     }
                 }
             }
@@ -446,17 +501,7 @@ pub fn paint(items: &Items, texture: &Texture, padding: u32) -> Result<Texture> 
 }
 
 pub(crate) fn png(size: u32, data: &[u8], kind: png::ColorType) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut bytes, size, size);
-        encoder.set_color(kind);
-        encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Fast);
-        let mut w = encoder.write_header().map_err(|e| e.to_string())?;
-        w.write_image_data(data).map_err(|e| e.to_string())?;
-        w.finish().map_err(|e| e.to_string())?;
-    }
-    Ok(bytes)
+    crate::media::encode_png(size, size, kind, data, true)
 }
 
 // Keep the first 4,096 UV-kit labels stable. Each subsequent bank uses a
@@ -517,10 +562,9 @@ pub fn islands(m: &Mesh) -> (Vec<usize>, usize) {
     let mut corners = HashMap::new();
     for (i, t) in m.indices.as_chunks::<3>().0.iter().enumerate() {
         for &v in t {
-            let bits = |u: f32| if u == 0. { 0 } else { u.to_bits() };
             let coord = (
-                m.uvs[v as usize].map(bits),
-                m.positions[v as usize].map(bits),
+                m.uvs[v as usize].map(crate::parse::f32_key),
+                m.positions[v as usize].map(crate::parse::f32_key),
             );
             let other = *corners.entry(coord).or_insert(i);
             let a = root(&mut parents, i);
@@ -601,12 +645,10 @@ pub fn kit(items: &Items, size: u32, padding: u32) -> Result<Vec<(String, Vec<u8
         // With unchanged UVs the current image already lives on this grid.
         // Preserve original pixel values for a lossless kit round-trip,
         // including subpixel fallback samples near the island boundary.
-        b[i] = match &d.mat.texture {
-            None => part.flat,
-            Some(t) if t.width == size && t.height == size && d.mat.color == [1.; 3] => {
-                t.rgb.as_chunks::<3>().0[i]
-            }
-            Some(_) => srgb(albedo(d, f, bary)),
+        b[i] = if d.mat.texture.is_none() {
+            part.flat
+        } else {
+            texel_srgb(d, size, i, f, bary)
         };
         g[i] = part
             .cloth
@@ -712,8 +754,24 @@ The label key is in manifest.json.{summary}\n");
     Ok(files)
 }
 
+pub(super) fn repack_tangent(
+    from_mesh: &Mesh,
+    to_mesh: &Mesh,
+    face: usize,
+    b: Vec3,
+    d: &Draw,
+) -> Mat3 {
+    let ids = from_mesh.indices.as_chunks::<3>().0[face].map(|j| j as usize);
+    let [n0, n1, n2] = ids.map(|j| Vec3::from(from_mesh.normals[j]));
+    let transform = Mat3::from_mat4(d.matrix);
+    let n = (d.normal_matrix() * (n0 * b.x + n1 * b.y + n2 * b.z)).normalize_or(Vec3::Z);
+    let from = crate::view::tangent_frame(from_mesh, face, n, transform);
+    let to = crate::view::tangent_frame(to_mesh, face, n, transform);
+    to.transpose() * from
+}
+
 /// Transfer linear channels separately. A chart rotation changes the tangent frame,
-/// so transform normal samples via object space before padding each island.
+/// so transform normal samples via world space before padding each island.
 pub(crate) fn repack_maps(
     items: &mut Items,
     meshes: &[Mesh],
@@ -757,19 +815,15 @@ pub(crate) fn repack_page(
                 };
                 return;
             };
-            let ids = d.mesh.indices.as_chunks::<3>().0[f].map(|x| x as usize);
-            let [a0, a1, a2] = ids.map(|j| Vec2::from(d.mesh.uvs[j]));
+            let [a0, a1, a2] = d.tri_uvs(f);
             let mut v = crate::view::sample_map(tex, a0 * b.x + a1 * b.y + a2 * b.z, false);
             if is_normal {
-                let [n0, n1, n2] = ids.map(|j| Vec3::from(d.mesh.normals[j]));
-                let n = (n0 * b.x + n1 * b.y + n2 * b.z).normalize_or(Vec3::Z);
-                let from = crate::view::tangent_frame(&d.mesh, f, n, Mat3::IDENTITY);
-                let to = crate::view::tangent_frame(&meshes[k], f, n, Mat3::IDENTITY);
-                v = (to.transpose() * (from * (2. * v - 1.))).normalize_or(Vec3::Z) * 0.5 + 0.5;
+                let xform = repack_tangent(&d.mesh, &meshes[k], f, b, d);
+                v = (xform * (2. * v - 1.)).normalize_or(Vec3::Z) * 0.5 + 0.5;
             }
             px[i] = v.to_array().map(|s| (s * 255.).round() as u8);
         })?;
-        bleed(&mut dst, mask, padding);
+        bleed_in_place(&mut dst, &mut mask, padding);
         if !is_normal {
             dst.compact_red();
         }
@@ -784,6 +838,112 @@ pub(crate) fn repack_page(
         }
     }
     Ok(())
+}
+
+/// Rasterize `items` serially while evaluating per-texel work in parallel
+/// bounded batches with shared cancellation and work-budget enforcement.
+/// Returns `Ok(false)` if the work budget is exhausted.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn parallel_raster<R: Send>(
+    items: &Items,
+    size: u32,
+    mask: &mut [u8],
+    min_size: u32,
+    batch: usize,
+    chunk: usize,
+    limit: u64,
+    eval: impl Fn(usize, usize, Vec3, &mut u64) -> Option<R> + Sync,
+    mut scatter: impl FnMut(usize, usize, R),
+) -> Result<bool> {
+    use rayon::prelude::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let token = crate::operation::token();
+    let parallel = size >= min_size && rayon::current_num_threads() > 1;
+    let spent = AtomicU64::new(0);
+    let mut serial_budget = limit;
+    let mut exhausted = false;
+    struct Job<R> {
+        k: u32,
+        i: u32,
+        f: u32,
+        w: Vec3,
+        out: Option<R>,
+    }
+    let mut queue: Vec<Job<R>> = Vec::with_capacity(if parallel { batch } else { 0 });
+    let flush = |queue: &mut Vec<Job<R>>,
+                 scatter: &mut dyn FnMut(usize, usize, R),
+                 exhausted: &mut bool| {
+        if queue.is_empty() {
+            return;
+        }
+        queue
+            .par_chunks_mut(chunk)
+            .with_min_len(2)
+            .for_each(|slice| {
+                let used = spent.load(Ordering::Relaxed);
+                if used >= limit || token.cancelled() {
+                    return;
+                }
+                let start = limit - used;
+                let mut local = start;
+                let mut hit_limit = false;
+                for job in slice {
+                    if token.cancelled() {
+                        return;
+                    }
+                    if let Some(res) = eval(job.k as usize, job.f as usize, job.w, &mut local) {
+                        job.out = Some(res);
+                    } else {
+                        hit_limit = true;
+                        break;
+                    }
+                }
+                let delta = start - local;
+                if hit_limit
+                    || spent
+                        .fetch_add(delta, Ordering::Relaxed)
+                        .saturating_add(delta)
+                        >= limit
+                {
+                    spent.store(limit, Ordering::Relaxed);
+                }
+            });
+        for job in queue.drain(..) {
+            if let Some(res) = job.out {
+                scatter(job.i as usize, job.f as usize, res);
+            } else {
+                *exhausted = true;
+            }
+        }
+    };
+    raster(items, None, size, mask, |k, i, f, w, _| {
+        if exhausted || token.cancelled() {
+            return;
+        }
+        if parallel {
+            if spent.load(Ordering::Relaxed) >= limit {
+                exhausted = true;
+                return;
+            }
+            queue.push(Job {
+                k: k as u32,
+                i: i as u32,
+                f: f as u32,
+                w,
+                out: None,
+            });
+            if queue.len() == batch {
+                flush(&mut queue, &mut scatter, &mut exhausted);
+            }
+        } else if let Some(res) = eval(k, f, w, &mut serial_budget) {
+            scatter(i, f, res);
+        } else {
+            exhausted = true;
+        }
+    })?;
+    flush(&mut queue, &mut scatter, &mut exhausted);
+    token.check()?;
+    Ok(!exhausted && spent.load(Ordering::Relaxed) < limit)
 }
 
 /// Project detailed geometry onto the receiver's existing UV charts. Any miss
@@ -806,78 +966,47 @@ pub(crate) fn normals(
     let px = pixels(&mut texture.rgb);
     let mut mask = vec![0; px.len()];
     let transform = Mat3::from_mat4(low.matrix);
-    let normals = transform.inverse().transpose();
+    let normals = low.normal_matrix();
     let mut misses = 0;
-    let project = |f: usize, w: Vec3| -> Option<[u8; 3]> {
-        let ids = low.mesh.indices.as_chunks::<3>().0[f];
-        let interpolate = |v: &[[f32; 3]]| {
-            let [a, b, c] = ids.map(|k| Vec3::from(v[k as usize]));
-            a * w.x + b * w.y + c * w.z
-        };
-        let p = low
-            .matrix
-            .transform_point3(interpolate(&low.mesh.positions));
-        let n = (normals * interpolate(&low.mesh.normals)).normalize_or(Vec3::Z);
-        let hit = tree.cast(source, p + n * cage, -n, 2. * cage)?;
-        let basis = crate::view::tangent_frame(&low.mesh, f, n, transform);
-        let data = basis.transpose() * hit.normal;
-        if data.z < 0. {
-            return None;
-        }
-        Some(
-            data.to_array()
-                .map(|v| ((v * 0.5 + 0.5) * 255.).round() as u8),
-        )
-    };
-    // Raster ownership stays serial, including subpixel edges. Project a
-    // bounded queue of texels independently and scatter in the original order.
-    use rayon::prelude::*;
-    let parallel = size >= 256 && rayon::current_num_threads() > 1;
-    let mut queue = Vec::with_capacity(if parallel { 32768 } else { 0 });
-    let token = crate::operation::token();
-    let flush = |queue: &mut Vec<(usize, usize, Vec3, Option<[u8; 3]>)>,
-                 px: &mut [[u8; 3]],
-                 misses: &mut usize| {
-        if queue.is_empty() {
-            return;
-        }
-        queue
-            .par_chunks_mut(1024)
-            .with_min_len(2)
-            .for_each(|slice| {
-                if !token.cancelled() {
-                    for (_, face, w, hit) in slice {
-                        *hit = project(*face, *w);
-                    }
-                }
-            });
-        for (i, _, _, hit) in queue.drain(..) {
+    parallel_raster(
+        &items,
+        size,
+        &mut mask,
+        256,
+        32768,
+        1024,
+        u64::MAX,
+        |_, f, w, _| {
+            let ids = low.mesh.indices.as_chunks::<3>().0[f];
+            let interp = |v: &[[f32; 3]]| {
+                let [a, b, c] = ids.map(|k| Vec3::from(v[k as usize]));
+                a * w.x + b * w.y + c * w.z
+            };
+            let p = low.matrix.transform_point3(interp(&low.mesh.positions));
+            let n = (normals * interp(&low.mesh.normals)).normalize_or(Vec3::Z);
+            let hit = tree.cast(source, p + n * cage, -n, 2. * cage);
+            Some(hit.and_then(|h| {
+                let basis = crate::view::tangent_frame(&low.mesh, f, n, transform);
+                let data = basis.transpose() * h.normal;
+                (data.z >= 0.).then(|| {
+                    data.to_array()
+                        .map(|v| ((v * 0.5 + 0.5) * 255.).round() as u8)
+                })
+            }))
+        },
+        |i, _, hit| {
             if let Some(c) = hit {
                 px[i] = c;
             } else {
-                *misses += 1;
+                misses += 1;
             }
-        }
-    };
-    raster(&items, None, size, &mut mask, |_, i, f, w, _| {
-        if parallel {
-            queue.push((i, f, w, None));
-            if queue.len() == 32768 {
-                flush(&mut queue, px, &mut misses);
-            }
-        } else if let Some(c) = project(f, w) {
-            px[i] = c;
-        } else {
-            misses += 1;
-        }
-    })?;
-    flush(&mut queue, px, &mut misses);
-    token.check()?;
+        },
+    )?;
     if misses > 0 {
         return Err(format!(
             "normal bake missed {misses} texels, check overlap, orientation and cage"
         ));
     }
-    bleed(&mut texture, mask, padding);
+    bleed_in_place(&mut texture, &mut mask, padding);
     Ok(texture)
 }

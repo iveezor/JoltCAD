@@ -4,10 +4,12 @@ use std::{collections::HashMap, path::Path, sync::Arc};
 
 type Res<T> = Result<T, String>;
 
+#[allow(dead_code)]
 pub(crate) fn linear(c: u8) -> f32 {
     crate::media::srgb_to_linear_u8(c)
 }
 
+#[allow(dead_code)]
 pub(crate) fn cdt_triangulate(
     uv: &[Vec2],
     border: &[[usize; 2]],
@@ -71,11 +73,11 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
     let [hex, rest @ ..] = args else {
         return Err("mat name RRGGBB [metallic roughness texture]".into());
     };
-    let hex = hex.strip_prefix('#').unwrap_or(hex);
-    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) || rest.len() > 3 {
+    if rest.len() > 3 {
         return Err("mat name RRGGBB [metallic roughness texture]".into());
     }
-    let color = [0, 2, 4].map(|i| linear(u8::from_str_radix(&hex[i..i + 2], 16).unwrap()));
+    let color = crate::parse::hex_linear(hex)
+        .map_err(|_| "mat name RRGGBB [metallic roughness texture]")?;
     let scalar = |i: usize, default: f32| -> Res<f32> {
         let Some(v) = rest.get(i) else {
             return Ok(default);
@@ -90,10 +92,10 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
     let texture = match rest.get(2) {
         None => None,
         Some(&name) if name.starts_with("moss") && !name.ends_with(".png") => Some(mossbell(name)?),
-        Some(&name) => Some(Arc::new(match name {
+        Some(&name) => Some(match name {
             "oak" | "linen" | "checker" | "brushed" => pattern(name),
-            _ => read_texture(dir, name)?,
-        })),
+            _ => Arc::new(read_texture(dir, name)?),
+        }),
     };
     Ok(Material {
         name: None,
@@ -174,15 +176,51 @@ fn mossbell(name: &str) -> Res<Arc<Texture>> {
     }
 }
 
+pub(crate) fn is_rgb_gray(tex: &Texture) -> bool {
+    tex.is_grayscale()
+        || tex
+            .rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .all(|&[r, g, b]| r == g && r == b)
+}
+
+pub(crate) fn read_grayscale(
+    dir: &Path,
+    name: &str,
+    strict: bool,
+    binary: bool,
+    msg: &str,
+) -> Res<Texture> {
+    let mut tex = read_texture(dir, name)?;
+    if (strict && !is_rgb_gray(&tex))
+        || (binary
+            && tex
+                .rgb
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .any(|&[r, g, b]| r != g || r != b || (r != 0 && r != 255)))
+    {
+        return Err(msg.into());
+    }
+    tex.compact_red();
+    Ok(tex)
+}
+
 fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture> {
     let mut d = png::Decoder::new(reader);
     d.set_ignore_text_chunk(true);
     d.set_ignore_iccp_chunk(true);
     d.set_transformations(png::Transformations::EXPAND);
     let mut r = d.read_info().map_err(|e| e.to_string())?;
-    if r.info().width > 4096
+    let (_, depth) = r.output_color_type();
+    if r.info().width == 0
+        || r.info().height == 0
+        || r.info().width > 4096
         || r.info().height > 4096
-        || r.info().bit_depth != png::BitDepth::Eight
+        || depth != png::BitDepth::Eight
         || r.info().animation_control.is_some()
     {
         return Err("expected static 8-bit PNG up to 4096 per side".into());
@@ -231,7 +269,22 @@ fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture>
 }
 
 // Tileable albedo multipliers. Separate UV density from color and reflectivity.
-fn pattern(kind: &str) -> Texture {
+fn pattern(kind: &str) -> Arc<Texture> {
+    macro_rules! cached {
+        ($k:literal) => {{
+            static TEX: std::sync::OnceLock<Arc<Texture>> = std::sync::OnceLock::new();
+            TEX.get_or_init(|| Arc::new(build_pattern($k))).clone()
+        }};
+    }
+    match kind {
+        "checker" => cached!("checker"),
+        "linen" => cached!("linen"),
+        "brushed" => cached!("brushed"),
+        _ => cached!("oak"),
+    }
+}
+
+fn build_pattern(kind: &str) -> Texture {
     use std::f32::consts::TAU;
     let mut rgb = Vec::with_capacity(512 * 512 * 3);
     let mut seed = 123_u32;
@@ -346,11 +399,18 @@ pub fn csg(a: &Draw, b: &Draw, op: &str) -> Res<Mesh> {
 }
 
 pub(crate) fn key(p: [f32; 3]) -> [u32; 3] {
-    p.map(|x| if x == 0. { 0 } else { x.to_bits() })
+    p.map(crate::parse::f32_key)
 }
 
 pub fn shade(src: &Mesh, angle: f32) -> Res<Mesh> {
-    let mut out = Mesh::default();
+    let n_idx = src.indices.len();
+    let mut out = Mesh {
+        positions: Vec::with_capacity(n_idx),
+        normals: Vec::with_capacity(n_idx),
+        uvs: Vec::with_capacity(n_idx),
+        indices: Vec::with_capacity(n_idx),
+    };
+    let smooth = angle > 0.;
     let mut neighbors = HashMap::new();
     for tri in src.indices.as_chunks::<3>().0 {
         let p = [0, 1, 2].map(|i| Vec3::from(src.positions[tri[i] as usize]));
@@ -359,21 +419,23 @@ pub fn shade(src: &Mesh, angle: f32) -> Res<Mesh> {
             .try_normalize()
             .ok_or("zero-area triangle")?;
         for i in 0..3 {
-            let a = p[(i + 1) % 3] - p[i];
-            let b = p[(i + 2) % 3] - p[i];
-            let w = a.cross(b).length().atan2(a.dot(b));
-            let neighbors = neighbors.entry(key(p[i].into())).or_insert_with(Vec::new);
-            if neighbors.len() >= 1024 {
-                return Err("excessive vertex valence".into());
+            if smooth {
+                let a = p[(i + 1) % 3] - p[i];
+                let b = p[(i + 2) % 3] - p[i];
+                let w = a.cross(b).length().atan2(a.dot(b));
+                let list = neighbors.entry(key(p[i].into())).or_insert_with(Vec::new);
+                if list.len() >= 1024 {
+                    return Err("excessive vertex valence".into());
+                }
+                list.push((n, w));
             }
-            neighbors.push((n, w));
             out.indices.push(out.positions.len() as u32);
             out.positions.push(p[i].into());
             out.normals.push(n.into());
             out.uvs.push(src.uvs[tri[i] as usize]);
         }
     }
-    if angle > 0. {
+    if smooth {
         let threshold = angle.to_radians().cos();
         for (p, n) in out.positions.iter().zip(out.normals.iter_mut()) {
             let normal = Vec3::from(*n);
@@ -392,6 +454,15 @@ pub fn audit(m: &Mesh) -> [usize; 3] {
     // Watertight triangle meshes reference each edge twice. Count only
     // zero, one or multiple incidents per direction. A non-manifold edge
     // must never wrap back to one after lots of overlapping triangles.
+    let mut point_ids = HashMap::with_capacity(m.positions.len());
+    let welded: Vec<u32> = m
+        .positions
+        .iter()
+        .map(|&p| {
+            let next = point_ids.len() as u32;
+            *point_ids.entry(key(p)).or_insert(next)
+        })
+        .collect();
     let mut edges = HashMap::with_capacity(m.indices.len() / 2);
     let mut degenerate = 0;
     let mut bad_uv = 0;
@@ -404,8 +475,8 @@ pub fn audit(m: &Mesh) -> [usize; 3] {
         if (v - u).perp_dot(w - u) == 0. {
             bad_uv += 1
         }
-        for (a, b) in [(a, b), (b, c), (c, a)] {
-            let (a, b) = (key(a.into()), key(b.into()));
+        let [i0, i1, i2] = face.map(|i| welded[i as usize]);
+        for (a, b) in [(i0, i1), (i1, i2), (i2, i0)] {
             let counts = edges.entry((a.min(b), a.max(b))).or_insert([0u8, 0]);
             let n = &mut counts[usize::from(a < b)];
             *n = n.saturating_add(1);
@@ -438,10 +509,8 @@ pub(crate) fn wear(mat: &mut Material, seed: u32, size: u32, amount: f32) -> Res
         return Err("wear needs a plain material, redefine mat first".into());
     }
     let noise = |x: u32, y: u32| {
-        let mut a = seed ^ x.wrapping_mul(0x9e3779b9) ^ y.wrapping_mul(0x85ebca6b);
-        a = (a ^ (a >> 16)).wrapping_mul(0x7feb352d);
-        a = (a ^ (a >> 15)).wrapping_mul(0x846ca68b);
-        (a ^ (a >> 16)) as f32 / u32::MAX as f32
+        crate::parse::mix32(seed ^ x.wrapping_mul(0x9e3779b9) ^ y.wrapping_mul(0x85ebca6b)) as f32
+            / u32::MAX as f32
     };
     let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
     let tex = |channels| Texture {

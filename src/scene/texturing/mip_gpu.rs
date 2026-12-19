@@ -13,12 +13,13 @@ pub(super) struct Timing {
 const SHADER: &str = r#"
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var trilinear: sampler;
+@group(0) @binding(2) var<uniform> params: vec4<f32>;
 @vertex fn vs(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
     let corners = array(vec2<f32>(-1., -1.), vec2<f32>(3., -1.), vec2<f32>(-1., 3.));
     return vec4<f32>(corners[idx], 0., 1.);
 }
 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-    let uv = vec2<f32>(p.x + p.y * 0.2, p.y * 4.) / 256.;
+    let uv = vec2<f32>(p.x + p.y * 0.2, p.y * 4.) * params.x;
     return textureSample(source, trilinear, uv);
 }
 "#;
@@ -87,14 +88,16 @@ pub(super) fn measure(chain: &mips::Chain, aniso: u32) -> Res<Timing> {
     };
     let target =
         texture(256, 1, w::TextureUsages::RENDER_ATTACHMENT).create_view(&Default::default());
+    let base_size = chain.levels[0].color.width;
     let image = texture(
-        chain.levels[0].color.width,
+        base_size,
         chain.levels.len() as u32,
         w::TextureUsages::TEXTURE_BINDING | w::TextureUsages::COPY_DST,
     );
+    let mut rgba = Vec::with_capacity((base_size * base_size * 4) as usize);
     for (i, level) in chain.levels.iter().enumerate() {
         let n = level.color.width;
-        let mut rgba = Vec::with_capacity((n * n * 4) as usize);
+        rgba.clear();
         for (j, rgb) in level.color.rgb.as_chunks::<3>().0.iter().enumerate() {
             rgba.extend_from_slice(rgb);
             rgba.push(level.alpha.as_ref().map_or(255, |a| a.rgb[j]));
@@ -125,28 +128,40 @@ pub(super) fn measure(chain: &mips::Chain, aniso: u32) -> Res<Timing> {
         anisotropy_clamp: aniso as u16,
         ..Default::default()
     });
+    let view = image.create_view(&w::TextureViewDescriptor {
+        base_mip_level: 0,
+        mip_level_count: None,
+        ..Default::default()
+    });
+    let params = d.create_buffer(&w::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage: w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bindings = d.create_bind_group(&w::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            w::BindGroupEntry {
+                binding: 0,
+                resource: w::BindingResource::TextureView(&view),
+            },
+            w::BindGroupEntry {
+                binding: 1,
+                resource: w::BindingResource::Sampler(&sampler),
+            },
+            w::BindGroupEntry {
+                binding: 2,
+                resource: params.as_entire_binding(),
+            },
+        ],
+    });
     let mut times = Vec::new();
     for i in 0..chain.levels.len() {
         crate::operation::checkpoint()?;
-        let view = image.create_view(&w::TextureViewDescriptor {
-            base_mip_level: i as u32,
-            mip_level_count: Some(1),
-            ..Default::default()
-        });
-        let bindings = d.create_bind_group(&w::BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                w::BindGroupEntry {
-                    binding: 0,
-                    resource: w::BindingResource::TextureView(&view),
-                },
-                w::BindGroupEntry {
-                    binding: 1,
-                    resource: w::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
+        let period = (i as f32).exp2() / base_size as f32;
+        q.write_buffer(&params, 0, bytemuck::cast_slice(&[period, 0f32, 0., 0.]));
         let mut timings = [0u64; 5];
         for trial in 0..=5 {
             let start = Instant::now();

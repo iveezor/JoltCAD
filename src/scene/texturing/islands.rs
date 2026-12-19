@@ -7,7 +7,7 @@ type Node = (Position, [u32; 2]);
 fn node(m: &Mesh, v: u32) -> Node {
     (
         surface::key(m.positions[v as usize]),
-        m.uvs[v as usize].map(|x| if x == 0. { 0 } else { x.to_bits() }),
+        m.uvs[v as usize].map(crate::parse::f32_key),
     )
 }
 fn edge(m: &Mesh, f: usize, i: usize) -> (Key, [u32; 2]) {
@@ -179,8 +179,10 @@ impl<'a> Chart<'a> {
         })
     }
     fn pinned(&self, corner: usize) -> bool {
-        self.pinned
-            .contains(&node(self.mesh, self.mesh.indices[corner]))
+        !self.pinned.is_empty()
+            && self
+                .pinned
+                .contains(&node(self.mesh, self.mesh.indices[corner]))
     }
     fn transform(&mut self, label: usize, mut op: impl FnMut(Vec2, Node) -> Vec2) {
         for i in 0..self.uv.len() {

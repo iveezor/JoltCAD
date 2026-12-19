@@ -140,9 +140,10 @@ impl Settings {
         )?;
         let size = image_size(size)?;
         let density = bounded(rate, "texels/mm", 0.00001, 1e6)? as f64;
+        let mip = opts.uint("mip", 0, 0, 5)?;
         let pad = opts
             .uint("padding", 4, 0, 32)?
-            .max(1 << opts.uint("mip", 0, 0, 5)?);
+            .max(if mip == 0 { 0 } else { 1 << mip });
         if pad * 2 >= size {
             return Err("gutter too large for page".into());
         }
@@ -486,9 +487,13 @@ fn install(s: &mut Scene, selector: &str, plan: Plan) -> Res<String> {
                 DVec2::ZERO
             };
             let origin = DVec2::new((rect.x + cfg.pad) as f64, (rect.y + cfg.pad) as f64);
+            let limit = DVec2::new(
+                (rect.x + rect.w - cfg.pad) as f64,
+                (rect.y + rect.h - cfg.pad) as f64,
+            );
             for &v in t {
                 let uv = Vec2::from(m.uvs[v as usize]).as_dvec2();
-                let pos = (uv - chart.lo) * chart.factor + origin;
+                let pos = ((uv - chart.lo) * chart.factor + origin).clamp(origin, limit);
                 coords.push((pos / cfg.size as f64 + tile).as_vec2().to_array());
             }
         }
@@ -603,9 +608,9 @@ fn pages(
         let mut targets = Vec::new();
         let mut parts = Vec::new();
         let offset = if tiles {
-            Vec2::new((page % 10) as f32, (page / 10) as f32)
+            DVec2::new((page % 10) as f64, (page / 10) as f64)
         } else {
-            Vec2::ZERO
+            DVec2::ZERO
         };
         for (k, faces) in objects {
             let (name, d, uv) = &sources[k];
@@ -618,7 +623,7 @@ fn pages(
                     original.positions.push(d.mesh.positions[v]);
                     original.normals.push(d.mesh.normals[v]);
                     original.uvs.push(d.mesh.uvs[v]);
-                    coords.push((Vec2::from(uv[j]) - offset).to_array());
+                    coords.push((Vec2::from(uv[j]).as_dvec2() - offset).as_vec2().to_array());
                 }
             }
             let target = mapping::with_uvs(&original, &coords)?;

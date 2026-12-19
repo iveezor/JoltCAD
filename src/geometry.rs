@@ -557,16 +557,17 @@ fn intersects(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
         && orient(a, b, c) * orient(a, b, d) <= 0.
         && orient(c, d, a) * orient(c, d, b) <= 0.
 }
-fn extrude(mut p: Vec<Vec2>, half: f32) -> Result<Mesh, String> {
+fn validate_polygon(p: &[Vec2], label: &str) -> Result<f64, String> {
     let n = p.len();
     let mut area = 0.;
-    let mut lo = p[0];
-    let mut hi = p[0];
-    let mut perimeter = 0.;
     for i in 0..n {
         let (a, b) = (p[i], p[(i + 1) % n]);
+        area += orient(Vec2::ZERO, a, b);
         if orient(a, b, p[(i + 2) % n]) == 0. {
-            return Err("remove repeated or collinear extrude points".into());
+            return Err(format!(
+                "{label} repeated or collinear corner {}",
+                (i + 1) % n + 1
+            ));
         }
         for j in i + 2..n {
             if i == 0 && j == n - 1 {
@@ -574,22 +575,33 @@ fn extrude(mut p: Vec<Vec2>, half: f32) -> Result<Mesh, String> {
             }
             if intersects(a, b, p[j], p[(j + 1) % n]) {
                 return Err(format!(
-                    "extrude segments {} and {} intersect",
+                    "{label} segments {} and {} intersect",
                     i + 1,
                     j + 1
                 ));
             }
         }
+    }
+    if area == 0. {
+        return Err(format!("{label} has zero area"));
+    }
+    Ok(area)
+}
+
+fn extrude(mut p: Vec<Vec2>, half: f32) -> Result<Mesh, String> {
+    let n = p.len();
+    let area = validate_polygon(&p, "extrude")?;
+    let mut lo = p[0];
+    let mut hi = p[0];
+    let mut perimeter = 0.;
+    for i in 0..n {
+        let (a, b) = (p[i], p[(i + 1) % n]);
         lo = lo.min(a);
         hi = hi.max(a);
         perimeter += a.distance(b);
-        area += orient(Vec2::ZERO, a, b);
     }
     if area < 0. {
         p[1..].reverse();
-    }
-    if area == 0. {
-        return Err("extrude polygon has zero area".into());
     }
     let triangles = triangulate(&p)?;
     let mut m = buffers(6 * n, 4 * n - 4);
@@ -696,11 +708,9 @@ fn check_sides(lower: &[Vec2], upper: &[Vec2], band: usize) -> Result<(), String
 }
 
 fn loft(rings: &[&str], taper: bool) -> Result<Mesh, String> {
-    let mut sections: Vec<(f32, Vec<Vec2>)> = Vec::with_capacity(rings.len());
-    let mut winding = None;
-    let mut concave = false;
-    for (index, ring) in rings.iter().enumerate() {
-        let (z, mut profile) = if taper {
+    let mut raw = Vec::with_capacity(rings.len());
+    for ring in rings {
+        let (z, profile) = if taper {
             let fields = ring.split(',').take(6).collect::<Vec<_>>();
             let [z, w, d, offset @ ..] = fields.as_slice() else {
                 return Err("taper expects z,width,depth[,x,y]".into());
@@ -729,6 +739,17 @@ fn loft(rings: &[&str], taper: bool) -> Result<Mesh, String> {
                 .collect::<Result<Vec<_>, _>>()?;
             (z, profile)
         };
+        raw.push((z, profile));
+    }
+    loft_sections(raw)
+}
+
+fn loft_sections(raw: Vec<(f32, Vec<Vec2>)>) -> Result<Mesh, String> {
+    let ring_count = raw.len();
+    let mut sections: Vec<(f32, Vec<Vec2>)> = Vec::with_capacity(ring_count);
+    let mut winding = None;
+    let mut concave = false;
+    for (index, (z, mut profile)) in raw.into_iter().enumerate() {
         let n = profile.len();
         if !(3..=128).contains(&n) {
             return Err("loft requires 3..128 points in each z:x,y:x,y:x,y ring".into());
@@ -738,31 +759,7 @@ fn loft(rings: &[&str], taper: bool) -> Result<Mesh, String> {
         {
             return Err("loft needs ascending z and equal vertex counts".into());
         }
-        let mut area = 0.;
-        for i in 0..n {
-            let (a, b) = (profile[i], profile[(i + 1) % n]);
-            area += orient(Vec2::ZERO, a, b);
-            if orient(a, b, profile[(i + 2) % n]) == 0. {
-                return Err(format!(
-                    "loft ring {} repeated or collinear corner {}",
-                    index + 1,
-                    (i + 1) % n + 1
-                ));
-            }
-            for j in i + 2..n {
-                if i == 0 && j == n - 1 {
-                    continue;
-                }
-                if intersects(a, b, profile[j], profile[(j + 1) % n]) {
-                    return Err(format!(
-                        "loft ring {} segments {} and {} intersect",
-                        index + 1,
-                        i + 1,
-                        j + 1
-                    ));
-                }
-            }
-        }
+        let area = validate_polygon(&profile, &format!("loft ring {}", index + 1))?;
         let ccw = area > 0.;
         if *winding.get_or_insert(ccw) != ccw {
             return Err("loft rings must share a winding".into());
@@ -775,7 +772,7 @@ fn loft(rings: &[&str], taper: bool) -> Result<Mesh, String> {
         sections.push((z, profile));
     }
     let n = sections[0].1.len();
-    let mut m = buffers(2 * n + 6 * n * (rings.len() - 1), 2 * n * rings.len() - 4);
+    let mut m = buffers(2 * n + 6 * n * (ring_count - 1), 2 * n * ring_count - 4);
     let first = &sections[0];
     let last = &sections[sections.len() - 1];
     for (s, sign) in [(first, -1.), (last, 1.)] {
@@ -877,6 +874,9 @@ pub(crate) fn deform(mesh: &mut Mesh, kind: &str, degrees: f32) -> Result<(), St
         return Err("deform needs local Z span".into());
     }
     let k = degrees.to_radians() / (hi - lo);
+    if k.abs() < 1e-18 {
+        return Ok(());
+    }
     for (p, n) in mesh.positions.iter_mut().zip(&mut mesh.normals) {
         let [x, y, z] = *p;
         let [nx, ny, nz] = *n;
@@ -897,6 +897,10 @@ pub(crate) fn deform(mesh: &mut Mesh, kind: &str, degrees: f32) -> Result<(), St
             *p = [x * c - y * s, x * s + y * c, z];
             vec3(nx * c - ny * s, nx * s + ny * c, nz + k * (y * nx - x * ny))
         };
+        let q = Vec3::from(*p);
+        if !q.is_finite() || q.abs().max_element() > 1e6 {
+            return Err("deformed vertex outside ±1e6".into());
+        }
         *n = normal
             .try_normalize()
             .ok_or("invalid deformed normal")?

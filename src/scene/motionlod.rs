@@ -2,10 +2,9 @@
 //! vertices, so skin and corrective membership never need spatial guessing.
 use super::*;
 use crate::{
-    delivery,
+    delivery, parse,
     view::inspection::{self as film, Projection},
 };
-use finishes::number;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -24,55 +23,40 @@ struct Settings<'a> {
 impl<'a> Settings<'a> {
     fn parse(s: &Scene, name: &'a str, args: &[&str]) -> Res<Self> {
         let clip = (name != "rest").then_some(name);
-        let mut count = 9;
-        let mut seen = BTreeSet::new();
+        let mut parsed = parse::Options::parse(
+            args,
+            &[
+                "samples", "cameras", "keep", "sharp", "error_mm", "pixels", "pop_mm",
+            ],
+        )?;
+        let count = parsed.count("samples", 2, 64)?.unwrap_or(9);
         let mut opt = Self {
             clip,
             times: vec![],
             cameras: vec![],
-            error: 2.,
-            pixels: 1.,
-            pop: 2.,
-            sharp: 35.,
+            error: parsed.number("error_mm", 0., 1e6)?.unwrap_or(2.),
+            pixels: parsed.number("pixels", 0., 1e6)?.unwrap_or(1.),
+            pop: parsed.number("pop_mm", 0., 1e6)?.unwrap_or(2.),
+            sharp: parsed.number("sharp", 0., 180.)?.unwrap_or(35.),
             keep: BTreeSet::new(),
         };
-        for arg in args {
-            let (k, v) = arg.split_once('=').ok_or("expected key=value after clip")?;
-            if !seen.insert(k) {
-                return Err(format!("duplicate motionlod option {k}"));
+        if let Some(v) = parsed.take("cameras") {
+            for name in v.split(',') {
+                if opt.cameras.len() == 8 {
+                    return Err("motionlod accepts up to 8 saved cameras".into());
+                }
+                let c = *s
+                    .cameras
+                    .get(name)
+                    .ok_or_else(|| format!("unknown camera {name}"))?;
+                let (w, h) = film::size(c);
+                opt.cameras
+                    .push(Projection::camera(c, (w, h), [0, 0, w, h], 0., None, 1.))
             }
-            match k {
-                "samples" => {
-                    count = v
-                        .parse()
-                        .ok()
-                        .filter(|c| (2..=64).contains(c))
-                        .ok_or("samples must be 2..64")?
-                }
-                "cameras" => {
-                    for name in v.split(',') {
-                        if opt.cameras.len() == 8 {
-                            return Err("motionlod accepts up to 8 saved cameras".into());
-                        }
-                        let c = *s
-                            .cameras
-                            .get(name)
-                            .ok_or_else(|| format!("unknown camera {name}"))?;
-                        let (w, h) = film::size(c);
-                        opt.cameras
-                            .push(Projection::camera(c, (w, h), [0, 0, w, h], 0., None, 1.))
-                    }
-                }
-                "keep" => {
-                    for id in v.split(',') {
-                        opt.keep.extend(s.select(id)?);
-                    }
-                }
-                "sharp" => opt.sharp = number(k, v, 0., 180.)?,
-                "error_mm" => opt.error = number(k, v, 0., 1e6)?,
-                "pixels" => opt.pixels = number(k, v, 0., 1e6)?,
-                "pop_mm" => opt.pop = number(k, v, 0., 1e6)?,
-                _ => return Err(format!("unknown motionlod option {k}")),
+        }
+        if let Some(v) = parsed.take("keep") {
+            for id in v.split(',') {
+                opt.keep.extend(s.select(id)?);
             }
         }
         opt.sharp = opt.sharp.to_radians().cos();
@@ -343,17 +327,16 @@ fn evaluate(s: &Scene, selection: &str, limit: usize, opt: &Settings) -> Res<(Sc
         if hidden {
             continue;
         }
-        let protected = opt.keep.contains(id)
-            || s.has_surface_fx_on(id)
+        if original <= limit || opt.keep.contains(id) {
+            measured.retained += 1;
+            continue;
+        }
+        let protected = s.has_surface_fx_on(id)
             || typed.is_some()
             || d.mat
                 .finish
                 .as_ref()
                 .is_some_and(|f| f.strength > 0. && f.emission != [0.; 3]);
-        if original <= limit || opt.keep.contains(id) {
-            measured.retained += 1;
-            continue;
-        }
         if protected {
             return Err(format!(
                 "{id}: target {limit} would change a protected material, emitter, cage or FX anchor. Use keep={id} or raise target"

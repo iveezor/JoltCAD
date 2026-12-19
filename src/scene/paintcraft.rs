@@ -45,7 +45,8 @@ fn band_mesh(source: &Mesh, repeat: f32, top: f64, bottom: f64) -> Res<Mesh> {
     }
     for face in out.indices.as_chunks::<3>().0 {
         let [a, b, c] = face.map(|i| Vec2::from(out.uvs[i as usize]));
-        if (b - a).perp_dot(c - a) == 0. {
+        let det = (b - a).perp_dot(c - a);
+        if !det.is_finite() || det == 0. {
             return Err("collapsed UV triangle, use a taller band or repair the UVs".into());
         }
     }
@@ -122,8 +123,9 @@ pub(super) fn trim(scene: &mut Scene, args: &[&str]) -> Res<()> {
             e.insert(Arc::new(mesh));
         }
     }
+    let objects = Arc::make_mut(&mut scene.objects);
     for name in selected {
-        let o = Arc::make_mut(&mut scene.objects).get_mut(&name).unwrap();
+        let o = objects.get_mut(&name).unwrap();
         o.mesh = changed[&Arc::as_ptr(&o.mesh)].clone();
         o.mat = (*material).to_string();
     }
@@ -140,7 +142,8 @@ fn edges(mesh: &Mesh) -> Res<Vec<Edge>> {
     let mut edges = Vec::with_capacity(mesh.indices.len());
     for (face, tri) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
         let [a, b, c] = tri.map(|i| Vec2::from(mesh.uvs[i as usize]));
-        if (b - a).perp_dot(c - a) == 0. {
+        let det = (b - a).perp_dot(c - a);
+        if !det.is_finite() || det == 0. {
             return Err("collapsed UV triangle".into());
         }
         let corners = tri.map(|i| surface::key(mesh.positions[i as usize]));

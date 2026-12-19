@@ -1,8 +1,6 @@
 //! Scale-calibrated orthographic review. The comparison is generated from
 //! staged UVs only. It never modifies the authored scene or its materials.
 use super::*;
-use ab_glyph::{Font, FontRef, ScaleFont, point};
-use std::sync::LazyLock;
 
 struct Image {
     width: usize,
@@ -18,30 +16,16 @@ impl Image {
         }
     }
     fn text(&mut self, x: usize, baseline: usize, label: &str, size: f32, color: [u8; 3]) {
-        static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
-            FontRef::try_from_slice(include_bytes!("../../view/assets/Inter-Medium.otf")).unwrap()
-        });
-        let font = FONT.as_scaled(size);
-        let mut pen = x as f32;
-        for c in label.chars() {
-            let id = font.glyph_id(c);
-            let glyph = id.with_scale_and_position(font.scale(), point(pen, baseline as f32));
-            if let Some(outline) = FONT.outline_glyph(glyph) {
-                let b = outline.px_bounds();
-                outline.draw(|x, y, a| {
-                    let x = x as i32 + b.min.x as i32;
-                    let y = y as i32 + b.min.y as i32;
-                    if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
-                        return;
-                    }
-                    let px = &mut self.pixels[y as usize * self.width + x as usize];
-                    for k in 0..3 {
-                        px[k] = (px[k] as f32 * (1. - a) + color[k] as f32 * a).round() as u8
-                    }
-                });
-            }
-            pen += font.h_advance(id);
-        }
+        crate::media::draw_text_rgb(
+            self.pixels.as_flattened_mut(),
+            self.width,
+            self.height,
+            x as f32,
+            baseline as f32,
+            size,
+            color,
+            label,
+        );
     }
     fn paste(&mut self, x: usize, y: usize, other: &Self) {
         for (i, line) in other.pixels.chunks_exact(other.width).enumerate() {
@@ -55,6 +39,7 @@ impl Image {
             let mut e = png::Encoder::new(&mut data, self.width as u32, self.height as u32);
             e.set_color(png::ColorType::Rgb);
             e.set_depth(png::BitDepth::Eight);
+            e.set_compression(png::Compression::Fast);
             e.set_pixel_dims(Some(png::PixelDimensions {
                 xppu: ppm,
                 yppu: ppm,
@@ -63,6 +48,7 @@ impl Image {
             let mut w = e.write_header().map_err(|e| e.to_string())?;
             w.write_image_data(self.pixels.as_flattened())
                 .map_err(|e| e.to_string())?;
+            w.finish().map_err(|e| e.to_string())?;
         }
         Ok(data)
     }
@@ -89,10 +75,9 @@ fn bounds(items: &[Draw]) -> (Vec3, Vec3) {
     let mut lo = Vec3::INFINITY;
     let mut hi = Vec3::NEG_INFINITY;
     for d in items {
-        for &p in &d.mesh.positions {
-            let q = d.matrix.transform_point3(p.into());
-            lo = lo.min(q);
-            hi = hi.max(q);
+        if let Some((a, b)) = d.world_bounds() {
+            lo = lo.min(a);
+            hi = hi.max(b);
         }
     }
     (lo, hi)
@@ -441,10 +426,8 @@ pub(super) fn write(
             flags.extend(args.iter().copied().filter(|v| {
                 v.starts_with("angle=")
                     || v.starts_with("offset=")
-                    || frame == "strip"
-                        && (v.starts_with("seam=")
-                            || v.starts_with("axis=")
-                            || v.starts_with("anchor="))
+                    || v.starts_with("anchor=")
+                    || frame == "strip" && (v.starts_with("seam=") || v.starts_with("axis="))
             }));
             if frame == "surface" {
                 flags.push("frame=surface")

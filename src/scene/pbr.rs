@@ -13,19 +13,13 @@ fn gray(dir: &Path, name: &str, strict: bool) -> Res<Option<Arc<Texture>>> {
     if name == "-" {
         return Ok(None);
     }
-    let mut tex = surface::read_texture(dir, name)?;
-    if strict
-        && tex
-            .rgb
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .any(|[r, g, b]| r != g || r != b)
-    {
-        return Err(format!("{name} needs a grayscale data map"));
-    }
-    tex.compact_red();
-    Ok(Some(Arc::new(tex)))
+    Ok(Some(Arc::new(surface::read_grayscale(
+        dir,
+        name,
+        strict,
+        false,
+        &format!("{name} needs a grayscale data map"),
+    )?)))
 }
 
 pub(super) fn apply(scene: &mut Scene, args: &[&str], dir: &Path) -> Res<()> {
@@ -42,27 +36,21 @@ pub(super) fn apply(scene: &mut Scene, args: &[&str], dir: &Path) -> Res<()> {
     if let Some(ids) = selection {
         // One new material per distinct source, even for a large instance family.
         let mut assigned = HashMap::<String, String>::new();
-        let mut next = 1usize;
         for id in ids {
-            let obj = Arc::make_mut(&mut scene.objects).get_mut(&id).unwrap();
-            if let Some(name) = assigned.get(&obj.mat) {
-                obj.mat = name.clone();
-                continue;
-            }
-            let mut mat = scene.materials[&obj.mat].clone();
-            if !maps.active() && !mat.maps.active() {
-                continue;
-            }
-            mat.maps = maps.clone();
-            while scene.materials.contains_key(&format!("surface_{next}")) {
-                next += 1;
-            }
-            let name = format!("surface_{next}");
-            mat.name = Some(Arc::from(name.as_str()));
-            std::sync::Arc::make_mut(&mut scene.materials).insert(name.clone(), mat);
-            scene.atlas_mats.insert(name.clone());
-            assigned.insert(obj.mat.clone(), name.clone());
-            obj.mat = name;
+            let src = scene.objects[&id].mat.clone();
+            let name = if let Some(existing) = assigned.get(&src) {
+                existing.clone()
+            } else {
+                let mut mat = scene.materials[&src].clone();
+                if !maps.active() && !mat.maps.active() {
+                    continue;
+                }
+                mat.maps = maps.clone();
+                let name = scene.alloc_generated("surface", mat)?;
+                assigned.insert(src, name.clone());
+                name
+            };
+            Arc::make_mut(&mut scene.objects).get_mut(&id).unwrap().mat = name;
         }
         scene.prune_generated()
     } else {

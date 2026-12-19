@@ -165,7 +165,8 @@ impl Scene {
             let host = &draws[index].1;
             let (center, normal, u, v) = face.frame(host);
             let layer = layers.entry((index, *face as u8)).or_insert(0_u32);
-            let center = center + normal * (0.004 * 0.28 + *layer as f32 * 0.0001);
+            let center =
+                center + normal * (0.004 * crate::parse::M_PER_STUD + *layer as f32 * 0.0001);
             *layer += 1;
             if !automatic {
                 continue;
@@ -184,7 +185,7 @@ impl Scene {
                 draw: Draw {
                     mesh,
                     matrix: Mat4::IDENTITY,
-                    mat: host.mat.clone(),
+                    mat: crate::Material::default(),
                 },
                 sheet,
                 frame: sheet.frame(time),
@@ -219,16 +220,23 @@ impl Export {
             return Err(format!("invalid RGBA image for {}", p.name));
         }
         let (tw, th) = (w / sheet.cols, h / sheet.rows);
-        let (x, y) = (p.frame % sheet.cols * tw, p.frame / sheet.cols * th);
-        let mut rgba = Vec::with_capacity(tw as usize * th as usize * 4);
-        for line in y..y + th {
-            let start = (line as usize * w as usize + x as usize) * 4;
-            rgba.extend_from_slice(&image.rgba[start..start + tw as usize * 4]);
-        }
+        let cropped;
+        let rgba: &[u8] = if sheet.cols == 1 && sheet.rows == 1 {
+            &image.rgba
+        } else {
+            let (x, y) = (p.frame % sheet.cols * tw, p.frame / sheet.cols * th);
+            let mut buf = Vec::with_capacity(tw as usize * th as usize * 4);
+            for line in y..y + th {
+                let start = (line as usize * w as usize + x as usize) * 4;
+                buf.extend_from_slice(&image.rgba[start..start + tw as usize * 4]);
+            }
+            cropped = buf;
+            &cropped
+        };
         let index = self.images.len();
         self.panel_start.get_or_insert(index);
         self.images
-            .push(self.buffer.png(tw, th, png::ColorType::Rgba, &rgba)?);
+            .push(self.buffer.png(tw, th, png::ColorType::Rgba, rgba)?);
         Ok((index, rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255)))
     }
     pub(super) fn panels(&mut self, panels: &[Panel]) -> Result<(), String> {

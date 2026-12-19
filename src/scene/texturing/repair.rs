@@ -175,6 +175,24 @@ pub(super) fn apply(
     Ok(())
 }
 
+fn verify_flat(base: &Texture, points: &[Landmark]) -> Res<()> {
+    for &[x, y, r] in points {
+        let count = ((2 * r + 1) * (2 * r + 1)) as f64;
+        let mut sum = 0.;
+        let mut sq = 0.;
+        for j in -r..=r {
+            for i in -r..=r {
+                let v = sample(base, x + i, y + j);
+                sum += v;
+                sq += v * v;
+            }
+        }
+        if (sq - sum * sum / count) / count < 4. {
+            return Err(format!("landmark {x},{y} too flat to verify"));
+        }
+    }
+    Ok(())
+}
 pub(super) fn write(
     s: &Scene,
     name: &str,
@@ -186,7 +204,7 @@ pub(super) fn write(
     let opts = Options::parse(args, &["allow", "rect", "landmarks"])?;
     let size = base.width;
     let marks = landmarks(&base, opts.get("landmarks"))?;
-    registration(&base, &base, &marks, 0)?;
+    verify_flat(&base, &marks)?;
     let mut allowed = match (opts.get("allow"), opts.get("rect")) {
         (Some(file), None) => paint::stencil(dir, file, size, true)?,
         (None, Some(rect)) => {

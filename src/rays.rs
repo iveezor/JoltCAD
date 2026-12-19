@@ -8,15 +8,20 @@ struct Triangle {
     p: Vec3,
     ab: Vec3,
     ac: Vec3,
-    object: usize,
-    face: usize,
+    object: u32,
+    face: u32,
 }
+// 32-byte cache-compact BVH node. Internal nodes have count == 0, left child at
+// `id + 1`, and right child at `first`. Leaf nodes cover `first..first + count`.
+#[repr(C)]
 struct Node {
-    min: Vec3,
-    max: Vec3,
-    range: Range<usize>,
-    children: Option<(usize, usize, usize)>,
+    min: [f32; 3],
+    first: u32,
+    max: [f32; 3],
+    count: u32,
 }
+const _: () = assert!(std::mem::size_of::<Node>() == 32);
+
 pub(crate) struct Tree {
     tris: Vec<Triangle>,
     nodes: Vec<Node>,
@@ -31,32 +36,41 @@ pub(crate) struct Contact {
     pub normal: Vec3,
 }
 
+#[inline]
+fn slab(node: &Node, o: Vec3, inv: Vec3, limit: f32) -> Option<f32> {
+    let a = (Vec3::from(node.min) - o) * inv;
+    let b = (Vec3::from(node.max) - o) * inv;
+    let tmin = a.min(b).max_element().max(0.);
+    let tmax = a.max(b).min_element().min(limit);
+    (tmin <= tmax).then_some(tmin)
+}
+
 impl Tree {
     pub fn new(items: &[Draw]) -> Result<Self, String> {
+        let total: usize = items.iter().map(|d| d.mesh.indices.len() / 3).sum();
+        if total == 0 {
+            return Err("ray query needs geometry".into());
+        }
         let mut tree = Self {
-            tris: Vec::new(),
-            nodes: Vec::new(),
-            normal: Vec::new(),
+            tris: Vec::with_capacity(total),
+            nodes: Vec::with_capacity(total / 2 + 1),
+            normal: Vec::with_capacity(items.len()),
         };
         for (object, d) in items.iter().enumerate() {
-            tree.normal
-                .push(Mat3::from_mat4(d.matrix).inverse().transpose());
+            tree.normal.push(d.normal_matrix());
             for (face, idx) in d.mesh.indices.as_chunks::<3>().0.iter().enumerate() {
                 let [p, b, c] = idx.map(|i| {
                     d.matrix
                         .transform_point3(d.mesh.positions[i as usize].into())
                 });
                 tree.tris.push(Triangle {
-                    object,
-                    face,
+                    object: object as u32,
+                    face: face as u32,
                     p,
                     ab: b - p,
                     ac: c - p,
                 });
             }
-        }
-        if tree.tris.is_empty() {
-            return Err("ray query needs geometry".into());
         }
         tree.split(0..tree.tris.len());
         Ok(tree)
@@ -72,10 +86,10 @@ impl Tree {
         }
         let pad = (min.abs().max(max.abs()) + 1.) * 1e-6;
         self.nodes.push(Node {
-            min: min - pad,
-            max: max + pad,
-            range: range.clone(),
-            children: None,
+            min: (min - pad).to_array(),
+            first: range.start as u32,
+            max: (max + pad).to_array(),
+            count: span.len() as u32,
         });
         if span.len() > 6 {
             let axis = (max - min).max_position();
@@ -84,49 +98,21 @@ impl Tree {
             span.select_nth_unstable_by(mid, |a, b| center(a).total_cmp(&center(b)));
             let pivot = range.start + mid;
             let left = self.split(range.start..pivot);
+            debug_assert_eq!(left, index + 1);
             let right = self.split(pivot..range.end);
-            self.nodes[index].children = Some((left, right, axis));
+            self.nodes[index].first = right as u32;
+            self.nodes[index].count = 0;
         }
         index
     }
-    fn visit(&self, id: usize, o: Vec3, d: Vec3, inv: Vec3, hit: &mut Contact) {
-        let node = &self.nodes[id];
-        let (a, b) = ((node.min - o) * inv, (node.max - o) * inv);
-        if a.min(b).max_element().max(0.) > b.max(a).min_element().min(hit.distance) {
-            return;
-        }
-        if let Some((l, r, axis)) = node.children {
-            let (first, last) = if d[axis] < 0. { (r, l) } else { (l, r) };
-            self.visit(first, o, d, inv, hit);
-            self.visit(last, o, d, inv, hit);
-            return;
-        }
-        for t in &self.tris[node.range.clone()] {
-            let p = d.cross(t.ac);
-            let det = p.dot(t.ab);
-            if det.abs() < 1e-15 {
-                continue;
-            }
-            let s = o - t.p;
-            let u = s.dot(p) / det;
-            if !(0.0..=1.).contains(&u) {
-                continue;
-            }
-            let q = s.cross(t.ab);
-            let v = d.dot(q) / det;
-            if v < 0. || u + v > 1. {
-                continue;
-            }
-            let distance = t.ac.dot(q) / det;
-            if distance > 0. && distance < hit.distance {
-                hit.distance = distance;
-                hit.object = t.object;
-                hit.face = t.face;
-                hit.weights = Vec3::new(1. - u - v, u, v);
-            }
-        }
-    }
     pub fn cast(&self, items: &[Draw], o: Vec3, d: Vec3, limit: f32) -> Option<Contact> {
+        let inv = d.map(|x| {
+            if x.abs() < 1e-30 {
+                1e30_f32.copysign(x)
+            } else {
+                x.recip()
+            }
+        });
         let mut hit = Contact {
             distance: limit,
             object: usize::MAX,
@@ -134,22 +120,96 @@ impl Tree {
             weights: Vec3::ZERO,
             normal: Vec3::ZERO,
         };
-        self.visit(
-            0,
-            o,
-            d,
-            d.map(|x| if x == 0. { 1e30 } else { x.recip() }),
-            &mut hit,
-        );
-        if hit.object == usize::MAX {
-            return None;
+        slab(&self.nodes[0], o, inv, hit.distance)?;
+        const BARY_EPS: f32 = 1e-7;
+        let mut stack = [(0usize, 0f32); 64];
+        let mut depth = 0usize;
+        let mut id = 0usize;
+        loop {
+            let node = &self.nodes[id];
+            if node.count == 0 {
+                let l = id + 1;
+                let r = node.first as usize;
+                let hl = slab(&self.nodes[l], o, inv, hit.distance);
+                let hr = slab(&self.nodes[r], o, inv, hit.distance);
+                match (hl, hr) {
+                    (Some(tl), Some(tr)) => {
+                        if tl <= tr {
+                            stack[depth] = (r, tr);
+                            depth += 1;
+                            id = l;
+                        } else {
+                            stack[depth] = (l, tl);
+                            depth += 1;
+                            id = r;
+                        }
+                        continue;
+                    }
+                    (Some(_), None) => {
+                        id = l;
+                        continue;
+                    }
+                    (None, Some(_)) => {
+                        id = r;
+                        continue;
+                    }
+                    (None, None) => {}
+                }
+            } else {
+                let start = node.first as usize;
+                let end = start + node.count as usize;
+                for t in &self.tris[start..end] {
+                    let p = d.cross(t.ac);
+                    let det = p.dot(t.ab);
+                    let eps = (t.ab.length_squared().max(t.ac.length_squared()) * 1e-15).min(1e-15);
+                    if det.abs() <= eps {
+                        continue;
+                    }
+                    let inv_det = det.recip();
+                    if !inv_det.is_finite() {
+                        continue;
+                    }
+                    let s = o - t.p;
+                    let u = s.dot(p) * inv_det;
+                    if !(-BARY_EPS..=1. + BARY_EPS).contains(&u) {
+                        continue;
+                    }
+                    let q = s.cross(t.ab);
+                    let v = d.dot(q) * inv_det;
+                    if v < -BARY_EPS || u + v > 1. + BARY_EPS {
+                        continue;
+                    }
+                    let distance = t.ac.dot(q) * inv_det;
+                    if distance > 0. && distance < hit.distance {
+                        let uc = u.clamp(0., 1.);
+                        let vc = v.clamp(0., 1. - uc);
+                        hit.distance = distance;
+                        hit.object = t.object as usize;
+                        hit.face = t.face as usize;
+                        hit.weights = Vec3::new(1. - uc - vc, uc, vc);
+                    }
+                }
+            }
+            loop {
+                if depth == 0 {
+                    if hit.object == usize::MAX {
+                        return None;
+                    }
+                    let m = &items[hit.object].mesh;
+                    let [a, b, c] = m.indices.as_chunks::<3>().0[hit.face]
+                        .map(|i| Vec3::from(m.normals[i as usize]));
+                    let w = hit.weights;
+                    hit.normal = (self.normal[hit.object] * (a * w.x + b * w.y + c * w.z))
+                        .normalize_or(Vec3::Z);
+                    return Some(hit);
+                }
+                depth -= 1;
+                let (next, t_near) = stack[depth];
+                if t_near <= hit.distance {
+                    id = next;
+                    break;
+                }
+            }
         }
-        let m = &items[hit.object].mesh;
-        let [a, b, c] =
-            m.indices.as_chunks::<3>().0[hit.face].map(|i| Vec3::from(m.normals[i as usize]));
-        let w = hit.weights;
-        hit.normal =
-            (self.normal[hit.object] * (a * w.x + b * w.y + c * w.z)).normalize_or(Vec3::Z);
-        Some(hit)
     }
 }

@@ -1,7 +1,7 @@
 //! Turn the bundled Inter outlines into closed, fitted lettering. Keep counters
 //! as holes. Bake the result into ordinary triangles for font-free delivery.
 use super::*;
-use ab_glyph::{Font, FontRef, OutlineCurve::*};
+use ab_glyph::{Font, OutlineCurve::*};
 
 fn contains(ring: &[Vec2], p: Vec2) -> bool {
     let mut inside = false;
@@ -13,12 +13,20 @@ fn contains(ring: &[Vec2], p: Vec2) -> bool {
     inside
 }
 
+fn encloses(outer: &[Vec2], inner: &[Vec2]) -> bool {
+    let inside = inner
+        .iter()
+        .zip(inner.iter().cycle().skip(1))
+        .filter(|&(&a, &b)| contains(outer, (a + b) * 0.5))
+        .count();
+    inside * 2 > inner.len()
+}
+
 pub(super) fn build(text: &str, width: f32, height: f32, depth: f32) -> Result<Mesh, String> {
     if text.chars().count() > 64 || text.is_empty() {
         return Err("text expects 1..64 characters, underscore for space".into());
     }
-    let font = FontRef::try_from_slice(include_bytes!("../view/assets/Inter-Medium.otf"))
-        .map_err(|_| "invalid bundled font")?;
+    let font = crate::media::inter_font();
     let mut pen = 0.;
     let mut previous = None;
     let mut glyphs = vec![];
@@ -91,7 +99,7 @@ pub(super) fn build(text: &str, width: f32, height: f32, depth: f32) -> Result<M
                 rings
                     .iter()
                     .enumerate()
-                    .filter(|(j, s)| i != *j && contains(s, r[0]))
+                    .filter(|(j, s)| i != *j && encloses(s, r))
                     .count()
             })
             .collect();
@@ -102,7 +110,7 @@ pub(super) fn build(text: &str, width: f32, height: f32, depth: f32) -> Result<M
             let mut contour = outer.clone();
             let mut holes = vec![];
             for (j, hole) in rings.iter().enumerate() {
-                if depths[j] == depths[i] + 1 && contains(outer, hole[0]) {
+                if depths[j] == depths[i] + 1 && encloses(outer, hole) {
                     holes.push(contour.len());
                     contour.extend(hole);
                 }
@@ -116,7 +124,11 @@ pub(super) fn build(text: &str, width: f32, height: f32, depth: f32) -> Result<M
             let point = |i: usize| (contour[i] - (lo + hi) * 0.5) * scale;
             let mut edges = std::collections::BTreeSet::new();
             for &[a, mut b, mut c] in faces.as_chunks::<3>().0 {
-                if (point(b) - point(a)).perp_dot(point(c) - point(a)) < 0. {
+                let det = (point(b) - point(a)).perp_dot(point(c) - point(a));
+                if det.abs() <= 1e-12 {
+                    continue;
+                }
+                if det < 0. {
                     std::mem::swap(&mut b, &mut c);
                 }
                 for (p, q) in [(a, b), (b, c), (c, a)] {
@@ -135,7 +147,9 @@ pub(super) fn build(text: &str, width: f32, height: f32, depth: f32) -> Result<M
             }
             for (i, j) in edges {
                 let (a, b) = (point(i), point(j));
-                let normal = vec3(b.y - a.y, a.x - b.x, 0.).normalize();
+                let normal = vec3(b.y - a.y, a.x - b.x, 0.)
+                    .try_normalize()
+                    .ok_or("degenerate glyph outline edge")?;
                 let start = m.positions.len() as u32;
                 for (v, uv) in [(a, Vec2::ZERO), (b, Vec2::X), (b, Vec2::ONE), (a, Vec2::Y)] {
                     vertex(&mut m, v.extend((uv.y - 0.5) * depth), normal, uv);

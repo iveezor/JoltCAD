@@ -85,7 +85,7 @@ pub(super) fn with_uvs(m: &Mesh, uv: &[Corner]) -> Res<Mesh> {
             first[k] = true
         }
         if out.uvs[k] != coord {
-            let key = (v, coord.map(f32::to_bits));
+            let key = (v, coord.map(crate::parse::f32_key));
             out.indices[n] = *extra.entry(key).or_insert_with(|| {
                 out.positions.push(m.positions[k]);
                 out.normals.push(m.normals[k]);

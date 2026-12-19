@@ -22,14 +22,10 @@ pub(crate) fn frame(mesh: &Mesh, face: usize, n: Vec3, transform: Mat3) -> Mat3 
         .try_normalize()
         .unwrap_or_else(|| n.any_orthonormal_vector());
     let cross = n.cross(tangent);
-    Mat3::from_cols(tangent, cross * cross.dot(b).signum(), n)
+    let sign = if cross.dot(b) < 0. { -1. } else { 1. };
+    Mat3::from_cols(tangent, cross * sign, n)
 }
 
-pub(crate) fn handed(mesh: &Mesh, face: usize) -> bool {
-    let t = mesh.indices.as_chunks::<3>().0[face];
-    let n = Vec3::from(mesh.normals[t[0] as usize]).normalize_or(Vec3::Z);
-    frame(mesh, face, n, Mat3::IDENTITY).determinant() < 0.
-}
 /// Split only those indices shared across a change of tangent orientation.
 /// Shared positions, smooth normals and all face-corner data are preserved.
 pub(crate) fn split(mesh: &Mesh) -> Mesh {
@@ -37,9 +33,10 @@ pub(crate) fn split(mesh: &Mesh) -> Mesh {
     let mut duplicates = std::collections::HashMap::new();
     let mut out = mesh.clone();
     for (face, t) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
-        let neg = handed(mesh, face);
         for (j, &v) in t.iter().enumerate() {
             let i = v as usize;
+            let n = Vec3::from(mesh.normals[i]).normalize_or(Vec3::Z);
+            let neg = frame(mesh, face, n, Mat3::IDENTITY).determinant() < 0.;
             if *seen[i].get_or_insert(neg) != neg {
                 out.indices[3 * face + j] = *duplicates.entry(i).or_insert_with(|| {
                     out.positions.push(mesh.positions[i]);
@@ -84,7 +81,7 @@ pub fn tangents(mesh: &Mesh) -> Result<Vec<[f32; 4]>> {
             let x = pos[(j + 1) % 3] - pos[j];
             let y = pos[(j + 2) % 3] - pos[j];
             let angle = x.cross(y).length().atan2(x.dot(y));
-            let sign = basis.determinant().signum();
+            let sign = if basis.determinant() < 0. { -1. } else { 1. };
             // A mixed-handed vertex must be split to preserve both sides.
             // Keep a finite fallback for legacy files with folded UVs.
             let sum = &mut output[i];
@@ -105,7 +102,7 @@ pub fn tangents(mesh: &Mesh) -> Result<Vec<[f32; 4]>> {
         let t = (t - n * t.dot(n))
             .try_normalize()
             .unwrap_or_else(|| n.any_orthonormal_vector());
-        *row = [t.x, t.y, t.z, row[3].signum()];
+        *row = [t.x, t.y, t.z, if row[3] < 0. { -1. } else { 1. }];
     }
     Ok(output)
 }

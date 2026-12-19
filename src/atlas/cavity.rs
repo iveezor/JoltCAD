@@ -285,51 +285,41 @@ pub fn cavity(
     }
     crate::operation::stage("cavity_geometry");
     preflight(items, size, padding)?;
+    let curves: Vec<Curvature> = items
+        .iter()
+        .map(|(name, d)| {
+            crate::operation::checkpoint()?;
+            Curvature::new(d).map_err(|why| format!("{name}: {why}"))
+        })
+        .collect::<Result<_>>()?;
+    crate::operation::stage("cavity_masks");
+    crate::operation::checkpoint()?;
     let radius = radius_mm / 1000.;
     let mut out = empty(size);
     let mut mask = vec![0; size as usize * size as usize];
-    let mut budget = 1_200_000_000u64;
-    {
-        let data = pixels(&mut out.rgb);
-        let mut previous = None;
-        let mut failed = None;
-        raster(items, None, size, &mut mask, |k, i, f, w, _| {
-            if failed.is_some() {
-                return;
-            }
-            if previous.as_ref().is_none_or(|(id, _)| *id != k) {
-                match Curvature::new(&items[k].1) {
-                    Ok(tree) => {
-                        previous = Some((k, tree));
-                        crate::operation::stage("cavity_masks");
-                    }
-                    Err(why) => {
-                        failed = Some(format!("{}: {why}", items[k].0));
-                        return;
-                    }
-                }
-            }
-            let tree = &previous.as_ref().unwrap().1;
-            if let Some([dark, light]) =
-                tree.sample(&items[k].1.mesh, f, w, radius, falloff, &mut budget)
-            {
-                data[i] = [
-                    (dark * 255.).round() as u8,
-                    (light * 255.).round() as u8,
-                    255,
-                ];
-            } else {
-                failed = Some("curvature work limit, reduce radius or map size".to_owned())
-            }
-        })?;
-        if let Some(why) = failed {
-            return Err(why);
-        }
+    let data = pixels(&mut out.rgb);
+    if !parallel_raster(
+        items,
+        size,
+        &mut mask,
+        256,
+        32768,
+        1024,
+        1_200_000_000,
+        |k, f, w, budget| {
+            curves[k]
+                .sample(&items[k].1.mesh, f, w, radius, falloff, budget)
+                .map(|[d, l]| [(d * 255.).round() as u8, (l * 255.).round() as u8, 255])
+        },
+        |i, _, rgb| data[i] = rgb,
+    )? {
+        return Err("curvature work limit, reduce radius or map size".to_owned());
     }
     crate::operation::checkpoint()?;
     if padding > 0 {
         crate::operation::stage("cavity_padding");
-        bleed(&mut out, mask.clone(), padding);
+        let mut scratch = mask.clone();
+        bleed_in_place(&mut out, &mut scratch, padding);
         for (pixel, m) in pixels(&mut out.rgb).iter_mut().zip(mask) {
             pixel[2] = m
         }

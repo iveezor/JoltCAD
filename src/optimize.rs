@@ -95,7 +95,7 @@ fn prev(h: usize) -> usize {
     if h.is_multiple_of(3) { h + 2 } else { h - 1 }
 }
 fn key<const N: usize>(p: [f32; N]) -> [u32; N] {
-    p.map(|x| if x == 0. { 0 } else { x.to_bits() })
+    p.map(crate::parse::f32_key)
 }
 fn pos(m: &Mesh, i: u32) -> Vec3 {
     m.positions[i as usize].into()

@@ -1,26 +1,13 @@
 //! Finish edits are ordinary replayable transactions. Texture names have
 //! the same document-relative safety and decoded budget as other PBR maps.
 use super::*;
-use crate::{Alpha, Finish};
+use crate::{Alpha, Finish, parse};
 use serde_json::json;
 
 pub(super) const HELP:&str="emission material RRGGBB strength [map.png|-] | off
 finish material key=value ... | off (anisotropy angle brush polish coat coat_rough coat_normal coat_map alpha cutoff opacity transmission ior thickness thickness_map attenuation distance scatter membrane sheen sheen_rough iridescence film_nm flakes grain triplanar)
 finish_info material";
 
-pub(super) fn color(v: &str) -> Res<[f32; 3]> {
-    let s = v.strip_prefix('#').unwrap_or(v);
-    if s.len() != 6 || !s.bytes().all(|x| x.is_ascii_hexdigit()) {
-        return Err("expected RRGGBB sRGB color".into());
-    }
-    Ok([0, 2, 4].map(|i| surface::linear(u8::from_str_radix(&s[i..i + 2], 16).unwrap())))
-}
-pub(super) fn number(key: &str, v: &str, lo: f32, hi: f32) -> Res<f32> {
-    scalar(v)
-        .ok()
-        .filter(|x| (lo..=hi).contains(x))
-        .ok_or_else(|| format!("{key} must be {lo}..{hi}"))
-}
 fn map(dir: &Path, v: &str) -> Res<Option<Arc<Texture>>> {
     if v == "-" {
         return Ok(None);
@@ -31,13 +18,11 @@ fn settings(f: &mut Finish, opts: &[&str], dir: &Path) -> Res<()> {
     if opts.is_empty() {
         return Err("finish material key=value ... or off".into());
     }
-    let mut seen = std::collections::BTreeSet::new();
-    for opt in opts {
-        let (key, v) = opt.split_once('=').ok_or("expected finish key=value")?;
-        if !seen.insert(key) {
-            return Err(format!("duplicate finish setting {key}"));
-        }
-        let unit = || number(key, v, 0., 1.);
+    let mut parsed = parse::Options::parse(opts, &[])?;
+    let has_alpha = parsed.get("alpha").is_some();
+    let has_opacity = parsed.get("opacity").is_some();
+    for (key, v) in std::mem::take(&mut parsed.0) {
+        let unit = || parse::bounded(v, 0., 1., key);
         match key {
             "anisotropy" => f.anisotropy = unit()?,
             "angle" => f.angle = scalar(v)?.to_radians(),
@@ -58,45 +43,33 @@ fn settings(f: &mut Finish, opts: &[&str], dir: &Path) -> Res<()> {
             "cutoff" => f.cutoff = unit()?,
             "opacity" => f.opacity = unit()?,
             "transmission" => f.transmission = unit()?,
-            "ior" => f.ior = number(key, v, 1., 4.)?,
-            "thickness" => f.thickness = number(key, v, 0., 1000.)?,
+            "ior" => f.ior = parse::bounded(v, 1., 4., key)?,
+            "thickness" => f.thickness = parse::bounded(v, 0., 1000., key)?,
             "thickness_map" => f.thickness_map = map(dir, v)?,
-            "attenuation" => f.attenuation = color(v)?,
-            "distance" => f.distance = number(key, v, 0.000001, 1e6)?,
+            "attenuation" => f.attenuation = parse::hex_linear(v)?,
+            "distance" => f.distance = parse::bounded(v, 0.000001, 1e6, key)?,
             "scatter" => {
-                let a = v
-                    .split(',')
-                    .map(|v| number(key, v, 0.000001, 100.))
-                    .collect::<Res<Vec<_>>>()?;
-                f.scatter = a
-                    .try_into()
-                    .map_err(|_| "scatter=R,G,B mean free paths in meters")?;
+                let vals = parse::split::<3>(v, "scatter")?;
+                if !vals.iter().all(|x| (0.000001..=100.).contains(x)) {
+                    return Err("scatter=R,G,B mean free paths in meters (1e-6..100)".into());
+                }
+                f.scatter = vals;
             }
             "membrane" => f.membrane = unit()?,
-            "sheen" => f.sheen = color(v)?,
+            "sheen" => f.sheen = parse::hex_linear(v)?,
             "sheen_rough" => f.sheen_rough = unit()?,
             "iridescence" => f.iridescence = unit()?,
-            "film_nm" => f.film_nm = number(key, v, 0., 2000.)?,
+            "film_nm" => f.film_nm = parse::bounded(v, 0., 2000., key)?,
             "flakes" => f.flakes = unit()?,
-            "grain" => f.grain = number(key, v, 0.001, 1e6)?,
-            "triplanar" => f.triplanar = number(key, v, 0., 1e6)?,
+            "grain" => f.grain = parse::bounded(v, 0.001, 1e6, key)?,
+            "triplanar" => f.triplanar = parse::bounded(v, 0., 1e6, key)?,
             _ => return Err(format!("unknown finish setting {key:.32}, use help finish")),
         }
     }
-    if !seen.contains("alpha")
-        && seen.contains("opacity")
-        && f.opacity < 1.
-        && f.alpha == Alpha::Opaque
-    {
+    if !has_alpha && has_opacity && f.opacity < 1. && f.alpha == Alpha::Opaque {
         f.alpha = Alpha::Blend
     }
-    if f.polish.as_ref().is_some_and(|t| {
-        !t.rgb
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .all(|p| p[0] == p[1] && p[1] == p[2])
-    }) {
+    if f.polish.as_ref().is_some_and(|t| !surface::is_rgb_gray(t)) {
         return Err("polish requires a grayscale data map".into());
     }
     Ok(())
@@ -117,8 +90,8 @@ pub(super) fn apply(s: &mut Scene, fields: &[&str], dir: &Path) -> Res<()> {
             f.emitter = None;
         }
         ("emission", [rgb, strength, opt @ ..]) if opt.len() <= 1 => {
-            f.emission = color(rgb)?;
-            f.strength = number("strength", strength, 0., 10000.)?;
+            f.emission = parse::hex_linear(rgb)?;
+            f.strength = parse::bounded(strength, 0., 10000., "strength")?;
             f.emitter = map(dir, opt.first().copied().unwrap_or("-"))?;
         }
         ("finish", ["off"]) => {

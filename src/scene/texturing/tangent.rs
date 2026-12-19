@@ -44,6 +44,7 @@ pub(super) fn split(s: &mut Scene, selector: &str) -> Res<()> {
 pub(super) fn flip(s: &mut Scene, selector: &str) -> Res<()> {
     let mut changed = HashMap::new();
     for name in s.select(selector)? {
+        single_material(s, &name)?;
         let key = s.objects[&name].mat.clone();
         if let Some(target) = changed.get(&key) {
             Arc::make_mut(&mut s.objects).get_mut(&name).unwrap().mat = String::clone(target);

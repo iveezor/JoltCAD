@@ -259,19 +259,11 @@ impl ResultMaps {
         ] {
             put_png(out, &format!("{name}.{tag}.png"), cfg.size, pixels)?;
         }
-        let mut t = atlas::empty(cfg.size);
-        for (p, &v) in t.rgb.as_chunks_mut::<3>().0.iter_mut().zip(&self.covered) {
-            *p = [v; 3]
+        let mut pad = self.covered.clone();
+        atlas::bleed_mask(&mut pad, cfg.size, cfg.size, cfg.pad);
+        for (p, &v) in pad.iter_mut().zip(&self.covered) {
+            *p = p.saturating_sub(v);
         }
-        atlas::bleed(&mut t, self.covered.clone(), cfg.pad);
-        let pad = t
-            .rgb
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .zip(&self.covered)
-            .map(|(p, &v)| p[0].saturating_sub(v))
-            .collect::<Vec<_>>();
         put_png(out, &format!("{name}.padding.png"), cfg.size, &pad)
     }
     fn install(self, s: &mut Scene, pair: &Pair) -> Res<()> {
@@ -309,34 +301,48 @@ struct Group {
     draws: Vec<Draw>,
     owners: Vec<usize>,
 }
-fn tri_pos(d: &Draw, f: usize) -> [Vec3; 3] {
-    d.mesh.indices.as_chunks::<3>().0[f].map(|v| {
-        d.matrix
-            .transform_point3(d.mesh.positions[v as usize].into())
-    })
-}
 fn geometric_normal(d: &Draw, f: usize) -> Vec3 {
-    let [p, q, r] = tri_pos(d, f);
-    (q - p).cross(r - p).normalize_or_zero() * d.matrix.determinant().signum()
+    d.face_normal(f) * d.matrix.determinant().signum()
 }
 fn interpolate(rows: [Vec3; 3], w: Vec3) -> Vec3 {
     rows[0] + (rows[1] - rows[0]) * w.y + (rows[2] - rows[0]) * w.z
 }
 fn texcoord(d: &Draw, face: usize, w: Vec3) -> Vec2 {
-    let [a, b, c] =
-        d.mesh.indices.as_chunks::<3>().0[face].map(|v| Vec2::from(d.mesh.uvs[v as usize]));
+    let [a, b, c] = d.tri_uvs(face);
     a + (b - a) * w.y + (c - a) * w.z
 }
-fn texel_weights(d: &Draw, f: usize, cfg: &Settings) -> [Vec3; 2] {
-    let [a, b, c] =
-        d.mesh.indices.as_chunks::<3>().0[f].map(|v| Vec2::from(d.mesh.uvs[v as usize]));
+fn texel_weights(d: &Draw, f: usize, cfg: &Settings) -> Option<[Vec3; 2]> {
+    let [a, b, c] = d.tri_uvs(f).map(Vec2::as_dvec2);
     let e = b - a;
     let g = c - a;
-    let inv = (e.perp_dot(g) * cfg.size as f32).recip();
-    [
-        Vec3::new(e.y - g.y, g.y, -e.y) * inv,
-        Vec3::new(g.x - e.x, -g.x, e.x) * inv,
-    ]
+    let area = e.perp_dot(g) * cfg.size as f64;
+    if !area.is_finite() || area.abs() <= 1e-30 {
+        return None;
+    }
+    let inv = area.recip();
+    let dx = (DVec3::new(e.y - g.y, g.y, -e.y) * inv).as_vec3();
+    let dy = (DVec3::new(g.x - e.x, -g.x, e.x) * inv).as_vec3();
+    (dx.is_finite() && dy.is_finite()).then_some([dx, dy])
+}
+
+#[derive(Default)]
+struct SampleAccum {
+    sum: [Vec3; 10],
+    seen: [u32; 10],
+    miss: [bool; 10],
+    wrong: bool,
+    nearby: bool,
+    samples: u32,
+}
+
+struct PixelOut {
+    rgb: [[u8; 3]; 10],
+    miss: [bool; 10],
+    has: [bool; 10],
+    wrong: bool,
+    nearby: bool,
+    failed: bool,
+    samples: u32,
 }
 
 struct Projection<'a> {
@@ -387,17 +393,82 @@ impl<'a> Projection<'a> {
             vec![]
         };
         let transform = Mat3::from_mat4(low.matrix);
+        let normals = low.normal_matrix();
         Ok(Self {
             cfg,
             low,
             cage,
             high,
             tree,
-            normals: transform.inverse().transpose(),
+            normals,
             transform,
             curves,
             group,
             owner,
+        })
+    }
+    fn sample_pixel(&self, f: usize, w: Vec3, budget: &mut u64) -> Option<PixelOut> {
+        let cfg = self.cfg;
+        let sides = cfg.side;
+        let mut acc = SampleAccum::default();
+        if sides == 1 {
+            self.accumulate(f, w, budget, &mut acc);
+        } else {
+            let mut sampled = false;
+            if let Some(offsets) = texel_weights(&self.low, f, cfg) {
+                for x in 0..sides {
+                    for y in 0..sides {
+                        if *budget == 0 {
+                            return None;
+                        }
+                        let delta = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) / sides as f32 - 0.5;
+                        let sw = w + offsets[0] * delta.x + offsets[1] * delta.y;
+                        if !sw.is_finite() || sw.min_element() < 0. {
+                            continue;
+                        }
+                        sampled = true;
+                        self.accumulate(f, sw, budget, &mut acc);
+                    }
+                }
+            }
+            if !sampled {
+                self.accumulate(f, w, budget, &mut acc);
+            }
+        }
+        if *budget == 0 {
+            return None;
+        }
+        let mut rgb = [[0u8; 3]; 10];
+        let mut miss = [false; 10];
+        let mut has = [false; 10];
+        let mut failed = false;
+        for (kind, &active) in cfg.channels.iter().enumerate() {
+            if !active {
+                continue;
+            }
+            if acc.miss[kind] || acc.seen[kind] == 0 {
+                miss[kind] = true;
+                failed = true;
+                if acc.seen[kind] == 0 {
+                    continue;
+                }
+            }
+            let value = acc.sum[kind] / (acc.seen[kind] as f32);
+            rgb[kind] = match kind {
+                NORMAL | BENT => unit(value.normalize_or(Vec3::Z) * 0.5 + 0.5),
+                COLOR => atlas::srgb(value),
+                _ => unit(value),
+            };
+            has[kind] = true;
+        }
+        Some(PixelOut {
+            rgb,
+            miss,
+            has,
+            wrong: acc.wrong,
+            nearby: acc.nearby,
+            failed,
+            samples: acc.samples,
         })
     }
     fn bake(&self) -> Res<ResultMaps> {
@@ -405,75 +476,42 @@ impl<'a> Projection<'a> {
         let items = [("receiver".into(), self.low.clone())];
         let mut output = ResultMaps::new(cfg);
         let mut mask = std::mem::take(&mut output.covered);
-        let mut budget = 400_000_000u64;
-        atlas::raster(&items, None, cfg.size, &mut mask, |_, i, f, w, _| {
-            if budget == 0 {
-                return;
-            }
-            let sides = cfg.side;
-            let mut sum = [Vec3::ZERO; 10];
-            let mut seen = [0u32; 10];
-            let offsets = texel_weights(&self.low, f, cfg);
-            let mut misses = [false; 10];
-            let mut sampled = false;
-            for x in 0..sides {
-                for y in 0..sides {
-                    let delta = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) / sides as f32 - 0.5;
-                    let w = w + offsets[0] * delta.x + offsets[1] * delta.y;
-                    if sides != 1 && w.min_element() < 0. {
-                        continue;
-                    }
-                    sampled = true;
-                    self.accumulate(
-                        &mut output,
-                        i,
-                        f,
-                        w,
-                        &mut budget,
-                        &mut sum,
-                        &mut seen,
-                        &mut misses,
-                    );
+        let ok = atlas::parallel_raster(
+            &items,
+            cfg.size,
+            &mut mask,
+            128,
+            16384,
+            256,
+            400_000_000,
+            |_, f, w, budget| self.sample_pixel(f, w, budget),
+            |i, f, p| {
+                output.samples += u64::from(p.samples);
+                if p.wrong {
+                    output.wrong[i] = 255;
                 }
-            }
-            if !sampled {
-                self.accumulate(
-                    &mut output,
-                    i,
-                    f,
-                    w,
-                    &mut budget,
-                    &mut sum,
-                    &mut seen,
-                    &mut misses,
-                );
-            }
-            let mut failed = false;
-            for (kind, map) in output.maps.iter_mut().enumerate() {
-                let Some(map) = map else { continue };
-                if misses[kind] || seen[kind] == 0 {
-                    map.miss[i] = 255;
-                    failed = true;
-                    if seen[kind] == 0 {
-                        continue;
+                if p.nearby {
+                    output.nearby[i] = 255;
+                }
+                for (kind, map) in output.maps.iter_mut().enumerate() {
+                    let Some(map) = map else { continue };
+                    if p.miss[kind] {
+                        map.miss[i] = 255;
+                    }
+                    if p.has[kind] {
+                        map.image.rgb.as_chunks_mut::<3>().0[i] = p.rgb[kind];
                     }
                 }
-                let value = sum[kind] / (seen[kind] as f32);
-                let rgb = match kind {
-                    NORMAL | BENT => unit(value.normalize_or(Vec3::Z) * 0.5 + 0.5),
-                    COLOR => atlas::srgb(value),
-                    _ => unit(value),
-                };
-                map.image.rgb.as_chunks_mut::<3>().0[i] = rgb;
-            }
-            if failed {
-                output.bad += 1;
-                *output.misses.entry(f).or_insert(0) += 1;
-            }
-        })?;
-        if budget == 0 {
+                if p.failed {
+                    output.bad += 1;
+                    *output.misses.entry(f).or_insert(0) += 1;
+                }
+            },
+        )?;
+        if !ok {
             return Err("curvature work limit, reduce range or sample count".into());
         }
+        let mut scratch = Vec::with_capacity(if cfg.pad > 0 { mask.len() } else { 0 });
         for (kind, map) in output.maps.iter_mut().enumerate() {
             let Some(map) = map else { continue };
             crate::operation::checkpoint()?;
@@ -484,27 +522,20 @@ impl<'a> Projection<'a> {
                     }
                 }
             }
-            atlas::bleed(&mut map.image, mask.clone(), cfg.pad);
+            if cfg.pad > 0 {
+                scratch.clear();
+                scratch.extend_from_slice(&mask);
+                atlas::bleed_in_place(&mut map.image, &mut scratch, cfg.pad);
+            }
         }
         output.covered = mask;
         Ok(output)
     }
-    #[allow(clippy::too_many_arguments)]
-    fn accumulate(
-        &self,
-        output: &mut ResultMaps,
-        pixel: usize,
-        f: usize,
-        w: Vec3,
-        budget: &mut u64,
-        sum: &mut [Vec3; 10],
-        seen: &mut [u32; 10],
-        miss: &mut [bool; 10],
-    ) {
+    fn accumulate(&self, f: usize, w: Vec3, budget: &mut u64, acc: &mut SampleAccum) {
         let cfg = self.cfg;
-        output.samples += 1;
+        acc.samples += 1;
         let low = &self.low;
-        let vertices = tri_pos(low, f);
+        let vertices = low.tri_world(f);
         let p = interpolate(vertices, w);
         let corner_n = low.mesh.indices.as_chunks::<3>().0[f]
             .map(|i| Vec3::from(low.mesh.normals[i as usize]));
@@ -515,10 +546,10 @@ impl<'a> Projection<'a> {
             * self.transform.determinant().signum();
         let dir = low_n.lerp(face, cfg.skew).normalize_or(low_n);
         let (start, axis, front) = if let Some(cage) = &self.cage {
-            let c = interpolate(tri_pos(cage, f), w);
+            let c = interpolate(cage.tri_world(f), w);
             let v = c - p;
             if v.dot(dir) <= 0. {
-                miss.fill(true);
+                acc.miss.fill(true);
                 return;
             }
             let dist = v.length().min(cfg.front);
@@ -532,18 +563,18 @@ impl<'a> Projection<'a> {
             && let Some(any) = group.tree.cast(&group.draws, start, -axis, limit)
             && group.owners[any.object] != self.owner
         {
-            output.nearby[pixel] = 255;
+            acc.nearby = true;
         }
         let Some(hit) = self.tree.cast(&self.high, start, -axis, limit) else {
-            miss.fill(true);
+            acc.miss.fill(true);
             return;
         };
         let src = &self.high[hit.object];
         let mut n = hit.normal;
         if geometric_normal(src, hit.face).dot(axis) <= 0. {
-            output.wrong[pixel] = 255;
+            acc.wrong = true;
             if !cfg.flip {
-                miss.fill(true);
+                acc.miss.fill(true);
                 return;
             }
             n = -n;
@@ -552,9 +583,9 @@ impl<'a> Projection<'a> {
         let point = start - axis * hit.distance;
         let basis = view::tangent_frame(&low.mesh, f, low_n, self.transform);
         let mut add = |kind: usize, v: Vec3| {
-            if cfg.channels[kind] && v.is_finite() && (kind != ID || seen[kind] == 0) {
-                seen[kind] += 1;
-                sum[kind] += v;
+            if cfg.channels[kind] && v.is_finite() && (kind != ID || acc.seen[kind] == 0) {
+                acc.seen[kind] += 1;
+                acc.sum[kind] += v;
             }
         };
         let oriented = if let Some(tex) = &src.mat.maps.normal {
@@ -564,8 +595,8 @@ impl<'a> Projection<'a> {
             n
         };
         if oriented.dot(low_n) <= 0. && cfg.channels[NORMAL] {
-            output.wrong[pixel] = 255;
-            miss[NORMAL] = true;
+            acc.wrong = true;
+            acc.miss[NORMAL] = true;
         } else {
             add(NORMAL, basis.transpose() * oriented)
         }
@@ -627,8 +658,8 @@ impl<'a> Projection<'a> {
                 if opposite.object != hit.object
                     || geometric_normal(src, opposite.face).dot(n) >= 0.
                 {
-                    output.wrong[pixel] = 255;
-                    miss[THICK] = true;
+                    acc.wrong = true;
+                    acc.miss[THICK] = true;
                 } else {
                     add(
                         THICK,
@@ -636,7 +667,7 @@ impl<'a> Projection<'a> {
                     )
                 }
             } else {
-                miss[THICK] = true;
+                acc.miss[THICK] = true;
             }
         }
         if cfg.channels[AO] || cfg.channels[BENT] {

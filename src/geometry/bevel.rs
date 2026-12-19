@@ -17,25 +17,11 @@ pub(crate) fn bevel(src: &Mesh, radius: f32, steps: usize) -> Result<Mesh, Strin
     }
     let mut planes: Vec<(DVec3, f64)> = Vec::new();
     let mut points = BTreeMap::new();
-    for tri in src.indices.as_chunks::<3>().0 {
-        let [a, b, c] = tri.map(|i| {
-            let p = src.positions[i as usize];
-            *points
-                .entry(crate::surface::key(p))
-                .or_insert(Vec3::from(p).as_dvec3())
-        });
-        let n = (b - a).cross(c - a).try_normalize().ok_or(SHAPE)?;
-        if !planes.iter().any(|(m, _)| m.distance_squared(n) < 1e-12) {
-            if planes.len() >= 258 {
-                return Err("bevel supports at most 258 planes".into());
-            }
-            planes.push((n, n.dot(a)));
-        }
+    for &p in &src.positions {
+        points
+            .entry(crate::surface::key(p))
+            .or_insert(Vec3::from(p).as_dvec3());
     }
-    let mut faces = vec![Vec::new(); planes.len()];
-    let mut edges = BTreeMap::<(usize, usize), Vec<usize>>::new();
-    let mut corners = Vec::new();
-    let r = radius as f64;
     let lo = points.values().copied().fold(DVec3::INFINITY, DVec3::min);
     let span = points
         .values()
@@ -43,6 +29,25 @@ pub(crate) fn bevel(src: &Mesh, radius: f32, steps: usize) -> Result<Mesh, Strin
         .fold(DVec3::NEG_INFINITY, DVec3::max)
         - lo;
     let eps = span.max_element() * 2e-7;
+    for tri in src.indices.as_chunks::<3>().0 {
+        let [a, b, c] = tri.map(|i| points[&crate::surface::key(src.positions[i as usize])]);
+        let n = (b - a).cross(c - a).try_normalize().ok_or(SHAPE)?;
+        let h = n.dot(a);
+        if let Some(&(_, existing)) = planes.iter().find(|(m, _)| m.distance_squared(n) < 1e-12) {
+            if (existing - h).abs() > eps {
+                return Err(SHAPE.into());
+            }
+        } else {
+            if planes.len() >= 258 {
+                return Err("bevel supports at most 258 planes".into());
+            }
+            planes.push((n, h));
+        }
+    }
+    let mut faces = vec![Vec::new(); planes.len()];
+    let mut edges = BTreeMap::<(usize, usize), Vec<usize>>::new();
+    let mut corners = Vec::new();
+    let r = radius as f64;
     let mut limiting = (f64::INFINITY, DVec3::ZERO);
     for p in points.into_values() {
         let mut adjacent = Vec::new();
@@ -117,9 +122,11 @@ pub(crate) fn bevel(src: &Mesh, radius: f32, steps: usize) -> Result<Mesh, Strin
             n = -n;
         }
         let axis = n.abs().max_position();
+        let mirror_u = n[axis] < 0.;
         for (p, dir) in tri {
             let q = ((p.as_dvec3() - lo) / span).as_vec3();
-            let uv = vec2(q[(axis + 1) % 3], q[(axis + 2) % 3]);
+            let u = q[(axis + 1) % 3];
+            let uv = vec2(if mirror_u { 1. - u } else { u }, q[(axis + 2) % 3]);
             let v = vertex(&mut out, p, if steps == 1 { n } else { dir }, uv);
             out.indices.push(v);
         }
@@ -129,15 +136,17 @@ pub(crate) fn bevel(src: &Mesh, radius: f32, steps: usize) -> Result<Mesh, Strin
         let center = face.iter().map(|&j| corners[j].0).sum::<Vec3>() / face.len() as f32;
         let x = n.any_orthonormal_vector();
         let y = n.cross(x);
-        face.sort_by(|&a, &b| {
-            let angle = |j: usize| {
+        let mut ordered: Vec<_> = face
+            .iter()
+            .map(|&j| {
                 let q = corners[j].0 - center;
-                q.dot(y).atan2(q.dot(x))
-            };
-            angle(a).total_cmp(&angle(b))
-        });
-        for pair in face[1..].windows(2) {
-            emit([face[0], pair[0], pair[1]].map(|j| point(j, n * steps as f32)));
+                (q.dot(y).atan2(q.dot(x)), j)
+            })
+            .collect();
+        ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for pair in ordered[1..].windows(2) {
+            // Multiply by `steps` so `n.normalize()` matches `at(0)`/`at(steps)` bit-for-bit.
+            emit([ordered[0].1, pair[0].1, pair[1].1].map(|j| point(j, n * steps as f32)));
         }
     }
     for ((a, b), ends) in edges {

@@ -3,6 +3,7 @@ mod finishes;
 mod metadata;
 use metadata::{Accessor, MeshRecord, Node, View};
 mod panels;
+use crate::parse::y_up;
 use crate::{Draw, Material, Mesh, SurfaceMaps, Texture};
 use glam::{Mat4, Vec3, Vec4};
 pub(crate) use panels::Panel;
@@ -16,11 +17,8 @@ const FLOAT: u32 = 5126;
 const UNSIGNED_SHORT: u32 = 5123;
 const UNSIGNED_INT: u32 = 5125;
 
-// A -90 degree rotation about X. Conjugate node transforms by this same
-// matrix so the imported local axes and object origins are preserved too.
-fn y_up([x, y, z]: [f32; 3]) -> [f32; 3] {
-    [x, z, -y]
-}
+// Conjugate node transforms by the same -90 degree X rotation (parse::y_up)
+// so imported local axes and object origins are preserved too.
 
 fn node_matrix(matrix: Mat4) -> Result<[f32; 16], String> {
     let [x, y, z, w] = matrix.transpose().w_axis.to_array();
@@ -150,16 +148,14 @@ impl Buffer {
         self.bytes
             .try_reserve(bytes)
             .map_err(|_| "insufficient memory for mesh attributes")?;
-        let pos = self.floats(mesh.positions.iter().copied().map(y_up), true)?;
+        let pos = self.floats(
+            mesh.positions.iter().map(|&p| y_up(p.into()).to_array()),
+            true,
+        )?;
         let norm = self.floats(
-            mesh.normals.iter().map(|v| {
-                y_up(
-                    Vec3::from(*v)
-                        .try_normalize()
-                        .unwrap_or(Vec3::NAN)
-                        .to_array(),
-                )
-            }),
+            mesh.normals
+                .iter()
+                .map(|&v| y_up(Vec3::from(v).try_normalize().unwrap_or(Vec3::NAN)).to_array()),
             false,
         )?;
         let uv = self.floats(mesh.uvs.iter().copied(), false)?;

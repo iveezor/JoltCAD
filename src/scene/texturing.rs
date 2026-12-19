@@ -286,34 +286,29 @@ pub(super) fn write(s: &Scene, fields: &[&str], dir: &Path) -> Res<String> {
     })
 }
 
-struct Options<'a>(BTreeMap<&'a str, &'a str>);
+struct Options<'a>(crate::parse::Options<'a>);
 impl<'a> Options<'a> {
     fn parse(fields: &[&'a str], keys: &[&str]) -> Res<Self> {
-        let mut opts = BTreeMap::new();
-        for token in fields {
-            let Some((key, value)) = token.split_once('=') else {
-                return Err(format!("expected key=value, got {token:.48}"));
-            };
-            if !keys.contains(&key) || value.is_empty() || opts.insert(key, value).is_some() {
-                return Err(format!("unknown, empty or repeated option {key:.48}"));
-            }
+        let parsed = crate::parse::Options::parse(fields, keys)?;
+        if let Some(k) = parsed
+            .0
+            .iter()
+            .find_map(|(&k, &v)| v.is_empty().then_some(k))
+        {
+            return Err(format!("empty option {k:.48}"));
         }
-        Ok(Self(opts))
+        Ok(Self(parsed))
     }
     fn get(&self, key: &str) -> Option<&'a str> {
-        self.0.get(key).copied()
+        self.0.get(key)
     }
     fn number(&self, key: &str, default: f32, min: f32, max: f32) -> Res<f32> {
-        match self.get(key) {
-            None => Ok(default),
-            Some(x) => bounded(x, key, min, max),
-        }
+        self.get(key)
+            .map_or(Ok(default), |x| bounded(x, key, min, max))
     }
     fn uint(&self, key: &str, default: u32, min: u32, max: u32) -> Res<u32> {
-        match self.get(key) {
-            None => Ok(default),
-            Some(x) => integer(x, key, min, max),
-        }
+        self.get(key)
+            .map_or(Ok(default), |x| integer(x, key, min, max))
     }
     fn enabled(&self, key: &str, default: bool) -> Res<bool> {
         match self.get(key) {
@@ -325,32 +320,16 @@ impl<'a> Options<'a> {
     }
 }
 fn integer(x: &str, key: &str, min: u32, max: u32) -> Res<u32> {
-    x.parse()
-        .ok()
-        .filter(|n| (min..=max).contains(n))
-        .ok_or_else(|| format!("{key} expects an integer {min}..{max}"))
+    crate::parse::count(x, min as usize, max as usize, key).map(|n| n as u32)
 }
 fn bounded(x: &str, key: &str, min: f32, max: f32) -> Res<f32> {
-    x.parse()
-        .ok()
-        .filter(|n| (min..=max).contains(n))
-        .ok_or_else(|| format!("{key} expects {min}..{max}"))
+    crate::parse::bounded(x, min, max, key)
 }
 fn image_size(x: &str) -> Res<u32> {
     integer(x, "size", 64, 4096)
 }
 fn linear(pixel: [u8; 3]) -> Vec3 {
-    static TABLE: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
-        std::array::from_fn(|i| {
-            let x = i as f32 / 255.;
-            if x <= 0.04045 {
-                x / 12.92
-            } else {
-                ((x + 0.055) / 1.055).powf(2.4)
-            }
-        })
-    });
-    Vec3::from(pixel.map(|v| TABLE[v as usize]))
+    Vec3::from(pixel.map(crate::media::srgb_to_linear_u8))
 }
 fn put_json(out: &mut delivery::Output, name: &str, data: &serde_json::Value) -> Res<()> {
     out.put(
@@ -364,7 +343,10 @@ fn put_png(out: &mut delivery::Output, name: &str, size: u32, data: &[u8]) -> Re
     } else {
         png::ColorType::Rgb
     };
-    out.put(name, &atlas::png(size, data, kind)?)
+    out.put(
+        name,
+        &crate::media::encode_png(size, size, kind, data, true)?,
+    )
 }
 fn single_material(s: &Scene, name: &str) -> Res<()> {
     if topology::has_slots(s, name) {
@@ -412,13 +394,7 @@ fn set_material(s: &mut Scene, name: &str, material: Material) -> Res<()> {
     }) {
         key.clone()
     } else {
-        let key = (1..=MAX_MATERIALS + 1)
-            .map(|i| format!("finish_{i}"))
-            .find(|key| !s.materials.contains_key(key))
-            .ok_or("512 material limit")?;
-        std::sync::Arc::make_mut(&mut s.materials).insert(key.clone(), material);
-        s.atlas_mats.insert(key.clone());
-        key
+        s.alloc_generated("finish", material)?
     };
     Arc::make_mut(&mut s.objects)
         .get_mut(name)

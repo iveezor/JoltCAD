@@ -207,15 +207,7 @@ impl Object {
         match op {
             "at" => self.position = v,
             "move" => self.position += v,
-            "rotate" => {
-                self.rotation = Quat::from_euler(
-                    EulerRot::XYZEx,
-                    v.x.to_radians(),
-                    v.y.to_radians(),
-                    v.z.to_radians(),
-                )
-                .normalize()
-            }
+            "rotate" => self.rotation = crate::parse::euler_xyz_deg(v).normalize(),
             "scale" if v.abs().min_element() >= 1e-5 => self.scale = v,
             _ => return Err("each scale magnitude must be >=1e-5".into()),
         }
@@ -411,14 +403,12 @@ impl Scene {
         if self.has_topology() {
             return self.topology_glb(clip, &[]);
         }
+        let draws = self.draws();
         if clip.is_none() && self.rig.is_empty() {
-            return crate::exchange::glb(&self.draws());
+            return crate::exchange::glb(&draws);
         }
-        self.rig.glb(
-            &self.draws(),
-            &self.objects.keys().cloned().collect::<Vec<_>>(),
-            clip,
-        )
+        let names: Vec<String> = draws.iter().map(|(id, _)| id.clone()).collect();
+        self.rig.glb(&draws, &names, clip)
     }
     pub fn pose(&self, clip: &str, t: f32) -> Res<Vec<Draw>> {
         Ok(self.topology_items(
@@ -515,28 +505,27 @@ impl Scene {
                 + self.objects.len())
                 * 128;
         if !Arc::ptr_eq(&self.objects, &new.objects) {
-            for (id, o) in self.objects.iter() {
-                bytes += 256;
-                if !new
-                    .objects
-                    .get(id)
-                    .is_some_and(|n| Arc::ptr_eq(&n.mesh, &o.mesh))
-                {
-                    bytes += o.mesh.storage();
-                }
-            }
+            bytes += self.objects.len() * 256
+                + crate::parse::map_history_cost(
+                    &self.objects,
+                    &new.objects,
+                    |a, b| Arc::ptr_eq(&a.mesh, &b.mesh),
+                    |o| o.mesh.storage(),
+                );
         }
         if !Arc::ptr_eq(&self.cameras, &new.cameras) {
             bytes += self.cameras.len() * 256;
         }
         if !Arc::ptr_eq(&self.materials, &new.materials) {
             bytes += self.materials.len() * 512;
+            let mut seen = std::collections::HashSet::new();
             for (id, mat) in self.materials.iter() {
                 for tex in mat.textures() {
-                    if !new
-                        .materials
-                        .get(id)
-                        .is_some_and(|m| m.textures().any(|im| Arc::ptr_eq(im, tex)))
+                    if seen.insert(Arc::as_ptr(tex))
+                        && !new
+                            .materials
+                            .get(id)
+                            .is_some_and(|m| m.textures().any(|im| Arc::ptr_eq(im, tex)))
                     {
                         bytes += tex.rgb.capacity();
                     }
@@ -623,6 +612,16 @@ impl Scene {
         }
         Ok(())
     }
+    fn alloc_generated(&mut self, prefix: &str, mut mat: Material) -> Res<String> {
+        let key = (1..=MAX_MATERIALS + 1)
+            .map(|i| format!("{prefix}_{i}"))
+            .find(|k| !self.materials.contains_key(k))
+            .ok_or("512 material limit")?;
+        mat.name = Some(Arc::from(key.as_str()));
+        Arc::make_mut(&mut self.materials).insert(key.clone(), mat);
+        self.atlas_mats.insert(key.clone());
+        Ok(key)
+    }
     fn apply_atlas(&mut self, items: &[(String, Draw)], texture: Texture) -> Res<()> {
         self.apply_atlas_reusing(items, texture, Default::default())
     }
@@ -643,32 +642,30 @@ impl Scene {
                 d.mat.subsurface.key(),
                 d.mat.finish.as_ref().map(Arc::as_ptr),
             );
-            let mat = names.entry(key).or_insert_with(|| {
-                let old = if reusable.is_empty() {
-                    None
-                } else {
-                    reusable.take(&self.objects[id].mat)
+            let mat = if let Some(existing) = names.get(&key) {
+                String::clone(existing)
+            } else {
+                let mut material = Material {
+                    name: None,
+                    color: [1.; 3],
+                    texture: Some(tex.clone()),
+                    ..d.mat.clone()
                 };
-                let name = old.unwrap_or_else(|| {
-                    let mut i = 1;
-                    while self.materials.contains_key(&format!("atlas_{i}")) {
-                        i += 1;
-                    }
-                    format!("atlas_{i}")
-                });
-                Arc::make_mut(&mut self.materials).insert(
-                    name.clone(),
-                    Material {
-                        name: Some(Arc::from(name.as_str())),
-                        color: [1.; 3],
-                        texture: Some(tex.clone()),
-                        ..d.mat.clone()
-                    },
-                );
-                self.atlas_mats.insert(name.clone());
+                let name = if let Some(old) = (!reusable.is_empty())
+                    .then(|| reusable.take(&self.objects[id].mat))
+                    .flatten()
+                {
+                    material.name = Some(Arc::from(old.as_str()));
+                    Arc::make_mut(&mut self.materials).insert(old.clone(), material);
+                    self.atlas_mats.insert(old.clone());
+                    old
+                } else {
+                    self.alloc_generated("atlas", material)?
+                };
+                names.insert(key, name.clone());
                 name
-            });
-            Arc::make_mut(&mut self.objects).get_mut(id).unwrap().mat = mat.clone();
+            };
+            Arc::make_mut(&mut self.objects).get_mut(id).unwrap().mat = mat;
         }
         self.prune_generated()
     }
@@ -768,6 +765,7 @@ impl Scene {
         };
         self.tris += o.tris();
         slot.insert(o);
+        self.audit.take();
         Ok(())
     }
     fn region(&self, name: &str) -> Res<&region::Region> {
@@ -815,16 +813,15 @@ impl Scene {
         if count > MAX_TRIS {
             return Err("triangle limit including linked instances".into());
         }
+        let objects = Arc::make_mut(&mut self.objects);
         for (child, source) in self.linked.iter() {
             if source == name {
-                Arc::make_mut(&mut self.objects)
-                    .get_mut(child)
-                    .unwrap()
-                    .mesh = m.clone();
+                objects.get_mut(child).unwrap().mesh = m.clone();
             }
         }
-        Arc::make_mut(&mut self.objects).get_mut(name).unwrap().mesh = m;
+        objects.get_mut(name).unwrap().mesh = m;
         self.tris = count;
+        self.audit.take();
         Ok(())
     }
     fn suffix(&self, o: &mut Object, fields: &[&str]) -> Res<()> {
@@ -885,6 +882,7 @@ impl Scene {
             .remove(name)
             .unwrap()
             .tris();
+        self.audit.take();
         Ok(())
     }
     pub fn check(&self, budget: usize) -> String {
@@ -1032,11 +1030,9 @@ impl Scene {
                 let mut lo = Vec3::splat(f32::INFINITY);
                 let mut hi = -lo;
                 for name in self.select(fields.get(1).copied().unwrap_or("*"))? {
-                    let d = self.get(&name)?.draw(self);
-                    for &p in &d.mesh.positions {
-                        let w = d.matrix.transform_point3(p.into());
-                        lo = lo.min(w);
-                        hi = hi.max(w);
+                    if let Some((a, b)) = self.get(&name)?.draw(self).world_bounds() {
+                        lo = lo.min(a);
+                        hi = hi.max(b);
                     }
                 }
                 format!(
@@ -1076,14 +1072,10 @@ impl Scene {
             }
             ["inspect", name] => {
                 let o = self.get(name)?;
-                let d = o.draw(self);
-                let mut lo = Vec3::splat(f32::INFINITY);
-                let mut hi = -lo;
-                for &p in &o.mesh.positions {
-                    let w = d.matrix.transform_point3(p.into());
-                    lo = lo.min(w);
-                    hi = hi.max(w);
-                }
+                let (lo, hi) = o
+                    .draw(self)
+                    .world_bounds()
+                    .unwrap_or((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)));
                 let (x, y, z) = o.rotation.to_euler(EulerRot::XYZEx);
                 format!(
                     "{name} :{} {} tris @{:?} ^{:?} scale={:?} min={:?} max={:?}",
@@ -1118,14 +1110,10 @@ impl Scene {
         built: Option<Res<Arc<Mesh>>>,
     ) -> Res<()> {
         // Unknown and future commands invalidate by default. Never reuse the
-        // result across replacement, deletion, UV edits or a new instance.
+        // result across replacement, deletion, transforms, UV edits or a new instance.
         if !matches!(
             fields[0],
-            "move"
-                | "rotate"
-                | "at"
-                | "scale"
-                | "paint"
+            "paint"
                 | "mat"
                 | "maps"
                 | "pbr"
@@ -1274,9 +1262,13 @@ impl Scene {
                 self.apply_atlas(&items, texture)?;
             }
             ("uvflip", [axis, selected @ ..]) if matches!(*axis, "u" | "v" | "both") => {
+                self.independent(name)?;
                 let mut mesh = self.get(name)?.mesh.clone();
                 let m = Arc::make_mut(&mut mesh);
                 let (labels, n) = atlas::islands(m);
+                if n == 0 {
+                    return Err("mesh has no UV islands".into());
+                }
                 let mut enabled = vec![selected.is_empty(); n];
                 for token in selected {
                     let id = token
@@ -1398,14 +1390,10 @@ impl Scene {
                 )?;
                 let mut mat = low.mat;
                 mat.maps.normal = Some(Arc::new(texture));
-                let key = (1..=MAX_MATERIALS)
-                    .map(|i| format!("bake_{i}"))
-                    .find(|s| !self.materials.contains_key(s))
-                    .ok_or("512 material limit")?;
-                Arc::make_mut(&mut self.materials).insert(key.clone(), mat);
-                self.atlas_mats.insert(key.clone());
+                mat.maps.fixed_uv = true;
+                let key = self.alloc_generated("bake", mat)?;
                 Arc::make_mut(&mut self.objects).get_mut(name).unwrap().mat = key;
-                self.texture_budget()?;
+                self.prune_generated()?;
             }
             ("camera", args) => {
                 id(name)?;
@@ -1536,20 +1524,28 @@ impl Scene {
             }
             ("at" | "move" | "rotate" | "scale", v) => {
                 let v = vec3(v)?;
-                for k in self.select(name)? {
-                    if matches!(op, "at" | "move") && self.attachments.contains_key(&k) {
-                        return Err(format!("unsnap {k} before translating it"));
+                let keys = self.select(name)?;
+                if matches!(op, "at" | "move") {
+                    for k in &keys {
+                        if self.attachments.contains_key(k) {
+                            return Err(format!("unsnap {k} before translating it"));
+                        }
                     }
-                    Arc::make_mut(&mut self.objects)
-                        .get_mut(&k)
-                        .unwrap()
-                        .transform(op, v)?;
+                }
+                let objects = Arc::make_mut(&mut self.objects);
+                for k in keys {
+                    objects.get_mut(&k).unwrap().transform(op, v)?;
                 }
             }
             ("paint", [mat]) => {
                 self.mat(mat)?;
-                for k in self.select(name)? {
-                    Arc::make_mut(&mut self.objects).get_mut(&k).unwrap().mat = mat.to_string();
+                let keys = self.select(name)?;
+                let objects = Arc::make_mut(&mut self.objects);
+                for k in keys {
+                    objects.get_mut(&k).unwrap().mat = mat.to_string();
+                }
+                if !self.atlas_mats.is_empty() {
+                    self.prune_generated()?;
                 }
             }
             ("delete", []) => {
@@ -1560,6 +1556,9 @@ impl Scene {
                 keys.sort_by_key(|k| !self.linked.contains_key(k));
                 for k in keys {
                     self.remove(&k)?;
+                }
+                if !self.atlas_mats.is_empty() {
+                    self.prune_generated()?;
                 }
             }
             ("mirror", [dest, axis]) => {
@@ -1771,6 +1770,7 @@ impl Scene {
                     working
                         .edit_prepared(&fields, dir, prepared)
                         .map_err(error)?;
+                    let before_refresh = Arc::as_ptr(&working.objects);
                     if assemblies::active(working) {
                         assemblies::refresh(working, &fields).map_err(error)?;
                     }
@@ -1785,6 +1785,9 @@ impl Scene {
                     }
                     if lighting::active(working) {
                         lighting::refresh(working, &fields).map_err(error)?;
+                    }
+                    if !std::ptr::eq(before_refresh, Arc::as_ptr(&working.objects)) {
+                        working.audit.take();
                     }
                     if record {
                         if !log.is_empty() {
