@@ -1,7 +1,7 @@
-<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD 1.1.0 · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Available for Windows, macOS and Linux."></a>
+<a href="RELEASE.md"><img src="docs/media/joltcad.jpg" width="100%" alt="JoltCAD · AI workflow for 3D modeling. Built to replace Blender. Create game assets faster with AI. Available for Windows, macOS and Linux."></a>
 
 <p align="center">
- <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 1.1.0"></a>
+ <a href="RELEASE.md"><img src="docs/media/version.svg" height="27" alt="Build 1.2.0"></a>
  <a href="Cargo.toml"><img src="docs/media/engine.svg" height="27" alt="Rust 2024"></a>
  <a href="docs/contract.md"><img src="docs/media/mcp.svg" height="27" alt="MCP over stdio"></a>
  <a href="docs/exchange.md"><img src="docs/media/output.svg" height="27" alt="glTF 2.0"></a>
@@ -19,7 +19,7 @@
  <a href="RELEASE.md">Release notes</a>
 </p>
 
-## JoltCAD 1.1.0
+## JoltCAD 1.2.0
 
 Try `{"code":"start cylinder cap .3 .18 32;bevel cap .025 4","preview":"quick"}` for a first draft. See [bevel limits](docs/geometry.md#bevel-an-existing-solid), [subsurface light](docs/pbr.md#subsurface-light) and [the release notes](RELEASE.md).
 
@@ -56,7 +56,7 @@ Open [Mossbell Station](examples/mossbell.forge) or ask your AI to build a [modu
 
 ### Desktop downloads
 
-For this 1.1.0 test branch, download the matching artifact from a successful [manual CI run](https://github.com/iveezor/JoltCAD/actions/workflows/ci.yml?query=branch%3Aintegration%2F1.1.0) or [build from source](docs/BUILDING.md#build-from-source). Extract the artifact first to find the archive and checksum. The [latest stable release](https://github.com/iveezor/JoltCAD/releases/latest) may be an earlier version.
+Get the archive for your computer from the [latest release](https://github.com/iveezor/JoltCAD/releases/latest) or [build from source](docs/BUILDING.md#build-from-source).
 
 Ask your AI to **check the silhouette, test how a joint bends or blend two animations**. It can also measure which effect stands out in a shot. See [the review tools](docs/contract.md#review-a-design) or ask for `help craft`.
 
@@ -64,10 +64,10 @@ Ask your AI to **check the silhouette, test how a joint bends or blend two anima
 
 | Your computer | Desktop preview | Open after extracting |
 |---|---|---|
-| Windows · Intel or AMD 64-bit | `JoltCAD-1.1.0-windows-x86_64.zip` | `JoltCAD.exe` |
-| Mac · Apple silicon | `JoltCAD-1.1.0-macos-arm64.zip` | `JoltCAD.app` |
-| Mac · Intel | `JoltCAD-1.1.0-macos-x86_64.zip` | `JoltCAD.app` |
-| Linux · x86-64 | `JoltCAD-1.1.0-linux-x86_64.tar.gz` | `./joltcad` |
+| Windows · Intel or AMD 64-bit | `JoltCAD-1.2.0-windows-x86_64.zip` | `JoltCAD.exe` |
+| Mac · Apple silicon | `JoltCAD-1.2.0-macos-arm64.zip` | `JoltCAD.app` |
+| Mac · Intel | `JoltCAD-1.2.0-macos-x86_64.zip` | `JoltCAD.app` |
+| Linux · x86-64 | `JoltCAD-1.2.0-linux-x86_64.tar.gz` | `./joltcad` |
 
 [Setup and verification](docs/BUILDING.md) · [Compact installation](docs/BUILDING.md#compact-installation) · [Stable downloads](https://github.com/iveezor/JoltCAD/releases/latest) · [License](LICENSE)
 
@@ -246,7 +246,7 @@ Start with `joltcad capabilities` to see the installed features and their limits
 
 ## Release status
 
-JoltCAD 1.1.0 is a desktop preview for Windows, macOS and Linux. This branch adds editable modeling operations, surface finishes, rig controls and review tools. Preserve the source for parameter edits. Review target-specific fallbacks before delivery. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
+JoltCAD 1.2.0 is a desktop preview for Windows, macOS and Linux. It adds recovery from failed batches and a one-reply command manual to the modeling, finishing, rigging and review tools in 1.1.0. Preserve the source for parameter edits. Review target-specific fallbacks before delivery. The world passes local geometry checks and GLB validation. In a local Roblox Studio test, Prism Station loaded all 193 MeshParts with their metallic and roughness maps, plus 12 effects. Saved imports, in-game animation, final lighting and device performance still need verification.
 
 [Production plan](PLAN.md) · [Build and test](docs/BUILDING.md) · [CI](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Dependency notices](THIRD_PARTY.txt)
 

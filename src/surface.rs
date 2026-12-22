@@ -70,16 +70,15 @@ pub(crate) fn cdt_triangulate(
 }
 
 pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
+    const USAGE: &str = "mat name RRGGBB [metal=0 [rough=.48 [texture]]]";
     let [hex, rest @ ..] = args else {
-        return Err("mat name RRGGBB [metallic roughness texture]".into());
+        return Err(USAGE.into());
     };
-    if rest.len() > 3 {
-        return Err("mat name RRGGBB [metallic roughness texture]".into());
-    }
-    let color = crate::parse::hex_linear(hex)
-        .map_err(|_| "mat name RRGGBB [metallic roughness texture]")?;
+    let color = crate::parse::hex_linear(hex).map_err(|_| USAGE)?;
+    let slots = crate::parse::slots(rest, &["metal", "rough", "texture"])
+        .map_err(|e| format!("{e}. {USAGE}"))?;
     let scalar = |i: usize, default: f32| -> Res<f32> {
-        let Some(v) = rest.get(i) else {
+        let Some(v) = slots[i] else {
             return Ok(default);
         };
         v.parse()
@@ -89,10 +88,10 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
     };
     let metallic = scalar(0, 0.)?;
     let roughness = scalar(1, 0.48)?;
-    let texture = match rest.get(2) {
+    let texture = match slots[2] {
         None => None,
-        Some(&name) if name.starts_with("moss") && !name.ends_with(".png") => Some(mossbell(name)?),
-        Some(&name) => Some(match name {
+        Some(name) if name.starts_with("moss") && !name.ends_with(".png") => Some(mossbell(name)?),
+        Some(name) => Some(match name {
             "oak" | "linen" | "checker" | "brushed" => pattern(name),
             _ => Arc::new(read_texture(dir, name)?),
         }),

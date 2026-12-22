@@ -1,4 +1,4 @@
-# JoltCAD 1.1.0 design checklist
+# JoltCAD 1.2.0 design checklist
 
 This index follows the 129 requested improvements. Each row links to its working interface and primary regression suite. The [measurement notes](../benchmarks/design/README.md) distinguish automated results, optional fixtures and outstanding evidence. Comparisons with Blender require matched tasks and independent quality ratings.
 

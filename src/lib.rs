@@ -196,7 +196,7 @@ pub use scene::Scene;
 #[doc(hidden)]
 pub use scene::observe_commands;
 pub mod session;
-pub use scene::{capabilities, help};
+pub use scene::{capabilities, help, manual};
 pub mod atlas;
 pub mod delivery;
 pub mod optimize;

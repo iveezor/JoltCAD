@@ -1,4 +1,4 @@
-# JoltCAD 1.1.0 · AI modeling API
+# JoltCAD 1.2.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -36,9 +36,9 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 
 JoltCAD is engineered from the ground up as a deterministic, fail-closed modeling engine for AI agents. Every feature eliminates a failure mode common when LLMs drive Blender via `bpy` Python scripts:
 
-| Dimension | JoltCAD 1.1.0 | Blender via `bpy` scripting |
+| Dimension | JoltCAD 1.2.0 | Blender via `bpy` scripting |
 |---|---|---|
-| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **420 commands** across **20 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
+| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **421 commands** across **20 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
 | **Atomicity & safety** | Every batch stages on copy-on-write tables and **rolls back completely** on any error or failed `require` gate. Optimistic `rev=` locking, idempotent `op_id`/`receipt`, `trial`/`accept TOKEN`, and cooperative `deadline_ms`/cancellation are built in. | Partial Python failures leave mutated scenes half-applied with no transactional rollback, no optimistic revision guard, and no native staging token or structured repair diagnostic. |
 | **Footprint & speed** | Single stripped native Rust binary (**~11.5 MiB** Linux distribution build with external art), headless with zero display server or 300+ MB runtime. Instant **~1 ms** cold open; **12.8× faster** median warm edit-save-GLB on 12 matched scripted designs (**2.10 ms vs 26.86 ms**); ~140× faster cold build on the Switch pilot (9.16 ms vs 1,292 ms). | Heavy desktop installation (~300+ MB) with ~1.3 s cold startup per background process and higher warm edit-export latency; requires managing subprocesses or custom resident sockets. |
 | **Command compactness** | Declarative commands and procedural recipes keep prompts small (**29 vs 200 tokens** on the 20-plank fixture; **26 vs 4,245 tokens** with `kit`/`fx` recipes; 24 lights in 1 batched call vs 24). | Boilerplate-heavy `bpy`/`bmesh` scripts consume significantly more context tokens per edit and multiply retry cost on syntax or context errors. |
@@ -51,7 +51,7 @@ JoltCAD is engineered from the ground up as a deterministic, fail-closed modelin
 
 ### Complete 20-group tool map
 
-Read [Complete JoltCAD 1.1.0 tool reference](#complete-joltcad-110-tool-reference) for **every single one of the 420 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
+Read [Complete JoltCAD 1.2.0 tool reference](#complete-joltcad-120-tool-reference) for **every single one of the 421 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
 
 | # | Capability group | Commands | Scope & representative tools | Deep-dive guide |
 |---:|---|---:|---|---|
@@ -59,7 +59,7 @@ Read [Complete JoltCAD 1.1.0 tool reference](#complete-joltcad-110-tool-referenc
 | 2 | `optimization` | 4 | Subdivision, Catmull–Clark smoothing & budget decimation (`subdivide`, `catmull`, `decimate`, `character`) | [Optimization](#surface-refinement-and-triangle-budgets) |
 | 3 | `animation` | 21 | Skeletons, rigid/smooth skinning, weight pins, clips, key reduction, drift/strain checks & clip matching (`joint`, `bind`, `skin`, `clip`, `track`, `reduce`, `drift`, `strain`, `match`, `joinclip`, `pack`) | [Rig & motion](#skeletons-skinning-and-animation-packs) |
 | 4 | `scene-fx` | 16 | Solid/Classic/Studio lighting, wall panels, flipbooks, holograms, particles, point lights, beams, waves, presets & FX focus (`lighting`, `panel`, `hologram`, `particles`, `light`, `beam`, `wave`, `fx`, `fxcheck`, `fxfocus`, `fxedit`) | [Effects](#lighting-signs-and-effects) |
-| 5 | `document` | 80 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](#joltcad-110--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) |
+| 5 | `document` | 81 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](#joltcad-120--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) |
 | 6 | `topology` | 43 | Persistent polygon cages, semantic `pick` predicates, face/edge/vertex tools, selective `fillet`, live `cutlive` booleans, weighted normals, `subsurf`, open `membrane` sheets & staged repair (`polycage`, `cage`, `pick`, `face_edit`, `edge_edit`, `vertex_edit`, `fillet`, `cutlive`, `slot`, `diagnose`, `repair`) | [Topology](#editable-topology-and-live-modifiers) |
 | 7 | `texturing` | 26 | Physical `tilemap`/`stripmap`, UV stretch/density gates, seam/island editors, UDIM packing, multi-channel projection `multibake`, signed `cavity`, 3D `stroke` painting, registered AI `texrepair` & `texkit` suites | [Texturing](#physical-texture-authoring-and-review) |
 | 8 | `kinematics` | 41 | Control/deform rigs, local `jointframe`, limits, mirroring/templates, 2-bone & spline IK, aim/copy/twist constraints, damped `secondary` physics, `retarget`, `geoskin`/weight brushes, dual-quat/corrective `skinbake`, procedural `wheel` roll, `strainsweep` & `loopcheck` | [Kinematics](#motion-authoring-and-checks) |
@@ -76,7 +76,7 @@ Read [Complete JoltCAD 1.1.0 tool reference](#complete-joltcad-110-tool-referenc
 | 19 | `compute` | 1 | Multi-pass CPU vs hardware GPU compute benchmarking and channel-parity audit (`gpucheck`) | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) |
 | 20 | `offline` | 1 | Progressive seeded CPU HDR path tracer with edge-aware denoising, `.pfm` linear output & bounded scattering (`reference`; requires `reference` feature) | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) |
 
-**Total: 20 groups · 418 signatures · 420 unique commands** (plus 4 offline CLI Python workers: [designflow](#designflow--parametric-recipes-and-protected-revisions), [precision](#optional-precision-cad), [interchange](#portable-interchange), [evaluation](#offline-comparison-and-blind-review); the [Studio MCP agent](#send-a-preview-directly-to-studio); and the offline [Studio plugin](#joltcad-for-roblox-studio)).
+**Total: 20 groups · 419 signatures · 421 unique commands** (plus 4 offline CLI Python workers: [designflow](#designflow--parametric-recipes-and-protected-revisions), [precision](#optional-precision-cad), [interchange](#portable-interchange), [evaluation](#offline-comparison-and-blind-review); the [Studio MCP agent](#send-a-preview-directly-to-studio); and the offline [Studio plugin](#joltcad-for-roblox-studio)).
 
 ### First result in one call
 
@@ -225,6 +225,7 @@ shots folder fps width height t,az,el,zoom[,panX,panY] ...
 start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
 accept token (MCP only, save last draft on its original revision)
+resume token batch... (MCP only, finish the batch that failed with this token)
 source [offset]
 changes [@token] [offset [limit=32]]
 receipt OP_ID
@@ -299,7 +300,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
 | `./joltcad designflow\|precision\|interchange\|evaluation [args...]` | Launch one of the four optional offline Python 3.11+ CLI workers (parametric recipes, OpenCASCADE B-rep CAD, portable interchange, or paired evaluation). |
-| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.1.0`). |
+| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.2.0`). |
 | `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Find the active file
@@ -339,7 +340,7 @@ Prefix any ordinary batch with `trial` to evaluate it against the open document.
 {"code":"trial bounds bay;reshape bay box 2.4 .2 3;bounds bay;links bay;require","preview":[32,25]}
 ```
 
-On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
+On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. `resume TOKEN` is different: it continues a batch that [failed partway](docs/sessions.md#recover-from-a-failed-batch-without-resending-it). Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
 
 ## Edits
 
@@ -500,20 +501,33 @@ The same design reasoning carries over. Blender Python, modifiers, training data
 
 ## Discover commands, recover edits and measure latency
 
-Use the [project handshake](#joltcad-110--ai-modeling-api) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
+Use the [project handshake](#joltcad-120--ai-modeling-api) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
 
 ### Ask the running build
 
+The first `workspace` reply in a connection includes `manual`, every signature in every group in one block (~25 KB). Read it once; do not page through `capabilities GROUP` afterward just to discover command names, since that repeats the same text one page at a time and costs a round trip per page.
+
 ```text
-capabilities
-capabilities topology 0
 capabilities fillet
-help fillet
+capabilities topology 0
+help fillet bevel cavity
 ```
 
-Send these queries individually. The CLI also accepts `joltcad capabilities` with the same arguments. The versioned JSON index shares signatures with `help`. Its first page includes enabled groups, limits, target behavior, compiled features, fallback effects and the installation status of optional worker scripts. A script being present says nothing about its Python packages. Check it with the CLI before relying on it.
+Use `capabilities` queries for one group's limits or a specific command's exact signature. `help` accepts several topics in one call (`help fillet bevel cavity`); an unrecognized topic returns inline instead of failing the rest of the batch. The CLI also accepts `joltcad capabilities` with the same arguments. The versioned JSON index shares signatures with `help`. Its first page includes enabled groups, limits, target behavior, compiled features, fallback effects and the installation status of optional worker scripts. A script being present says nothing about its Python packages. Check it with the CLI before relying on it.
 
 Use a group name to page through up to 16 signatures per request. Follow the returned `next` offset. A command lookup returns its own signatures or `available=false`. Group smoke steps run in order on a blank project. `help design` covers the extra modeling commands. Use the narrower form when supplying context to a model.
+
+### Recover from a failed batch without resending it
+
+A batch is atomic: if command 9 of 12 is wrong, nothing from that call is saved, including commands 1 through 8. Resending all 12 to fix one line wastes most of the reply. Instead:
+
+```text
+fillet case .002 bogus=1
+command 4 (fillet case .002 bogus=1): unknown option 'bogus'
+resume=181d681aee3c598d (3 of the earlier commands already worked). Resend only the fixed command and everything after it: resume 181d681aee3c598d FIXED_COMMANDS...
+```
+
+Send `resume TOKEN` followed by the corrected command and every command after it (the ones not yet tried). The server replays the commands that already succeeded and applies the new ones as a single atomic batch. A token is valid only for the exact current revision and is replaced by the next failure; an edit from elsewhere or an unrelated call invalidates it, and the original full batch still works as a fallback.
 
 ### Review a small change
 
@@ -562,9 +576,9 @@ A cached undo or draft acceptance checks the content of sibling PNGs read by the
 
 The history keeps at most 16 entries in each direction with an estimated 48 MiB shared budget for retained scenes. Set `JOLTCAD_HISTORY_MIB=0` to force replay, or lower the budget to 1–48. It is an estimate for checkpoints, not a process memory limit. The session may retain a committed PNG and an exact trial PNG up to 1 MiB each. Changing the trial body, camera, time or revision prevents inappropriate reuse. Image-reading trials and external review references bypass trial reuse.
 
-## Complete JoltCAD 1.1.0 tool reference
+## Complete JoltCAD 1.2.0 tool reference
 
-This chapter documents **every single tool** shipped in JoltCAD 1.1.0: all **420 scene and session commands** (418 signatures across **20 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
+This chapter documents **every single tool** shipped in JoltCAD 1.2.0: all **421 scene and session commands** (419 signatures across **20 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
 
 ### Conventions, limits and build features
 
@@ -582,7 +596,7 @@ This chapter documents **every single tool** shipped in JoltCAD 1.1.0: all **420
 | 2 | `optimization` | 4 | 4 | Core | [Optimization](#surface-refinement-and-triangle-budgets) | `box sample 1 1 1;catmull sample 1;require` |
 | 3 | `animation` | 21 | 21 | Core | [Rig & motion](#skeletons-skinning-and-animation-packs) | `joint base - 0 0 0;clip nod 1;track nod base 0,0,0,0 1,5,0,0;keys nod base` |
 | 4 | `scene-fx` | 16 | 16 | Core | [Effects](#lighting-signs-and-effects) | `lighting studio 14;fx aura gate 0 0 0;effects` |
-| 5 | `document` | 77 | 80 | Core | [Contract](#joltcad-110--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) | `box sample 1 1 1;move sample .1 0 0;check` / `undo` / `redo` / `changes` |
+| 5 | `document` | 77 | 80 | Core | [Contract](#joltcad-120--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) | `box sample 1 1 1;move sample .1 0 0;check` / `undo` / `redo` / `changes` |
 | 6 | `topology` | 43 | 43 | Core | [Topology](#editable-topology-and-live-modifiers) | `box plate 2 1 .2;cage plate;pick plate rim edge z:max;picked plate rim` |
 | 7 | `texturing` | 26 | 26 | Core | [Texturing](#physical-texture-authoring-and-review) | `box plate 2 1 .2;unwrap plate 128;uvcheck plate size=128` |
 | 8 | `kinematics` | 41 | 41 | Core | [Kinematics](#motion-authoring-and-checks) | `joint base - 0 0 0;jointaxes base` |
@@ -716,9 +730,9 @@ lighting studio 18 2.2;fx portal gate 0 0 0 1 FF7929;light lamp 0 -.6 2.2 FFAA55
 
 ---
 
-### Group 5 · `document` (80 commands / 77 signatures)
+### Group 5 · `document` (81 commands / 78 signatures)
 
-Core transforms, materials/PBR maps, procedural kits/mascots, linked instances, sockets, planar loops/regions, CSG booleans, UV/trim/paintmap tools, queries, quality gates, session controls, and exporters. Deep-dive: [Contract](#joltcad-110--ai-modeling-api), [Sessions](#discover-commands-recover-edits-and-measure-latency), [Atlas](#uv-atlases-and-ai-texture-painting), [Mapcraft](#modular-game-environments), [Mascot](#original-mascot-characters), [Paintcraft](#paint-a-unique-prop-or-reuse-a-wall-texture), [PBR](#review-a-surface-under-changing-light), [Studio](#roblox-studio-delivery), [View](#viewport-and-image-inspection), [Exchange](#glb-and-blender-handoff).
+Core transforms, materials/PBR maps, procedural kits/mascots, linked instances, sockets, planar loops/regions, CSG booleans, UV/trim/paintmap tools, queries, quality gates, session controls, and exporters. Deep-dive: [Contract](#joltcad-120--ai-modeling-api), [Sessions](#discover-commands-recover-edits-and-measure-latency), [Atlas](#uv-atlases-and-ai-texture-painting), [Mapcraft](#modular-game-environments), [Mascot](#original-mascot-characters), [Paintcraft](#paint-a-unique-prop-or-reuse-a-wall-texture), [PBR](#review-a-surface-under-changing-light), [Studio](#roblox-studio-delivery), [View](#viewport-and-image-inspection), [Exchange](#glb-and-blender-handoff).
 
 **Why JoltCAD beats Blender here:** Every scene query (`inspect`, `bounds`, `list`, `materials`, `check`, `require`, `studio_check`, `glb_check`, `changes`), transactional workflow (`start`, `trial`, `accept`, `undo`, `redo`, `receipt`), and delivery (`export`, `studio`, `uvkit`, `frames`, `shots`, `lod`, `trace`) speaks the exact same grammar with zero Python boilerplate, deterministic revision hashes, and atomic rollback on failure.
 
@@ -795,6 +809,7 @@ start kit hall hall theme=play wear=2;mascot bell look=eerie @0,-2,0;studio_chec
 | `start` | `start batch... (MCP only, blank project + automatic require)` | MCP prefix verifying the open project is blank under write lock and auto-appending `require` to the batch. |
 | `trial` | `trial batch... (preview edits without saving)` | Session prefix evaluating a batch (with queries/previews) without mutating disk; MCP returns a single-use `accept TOKEN`. |
 | `accept` | `accept token (MCP only, save last draft on its original revision)` | Standalone MCP commit revalidating and saving the last `trial` draft in one undo step without resending commands. |
+| `resume` | `resume token batch... (MCP only, finish the batch that failed with this token)` | Finishes a batch that failed partway. Replays the commands that worked, then the fixed command and the rest, as one atomic edit on the same revision. A batch begun with `start` keeps its automatic `require`. |
 | `source` | `source [offset]` | Standalone query paging up to 24 non-comment journal statements (≤32 KiB) from statement `offset`. |
 | `changes` | `changes [@token] [offset [limit=32]]` | Standalone query listing added/removed/re-meshed/transformed/resurfaced IDs vs previous revision or trial `@token`. |
 | `receipt` | `receipt OP_ID` | Standalone query recovering the committed/error status and revision of a prior `op_id` call (including across restarts for saved batches). |
@@ -1347,7 +1362,7 @@ Every command runs from the single native executable (`./joltcad` on Linux/macOS
 | `joltcad interchange [args...]` | Dispatches to the offline format import, Khronos/Blender validation, `.blend` bridge/merge, ZIP archive & game-delivery worker (`scripts/interchange.py`). |
 | `joltcad evaluation [args...]` | Dispatches to the offline paired JoltCAD-vs-Blender benchmark, gate & blind human-review worker (`benchmarks/comparison/evaluation.py`). |
 | `joltcad help [topic]` / `-h` / `--help` | Prints CLI usage, core grammar, one command signature, or workflow topic (`design`, `craft`, `game`, `motion`, `atlas`, `optimize`, `effects`, `camera`, `mossbell`, etc.). |
-| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.1.0`). |
+| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.2.0`). |
 
 #### Environment variables
 
@@ -3358,6 +3373,8 @@ All folder writers (`studio`, `uvkit`, `frames`) stage files together, allow up 
 A normal launch creates a separate blank file in `~/JoltCAD/Projects`. **File → New project** (Ctrl+N or Cmd+N) switches to another new file. **Open projects folder** opens that directory in the system file manager. Use **Open file** (Ctrl+O or Cmd+O) or `joltcad view chair.forge` for a saved project. **Open demo** creates a separate copy in `~/JoltCAD/Demos`. **Connect your AI** copies setup to follow the last focused window. Explicit MCP paths stay pinned. The viewport polls the scene file about every 150 ms when idle. An invalid edit leaves the last valid model visible and prints the error in the terminal. Change the scene text to trigger a reload after editing a referenced texture. The camera stays local to the window.
 
 When a local MCP client connects to this file, **Connect your AI** changes to **Connected**. When the client starts a task, a lightning bolt and **Jolting...** replace the link icon and label. The pill turns green and a faint green glow rises and falls along the four edges every three seconds. The glow stays green through pauses. The rainbow **Connected** state returns once every active client on the file has sent `done`, sent `cancel` or disconnected, provided a client is still connected. Click the pill in any state to open setup. The last client disconnecting restores the original label. Switching files checks the new file immediately. **Tab** hides the indicator with the other controls. Previews and exports stay free of desktop overlays.
+
+After 30 seconds, about one in five desktop windows shows a small **Star on GitHub** invitation in the upper right. The button opens the [JoltCAD repository](https://github.com/iveezor/JoltCAD) in your browser. Choose **Star** there if you like. Press **Esc** or **×** to dismiss the invitation for this window, or select **Don’t ask again** to turn it off for future windows on this computer. It closes after 20 seconds, waiting if you’re hovering over it or dragging.
 
 | Control | Effect |
 |---|---|

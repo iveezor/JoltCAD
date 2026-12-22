@@ -4,16 +4,29 @@ Use the [project handshake](contract.md) before editing. A resident MCP connecti
 
 ## Ask the running build
 
+The first `workspace` reply in a connection includes `manual`, every signature in every group in one block (~25 KB). Read it once; do not page through `capabilities GROUP` afterward just to discover command names, since that repeats the same text one page at a time and costs a round trip per page.
+
 ```text
-capabilities
-capabilities topology 0
 capabilities fillet
-help fillet
+capabilities topology 0
+help fillet bevel cavity
 ```
 
-Send these queries individually. The CLI also accepts `joltcad capabilities` with the same arguments. The versioned JSON index shares signatures with `help`. Its first page includes enabled groups, limits, target behavior, compiled features, fallback effects and the installation status of optional worker scripts. A script being present says nothing about its Python packages. Check it with the CLI before relying on it.
+Use `capabilities` queries for one group's limits or a specific command's exact signature. `help` accepts several topics in one call (`help fillet bevel cavity`); an unrecognized topic returns inline instead of failing the rest of the batch. The CLI also accepts `joltcad capabilities` with the same arguments. The versioned JSON index shares signatures with `help`. Its first page includes enabled groups, limits, target behavior, compiled features, fallback effects and the installation status of optional worker scripts. A script being present says nothing about its Python packages. Check it with the CLI before relying on it.
 
 Use a group name to page through up to 16 signatures per request. Follow the returned `next` offset. A command lookup returns its own signatures or `available=false`. Group smoke steps run in order on a blank project. `help design` covers the extra modeling commands. Use the narrower form when supplying context to a model.
+
+## Recover from a failed batch without resending it
+
+A batch is atomic: if command 9 of 12 is wrong, nothing from that call is saved, including commands 1 through 8. Resending all 12 to fix one line wastes most of the reply. Instead:
+
+```text
+fillet case .002 bogus=1
+command 4 (fillet case .002 bogus=1): unknown option 'bogus'
+resume=181d681aee3c598d (3 of the earlier commands already worked). Resend only the fixed command and everything after it: resume 181d681aee3c598d FIXED_COMMANDS...
+```
+
+Send `resume TOKEN` followed by the corrected command and every command after it (the ones not yet tried). The server replays the commands that already succeeded and applies the new ones as a single atomic batch. A token is valid only for the exact current revision and is replaced by the next failure; an edit from elsewhere or an unrelated call invalidates it, and the original full batch still works as a fallback.
 
 ## Review a small change
 

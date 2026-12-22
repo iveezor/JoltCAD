@@ -12,6 +12,43 @@ type Res<T> = Result<T, String>;
 
 pub const M_PER_STUD: f32 = 0.28;
 
+/// Documentation for optional positional args prints defaults as
+/// `[metal=0 [rough=.48]]`, which reads like `key=value` even though the
+/// parser historically accepted only bare positional values. Accept either:
+/// a leading run of positional args, then any mix of the remaining named
+/// args as `name=value`, in any order. A bad key still reports a clear error
+/// instead of silently landing in the wrong slot.
+pub fn slots<'a>(args: &[&'a str], names: &[&str]) -> Res<Vec<Option<&'a str>>> {
+    let mut out = vec![None; names.len()];
+    let mut next = 0;
+    for &a in args {
+        if let Some((k, v)) = a.split_once('=')
+            && let Some(idx) = names.iter().position(|n| *n == k)
+        {
+            if out[idx].is_some() {
+                return Err(format!("duplicate {k}"));
+            }
+            out[idx] = Some(v);
+        } else if a.contains('=') {
+            return Err(format!(
+                "unknown option '{}', expected {}",
+                a.split('=').next().unwrap_or(a),
+                names.join(", ")
+            ));
+        } else {
+            while next < out.len() && out[next].is_some() {
+                next += 1;
+            }
+            if next >= out.len() {
+                return Err(format!("expected at most {} optional values", names.len()));
+            }
+            out[next] = Some(a);
+            next += 1;
+        }
+    }
+    Ok(out)
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Options<'a>(pub BTreeMap<&'a str, &'a str>);
 

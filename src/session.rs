@@ -36,6 +36,15 @@ struct Draft {
     code: String,
     artwork: ring::digest::Digest,
 }
+// Set when a batch fails partway through. Holds the commands that already
+// succeeded so a fix only needs to resend the failing one and what follows.
+struct Partial {
+    token: String,
+    prefix: String,
+    revision: String,
+    // The batch began with start, so its automatic require still applies.
+    start: bool,
+}
 #[derive(PartialEq)]
 struct PreviewKey {
     frame: (u32, u32, f32, f32),
@@ -48,6 +57,7 @@ pub struct Session {
     // camera only. Invalidate with the base scene and on external reloads.
     trial_preview: Option<(String, (PreviewKey, Vec<u8>))>,
     draft: Option<Draft>,
+    partial: Option<Partial>,
     baseline: Option<(String, Vec<u32>)>,
     path: PathBuf,
     source: String,
@@ -303,6 +313,7 @@ impl Session {
             last_preview: None,
             trial_preview: None,
             draft: None,
+            partial: None,
             baseline: None,
             path: path.into(),
             meta: Meta {
@@ -471,10 +482,40 @@ impl Session {
                 });
             }
         }
-        let start = mcp && first == Some("start");
+        let mut start = mcp && first == Some("start");
         let accepting = mcp && first == Some("accept");
+        let resuming = mcp && first == Some("resume");
         let expanded;
-        let code = if accepting {
+        let code = if resuming {
+            // Compare after the reload above. The document may have changed on disk.
+            let rest = raw["resume".len()..].trim_start();
+            let (token, tail) = rest
+                .split_once(|c: char| c.is_whitespace() || c == ';')
+                .unwrap_or((rest, ""));
+            if req.replace || commands(tail).next().is_none() {
+                return Err(
+                    "resume TOKEN needs the fixed command and everything after it, without replace"
+                        .into(),
+                );
+            }
+            let partial = self
+                .partial
+                .as_ref()
+                .filter(|p| p.token == token && p.revision == self.meta.revision)
+                .ok_or(
+                    "resume token missing, already used, or the document changed. Resend the complete batch.",
+                )?;
+            start = partial.start;
+            expanded = format!(
+                "{}\n{tail}{}",
+                partial.prefix,
+                if start { "\nrequire" } else { "" }
+            );
+            if expanded.len() > 65536 {
+                return Err("code exceeds 64 KiB".into());
+            }
+            expanded.as_str()
+        } else if accepting {
             let token = raw[6..].trim();
             let draft = self.draft.as_ref().filter(|d| d.token == token).ok_or(
                 "draft missing, stale or superseded. Review the current revision and retry trial",
@@ -511,6 +552,7 @@ impl Session {
                                 | "start"
                                 | "trial"
                                 | "accept"
+                                | "resume"
                         )
                 })
             {
@@ -710,7 +752,40 @@ impl Session {
                 } else {
                     self.meta.assets.clone()
                 };
-                let (batch, updated, touched) = seed.capture(|| base.batch(code, dir))?;
+                let (batch, updated, touched) = match seed.capture(|| base.batch(code, dir)) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        // Batches stay fully atomic: nothing already typed is kept in the
+                        // scene. This only remembers which commands had already succeeded,
+                        // so the client can resend just the fix instead of the whole batch.
+                        if mcp && !req.replace {
+                            let failed_at = e
+                                .strip_prefix("command ")
+                                .and_then(|s| s.split_once(" ("))
+                                .and_then(|(n, _)| n.parse::<usize>().ok());
+                            if let Some(n) = failed_at.filter(|&n| n > 1) {
+                                let prefix =
+                                    commands(code).take(n - 1).collect::<Vec<_>>().join(";\n");
+                                use ring::rand::SecureRandom;
+                                let mut nonce = [0; 8];
+                                if ring::rand::SystemRandom::new().fill(&mut nonce).is_ok() {
+                                    let token = format!("{:016x}", u64::from_be_bytes(nonce));
+                                    self.partial = Some(Partial {
+                                        token: token.clone(),
+                                        prefix,
+                                        revision: self.meta.revision.clone(),
+                                        start,
+                                    });
+                                    return Err(format!(
+                                        "{e}\nresume={token} ({} of the earlier commands already worked). Resend only the fixed command and everything after it: resume {token} FIXED_COMMANDS...",
+                                        n - 1
+                                    ));
+                                }
+                            }
+                        }
+                        return Err(e);
+                    }
+                };
                 assets = updated;
                 touched_assets = touched;
                 batch
@@ -922,6 +997,7 @@ impl Session {
                     .record(code, old, old_meta, &self.source, &self.scene, new_len);
             }
             self.discard_draft();
+            self.partial = None;
             if appended.is_some() {
                 self.source.push_str(&new);
             } else {

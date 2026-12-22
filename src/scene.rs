@@ -1,7 +1,7 @@
 mod capabilities;
-pub use capabilities::capabilities;
 #[cfg(feature = "command-audit")]
 pub use capabilities::observe_commands;
+pub use capabilities::{capabilities, manual};
 mod assemblies;
 mod finishes;
 pub(crate) mod inspection;
@@ -107,6 +107,7 @@ shots folder fps width height t,az,el,zoom[,panX,panY] ...
 start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
 accept token (MCP only, save last draft on its original revision)
+resume token batch... (MCP only, finish the batch that failed with this token)
 source [offset]
 changes [@token] [offset [limit=32]]
 receipt OP_ID
@@ -934,7 +935,16 @@ impl Scene {
             ["seamcheck", args @ ..] => paintcraft::seamcheck(self, args)?,
             ["capabilities", args @ ..] => capabilities(args)?,
             ["help"] => help(None)?,
-            ["help", s] => help(Some(s))?,
+            // Accept several topics in one call (help bevel fillet cavity) and
+            // never let an unknown one abort an otherwise-valid batch.
+            ["help", names @ ..] => names
+                .iter()
+                .map(|s| {
+                    help(Some(s))
+                        .unwrap_or_else(|_| format!("unknown: {s}, use help or capabilities"))
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
             ["stats"] => self.stats(),
             ["cameras"] => self.cameras.keys().cloned().collect::<Vec<_>>().join(" "),
             ["cameras", name] => self
@@ -1233,7 +1243,7 @@ impl Scene {
                 }
                 self.playback = Some((name.to_string(), t));
             }
-            ("unwrap", args) if args.len() <= 2 => {
+            ("unwrap", args) => {
                 let items = self.selected(name)?;
                 for (id, _) in &items {
                     self.independent(id)?;
@@ -1307,16 +1317,17 @@ impl Scene {
                 }
                 self.update_mesh(name, mesh)?;
             }
-            ("paintmap", [file, opts @ ..]) if opts.len() <= 2 => {
+            ("paintmap", [file, opts @ ..]) => {
+                let slots = crate::parse::slots(opts, &["padding", "size"])
+                    .map_err(|e| format!("{e}. paintmap S texture.png [padding=4 [size]]"))?;
                 let items = self.selected(name)?;
-                let padding = opts
-                    .first()
+                let padding = slots[0]
                     .map(|x| x.parse())
                     .transpose()
                     .map_err(|_| "expected padding")?
                     .unwrap_or(4);
                 let t = surface::read_texture(dir, file)?;
-                if let Some(expected) = opts.get(1) {
+                if let Some(expected) = slots[1] {
                     let n = expected
                         .parse::<u32>()
                         .map_err(|_| "expected square atlas size")?;
@@ -1375,15 +1386,17 @@ impl Scene {
                     .unwrap()
                     .position = location;
             }
-            ("bake", [source, size, cage, opts @ ..]) if opts.len() <= 1 => {
+            ("bake", [source, size, cage, opts @ ..]) => {
+                let slots = crate::parse::slots(opts, &["padding"])
+                    .map_err(|e| format!("{e}. bake low high size cageMeters [padding=4]"))?;
                 let low = self.get(name)?.draw(self);
                 let high = self.get(source)?.draw(self);
                 let texture = atlas::normals(
                     &low,
                     &high,
                     size.parse().map_err(|_| "expected size")?,
-                    opts.first()
-                        .unwrap_or(&"4")
+                    slots[0]
+                        .unwrap_or("4")
                         .parse()
                         .map_err(|_| "expected padding")?,
                     scalar(cage)?,
@@ -1589,8 +1602,11 @@ impl Scene {
                     .ok_or("total must be 2..32768")?;
                 let (step, angle) = match (op, more) {
                     ("array", v) => (vec3(v)?, 0.),
-                    ("radial", []) => (Vec3::ZERO, 360.),
-                    ("radial", [deg]) => (Vec3::ZERO, scalar(deg)?),
+                    ("radial", rest) => {
+                        let slots = crate::parse::slots(rest, &["arc"])
+                            .map_err(|e| format!("{e}. radial id total [arc=360]"))?;
+                        (Vec3::ZERO, scalar(slots[0].unwrap_or("360"))?)
+                    }
                     _ => return Err("radial id total [arc]".into()),
                 };
                 for i in 1..count {
@@ -1627,11 +1643,12 @@ impl Scene {
                 }
                 self.update_mesh(name, m)?;
             }
-            ("bevel", [radius, opts @ ..]) if opts.len() <= 1 => {
+            ("bevel", [radius, opts @ ..]) => {
                 self.independent(name)?;
-                let steps = opts
-                    .first()
-                    .unwrap_or(&"3")
+                let slots = crate::parse::slots(opts, &["segments"])
+                    .map_err(|e| format!("{e}. bevel id radius [segments=3]"))?;
+                let steps = slots[0]
+                    .unwrap_or("3")
                     .parse()
                     .map_err(|_| "expected bevel segments")?;
                 let m = geometry::bevel(&self.get(name)?.mesh, scalar(radius)?, steps)?;
@@ -1822,17 +1839,14 @@ impl Scene {
 }
 
 pub(crate) fn atlas_params(a: &[&str]) -> Res<(u32, u32)> {
-    if a.len() > 2 {
-        return Err("expected [size [padding]]".into());
-    }
+    let slots = crate::parse::slots(a, &["size", "padding"])
+        .map_err(|e| format!("{e}. expected [size=1024 [padding=4]]"))?;
     Ok((
-        a.first()
-            .copied()
+        slots[0]
             .unwrap_or("1024")
             .parse()
             .map_err(|_| "expected pixel size")?,
-        a.get(1)
-            .copied()
+        slots[1]
             .unwrap_or("4")
             .parse()
             .map_err(|_| "expected padding")?,

@@ -1,6 +1,6 @@
-# Complete JoltCAD 1.1.0 tool reference
+# Complete JoltCAD 1.2.0 tool reference
 
-This chapter documents **every single tool** shipped in JoltCAD 1.1.0: all **420 scene and session commands** (418 signatures across **20 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
+This chapter documents **every single tool** shipped in JoltCAD 1.2.0: all **421 scene and session commands** (419 signatures across **20 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
 
 ## Conventions, limits and build features
 
@@ -152,7 +152,7 @@ lighting studio 18 2.2;fx portal gate 0 0 0 1 FF7929;light lamp 0 -.6 2.2 FFAA55
 
 ---
 
-## Group 5 · `document` (80 commands / 77 signatures)
+## Group 5 · `document` (81 commands / 78 signatures)
 
 Core transforms, materials/PBR maps, procedural kits/mascots, linked instances, sockets, planar loops/regions, CSG booleans, UV/trim/paintmap tools, queries, quality gates, session controls, and exporters. Deep-dive: [Contract](contract.md), [Sessions](sessions.md), [Atlas](atlas.md), [Mapcraft](mapcraft.md), [Mascot](mascot.md), [Paintcraft](paintcraft.md), [PBR](pbr.md), [Studio](studio.md), [View](view.md), [Exchange](exchange.md).
 
@@ -231,6 +231,7 @@ start kit hall hall theme=play wear=2;mascot bell look=eerie @0,-2,0;studio_chec
 | `start` | `start batch... (MCP only, blank project + automatic require)` | MCP prefix verifying the open project is blank under write lock and auto-appending `require` to the batch. |
 | `trial` | `trial batch... (preview edits without saving)` | Session prefix evaluating a batch (with queries/previews) without mutating disk; MCP returns a single-use `accept TOKEN`. |
 | `accept` | `accept token (MCP only, save last draft on its original revision)` | Standalone MCP commit revalidating and saving the last `trial` draft in one undo step without resending commands. |
+| `resume` | `resume token batch... (MCP only, finish the batch that failed with this token)` | Finishes a batch that failed partway. Replays the commands that worked, then the fixed command and the rest, as one atomic edit on the same revision. A batch begun with `start` keeps its automatic `require`. |
 | `source` | `source [offset]` | Standalone query paging up to 24 non-comment journal statements (≤32 KiB) from statement `offset`. |
 | `changes` | `changes [@token] [offset [limit=32]]` | Standalone query listing added/removed/re-meshed/transformed/resurfaced IDs vs previous revision or trial `@token`. |
 | `receipt` | `receipt OP_ID` | Standalone query recovering the committed/error status and revision of a prior `op_id` call (including across restarts for saved batches). |
@@ -783,7 +784,7 @@ Every command runs from the single native executable (`./joltcad` on Linux/macOS
 | `joltcad interchange [args...]` | Dispatches to the offline format import, Khronos/Blender validation, `.blend` bridge/merge, ZIP archive & game-delivery worker (`scripts/interchange.py`). |
 | `joltcad evaluation [args...]` | Dispatches to the offline paired JoltCAD-vs-Blender benchmark, gate & blind human-review worker (`benchmarks/comparison/evaluation.py`). |
 | `joltcad help [topic]` / `-h` / `--help` | Prints CLI usage, core grammar, one command signature, or workflow topic (`design`, `craft`, `game`, `motion`, `atlas`, `optimize`, `effects`, `camera`, `mossbell`, etc.). |
-| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.1.0`). |
+| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.2.0`). |
 
 ### Environment variables
 

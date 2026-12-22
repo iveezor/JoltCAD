@@ -1,4 +1,4 @@
-# JoltCAD 1.1.0 · AI modeling API
+# JoltCAD 1.2.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -36,9 +36,9 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 
 JoltCAD is engineered from the ground up as a deterministic, fail-closed modeling engine for AI agents. Every feature eliminates a failure mode common when LLMs drive Blender via `bpy` Python scripts:
 
-| Dimension | JoltCAD 1.1.0 | Blender via `bpy` scripting |
+| Dimension | JoltCAD 1.2.0 | Blender via `bpy` scripting |
 |---|---|---|
-| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **420 commands** across **20 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
+| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **421 commands** across **20 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
 | **Atomicity & safety** | Every batch stages on copy-on-write tables and **rolls back completely** on any error or failed `require` gate. Optimistic `rev=` locking, idempotent `op_id`/`receipt`, `trial`/`accept TOKEN`, and cooperative `deadline_ms`/cancellation are built in. | Partial Python failures leave mutated scenes half-applied with no transactional rollback, no optimistic revision guard, and no native staging token or structured repair diagnostic. |
 | **Footprint & speed** | Single stripped native Rust binary (**~11.5 MiB** Linux distribution build with external art), headless with zero display server or 300+ MB runtime. Instant **~1 ms** cold open; **12.8× faster** median warm edit-save-GLB on 12 matched scripted designs (**2.10 ms vs 26.86 ms**); ~140× faster cold build on the Switch pilot (9.16 ms vs 1,292 ms). | Heavy desktop installation (~300+ MB) with ~1.3 s cold startup per background process and higher warm edit-export latency; requires managing subprocesses or custom resident sockets. |
 | **Command compactness** | Declarative commands and procedural recipes keep prompts small (**29 vs 200 tokens** on the 20-plank fixture; **26 vs 4,245 tokens** with `kit`/`fx` recipes; 24 lights in 1 batched call vs 24). | Boilerplate-heavy `bpy`/`bmesh` scripts consume significantly more context tokens per edit and multiply retry cost on syntax or context errors. |
@@ -51,7 +51,7 @@ JoltCAD is engineered from the ground up as a deterministic, fail-closed modelin
 
 ### Complete 20-group tool map
 
-Read [Complete JoltCAD 1.1.0 tool reference](tools-reference.md) for **every single one of the 420 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
+Read [Complete JoltCAD 1.2.0 tool reference](tools-reference.md) for **every single one of the 421 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
 
 | # | Capability group | Commands | Scope & representative tools | Deep-dive guide |
 |---:|---|---:|---|---|
@@ -59,7 +59,7 @@ Read [Complete JoltCAD 1.1.0 tool reference](tools-reference.md) for **every sin
 | 2 | `optimization` | 4 | Subdivision, Catmull–Clark smoothing & budget decimation (`subdivide`, `catmull`, `decimate`, `character`) | [Optimization](optimize.md) |
 | 3 | `animation` | 21 | Skeletons, rigid/smooth skinning, weight pins, clips, key reduction, drift/strain checks & clip matching (`joint`, `bind`, `skin`, `clip`, `track`, `reduce`, `drift`, `strain`, `match`, `joinclip`, `pack`) | [Rig & motion](rig.md) |
 | 4 | `scene-fx` | 16 | Solid/Classic/Studio lighting, wall panels, flipbooks, holograms, particles, point lights, beams, waves, presets & FX focus (`lighting`, `panel`, `hologram`, `particles`, `light`, `beam`, `wave`, `fx`, `fxcheck`, `fxfocus`, `fxedit`) | [Effects](effects.md) |
-| 5 | `document` | 80 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](contract.md) · [Sessions](sessions.md) |
+| 5 | `document` | 81 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](contract.md) · [Sessions](sessions.md) |
 | 6 | `topology` | 43 | Persistent polygon cages, semantic `pick` predicates, face/edge/vertex tools, selective `fillet`, live `cutlive` booleans, weighted normals, `subsurf`, open `membrane` sheets & staged repair (`polycage`, `cage`, `pick`, `face_edit`, `edge_edit`, `vertex_edit`, `fillet`, `cutlive`, `slot`, `diagnose`, `repair`) | [Topology](topology.md) |
 | 7 | `texturing` | 26 | Physical `tilemap`/`stripmap`, UV stretch/density gates, seam/island editors, UDIM packing, multi-channel projection `multibake`, signed `cavity`, 3D `stroke` painting, registered AI `texrepair` & `texkit` suites | [Texturing](texturing.md) |
 | 8 | `kinematics` | 41 | Control/deform rigs, local `jointframe`, limits, mirroring/templates, 2-bone & spline IK, aim/copy/twist constraints, damped `secondary` physics, `retarget`, `geoskin`/weight brushes, dual-quat/corrective `skinbake`, procedural `wheel` roll, `strainsweep` & `loopcheck` | [Kinematics](kinematics.md) |
@@ -76,7 +76,7 @@ Read [Complete JoltCAD 1.1.0 tool reference](tools-reference.md) for **every sin
 | 19 | `compute` | 1 | Multi-pass CPU vs hardware GPU compute benchmarking and channel-parity audit (`gpucheck`) | [Rendering & LOD](rendering.md) |
 | 20 | `offline` | 1 | Progressive seeded CPU HDR path tracer with edge-aware denoising, `.pfm` linear output & bounded scattering (`reference`; requires `reference` feature) | [Rendering & LOD](rendering.md) |
 
-**Total: 20 groups · 418 signatures · 420 unique commands** (plus 4 offline CLI Python workers: [designflow](designflow.md), [precision](precision.md), [interchange](interchange.md), [evaluation](evaluation.md); the [Studio MCP agent](agent-import.md); and the offline [Studio plugin](plugin.md)).
+**Total: 20 groups · 419 signatures · 421 unique commands** (plus 4 offline CLI Python workers: [designflow](designflow.md), [precision](precision.md), [interchange](interchange.md), [evaluation](evaluation.md); the [Studio MCP agent](agent-import.md); and the offline [Studio plugin](plugin.md)).
 
 ### First result in one call
 
@@ -225,6 +225,7 @@ shots folder fps width height t,az,el,zoom[,panX,panY] ...
 start batch... (MCP only, blank project + automatic require)
 trial batch... (preview edits without saving)
 accept token (MCP only, save last draft on its original revision)
+resume token batch... (MCP only, finish the batch that failed with this token)
 source [offset]
 changes [@token] [offset [limit=32]]
 receipt OP_ID
@@ -299,7 +300,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
 | `./joltcad designflow\|precision\|interchange\|evaluation [args...]` | Launch one of the four optional offline Python 3.11+ CLI workers (parametric recipes, OpenCASCADE B-rep CAD, portable interchange, or paired evaluation). |
-| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.1.0`). |
+| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.2.0`). |
 | `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Find the active file
@@ -339,7 +340,7 @@ Prefix any ordinary batch with `trial` to evaluate it against the open document.
 {"code":"trial bounds bay;reshape bay box 2.4 .2 3;bounds bay;links bay;require","preview":[32,25]}
 ```
 
-On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
+On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. `resume TOKEN` is different: it continues a batch that [failed partway](sessions.md#recover-from-a-failed-batch-without-resending-it). Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
 
 ## Edits
 

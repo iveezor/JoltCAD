@@ -12,7 +12,7 @@ use std::io::{BufRead, Read, Write};
 const ASK: &str = "Ask the user whether to continue this existing project or start a new one. Wait for their answer. Only after confirmation send project continue with the current rev, or project new.";
 // Some clients expose only tool descriptions. Keep the working rules in
 // both discovery paths, with extended recipes behind topic-specific help.
-const TASK_RULE: &str = "First 'workspace' or 'start BATCH' (blank). project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
+const TASK_RULE: &str = "First 'workspace' or 'start BATCH' (blank): the first workspace reply this session includes manual, every command signature at once, do not call capabilities or help to discover names after that. project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
 const CRAFT: &str = "Use inspect ID for precise edits. Link bays, localize wear, light route. Horror: playful landmark, dark recess. Mascot: exaggerate silhouette, reuse rig. AI paint: mask fixed UVs, seamcheck. Swap clean/worn trim. pbrcheck roughness, metal, normals. help craft.";
 fn instructions() -> String {
     format!("{TASK_RULE} {CRAFT} Test bends (strain), transitions (match), focus (fxcheck).")
@@ -21,7 +21,7 @@ fn instructions() -> String {
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ; and preview=quick for blocking. help camera for review:ID. bevel, catmull, subsurface, maps, wear, bake, mesh, sweep, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. capabilities [group|verb] for installed commands. help fillet|cavity|wheel|deliver or map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
+        "description":format!("{TASK_RULE} {CRAFT} A batch error names the working commands before it with resume=TOKEN: send resume TOKEN with just the fix and what follows instead of resending everything. Z up, meters. Batch with ; and preview=quick for blocking. help camera for review:ID. bevel, catmull, subsurface, maps, wear, bake, mesh, sweep, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. capabilities [group|verb] for installed commands. help fillet|cavity|wheel|deliver or map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
@@ -220,6 +220,10 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     if workspace {
         let (_, data) = response.text.split_once(' ').ok_or("invalid workspace")?;
         let mut data: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
+        if !peer.manual_sent {
+            peer.manual_sent = true;
+            data["manual"] = json!(joltcad::manual());
+        }
         data["project"] = json!(if asking {
             "ask"
         } else if session.has_work() {
@@ -265,6 +269,9 @@ struct Peer {
     session: Option<Session>,
     authorized: bool,
     asked: bool,
+    // Sent once per connection. The command set is version-wide, not
+    // project-specific, so a project switch never needs to resend it.
+    manual_sent: bool,
 }
 impl Peer {
     fn switch(&mut self, path: std::path::PathBuf) {
@@ -335,6 +342,7 @@ pub fn serve(path: &std::path::Path, follow: bool) -> Result<(), String> {
         session: None,
         authorized: false,
         asked: false,
+        manual_sent: false,
     };
     transport::run(&mut peer)
 }

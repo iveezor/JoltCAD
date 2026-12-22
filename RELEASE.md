@@ -1,8 +1,20 @@
-# JoltCAD 1.1.0 · Complete 420-command AI 3D engine, audit & production review
+# JoltCAD 1.2.0 · Fewer round trips for AI clients
 
-JoltCAD 1.1.0 ships the full **420-command engine across 20 capability groups**, four optional offline CLI workers, a slimmed **~11.5 MiB** stripped Linux distribution binary, comprehensive audit & performance fixes across the entire codebase, and a complete self-contained [AI API reference](API.md) covering every single tool ([complete tool catalog](docs/tools-reference.md)).
+JoltCAD 1.2.0 changes how an AI client learns the commands and recovers from a mistake. The engine, scene format and file output of 1.1.0 carry over, and existing scenes open without migration. There are now 421 commands in 20 groups.
 
-## What is new in 1.1.0
+## What is new in 1.2.0
+
+- **Finish a failed batch.** Batches stay atomic, so one bad command still saves nothing. The error now includes `resume=TOKEN`. Send `resume TOKEN` with the corrected command and everything after it, and JoltCAD replays the commands that worked. A token is tied to the exact revision. If the document changed in the meantime, it is refused. A batch begun with `start` keeps its automatic `require` ([how to resume](docs/sessions.md#recover-from-a-failed-batch-without-resending-it)).
+- **Every command in the first reply.** The first `workspace` answer on a connection carries `manual`, the signature of every installed command. Clients no longer page through `capabilities` to find a name.
+- **More forgiving arguments.** `mat`, `bevel`, `fillet`, `unwrap`, `paintmap`, `radial` and `bake` accept documented defaults by name, such as `mat steel 8899AA metal=.9 rough=.3` or `fillet case .02 segments=5`. The positional forms still work. A misspelled name is reported.
+- **Several help topics at once.** `help fillet bevel cavity` answers all three. An unknown topic is reported in place and no longer rejects the batch.
+- **Star on GitHub.** About one desktop window in five shows a small invitation after 30 seconds. Press **Esc** to dismiss it or choose **Don’t ask again**. It never appears in previews or exports ([viewer controls](docs/view.md)).
+
+In four paired modeling prompts, clients took fewer than half as many turns (49 down to 22 on average). Total time did not improve: 227 seconds before and 236 after. With one or two runs per prompt, treat these as rough figures.
+
+Reopen JoltCAD and restart the MCP server in your AI client after updating. `resume` needs the 1.2.0 server.
+
+## Introduced in 1.1.0
 
 - **420 commands across 20 capability groups.** Discover compiled capabilities, limits, fallbacks and group smoke tests with `joltcad capabilities` ([sessions & retries](docs/sessions.md)). Full checklist: [129-item design checklist](docs/design-status.md).
   - **Editable topology & live modifiers (`topology`, 43 commands):** Persistent polygon/n-gon cages (`polycage`, `cage`), composable semantic selections (`pick`), local `face_edit`/`edge_edit`/`vertex_edit`, universal selective `fillet`, live non-destructive `cutlive` booleans, per-face material `slot`/`slot_bake`, weighted normals, live `subsurf`, open `membrane` sheets and quarantined `diagnose`/`repair` drafts ([topology guide](docs/topology.md)).
@@ -34,7 +46,7 @@ Replay earlier command documents directly. New commands need the matching viewer
 
 JoltCAD is a local mesh editor for AI-assisted game assets. Start with the [build guide](docs/BUILDING.md), then try the [client walkthrough](docs/ai-clients.md) and [API reference](API.md). Use `./joltcad --version` to check which binary is running.
 
-## Mossbell tools included in 1.1.0
+## Mossbell tools
 
 - Open [Mossbell Station](examples/mossbell.forge) to see a hand-built modular hall and its animated bellhop. Reuse the [layout tools](docs/mapcraft.md) or change the [mascot](docs/mascot.md) while keeping its motions.
 - Connected assistants receive six short design cues through the existing MCP tool. Ask for `help craft` or one topic. Use `help camera` to look through the entrance at eye level.

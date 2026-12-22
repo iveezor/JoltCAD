@@ -190,6 +190,28 @@ fn worker(name: &str) -> Value {
         "transport":"cli","smoke":format!("joltcad {name} --help")})
 }
 
+/// Every signature in every group, compact, one block. AI clients commonly
+/// spend a dozen or more calls paging through `capabilities GROUP` before
+/// building anything; sending this once with the first workspace reply
+/// removes that round trip entirely without touching the scene.
+pub fn manual() -> &'static str {
+    static TEXT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut out = String::with_capacity(24 << 10);
+        for g in groups() {
+            out.push_str(g.id);
+            out.push_str(":\n");
+            for line in g.commands() {
+                out.push_str("  ");
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out.push_str("\nhelp TOPIC for prose guides: craft model acting clarity map mascot texture trim pbr camera kit fx game motion atlas optimize effects export shots bevel build pattern. help COMMAND for one signature's detail.");
+        out
+    });
+    &TEXT
+}
+
 /// A read-only query, also usable from the CLI without opening a document.
 /// No hardware initialization, process launch or network access.
 pub fn capabilities(args: &[&str]) -> Res<String> {

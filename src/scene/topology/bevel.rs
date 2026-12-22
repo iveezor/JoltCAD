@@ -66,8 +66,10 @@ impl Fillet {
         self.options(s, opts, true)
     }
     fn options(&mut self, s: &Scene, opts: &[&str], edit: bool) -> Res<()> {
+        // help fillet documents [segments=3] on the initial call too, not only
+        // via fillet_edit; accept it here so the two stay consistent.
         let base = [
-            "edges", "measure", "profile", "harden", "end", "inner", "outer", "slot",
+            "segments", "edges", "measure", "profile", "harden", "end", "inner", "outer", "slot",
         ];
         let full = [
             "segments", "radius", "width", "edges", "measure", "profile", "harden", "end", "inner",
