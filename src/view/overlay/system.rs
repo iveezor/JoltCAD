@@ -145,16 +145,44 @@ pub fn copy(text: &str) -> bool {
     p.wait().is_ok_and(|s| s.success()) && wrote
 }
 
+#[cfg(not(windows))]
+fn opener() -> Command {
+    #[cfg(target_os = "macos")]
+    let program = "/usr/bin/open";
+    #[cfg(not(target_os = "macos"))]
+    let program = "/usr/bin/xdg-open";
+    Command::new(program)
+}
+
+pub const REPOSITORY: &str = "https://github.com/iveezor/JoltCAD";
+
+pub fn open_repository() -> std::thread::JoinHandle<bool> {
+    // Some desktop handlers wait for the browser to exit. Never block the viewport.
+    std::thread::spawn(|| {
+        #[cfg(windows)]
+        let mut cmd = powershell(&format!("Start-Process -ErrorAction Stop '{REPOSITORY}'"));
+        #[cfg(not(windows))]
+        let mut cmd = opener();
+        #[cfg(not(windows))]
+        cmd.arg(REPOSITORY);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
 pub fn open_folder() -> Result<(), String> {
     let dir = crate::projects::folder()?;
     #[cfg(windows)]
-    let program = PathBuf::from(env::var_os("SystemRoot").ok_or("Cannot find Explorer")?)
-        .join("explorer.exe");
-    #[cfg(target_os = "macos")]
-    let program = "/usr/bin/open";
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let program = "/usr/bin/xdg-open";
-    let mut child = Command::new(program)
+    let mut cmd = Command::new(
+        PathBuf::from(env::var_os("SystemRoot").ok_or("Cannot find Explorer")?)
+            .join("explorer.exe"),
+    );
+    #[cfg(not(windows))]
+    let mut cmd = opener();
+    let mut child = cmd
         .arg(&dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

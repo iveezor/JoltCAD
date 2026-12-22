@@ -4,6 +4,8 @@ A normal launch creates a separate blank file in `~/JoltCAD/Projects`. **File �
 
 When a local MCP client connects to this file, **Connect your AI** changes to **Connected**. When the client starts a task, a lightning bolt and **Jolting...** replace the link icon and label. The pill turns green and a faint green glow rises and falls along the four edges every three seconds. The glow stays green through pauses. The rainbow **Connected** state returns once every active client on the file has sent `done`, sent `cancel` or disconnected, provided a client is still connected. Click the pill in any state to open setup. The last client disconnecting restores the original label. Switching files checks the new file immediately. **Tab** hides the indicator with the other controls. Previews and exports stay free of desktop overlays.
 
+After 30 seconds, about one in five desktop windows shows a small **Star on GitHub** invitation in the upper right. The button opens the [JoltCAD repository](https://github.com/iveezor/JoltCAD) in your browser. Choose **Star** there if you like. Press **Esc** or **×** to dismiss the invitation for this window, or select **Don’t ask again** to turn it off for future windows on this computer. It closes after 20 seconds, waiting if you’re hovering over it or dragging.
+
 | Control | Effect |
 |---|---|
 | Middle or left drag | Orbit around the model |

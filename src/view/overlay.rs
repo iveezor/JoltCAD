@@ -1,6 +1,7 @@
 //! Small non-authoring controls composited only on the live desktop window.
 mod energy;
 mod paint;
+mod star;
 mod system;
 
 use glam::{Vec2, vec2};
@@ -47,6 +48,9 @@ enum Hit {
     Hide,
     Codex,
     Other,
+    GitHub,
+    Dismiss,
+    NeverAsk,
     Close,
 }
 const ROWS: [(Hit, &str, &str); 6] = [
@@ -62,6 +66,7 @@ struct Layout {
     menu: Rect,
     pill: Rect,
     card: Rect,
+    invitation: Rect,
     title: String,
     scale: f32,
 }
@@ -98,6 +103,7 @@ impl Layout {
             menu,
             pill,
             card,
+            invitation: star::bounds(w, bar),
             title,
             scale,
         }
@@ -118,7 +124,10 @@ impl Layout {
             38.,
         )
     }
-    fn hit(&self, p: Vec2, panel: Panel) -> Hit {
+    fn hit(&self, p: Vec2, panel: Panel, invitation: bool) -> Hit {
+        if invitation && panel == Panel::None && self.invitation.contains(p) {
+            return star::hit(self.invitation, p);
+        }
         if self.bar.contains(p) {
             return Hit::File;
         }
@@ -164,6 +173,8 @@ pub(super) struct Overlay {
     hidden: bool,
     hover: Hit,
     panel: Panel,
+    prompt: star::Prompt,
+    browser: Option<std::thread::JoinHandle<bool>>,
     notification: Option<(String, Instant)>,
     status: Option<Receiver<Result<String, String>>>,
     next_check: Instant,
@@ -189,6 +200,8 @@ impl Overlay {
             hidden: false,
             hover: Hit::None,
             panel: Panel::None,
+            prompt: star::Prompt::new(),
+            browser: None,
             notification: None,
             status: None,
             next_check: Instant::now() + Duration::from_secs(2),
@@ -229,6 +242,12 @@ impl Overlay {
     }
     fn tick(&mut self) {
         self.dirty |= self.connection.tick(Instant::now());
+        if self.browser.as_ref().is_some_and(|job| job.is_finished())
+            && let Some(job) = self.browser.take()
+            && !job.join().unwrap_or(false)
+        {
+            self.note(system::REPOSITORY);
+        }
 
         if self
             .notification
@@ -256,6 +275,14 @@ impl Overlay {
         self.panel = Panel::None;
         self.dirty = true;
         match hit {
+            Hit::GitHub | Hit::Dismiss | Hit::NeverAsk => {
+                self.prompt = star::Prompt::Off;
+                if hit == Hit::GitHub {
+                    self.browser = Some(system::open_repository());
+                } else if hit == Hit::NeverAsk {
+                    star::disable(&crate::update::data_dir()?)?;
+                }
+            }
             Hit::File if old != Panel::File => self.panel = Panel::File,
             Hit::Connect if old != Panel::Connect => self.panel = Panel::Connect,
             Hit::Hide => {
@@ -312,14 +339,27 @@ impl Overlay {
         let pos = window
             .get_unscaled_mouse_pos(MouseMode::Pass)
             .map(|(x, y)| vec2(x, y) / self.layout.scale);
-        let hit = pos
-            .filter(|_| !self.hidden)
-            .map_or(Hit::None, |p| self.layout.hit(p, self.panel));
+        let down = window.get_mouse_down(MouseButton::Left);
+        if !matches!(self.prompt, star::Prompt::Off) {
+            let available = focused
+                && !self.hidden
+                && !inspector_active
+                && self.panel == Panel::None
+                && self.layout.invitation.0 >= 12.;
+            let busy = pos.is_some_and(|p| self.layout.invitation.contains(p))
+                || down
+                || self.down
+                || window.get_mouse_down(MouseButton::Right)
+                || window.get_mouse_down(MouseButton::Middle);
+            self.dirty |= self.prompt.tick(Instant::now(), available, busy);
+        }
+        let hit = pos.filter(|_| !self.hidden).map_or(Hit::None, |p| {
+            self.layout.hit(p, self.panel, self.prompt.visible())
+        });
         if hit != self.hover {
             self.dirty = true;
             self.hover = hit;
         }
-        let down = window.get_mouse_down(MouseButton::Left);
         let click = down && !self.down;
         self.down = down;
         self.capture = if down && !click {
@@ -342,6 +382,9 @@ impl Overlay {
                 Hit::Close
             } else if inspector_active {
                 return None;
+            } else if self.prompt.visible() {
+                self.consumed_key = true;
+                Hit::Dismiss
             } else {
                 self.close = true;
                 Hit::Close
@@ -411,6 +454,9 @@ impl Overlay {
                 return;
             }
             p.restore(base, l.bar, 19.);
+            if self.prompt.visible() {
+                p.restore(base, l.invitation, 19.);
+            }
         }
         if !self.hidden && self.connection.glowing() {
             self.connection.paint_frame(&mut p, base);
@@ -441,6 +487,9 @@ impl Overlay {
         p.rect(Rect(bar.0 + 124., bar.1 + 14., 1., 20.), 0., 0x40414c);
         p.text(&l.title, bar.0 + 138., bar.1 + 24., 17., DIM);
         self.pill(&mut p);
+        if self.prompt.visible() && self.panel == Panel::None {
+            star::draw(&mut p, l.invitation, self.hover);
+        }
         if self.panel == Panel::File {
             p.panel(l.menu, 12.);
             for (n, (hit, icon, label)) in ROWS.iter().enumerate() {

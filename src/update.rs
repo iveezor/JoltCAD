@@ -49,7 +49,7 @@ fn programs() -> &'static [&'static str] {
     }
 }
 
-fn root() -> Result<PathBuf> {
+pub(crate) fn data_dir() -> Result<PathBuf> {
     let home = env::home_dir().ok_or("No home directory")?;
     let dir = if cfg!(windows) {
         env::var_os("LOCALAPPDATA")
@@ -63,7 +63,11 @@ fn root() -> Result<PathBuf> {
             .filter(|p| p.is_absolute())
             .unwrap_or(home.join(".local/share"))
     };
-    Ok(dir.join("JoltCAD/updates").join(platform()?))
+    Ok(dir.join("JoltCAD"))
+}
+
+fn root() -> Result<PathBuf> {
+    Ok(data_dir()?.join("updates").join(platform()?))
 }
 
 fn sha_file(path: &Path, limit: usize) -> Result<String> {

@@ -391,8 +391,14 @@ if __name__ == "__main__":
         subprocess.run(["xvfb-run", "-a", sys.executable, __file__, "--inside-xvfb"],
                        env={**os.environ, "XMODIFIERS": "@im=none"}, check=True, timeout=100)
         sys.exit(0)
-    with tempfile.TemporaryDirectory() as temp:
-        check_projects(Path(temp))
-    with tempfile.TemporaryDirectory() as temp:
-        check(Path(temp) / "Window test.forge")
-        check_proof(Path(temp) / "Window test.forge")
+    # Keep pixel comparisons and Escape behavior deterministic across slow CI runs.
+    with tempfile.TemporaryDirectory() as data:
+        os.environ["XDG_DATA_HOME"] = data
+        prefs = Path(data) / "JoltCAD"
+        prefs.mkdir()
+        (prefs / "hide-github-prompt").touch()
+        with tempfile.TemporaryDirectory() as temp:
+            check_projects(Path(temp))
+        with tempfile.TemporaryDirectory() as temp:
+            check(Path(temp) / "Window test.forge")
+            check_proof(Path(temp) / "Window test.forge")
