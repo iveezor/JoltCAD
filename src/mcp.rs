@@ -12,7 +12,7 @@ use std::io::{BufRead, Read, Write};
 const ASK: &str = "Ask the user whether to continue this existing project or start a new one. Wait for their answer. Only after confirmation send project continue with the current rev, or project new.";
 // Some clients expose only tool descriptions. Keep the working rules in
 // both discovery paths, with extended recipes behind topic-specific help.
-const TASK_RULE: &str = "First 'workspace' or 'start BATCH' (blank): the first workspace reply this session includes manual, every command signature at once, do not call capabilities or help to discover names after that. project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
+const TASK_RULE: &str = "First 'workspace' (reply has manual, every command: skip capabilities) or 'start BATCH' (blank). project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
 const CRAFT: &str = "Use inspect ID for precise edits. Link bays, localize wear, light route. Horror: playful landmark, dark recess. Mascot: exaggerate silhouette, reuse rig. AI paint: mask fixed UVs, seamcheck. Swap clean/worn trim. pbrcheck roughness, metal, normals. help craft.";
 fn instructions() -> String {
     format!("{TASK_RULE} {CRAFT} Test bends (strain), transitions (match), focus (fxcheck).")
@@ -21,7 +21,7 @@ fn instructions() -> String {
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} {CRAFT} A batch error names the working commands before it with resume=TOKEN: send resume TOKEN with just the fix and what follows instead of resending everything. Z up, meters. Batch with ; and preview=quick for blocking. help camera for review:ID. bevel, catmull, subsurface, maps, wear, bake, mesh, sweep, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. capabilities [group|verb] for installed commands. help fillet|cavity|wheel|deliver or map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
+        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ; and preview=quick for blocking. On error send resume TOKEN + fix + rest. help camera for review:ID. bevel, catmull, maps, wear, bake, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. help fillet|wheel|deliver|map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
