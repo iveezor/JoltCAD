@@ -1247,10 +1247,14 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
     var growth: f32;
     var tight: bool;
     var bounce: u32;
-    var step: u32;
+    // Steps of this lane, and how many came before the current sample. Setting
+    // a step counter back to zero goes wrong on Intel Macs, where neighbors
+    // that carry on lose their count and repeat their random numbers.
+    var ticks = 0u;
+    var before = 0u;
     var m: Media;
     loop {
-        if dead || bounce >= P.bounces || step >= P.bounces + 16u {
+        if dead || bounce >= P.bounces || ticks - before >= P.bounces + 16u {
             if started {
                 // A single bad path must not poison the pixel.
                 if all(light >= vec3f(0.0)) && largest(light) < 1e30 {
@@ -1280,7 +1284,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
             gone = 0.0;
             tight = false;
             bounce = 0u;
-            step = 0u;
+            before = ticks;
             m.depth = 0u;
             let u = draw2();
             var jitter = u - 0.5;
@@ -1320,7 +1324,8 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
                 }
             }
         }
-        step += 1u;
+        ticks += 1u;
+        let step = ticks - before;
         turn += 0x6d2b79f5u;
         let h = closest(o, d, FAR, 3u);
         var seen = vec3f(0.0);
