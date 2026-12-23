@@ -1,5 +1,10 @@
 //! PNG and window share the same cameras and shaders. Interactive motion can
 //! offload visibility and shadows to the GPU. Stills default to CPU rendering.
+#[cfg(any(feature = "gpu", feature = "reference"))]
+pub(crate) mod auger;
+#[cfg(not(any(feature = "gpu", feature = "reference")))]
+#[path = "view/auger/absent.rs"]
+pub(crate) mod auger;
 #[cfg(test)]
 mod bench;
 mod camera;
@@ -1485,6 +1490,11 @@ fn preview(
     encode_png(pixels, width, height)
 }
 
+/// Start the renderer early when the commands ahead include a picture. Hold
+/// the result until they have run.
+pub fn prepare_renderer(code: &str) -> impl Sized + use<> {
+    auger::warm(code)
+}
 fn encode_png(pixels: Vec<u32>, width: u32, height: u32) -> Result<Vec<u8>, String> {
     crate::media::encode_u32_png(width, height, &pixels, true)
 }

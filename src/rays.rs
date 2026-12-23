@@ -14,13 +14,17 @@ struct Triangle {
 // 32-byte cache-compact BVH node. Internal nodes have count == 0, left child at
 // `id + 1`, and right child at `first`. Leaf nodes cover `first..first + count`.
 #[repr(C)]
-struct Node {
+#[derive(Clone, Copy)]
+pub(crate) struct Node {
     min: [f32; 3],
     first: u32,
     max: [f32; 3],
     count: u32,
 }
 const _: () = assert!(std::mem::size_of::<Node>() == 32);
+// Eight 4-byte fields without padding.
+unsafe impl bytemuck::Zeroable for Node {}
+unsafe impl bytemuck::Pod for Node {}
 
 pub(crate) struct Tree {
     tris: Vec<Triangle>,
@@ -74,6 +78,12 @@ impl Tree {
         }
         tree.split(0..tree.tris.len());
         Ok(tree)
+    }
+    /// Nodes, then the object and face of every triangle in leaf order.
+    #[cfg(feature = "gpu")]
+    pub fn into_parts(self) -> (Vec<Node>, Vec<(u32, u32)>) {
+        let order = self.tris.iter().map(|t| (t.object, t.face)).collect();
+        (self.nodes, order)
     }
     fn split(&mut self, range: Range<usize>) -> usize {
         let index = self.nodes.len();

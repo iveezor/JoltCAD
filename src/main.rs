@@ -179,6 +179,7 @@ fn run() -> Result<(), String> {
             } else {
                 *code
             };
+            let _gpu = view::prepare_renderer(code);
             let response = Session::open(path)?.apply(Request {
                 code,
                 revision,

@@ -261,11 +261,12 @@ pub(super) fn timecheck(s: &Scene, lock: &Lock) -> Res<Value> {
     Ok(result)
 }
 
-#[cfg(feature = "reference")]
+#[cfg(any(feature = "gpu", feature = "reference"))]
 impl Scene {
     pub(crate) fn inspection_has_overlay(&self) -> bool {
         has_overlay(self)
     }
+    #[cfg(feature = "reference")]
     pub(crate) fn inspection_overlay_enabled(&self, name: &str) -> Res<bool> {
         Ok(lock(self, name)?.fx)
     }
@@ -313,6 +314,7 @@ impl Scene {
 
     /// The separate reference renderer uses the same shutter instants and
     /// film gate without constructing an inspection BVH of its own.
+    #[cfg(feature = "reference")]
     pub(crate) fn inspection_samples(
         &self,
         name: &str,
@@ -328,6 +330,7 @@ impl Scene {
             .map(|(t, phase)| (t, setup.projection(phase)))
             .collect())
     }
+    #[cfg(feature = "reference")]
     pub(crate) fn inspection_reference(
         &self,
         name: &str,

@@ -16,6 +16,89 @@ impl Saved {
     pub(super) fn size(self) -> (usize, usize) {
         (self.width as usize, self.height as usize)
     }
+}
+/// Camera moves and framing for finished pictures.
+#[cfg(any(feature = "gpu", feature = "reference"))]
+impl Saved {
+    pub(super) fn position(self) -> Vec3 {
+        self.eye
+    }
+    /// Unit vector from the target toward the camera.
+    pub(super) fn eye_direction(self) -> Vec3 {
+        (self.eye - self.target).normalize()
+    }
+    #[cfg(feature = "gpu")]
+    pub(super) fn distance(self) -> f32 {
+        self.eye.distance(self.target)
+    }
+    #[cfg(feature = "gpu")]
+    pub(super) fn lens_mm(self) -> f32 {
+        self.lens
+    }
+    pub(super) fn resized(self, width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            ..self
+        }
+    }
+    pub(super) fn aim(
+        eye: Vec3,
+        target: Vec3,
+        lens: f32,
+        sensor: f32,
+        (width, height): (u32, u32),
+    ) -> Result<Self, String> {
+        if !eye.is_finite() || !target.is_finite() || eye.distance(target) < 1e-4 {
+            return Err("scene is too small or too large to frame".into());
+        }
+        Ok(Self {
+            eye,
+            target,
+            lens,
+            sensor,
+            width,
+            height,
+            ev: 0.,
+        })
+    }
+    /// Glide through several cameras. Position, aim and zoom follow one
+    /// smooth curve that starts and stops at rest.
+    pub(super) fn travel(stops: &[Self], t: f32) -> Self {
+        let last = stops.len() - 1;
+        if last == 0 {
+            return stops[0];
+        }
+        let t = t.clamp(0., 1.);
+        let at = t * t * (3. - 2. * t) * last as f32;
+        let i = (at as usize).min(last - 1);
+        let u = at - i as f32;
+        let get = |k: isize| stops[k.clamp(0, last as isize) as usize];
+        let i = i as isize;
+        let [a, b, c, d] = [get(i - 1), get(i), get(i + 1), get(i + 2)];
+        let curve = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| {
+            let (u2, u3) = (u * u, u * u * u);
+            0.5 * (2. * b
+                + (c - a) * u
+                + (2. * a - 5. * b + 4. * c - d) * u2
+                + (3. * b - a - 3. * c + d) * u3)
+        };
+        let zoom = curve(
+            Vec3::splat((a.lens / a.sensor).ln()),
+            Vec3::splat((b.lens / b.sensor).ln()),
+            Vec3::splat((c.lens / c.sensor).ln()),
+            Vec3::splat((d.lens / d.sensor).ln()),
+        );
+        Self {
+            eye: curve(a.eye, b.eye, c.eye, d.eye),
+            target: curve(a.target, b.target, c.target, d.target),
+            lens: zoom.x.exp() * b.sensor,
+            ev: b.ev + (c.ev - b.ev) * u,
+            ..b
+        }
+    }
+}
+impl Saved {
     pub(crate) fn parse(args: &[&str]) -> Result<Self, String> {
         let [ex, ey, ez, tx, ty, tz, l, s, w, h, rest @ ..] = args else {
             return Err(

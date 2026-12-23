@@ -187,10 +187,64 @@ pub(super) fn trace(
         frame: 0,
         time: 0.,
     };
-    let world = World::new(scene, items, p, cfg)?;
+    let world = World::new(scene, items, p, cfg, None)?;
     let mut sums = vec![Vec3::ZERO; p.size.0 * p.size.1];
     add(&world, &mut sums, 0..samples)?;
     image(&sums, c.ev.exp2() / samples as f32, p.size)
+}
+/// Settings shared with `photo` when it runs without a GPU.
+pub(super) struct Request {
+    pub samples: u32,
+    pub seed: u32,
+    pub bounces: usize,
+    pub denoise: bool,
+    pub radius: f32,
+    pub walk: bool,
+    pub guides: bool,
+}
+/// Object and view depth in each pixel.
+type Guides = Vec<(u32, f32)>;
+/// Linear radiance and, when asked, what each pixel shows.
+pub(super) fn develop(
+    scene: &Scene,
+    items: &[Draw],
+    projection: Projection,
+    r: Request,
+    light: Option<&auger::sky::Light>,
+) -> Res<(Vec<Vec3>, Guides)> {
+    let cfg = Settings {
+        samples: r.samples,
+        seed: r.seed,
+        bounces: r.bounces,
+        every: r.samples,
+        denoise: r.denoise,
+        radius: r.radius,
+        walk: r.walk,
+        frame: 0,
+        time: 0.,
+    };
+    let world = World::new(scene, items, projection, cfg, light)?;
+    let size = projection.size;
+    let mut pixels = vec![Vec3::ZERO; size.0 * size.1];
+    add(&world, &mut pixels, 0..r.samples)?;
+    let gain = (r.samples as f32).recip();
+    pixels.par_iter_mut().for_each(|p| *p *= gain);
+    if !r.denoise && !r.guides {
+        return Ok((pixels, Vec::new()));
+    }
+    let guide: Vec<_> = (0..pixels.len())
+        .into_par_iter()
+        .map(|i| world.guide(i))
+        .collect();
+    let hits = if r.guides {
+        guide.iter().map(|g| (g.id, g.depth)).collect()
+    } else {
+        Vec::new()
+    };
+    if r.denoise {
+        pixels = filter(pixels, &guide, size, r.samples)?;
+    }
+    Ok((pixels, hits))
 }
 pub(crate) fn write(scene: &Scene, fields: &[&str], dir: &Path) -> Res<String> {
     let ["reference", name, folder, samples, seed, opts @ ..] = fields else {
@@ -239,7 +293,7 @@ pub(crate) fn write(scene: &Scene, fields: &[&str], dir: &Path) -> Res<String> {
                 (timed.into_owned(), items, scene.cameras[*name].ev)
             };
             ev = exposure;
-            let world = World::new(&timed, &items, projection, cfg)?;
+            let world = World::new(&timed, &items, projection, cfg, None)?;
             let mut current = vec![Vec3::ZERO; pixels];
             for begin in (0..cfg.samples).step_by(cfg.every as usize) {
                 operation::stage("trace");

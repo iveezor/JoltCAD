@@ -4,6 +4,12 @@ use super::*;
 use crate::{Alpha, Finish, parse};
 use serde_json::json;
 
+/// Units and value types for every finish setting.
+pub(super) const GUIDE: &str = "finish material key=value ... | off. mat or dress the material first.
+0..1: coat coat_rough transmission opacity cutoff sheen_rough iridescence flakes membrane anisotropy.
+Colors RRGGBB: sheen attenuation. Metres: thickness (solid glass depth), distance (where attenuation reaches its color), scatter=R,G,B.
+alpha=opaque|blend|mask. ior 1.45 glass, 1.33 water. film_nm 100..1000. angle degrees. Sibling PNG: brush polish coat_normal coat_map thickness_map.
+Glass: transmission=1 ior=1.45 thickness=.004. Car paint: coat=1 coat_rough=.05 flakes=.3. Velvet: sheen=8090A0 sheen_rough=.4. Wax: scatter=.01,.004,.002.";
 pub(super) const HELP:&str="emission material RRGGBB strength [map.png|-] | off
 finish material key=value ... | off (anisotropy angle brush polish coat coat_rough coat_normal coat_map alpha cutoff opacity transmission ior thickness thickness_map attenuation distance scatter membrane sheen sheen_rough iridescence film_nm flakes grain triplanar)
 finish_info material";

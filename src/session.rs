@@ -23,6 +23,7 @@ pub enum Preview {
     Review(String),
     Inspect(String),
     Draft(String),
+    Photo(String),
     Model,
     Material,
     Saved,
@@ -204,6 +205,8 @@ fn is_output_command(op: &str) -> bool {
             | "bodysheet"
             | "motionlod"
             | "reference"
+            | "photo"
+            | "film"
             | "studio"
             | "uvkit"
             | "frames"
@@ -367,7 +370,7 @@ impl Session {
     ) -> Res<Response> {
         match &sheet {
             Some(Preview::Quick) => req.preview = Some((320, 256, 32., 22.)),
-            Some(Preview::Draft(_)) => req.preview = Some((640, 512, 32., 22.)),
+            Some(Preview::Draft(_) | Preview::Photo(_)) => req.preview = Some((640, 512, 32., 22.)),
             Some(Preview::Timing(_)) | None => {}
             Some(_) if req.preview.is_none() => req.preview = Some((640, 512, 32., 22.)),
             Some(_) => {}
@@ -639,7 +642,14 @@ impl Session {
             job::checkpoint()?;
             text = if matches!(
                 words[0],
-                "texkit" | "deliver" | "examine" | "bodysheet" | "motionlod" | "reference"
+                "texkit"
+                    | "deliver"
+                    | "examine"
+                    | "bodysheet"
+                    | "motionlod"
+                    | "reference"
+                    | "photo"
+                    | "film"
             ) {
                 self.scene.design_output(&words, dir)?
             } else {
@@ -906,6 +916,11 @@ impl Session {
                         Ok(png)
                     }
                     Some(Preview::Draft(spec)) => view::compute::draft(scene, &spec),
+                    Some(Preview::Photo(spec)) => {
+                        let (png, note) = view::auger::preview(scene, dir, &spec)?;
+                        text += &format!("\nphoto {note}");
+                        Ok(png)
+                    }
                     Some(Preview::Inspect(spec)) => scene.inspection_preview(&spec),
                     Some(Preview::Quick) => view::quick(scene),
                     Some(Preview::Model) => view::model_sheet(scene),

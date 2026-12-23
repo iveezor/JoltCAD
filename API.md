@@ -1,10 +1,12 @@
-# JoltCAD 1.2.0 · AI modeling API
+# JoltCAD 1.3.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
 ## Start here
 
 Use `joltcad capabilities` to inspect the installed build without opening a document. In a confirmed MCP session send `capabilities`, then `capabilities fillet` or `capabilities topology 0`. The versioned JSON reports limits, fallback behavior and group examples. `help design` lists the extended modeling signatures and `help COMMAND` retrieves one. Optional Python workers run from the CLI only.
+
+**Choose the art style first.** Begin a new build with `style realistic`, `semi`, `cartoon`, `lowpoly`, `voxel`, `pixel` or `psx`, taken from the user's words. The reply is the recipe and triangle budget for that look. Block the shapes, give every part a surface with `dress S oak|brick|steel|...`, run `stylecheck` and apply its fixes, then judge a finished picture with `"preview":"photo"`. See [Route a build by art style](#route-a-build-by-art-style) and [Finished pictures and films](#finished-pictures-and-films).
 
 JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. For a new build, send `start BATCH`. Otherwise send `workspace` alone first. If either reports `project=ask`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
 
@@ -36,22 +38,22 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 
 JoltCAD is engineered from the ground up as a deterministic, fail-closed modeling engine for AI agents. Every feature eliminates a failure mode common when LLMs drive Blender via `bpy` Python scripts:
 
-| Dimension | JoltCAD 1.2.0 | Blender via `bpy` scripting |
+| Dimension | JoltCAD 1.3.0 | Blender via `bpy` scripting |
 |---|---|---|
-| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **421 commands** across **20 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
+| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **426 commands** across **23 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
 | **Atomicity & safety** | Every batch stages on copy-on-write tables and **rolls back completely** on any error or failed `require` gate. Optimistic `rev=` locking, idempotent `op_id`/`receipt`, `trial`/`accept TOKEN`, and cooperative `deadline_ms`/cancellation are built in. | Partial Python failures leave mutated scenes half-applied with no transactional rollback, no optimistic revision guard, and no native staging token or structured repair diagnostic. |
 | **Footprint & speed** | Single stripped native Rust binary (**~11.5 MiB** Linux distribution build with external art), headless with zero display server or 300+ MB runtime. Instant **~1 ms** cold open; **12.8× faster** median warm edit-save-GLB on 12 matched scripted designs (**2.10 ms vs 26.86 ms**); ~140× faster cold build on the Switch pilot (9.16 ms vs 1,292 ms). | Heavy desktop installation (~300+ MB) with ~1.3 s cold startup per background process and higher warm edit-export latency; requires managing subprocesses or custom resident sockets. |
 | **Command compactness** | Declarative commands and procedural recipes keep prompts small (**29 vs 200 tokens** on the 20-plank fixture; **26 vs 4,245 tokens** with `kit`/`fx` recipes; 24 lights in 1 batched call vs 24). | Boilerplate-heavy `bpy`/`bmesh` scripts consume significantly more context tokens per edit and multiply retry cost on syntax or context errors. |
 | **Fail-closed verification** | Quantitative checks run *inside* the edit batch and reject defects before commit: `require`, `studio_check`, `glb_check`, `export_cost`, `diagnose`, `intersections`, `uvcheck`, `seamcheck`, `tangentcheck`, `pbrcheck`, `projectioncheck`, `texrepair`, `partclear`, `sweepjoint`, `panelgap`, `joinreport`, `bodydeviation`, `lightleak`, `cabinfit`, `strain`, `strainsweep`, `drift`, `loopcheck`, `ikcheck`, `deformcheck`, `skincheck`, `wheelcheck`, `organcontact`, `fxcheck`, `fxexposure`, `lockview`, `viewdiff`, `probeview`, `examine`. | Agents must write ad-hoc Python audit scripts or rely on repeated visual renders and blind trial-and-error to detect non-manifold cuts, stretched UVs, clipping highlights, or bad loop velocities. |
 | **Spatial ground truth** | Plain-text, git-diffable `.forge` command journal with exact meter coordinates (or physical `mm`/`cm`/`in` via `units`/`sized`) and stable names. Instant copy-on-write `undo`/`redo` (~3 ms p95 on 268k+ tri assets). Exact queries (`inspect`, `bounds`, `list`, `pointread`, `pickview`, `probeview`) eliminate spatial guessing: **6/6** correct edits (558 ms median) with coordinates vs **3/6** (1,721 ms) with preview images alone in the local vision-model trial. | Binary `.blend` state hides exact coordinates unless queried via custom Python; spatial hallucination from viewport images alone causes repeated positioning retries. |
 | **Game & Roblox delivery** | Turnkey per-mesh 20,000-triangle sealed partitioning (`studio_check`/`studio`), single-joint rigid & playback GLB batching (`deliver` with `edit`, `playback`, `joint`, `gpu` instancing + `snorm16` quantization + `meshopt` compression + DDS mips), MikkTSpace tangents, multi-channel & cavity bakes (`multibake`, `cavity`, `layerbake`), native Roblox FX & offline `JoltCAD.lua` plugin, and target-profile bundles for Roblox, Unity, Unreal, Godot and WebGL (`interchange game`). | Requires manual mesh splitting, custom Python export scripts, third-party add-ons, and manual Roblox/engine prep; no built-in per-mesh 20k sealed splitter or Roblox EditableMesh/FX bridge. |
-| **Full 3D + CAD pipeline** | Primitives, polycage topology & selective `fillet`, live CSG, 3D NURBS/Bezier curves/ornaments/arrays, SDF `fleshblend`/sculpt/retopo/groom organics, Class-A `bodypatch` panels & mechanisms, multi-UDIM UVs/paint/projection, layered optical PBR, IK/FK/secondary/wheel/corrective rigs, motion LODs, GPU compute, seeded CPU HDR path tracer, plus optional CLI workers for OpenCASCADE B-rep CAD (`precision`), parametric dependency graphs (`designflow`), lossless round-trips (`interchange`), and blind review (`evaluation`). | Broad general-purpose DCC (Geometry Nodes, arbitrary Cycles/EEVEE shader node graphs, compositor, Grease Pencil, VSE), but lacks native B-rep STEP CAD, fail-closed batch contracts, or built-in Roblox delivery. |
+| **Full 3D + CAD pipeline** | Primitives, polycage topology & selective `fillet`, live CSG, 3D NURBS/Bezier curves/ornaments/arrays, SDF `fleshblend`/sculpt/retopo/groom organics, Class-A `bodypatch` panels & mechanisms, multi-UDIM UVs/paint/projection, layered optical PBR, IK/FK/secondary/wheel/corrective rigs, motion LODs, GPU compute, art style recipes with one-command surfaces, a GPU path tracer with studio and daylight setups (`photo`, `film`), a seeded CPU HDR reference path tracer, plus optional CLI workers for OpenCASCADE B-rep CAD (`precision`), parametric dependency graphs (`designflow`), lossless round-trips (`interchange`), and blind review (`evaluation`). | Broad general-purpose DCC (Geometry Nodes, arbitrary Cycles/EEVEE shader node graphs, compositor, Grease Pencil, VSE), but lacks native B-rep STEP CAD, fail-closed batch contracts, or built-in Roblox delivery. |
 
-**Honest scope & Blender interoperability.** JoltCAD does not embed arbitrary Blender Cycles/EEVEE shader node graphs, Geometry Nodes, Grease Pencil, or video compositing. When external lookdev, Cycles compositing, or artist hand-finishing is needed, `export` outputs standards-compliant glTF 2.0 GLBs (with `KHR_materials_*` extensions, skins, clips, tangents and panels) and `joltcad interchange bridge` / `merge` / `validate` provides bidirectional `.blend` round-trips with explicit loss and conflict reports. See [GLB and Blender handoff](#glb-and-blender-handoff) and [Portable interchange](#portable-interchange).
+**Honest scope & Blender interoperability.** JoltCAD does not embed arbitrary Blender Cycles/EEVEE shader node graphs, Geometry Nodes, Grease Pencil, or video compositing. `photo` and `film` render finished pictures without Blender. When external lookdev, compositing, shaped smoke, hair or artist hand-finishing is needed, `export` outputs standards-compliant glTF 2.0 GLBs (with `KHR_materials_*` extensions, skins, clips, tangents and panels) and `joltcad interchange bridge` / `merge` / `validate` provides bidirectional `.blend` round-trips with explicit loss and conflict reports. See [GLB and Blender handoff](#glb-and-blender-handoff) and [Portable interchange](#portable-interchange).
 
-### Complete 20-group tool map
+### Complete 23-group tool map
 
-Read [Complete JoltCAD 1.2.0 tool reference](#complete-joltcad-120-tool-reference) for **every single one of the 421 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
+Read [Complete JoltCAD 1.3.0 tool reference](#complete-joltcad-130-tool-reference) for **every single one of the 426 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
 
 | # | Capability group | Commands | Scope & representative tools | Deep-dive guide |
 |---:|---|---:|---|---|
@@ -59,7 +61,7 @@ Read [Complete JoltCAD 1.2.0 tool reference](#complete-joltcad-120-tool-referenc
 | 2 | `optimization` | 4 | Subdivision, Catmull–Clark smoothing & budget decimation (`subdivide`, `catmull`, `decimate`, `character`) | [Optimization](#surface-refinement-and-triangle-budgets) |
 | 3 | `animation` | 21 | Skeletons, rigid/smooth skinning, weight pins, clips, key reduction, drift/strain checks & clip matching (`joint`, `bind`, `skin`, `clip`, `track`, `reduce`, `drift`, `strain`, `match`, `joinclip`, `pack`) | [Rig & motion](#skeletons-skinning-and-animation-packs) |
 | 4 | `scene-fx` | 16 | Solid/Classic/Studio lighting, wall panels, flipbooks, holograms, particles, point lights, beams, waves, presets & FX focus (`lighting`, `panel`, `hologram`, `particles`, `light`, `beam`, `wave`, `fx`, `fxcheck`, `fxfocus`, `fxedit`) | [Effects](#lighting-signs-and-effects) |
-| 5 | `document` | 81 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](#joltcad-120--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) |
+| 5 | `document` | 81 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](#joltcad-130--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) |
 | 6 | `topology` | 43 | Persistent polygon cages, semantic `pick` predicates, face/edge/vertex tools, selective `fillet`, live `cutlive` booleans, weighted normals, `subsurf`, open `membrane` sheets & staged repair (`polycage`, `cage`, `pick`, `face_edit`, `edge_edit`, `vertex_edit`, `fillet`, `cutlive`, `slot`, `diagnose`, `repair`) | [Topology](#editable-topology-and-live-modifiers) |
 | 7 | `texturing` | 26 | Physical `tilemap`/`stripmap`, UV stretch/density gates, seam/island editors, UDIM packing, multi-channel projection `multibake`, signed `cavity`, 3D `stroke` painting, registered AI `texrepair` & `texkit` suites | [Texturing](#physical-texture-authoring-and-review) |
 | 8 | `kinematics` | 41 | Control/deform rigs, local `jointframe`, limits, mirroring/templates, 2-bone & spline IK, aim/copy/twist constraints, damped `secondary` physics, `retarget`, `geoskin`/weight brushes, dual-quat/corrective `skinbake`, procedural `wheel` roll, `strainsweep` & `loopcheck` | [Kinematics](#motion-authoring-and-checks) |
@@ -75,8 +77,11 @@ Read [Complete JoltCAD 1.2.0 tool reference](#complete-joltcad-120-tool-referenc
 | 18 | `motion-lod` | 2 | Pose-, silhouette-, seam-, and deformation-preserving animated LOD evaluation & export (`lodcheck`, `motionlod`) | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) |
 | 19 | `compute` | 1 | Multi-pass CPU vs hardware GPU compute benchmarking and channel-parity audit (`gpucheck`) | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) |
 | 20 | `offline` | 1 | Progressive seeded CPU HDR path tracer with edge-aware denoising, `.pfm` linear output & bounded scattering (`reference`; requires `reference` feature) | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) |
+| 21 | `style` | 2 | Art style routing with a recipe and budgets, plus a check that names the misses (`style`, `stylecheck`) | [Styles](#route-a-build-by-art-style) |
+| 22 | `dress` | 1 | 27 complete surfaces with metric texture coordinates in one command (`dress`) | [Styles](#route-a-build-by-art-style) |
+| 23 | `photo` | 2 | Path traced pictures and camera moves on the GPU with automatic framing and light (`photo`, `film`) | [Pictures and films](#finished-pictures-and-films) |
 
-**Total: 20 groups · 419 signatures · 421 unique commands** (plus 4 offline CLI Python workers: [designflow](#designflow--parametric-recipes-and-protected-revisions), [precision](#optional-precision-cad), [interchange](#portable-interchange), [evaluation](#offline-comparison-and-blind-review); the [Studio MCP agent](#send-a-preview-directly-to-studio); and the offline [Studio plugin](#joltcad-for-roblox-studio)).
+**Total: 23 groups · 425 signatures · 426 unique commands** (plus 4 offline CLI Python workers: [designflow](#designflow--parametric-recipes-and-protected-revisions), [precision](#optional-precision-cad), [interchange](#portable-interchange), [evaluation](#offline-comparison-and-blind-review); the [Studio MCP agent](#send-a-preview-directly-to-studio); and the offline [Studio plugin](#joltcad-for-roblox-studio)).
 
 ### First result in one call
 
@@ -300,7 +305,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
 | `./joltcad designflow\|precision\|interchange\|evaluation [args...]` | Launch one of the four optional offline Python 3.11+ CLI workers (parametric recipes, OpenCASCADE B-rep CAD, portable interchange, or paired evaluation). |
-| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.2.0`). |
+| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.3.0`). |
 | `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Find the active file
@@ -493,15 +498,140 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 | Armatures, weight groups, IK and actions | `joint`, `bind`, `skin`, `geoskin`, `weightedit`, `weightbrush`, `clip`, `key`, `track`, `iksolve`, `splineik`, `secondary`, `wheel`, `retarget`, `pack` and `play`. Solvers write editable keys. Rerun them when their inputs change. |
 | Hair, fur, scales and soft anatomy | `landmark`, `bodyring`, `muscle`, `fleshblend` (SDF), `plating`, `groom`, `wingweb`, `eyelid` and `skinbridge` keep controls linked and validate contact/strain automatically. |
 | NURBS, curves, lattices and hard-surface panels | `curve3d`, `section3d`, `skinloft`, `railform`, `inlaywire`, `patharray`, `cagewarp`, `bodypatch`, `panelfit`, `panelgap`, `mechanism`, `sweepjoint` and `photoguide`. |
-| Lookdev, rendering and inspection passes | `lookdev`, `lockview`, `viewdiff`, `probeview`, `pickview`, `examine`, `trace`, `reference` (progressive HDR CPU path tracer) and `gpucheck`. |
+| Lookdev, rendering and inspection passes | `lookdev`, `lockview`, `viewdiff`, `probeview`, `pickview`, `examine`, `trace`, `photo`/`film` (GPU path tracer), `reference` (progressive HDR CPU path tracer) and `gpucheck`. |
 | Exact B-rep CAD, STEP and 3MF | Optional `joltcad precision` worker (CadQuery / OpenCASCADE B-rep solids, SciPy sketch constraint solver, STEP, SVG drawings, 3MF). |
 | Round-trip editing and target packaging | `export`, `studio`, `deliver` (`edit`/`playback`/`joint`/`gpu`) and `joltcad interchange` (`import`, `validate`, `bridge`, `merge`, `pack`, `game`). |
 
 The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer, though `joltcad interchange bridge` / `merge` supports controlled parameter and mesh round-trips. No model training or external AI service is bundled with JoltCAD.
 
+## Route a build by art style
+
+Name the look before the first shape. JoltCAD answers with the working order, triangle budgets and finishing commands that suit it, then holds the build to them.
+
+```json
+{"code":"start style realistic;box crate .6 .4 .4 .01 3 @0,0,.2;dress crate planks;stylecheck","preview":"photo:auto:quality=draft"}
+```
+
+`style NAME` is one command in an ordinary batch. The reply carries the recipe, so no separate help call is needed. The choice is stored with the document and shown by `workspace`. Change it at any time with another `style`, or remove it with `style off`. Existing parts keep their materials until they are dressed again.
+
+| Style | Everyday words it also accepts | Prop / character / scene triangles | What changes |
+| --- | --- | --- | --- |
+| `realistic` | photoreal, lifelike, cinematic, archviz | 60,000 / 80,000 / 1,500,000 | Rounded edges, full color, roughness, metal and normal maps, filmic picture |
+| `semi` | stylized, hand painted, Fortnite, Overwatch | 15,000 / 25,000 / 500,000 | Pushed proportions, broader and richer paint, softer relief |
+| `cartoon` | toon, anime, Pixar, chibi, cute | 8,000 / 15,000 / 250,000 | Few soft masses, fat bevels, at most 8 flat colors |
+| `lowpoly` | flat shaded, faceted, papercraft | 800 / 1,500 / 60,000 | Hard facets, one flat color for each part, no textures |
+| `voxel` | Minecraft, blocky, LEGO, studs | 3,000 / 3,000 / 250,000 | Boxes on one grid, no bevels or free rotation |
+| `pixel` | pixelated, 8bit, 16bit, HD-2D | 1,200 / 1,500 / 80,000 | 16 texels for each metre, 16 color ramps, outlined low resolution picture |
+| `psx` | PS1, PlayStation, N64, retro 3D, 90s | 300 / 700 / 6,000 | 48 texels for each metre, dithered tiles, 320 × 240 picture in 15 bit color |
+
+Case, spaces and dashes do not matter. "PS1-style" and "low poly" both work. If the user names no look, pick the one their words suggest and say which you picked. `help psx` prints a recipe without opening a document.
+
+### Finished surfaces in one command
+
+```text
+dress table oak
+dress wall* brick wear=.6
+dress hull paint tint=2F6B8A scale=.5
+dress floor cobble texels=32
+```
+
+`dress S RECIPE` writes the material and the texture coordinates together. One recipe drives color, roughness, metalness and relief from a single height field, so mortar is recessed, rougher and paler in the same place. Texture size follows real metres on every part. Wood grain follows the longer side, and bricks, tiles and roof courses stay level on a turned or sloping part.
+
+Recipes are planks, oak, bark, brick, blocks, cobble, concrete, plaster, tiles, roof, marble, granite, steel, iron, rust, paint, copper, leather, fabric, rubber, plastic, asphalt, dirt, sand, grass, snow and scales. `dress recipes` lists each with its tile width and default color.
+
+| Option | Meaning |
+| --- | --- |
+| `tint=RRGGBB` | Base color. Variation, dirt and wear follow it |
+| `scale=1` | Feature size, .01 to 100 |
+| `wear=.35` | Chips, stains, scratches and rust from 0 to 1. Defaults to .15 outside `realistic` |
+| `relief=1` | Normal map strength. 0 leaves it out |
+| `texels=N` | Texels for each metre with a small palette, in any style |
+| `size=1024` | Map resolution, 16 to 2048. Realistic work steps down to 512 and 256 as the texture budget fills |
+| `grain=auto` | `u` or `v` turns the texture by hand |
+| `seed=1` | Another variation of the same recipe |
+| `name=ID` | Names the material for later `mat`, `finish` or `wear` commands |
+
+Equal settings share one material and one set of maps. Finish the shape first, because a later bevel or boolean rebuilds the coordinates. For painted artwork, decals or atlases use [UV painting](#paint-a-unique-prop-or-reuse-a-wall-texture) and [physical texture work](#physical-texture-authoring-and-review) instead.
+
+### Find what breaks the look
+
+`stylecheck [S]` measures the parts and returns the misses that matter, largest first, with names and a command for each.
+
+```json
+{"fix":["flat untextured surface: table leg1 leg2. dress S recipe","razor-sharp edges: crate. bevel ID radius 3, or rebuild the box with a radius"],"match":47.0,"next":"apply the first fixes, then stylecheck","style":"realistic"}
+```
+
+`match` falls as misses cover more of the visible area. It measures technique, not taste, so finish by looking at a [photo](#finished-pictures-and-films). Run it before the final check, apply the first fixes, then run it again.
+
+## Finished pictures and films
+
+`photo` renders a finished picture with JoltCAD's own path tracer. It needs no lights, camera or other program.
+
+```text
+photo auto Hero.png
+photo Front Hero.png quality=final size=1920x1080 fstop=2.8 focus=face
+film orbit Turntable.mp4 4 fps=24 size=1280x720
+film Wide,Middle,Close Reveal.mp4 6 clip=walk sky=day shutter=.5
+photo Harbor Dawn.png sky=day fog=200
+```
+
+Send either command alone. Files go beside the document and existing names are refused. While working, ask for `"preview":"photo"` or `"preview":"photo:CAMERA:quality=draft:sky=day"` in the same call as an edit. Previews are 960 × 720 unless `size=` says otherwise and are limited to 2 megapixels.
+
+| Option | Meaning |
+| --- | --- |
+| camera | A saved camera, or `auto` to frame the whole scene. Wide ground may run out of the picture |
+| `quality=good` | `draft` 32 samples, `good` 128, `final` 512, `max` up to 4,096. Bounces are 4, 6, 8 and 12 |
+| `sky=auto` | `studio` softboxes, `day` sun and sky at the `lighting studio CLOCK` hour, `FILE.hdr` panorama beside the document, or `scene` for your own lights only. `auto` picks `day` once a clock is set, otherwise `studio` |
+| `look=auto` | Follows the [art style](#route-a-build-by-art-style). `film` filmic, `neutral` keeps flat colors true, `soft`, `flat`, `toon` stepped light with ink lines, `pixel` and `psx` low resolution |
+| `size=WxH` | 16 to 4,096 on each side, up to 8 megapixels. A camera keeps its own size by default |
+| `fstop=0` `focus=` | Lens blur. Focus on a part or a distance in metres, otherwise on the camera target |
+| `floor=auto` | A studio sweep or ground under the scene. `off`, `on` or `RRGGBB` |
+| `fog=off` | `fog=40` hides what lies 40 metres away. `fog=40:C8D8FF` tints it. The haze fills a layer from the ground to a little above the scene and the camera, carries shadows and light shafts, and glows around lamps and windows |
+| `shutter=0` | Motion blur, as the share of a frame that the shutter stays open. Film cameras use `.5`. In a `photo` it applies to a playing `clip` and `fps=` sets the length of a frame |
+| `ev=0` | Exposure in stops |
+| `clip=` `time=` | The pose to show, and where a film starts |
+| `samples=` `bounces=` `noise=` | Override the quality. `noise` stops early on tiles below that error |
+| `denoise=on` | `off` shows the raw samples |
+| `lamp=.1` | Radius of point lights in metres |
+| `scatter=single` | `walk` traces light inside wax, skin and similar materials |
+| `hdr=off` | `on` also writes linear light to `NAME.pfm` |
+| `device=auto` | `gpu`, `compute` or `cpu` forces one path |
+| `seed=1` | Another set of random samples |
+
+`film` takes the same options plus `fps=24`, for up to 3,600 frames. It moves smoothly through the named cameras, or circles the scene with `orbit`. A name ending in `.mp4` writes H.264 video through [ffmpeg](https://ffmpeg.org/), which must be installed. Any other name makes a folder of frames numbered from `0000.png`.
+
+### How the work is shared
+
+The graphics card traces rays with its ray tracing units through Vulkan or DirectX 12. Macs and cards without those units use a compute shader and a tree built on the processor. The processor poses the next film frame, packs geometry, layers particles and beams, maps color and compresses images while the card keeps tracing. Without a usable card the same scene and light go through the [offline integrator](#choose-a-preview-a-reference-render-or-a-lower-detail-model) on the processor. That path is far slower and leaves out `fstop`, `fog` and `shutter`.
+
+Tests compare all three paths on opaque, coated and glowing scenes. Average difference in linear light is below 0.4%.
+
+The denoiser runs in JoltCAD's own GPU kernels. Its trained weights come from [Intel Open Image Denoise](https://www.openimagedenoise.org/) under the Apache 2.0 license.
+
+### Measured against Cycles
+
+Blender 5.2.2 with OptiX and JoltCAD rendered the same GLB, camera and panorama with 6 bounces and denoising. Times are the best of three alternating runs on a Ryzen 7 7800X3D and RTX 4070 while another program used part of the card. Errors are relative mean squared error against each renderer's own converged picture.
+
+| Scene | Samples | JoltCAD | Cycles, warm | Error, JoltCAD / Cycles |
+| --- | ---: | ---: | ---: | --- |
+| Character with glass, 130,000 triangles | 32 | 0.21 s | 0.87 s | 0.00095 / 0.00079 |
+| | 128 | 0.44 s | 2.14 s | 0.00039 / 0.00032 |
+| Harbor, 639,000 triangles | 32 | 0.44 s | 2.15 s | 0.0020 / 0.0021 |
+| | 128 | 0.80 s | 4.44 s | 0.00096 / 0.00086 |
+
+Both start from a loaded project. From a saved project to a finished PNG with 32 samples, including program start, the character took 0.76 s against 3.2 s and the harbor 0.71 s against 9.6 s. Blender's figure includes importing the GLB. A saved .blend file would open faster. The first picture after installing or updating a graphics driver adds one or two seconds of shader setup.
+
+The tracer spends its rays where they help. A tree over all lights finds the lamps that matter at each point, and every 8 × 8 block of pixels learns during the first passes how many sun, sky and lamp rays are worth their cost. While a film plays, geometry that stands still stays on the card. A shutter splits the samples of a frame over up to 32 poses and moves the camera without steps.
+
+### Limits
+
+- Hair strands and light focused by curved glass onto other surfaces are not simulated. Use [GLB export](#glb-and-blender-handoff) for a renderer that has them.
+- Fog is even throughout its layer. Smoke with a shape of its own is not simulated.
+- Film frames are independent. Use `quality=good` or better if fine texture shimmers.
+
 ## Discover commands, recover edits and measure latency
 
-Use the [project handshake](#joltcad-120--ai-modeling-api) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
+Use the [project handshake](#joltcad-130--ai-modeling-api) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
 
 ### Ask the running build
 
@@ -576,9 +706,9 @@ A cached undo or draft acceptance checks the content of sibling PNGs read by the
 
 The history keeps at most 16 entries in each direction with an estimated 48 MiB shared budget for retained scenes. Set `JOLTCAD_HISTORY_MIB=0` to force replay, or lower the budget to 1–48. It is an estimate for checkpoints, not a process memory limit. The session may retain a committed PNG and an exact trial PNG up to 1 MiB each. Changing the trial body, camera, time or revision prevents inappropriate reuse. Image-reading trials and external review references bypass trial reuse.
 
-## Complete JoltCAD 1.2.0 tool reference
+## Complete JoltCAD 1.3.0 tool reference
 
-This chapter documents **every single tool** shipped in JoltCAD 1.2.0: all **421 scene and session commands** (419 signatures across **20 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
+This chapter documents **every single tool** shipped in JoltCAD 1.3.0: all **426 scene and session commands** (425 signatures across **23 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
 
 ### Conventions, limits and build features
 
@@ -596,7 +726,7 @@ This chapter documents **every single tool** shipped in JoltCAD 1.2.0: all **421
 | 2 | `optimization` | 4 | 4 | Core | [Optimization](#surface-refinement-and-triangle-budgets) | `box sample 1 1 1;catmull sample 1;require` |
 | 3 | `animation` | 21 | 21 | Core | [Rig & motion](#skeletons-skinning-and-animation-packs) | `joint base - 0 0 0;clip nod 1;track nod base 0,0,0,0 1,5,0,0;keys nod base` |
 | 4 | `scene-fx` | 16 | 16 | Core | [Effects](#lighting-signs-and-effects) | `lighting studio 14;fx aura gate 0 0 0;effects` |
-| 5 | `document` | 77 | 80 | Core | [Contract](#joltcad-120--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) | `box sample 1 1 1;move sample .1 0 0;check` / `undo` / `redo` / `changes` |
+| 5 | `document` | 77 | 80 | Core | [Contract](#joltcad-130--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) | `box sample 1 1 1;move sample .1 0 0;check` / `undo` / `redo` / `changes` |
 | 6 | `topology` | 43 | 43 | Core | [Topology](#editable-topology-and-live-modifiers) | `box plate 2 1 .2;cage plate;pick plate rim edge z:max;picked plate rim` |
 | 7 | `texturing` | 26 | 26 | Core | [Texturing](#physical-texture-authoring-and-review) | `box plate 2 1 .2;unwrap plate 128;uvcheck plate size=128` |
 | 8 | `kinematics` | 41 | 41 | Core | [Kinematics](#motion-authoring-and-checks) | `joint base - 0 0 0;jointaxes base` |
@@ -612,6 +742,9 @@ This chapter documents **every single tool** shipped in JoltCAD 1.2.0: all **421
 | 18 | `motion-lod` | 2 | 2 | Core | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) | `sphere body .2 16 8;lodcheck body 150 rest error_mm=80` |
 | 19 | `compute` | 1 | 1 | `gpu` (CPU fallback) | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) | `box p 1 1 1;camera c 0 -3 1 0 0 0 45 36 64 48;gpucheck c backend=cpu runs=1` |
 | 20 | `offline` | 1 | 1 | `reference` | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) | `sphere ball .5 12 8;camera c 0 -3 1 0 0 0 45 36 48 36` / `reference c proof 1 17` |
+| 21 | `style` | 2 | 2 | Core | [Styles](#route-a-build-by-art-style) | `style realistic;box crate .6 .4 .4 .01 3;dress crate planks size=64;stylecheck` |
+| 22 | `dress` | 2 | 1 | Core | [Styles](#route-a-build-by-art-style) | `box crate .6 .4 .4 .01 3;dress crate planks size=64;dress recipes` |
+| 23 | `photo` | 2 | 2 | `gpu` or `reference` | [Pictures and films](#finished-pictures-and-films) | `box p 1 1 1;camera c 0 -3 1 0 0 0 45 36 64 48` / `photo c proof.png samples=2 size=64x48` |
 
 ---
 
@@ -732,7 +865,7 @@ lighting studio 18 2.2;fx portal gate 0 0 0 1 FF7929;light lamp 0 -.6 2.2 FFAA55
 
 ### Group 5 · `document` (81 commands / 78 signatures)
 
-Core transforms, materials/PBR maps, procedural kits/mascots, linked instances, sockets, planar loops/regions, CSG booleans, UV/trim/paintmap tools, queries, quality gates, session controls, and exporters. Deep-dive: [Contract](#joltcad-120--ai-modeling-api), [Sessions](#discover-commands-recover-edits-and-measure-latency), [Atlas](#uv-atlases-and-ai-texture-painting), [Mapcraft](#modular-game-environments), [Mascot](#original-mascot-characters), [Paintcraft](#paint-a-unique-prop-or-reuse-a-wall-texture), [PBR](#review-a-surface-under-changing-light), [Studio](#roblox-studio-delivery), [View](#viewport-and-image-inspection), [Exchange](#glb-and-blender-handoff).
+Core transforms, materials/PBR maps, procedural kits/mascots, linked instances, sockets, planar loops/regions, CSG booleans, UV/trim/paintmap tools, queries, quality gates, session controls, and exporters. Deep-dive: [Contract](#joltcad-130--ai-modeling-api), [Sessions](#discover-commands-recover-edits-and-measure-latency), [Atlas](#uv-atlases-and-ai-texture-painting), [Mapcraft](#modular-game-environments), [Mascot](#original-mascot-characters), [Paintcraft](#paint-a-unique-prop-or-reuse-a-wall-texture), [PBR](#review-a-surface-under-changing-light), [Studio](#roblox-studio-delivery), [View](#viewport-and-image-inspection), [Exchange](#glb-and-blender-handoff).
 
 **Why JoltCAD beats Blender here:** Every scene query (`inspect`, `bounds`, `list`, `materials`, `check`, `require`, `studio_check`, `glb_check`, `changes`), transactional workflow (`start`, `trial`, `accept`, `undo`, `redo`, `receipt`), and delivery (`export`, `studio`, `uvkit`, `frames`, `shots`, `lod`, `trace`) speaks the exact same grammar with zero Python boilerplate, deterministic revision hashes, and atomic rollback on failure.
 
@@ -1334,6 +1467,58 @@ reference @hero SteelProof 128 1701 every=32 bounces=6 denoise=on scatter=walk
 
 ---
 
+### Group 21 · `style` (2 commands)
+
+Art style routing. The first command of a new build. Deep-dive: [Route a build by art style](#route-a-build-by-art-style).
+
+**Why JoltCAD beats Blender here:** Blender leaves an agent to remember what a PlayStation prop or a realistic close-up needs. JoltCAD answers one word with the working order and budgets, applies the matching surface treatment and picture settings, and measures what still breaks the look.
+
+```text
+style psx;box wall 4 .2 2.6 @0,0,1.3;dress wall brick;stylecheck
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `style` | `style realistic\|semi\|cartoon\|lowpoly\|voxel\|pixel\|psx \| off` | Sets the document's look and returns its recipe. Accepts everyday words such as `photoreal`, `anime`, `minecraft` or `ps1`. Alone it repeats the recipe. |
+| `stylecheck` | `stylecheck [S]` | Read-only JSON with `match` from 0 to 100 and up to a handful of `fix` lines, largest visible area first, each naming parts and a command. |
+
+---
+
+### Group 22 · `dress` (1 command / 2 signatures)
+
+Complete procedural surfaces with matching color, roughness, metalness, relief and texture coordinates. Deep-dive: [Finished surfaces in one command](#route-a-build-by-art-style).
+
+**Why JoltCAD beats Blender here:** One line replaces a node graph, UV projection, scale matching and a bake. The result is ordinary texture maps, so it survives GLB and Roblox export.
+
+```text
+dress table oak;dress wall* brick wear=.6;dress hull paint tint=2F6B8A
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `dress` | `dress S recipe [tint=RRGGBB] [scale=1] [wear=.35] [relief=1] [seed=1] [size=1024] [texels=per_metre] [grain=auto\|u\|v] [name=material]` | Dresses the selected parts in the current style. Run it after the shape is final. |
+| `dress` | `dress recipes` | Lists the 27 recipes with tile width and default color. |
+
+---
+
+### Group 23 · `photo` (2 commands · feature `gpu` or `reference`)
+
+Finished path traced pictures and camera moves. Deep-dive: [Finished pictures and films](#finished-pictures-and-films).
+
+**Why JoltCAD beats Blender here:** No export, light rig, camera or render settings are needed. On two measured scenes a picture took a fourth to a fifth of the time of Cycles with OptiX at the same samples and similar error, and the whole trip from project to PNG was 4 to 13 times faster.
+
+```text
+photo auto Hero.png quality=final fstop=2.8
+film orbit Turntable.mp4 4 shutter=.5
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `photo` | `photo [camera\|auto] NEW.png [quality=good sky=auto look=auto size=WxH ...]` | Standalone. Writes one new PNG beside the document. `help photo` lists every option. |
+| `film` | `film camera[,camera...]\|orbit NEW.mp4\|NEW_FOLDER seconds [fps=24 and any photo option]` | Standalone. Writes a video or numbered frames of a camera glide or orbit, with clips and effects playing. `shutter=.5` adds motion blur. |
+
+---
+
 ### Complete CLI subcommand and environment reference
 
 Every command runs from the single native executable (`./joltcad` on Linux/macOS, `.\joltcad-cli.exe` on Windows; `JoltCAD.exe` / `JoltCAD.app` for GUI launch).
@@ -1362,7 +1547,7 @@ Every command runs from the single native executable (`./joltcad` on Linux/macOS
 | `joltcad interchange [args...]` | Dispatches to the offline format import, Khronos/Blender validation, `.blend` bridge/merge, ZIP archive & game-delivery worker (`scripts/interchange.py`). |
 | `joltcad evaluation [args...]` | Dispatches to the offline paired JoltCAD-vs-Blender benchmark, gate & blind human-review worker (`benchmarks/comparison/evaluation.py`). |
 | `joltcad help [topic]` / `-h` / `--help` | Prints CLI usage, core grammar, one command signature, or workflow topic (`design`, `craft`, `game`, `motion`, `atlas`, `optimize`, `effects`, `camera`, `mossbell`, etc.). |
-| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.2.0`). |
+| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.3.0`). |
 
 #### Environment variables
 
@@ -1402,15 +1587,16 @@ Launch `joltcad mcp [SCENE.forge]` over local stdio. Protocol: newline-delimited
 | `deadline_ms` | `integer` (`1..3600000`) | Cooperative wall-clock timeout from frame arrival (including queue time). |
 | `metrics` | `boolean` (default `false`) | Appends `structuredContent.timings` (`elapsed_us`, `phases_us`, `cache`, `preview_hit`) with zero PII/content leakage. |
 | `client_ms` | `object` | Optional client-measured durations (`generation`, `transport`, `queue`, `return`, `user_to_send`, `0..86400000` ms) logged alongside server phases. |
-| `preview` | `string \| array \| object` | Appends one opaque PNG as a native MCP `image/png` block after staging and before commit (failed preview rolls back the batch). See all 10 modes below. |
+| `preview` | `string \| array \| object` | Appends one opaque PNG as a native MCP `image/png` block after staging and before commit (failed preview rolls back the batch). See all 11 modes below. |
 
 On error, MCP returns `isError: true` plus `structuredContent.diagnostic` containing structured `category`, `repair` hint, failing command index, feature, item, corner/edge, `limit_m`, unit and tolerance.
 
-#### All 10 MCP preview modes
+#### All 11 MCP preview modes
 
 | `preview` value | Resolution | What it renders & when to use it |
 |---|---|---|
 | `"quick"` | 320 × 256 | Fast interactive orbit at `[32°, 22°]` with fewer shadow samples. Best for early blockout & proportion checks. |
+| `"photo"` or `"photo:CAMERA[:option=value...]"` | 960 × 720, or `size=` up to 2 MP | Path traced picture with automatic framing, light and the look of the document's style. Use it to judge the finished result, for example `photo:auto:quality=draft:sky=day`. |
 | `"model"` | 640 × 512 | 4-panel orthographic model sheet: top row = front & right silhouettes (no shadows/FX); bottom row = solid three-quarter & saved-lighting three-quarter. |
 | `"material"` | 640 × 512 | 4-panel PBR review sheet: Studio daylight, Studio dusk, roughness map and metalness map. |
 | `"view"` | 640 × 512 | Renders from the scene's saved `viewpoint` (eye-level interior/player perspective). |
@@ -3653,6 +3839,8 @@ The timeline is half-open. Frame `i` samples `t + i × duration / frames`, so th
 `timecheck` reports the timestamps separately from what the scene does at those times. For a clip it measures maximum vertex displacement at the authored endpoints, immediately before wrap, exactly at the end and at the last rendered frame. It checks positional closure to 1 mm. The unwrapped authored endpoint exposes an incorrect final key even if playback wraps to zero. Point-light position and brightness deltas are reported separately. A black, depth-tested effects proxy with a maximum side of 128 pixels reports changed pixels and peak channel deltas. This proxy is a screening check. Use full-size `fx` and color frames to inspect small differences. The FX report distinguishes an exact repeat from closure within one RGB channel level. In a multi-frame export `first_last_equal` records pixel equality separately for each pass. Repeated images can be intentional holds, even with distinct timestamps.
 
 ## Choose a preview, a reference render or a lower detail model
+
+For a finished picture or a camera move use [photo and film](#finished-pictures-and-films). This chapter covers quick drafts, a reproducible reference and detail levels.
 
 ### A fast change check
 

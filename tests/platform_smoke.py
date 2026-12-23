@@ -135,6 +135,17 @@ def main(binary, compact=False):
         # linear, and individual pass tolerances are reported in gpucheck.
         assert doc.read_bytes() == original
 
+        # Path traced pictures on this adapter, if any, and on the processor.
+        shots = {}
+        for name, device in (("Auto", "auto"), ("Processor", "cpu")):
+            note = run(f"photo Front {name}.png quality=draft samples=16 device={device}",
+                       settings={"JOLTCAD_GPU": "auto"})
+            with Image.open(project / f"{name}.png") as image:
+                assert image.size == (128, 96)
+                shots[name] = (ImageStat.Stat(image.convert("RGB")).mean, note.split(" on ")[-1])
+        assert all(abs(a - b) < 6 for a, b in zip(shots["Auto"][0], shots["Processor"][0])), shots
+        assert doc.read_bytes() == original
+
         # The host file system decides whether name case is significant.
         Image.new("RGB", (8, 8), (10, 30, 50)).save(project / "Finish.png")
         sensitive = not (project / "finish.png").exists()
@@ -155,7 +166,7 @@ def main(binary, compact=False):
         print(json.dumps({"os": platform.system(), "arch": platform.machine(), "compact": compact,
                           "case_sensitive": sensitive, "cpu_mean_rgb": means,
                           "adapter": actual["backend"], "fallback": actual.get("cpu_fallback"),
-                          "glb_bytes": len(raw), "revision": v0}))
+                          "photo": shots["Auto"][1], "glb_bytes": len(raw), "revision": v0}))
 
 
 if __name__ == "__main__":

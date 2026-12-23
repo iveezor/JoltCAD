@@ -1,6 +1,6 @@
-# Complete JoltCAD 1.2.0 tool reference
+# Complete JoltCAD 1.3.0 tool reference
 
-This chapter documents **every single tool** shipped in JoltCAD 1.2.0: all **421 scene and session commands** (419 signatures across **20 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
+This chapter documents **every single tool** shipped in JoltCAD 1.3.0: all **426 scene and session commands** (425 signatures across **23 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
 
 ## Conventions, limits and build features
 
@@ -34,6 +34,9 @@ This chapter documents **every single tool** shipped in JoltCAD 1.2.0: all **421
 | 18 | `motion-lod` | 2 | 2 | Core | [Rendering & LOD](rendering.md) | `sphere body .2 16 8;lodcheck body 150 rest error_mm=80` |
 | 19 | `compute` | 1 | 1 | `gpu` (CPU fallback) | [Rendering & LOD](rendering.md) | `box p 1 1 1;camera c 0 -3 1 0 0 0 45 36 64 48;gpucheck c backend=cpu runs=1` |
 | 20 | `offline` | 1 | 1 | `reference` | [Rendering & LOD](rendering.md) | `sphere ball .5 12 8;camera c 0 -3 1 0 0 0 45 36 48 36` / `reference c proof 1 17` |
+| 21 | `style` | 2 | 2 | Core | [Styles](styles.md) | `style realistic;box crate .6 .4 .4 .01 3;dress crate planks size=64;stylecheck` |
+| 22 | `dress` | 2 | 1 | Core | [Styles](styles.md) | `box crate .6 .4 .4 .01 3;dress crate planks size=64;dress recipes` |
+| 23 | `photo` | 2 | 2 | `gpu` or `reference` | [Pictures and films](photo.md) | `box p 1 1 1;camera c 0 -3 1 0 0 0 45 36 64 48` / `photo c proof.png samples=2 size=64x48` |
 
 ---
 
@@ -756,6 +759,58 @@ reference @hero SteelProof 128 1701 every=32 bounces=6 denoise=on scatter=walk
 
 ---
 
+## Group 21 · `style` (2 commands)
+
+Art style routing. The first command of a new build. Deep-dive: [Route a build by art style](styles.md).
+
+**Why JoltCAD beats Blender here:** Blender leaves an agent to remember what a PlayStation prop or a realistic close-up needs. JoltCAD answers one word with the working order and budgets, applies the matching surface treatment and picture settings, and measures what still breaks the look.
+
+```text
+style psx;box wall 4 .2 2.6 @0,0,1.3;dress wall brick;stylecheck
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `style` | `style realistic\|semi\|cartoon\|lowpoly\|voxel\|pixel\|psx \| off` | Sets the document's look and returns its recipe. Accepts everyday words such as `photoreal`, `anime`, `minecraft` or `ps1`. Alone it repeats the recipe. |
+| `stylecheck` | `stylecheck [S]` | Read-only JSON with `match` from 0 to 100 and up to a handful of `fix` lines, largest visible area first, each naming parts and a command. |
+
+---
+
+## Group 22 · `dress` (1 command / 2 signatures)
+
+Complete procedural surfaces with matching color, roughness, metalness, relief and texture coordinates. Deep-dive: [Finished surfaces in one command](styles.md).
+
+**Why JoltCAD beats Blender here:** One line replaces a node graph, UV projection, scale matching and a bake. The result is ordinary texture maps, so it survives GLB and Roblox export.
+
+```text
+dress table oak;dress wall* brick wear=.6;dress hull paint tint=2F6B8A
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `dress` | `dress S recipe [tint=RRGGBB] [scale=1] [wear=.35] [relief=1] [seed=1] [size=1024] [texels=per_metre] [grain=auto\|u\|v] [name=material]` | Dresses the selected parts in the current style. Run it after the shape is final. |
+| `dress` | `dress recipes` | Lists the 27 recipes with tile width and default color. |
+
+---
+
+## Group 23 · `photo` (2 commands · feature `gpu` or `reference`)
+
+Finished path traced pictures and camera moves. Deep-dive: [Finished pictures and films](photo.md).
+
+**Why JoltCAD beats Blender here:** No export, light rig, camera or render settings are needed. On two measured scenes a picture took a fourth to a fifth of the time of Cycles with OptiX at the same samples and similar error, and the whole trip from project to PNG was 4 to 13 times faster.
+
+```text
+photo auto Hero.png quality=final fstop=2.8
+film orbit Turntable.mp4 4 shutter=.5
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `photo` | `photo [camera\|auto] NEW.png [quality=good sky=auto look=auto size=WxH ...]` | Standalone. Writes one new PNG beside the document. `help photo` lists every option. |
+| `film` | `film camera[,camera...]\|orbit NEW.mp4\|NEW_FOLDER seconds [fps=24 and any photo option]` | Standalone. Writes a video or numbered frames of a camera glide or orbit, with clips and effects playing. `shutter=.5` adds motion blur. |
+
+---
+
 ## Complete CLI subcommand and environment reference
 
 Every command runs from the single native executable (`./joltcad` on Linux/macOS, `.\joltcad-cli.exe` on Windows; `JoltCAD.exe` / `JoltCAD.app` for GUI launch).
@@ -784,7 +839,7 @@ Every command runs from the single native executable (`./joltcad` on Linux/macOS
 | `joltcad interchange [args...]` | Dispatches to the offline format import, Khronos/Blender validation, `.blend` bridge/merge, ZIP archive & game-delivery worker (`scripts/interchange.py`). |
 | `joltcad evaluation [args...]` | Dispatches to the offline paired JoltCAD-vs-Blender benchmark, gate & blind human-review worker (`benchmarks/comparison/evaluation.py`). |
 | `joltcad help [topic]` / `-h` / `--help` | Prints CLI usage, core grammar, one command signature, or workflow topic (`design`, `craft`, `game`, `motion`, `atlas`, `optimize`, `effects`, `camera`, `mossbell`, etc.). |
-| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.2.0`). |
+| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.3.0`). |
 
 ### Environment variables
 
@@ -824,15 +879,16 @@ Launch `joltcad mcp [SCENE.forge]` over local stdio. Protocol: newline-delimited
 | `deadline_ms` | `integer` (`1..3600000`) | Cooperative wall-clock timeout from frame arrival (including queue time). |
 | `metrics` | `boolean` (default `false`) | Appends `structuredContent.timings` (`elapsed_us`, `phases_us`, `cache`, `preview_hit`) with zero PII/content leakage. |
 | `client_ms` | `object` | Optional client-measured durations (`generation`, `transport`, `queue`, `return`, `user_to_send`, `0..86400000` ms) logged alongside server phases. |
-| `preview` | `string \| array \| object` | Appends one opaque PNG as a native MCP `image/png` block after staging and before commit (failed preview rolls back the batch). See all 10 modes below. |
+| `preview` | `string \| array \| object` | Appends one opaque PNG as a native MCP `image/png` block after staging and before commit (failed preview rolls back the batch). See all 11 modes below. |
 
 On error, MCP returns `isError: true` plus `structuredContent.diagnostic` containing structured `category`, `repair` hint, failing command index, feature, item, corner/edge, `limit_m`, unit and tolerance.
 
-### All 10 MCP preview modes
+### All 11 MCP preview modes
 
 | `preview` value | Resolution | What it renders & when to use it |
 |---|---|---|
 | `"quick"` | 320 × 256 | Fast interactive orbit at `[32°, 22°]` with fewer shadow samples. Best for early blockout & proportion checks. |
+| `"photo"` or `"photo:CAMERA[:option=value...]"` | 960 × 720, or `size=` up to 2 MP | Path traced picture with automatic framing, light and the look of the document's style. Use it to judge the finished result, for example `photo:auto:quality=draft:sky=day`. |
 | `"model"` | 640 × 512 | 4-panel orthographic model sheet: top row = front & right silhouettes (no shadows/FX); bottom row = solid three-quarter & saved-lighting three-quarter. |
 | `"material"` | 640 × 512 | 4-panel PBR review sheet: Studio daylight, Studio dusk, roughness map and metalness map. |
 | `"view"` | 640 × 512 | Renders from the scene's saved `viewpoint` (eye-level interior/player perspective). |

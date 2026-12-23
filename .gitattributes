@@ -1,6 +1,7 @@
 # Keep scene history, generated API sections and Luau sources byte-identical.
 * text=auto eol=lf
 *.png binary
+*.tza binary
 *.jpg binary
 *.gif binary
 *.glb binary

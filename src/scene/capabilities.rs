@@ -66,6 +66,16 @@ const CORE: &[Group] = &[
 ];
 const EXTENSIONS: &[Group] = &[
     routed!(
+        "style",
+        style::HELP,
+        "style realistic;box crate .6 .4 .4 .01 3;dress crate planks size=64;stylecheck"
+    ),
+    routed!(
+        "dress",
+        dress::HELP,
+        "box crate .6 .4 .4 .01 3;dress crate planks size=64;dress recipes"
+    ),
+    routed!(
         "topology",
         topology::HELP,
         "box plate 2 1 .2;cage plate;pick plate rim edge z:max;picked plate rim"
@@ -132,6 +142,14 @@ const EXTENSIONS: &[Group] = &[
         crate::view::compute::HELP,
         "box p 1 1 1;camera c 0 -3 1 0 0 0 45 36 64 48;gpucheck c backend=cpu runs=1"
     ),
+    #[cfg(any(feature = "gpu", feature = "reference"))]
+    group!(
+        "photo",
+        crate::view::auger::HELP,
+        "box p 1 1 1;camera c 0 -3 1 0 0 0 45 36 64 48",
+        "photo c proof.png samples=2 size=64x48",
+        "film c,c Proof .1 fps=20 samples=2"
+    ),
     #[cfg(feature = "reference")]
     group!(
         "offline",
@@ -197,6 +215,7 @@ fn worker(name: &str) -> Value {
 pub fn manual() -> &'static str {
     static TEXT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         let mut out = String::with_capacity(24 << 10);
+        out.push_str("Order for a new build: style NAME, block shapes, dress every part, stylecheck, preview=photo, done.\n");
         for g in groups() {
             out.push_str(g.id);
             out.push_str(":\n");
@@ -206,7 +225,7 @@ pub fn manual() -> &'static str {
                 out.push('\n');
             }
         }
-        out.push_str("\nhelp TOPIC for prose guides: craft model acting clarity map mascot texture trim pbr camera kit fx game motion atlas optimize effects export shots bevel build pattern. help COMMAND for one signature's detail.");
+        out.push_str("\nhelp TOPIC for prose guides: photo realistic semi cartoon lowpoly voxel pixel psx craft model acting clarity map mascot texture trim pbr camera kit fx game motion atlas optimize effects export shots bevel build pattern. help COMMAND for one signature's detail.");
         out
     });
     &TEXT

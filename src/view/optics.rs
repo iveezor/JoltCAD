@@ -186,6 +186,11 @@ impl<'a> Surface<'a> {
         let xy = vec2(d.dot(self.t), d.dot(self.b)) * self.alpha;
         0.5 * ((1. + xy.length_squared() / self.n.dot(d).powi(2).max(1e-9)).sqrt() - 1.)
     }
+    /// Light that bounces between microfacets before it leaves a rough surface.
+    fn echo(&self, nv: f32) -> Vec3 {
+        let lost = ggx_loss(nv, self.alpha.element_product().sqrt().sqrt());
+        Vec3::ONE + self.f0() * (lost / (1. - lost))
+    }
     pub fn direct(&self, v: Vec3, l: Vec3) -> Vec3 {
         let h = (v + l).normalize_or(self.n);
         let nv = self.n.dot(v).max(1e-5);
@@ -196,7 +201,8 @@ impl<'a> Surface<'a> {
         let spec = if nl <= 0. {
             Vec3::ZERO
         } else {
-            f * self.distribution(h) / (4. * nv * (1. + self.lambda(v) + self.lambda(l)))
+            f * self.echo(nv.min(1.)) * self.distribution(h)
+                / (4. * nv * (1. + self.lambda(v) + self.lambda(l)))
         };
         let sheen = if self.f.sheen == [0.; 3] {
             Vec3::ZERO
@@ -216,6 +222,13 @@ impl<'a> Surface<'a> {
         let coverage = self.coat * (0.04 + 0.96 * (1. - vh).powi(5));
         response * (1. - coverage) + Vec3::splat(coverage * d * smith(nl) * smith(nv) / (4. * nv))
     }
+}
+
+/// Share of light one bounce on GGX microfacets loses, fitted to 0.012 rms.
+fn ggx_loss(c: f32, r: f32) -> f32 {
+    let a = 1.9585 - 2.6841 * c - 5.7762 * r + 25.9217 * c * r - 6.524 * c * c + 5.1186 * r * r;
+    let b = 1. + 5.1819 * c - 8.0644 * r + 4.2834 * c * r + 1.6171 * c * c + 21.9596 * r * r;
+    (r * r * a / (b.abs() + 1e-4)).clamp(0., 0.8)
 }
 
 /// Colored shadow transmittance, integrating actual distances inside solids.

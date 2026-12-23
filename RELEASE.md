@@ -1,8 +1,19 @@
-# JoltCAD 1.2.0 · Fewer round trips for AI clients
+# JoltCAD 1.3.0 · Finished pictures without another program
 
-JoltCAD 1.2.0 changes how an AI client learns the commands and recovers from a mistake. The engine, scene format and file output of 1.1.0 carry over, and existing scenes open without migration. There are now 421 commands in 20 groups.
+JoltCAD 1.3.0 brings its own renderer. Existing scenes open without migration. There are now 426 commands in 23 groups.
 
-## What is new in 1.2.0
+## What is new in 1.3.0
+
+- **Finished pictures.** `photo auto Hero.png` renders a path traced picture of any scene. It frames the subject, lights it with studio softboxes or a daylight sky and follows the scene's art style. It uses the ray tracing units of the graphics card through Vulkan or DirectX 12, a compute shader on Macs and cards without them, and the processor when there is no card ([pictures and films](docs/photo.md)).
+- **Films.** `film orbit Turntable.mp4 4` circles the scene. `film Wide,Close Reveal.mp4 6 shutter=.5` glides through saved cameras with motion blur while clips play. MP4 needs ffmpeg. A folder name writes numbered frames.
+- **Fog and lens blur.** `fog=40` fades what lies 40 metres away and glows around lamps. `fstop=2.8 focus=PART` blurs the background.
+- **Speed.** On two measured scenes a picture took a fourth to a fifth of the time of Cycles with OptiX at the same samples and similar error ([method and numbers](docs/photo.md#measured-against-cycles)).
+- **Art styles.** `style realistic`, `semi`, `cartoon`, `lowpoly`, `voxel`, `pixel` or `psx` sets the look, returns a recipe and a triangle budget, and steers later checks and pictures. `dress` and the surface library give parts matching materials in one command ([styles](docs/styles.md)).
+- **Review while working.** Ask for `"preview":"photo"` with an edit to see a path traced preview in the conversation.
+
+Hair strands, shaped smoke and light focused by curved glass are not simulated. Reopen JoltCAD and restart the MCP server in your AI client after updating.
+
+## Introduced in 1.2.0
 
 - **Finish a failed batch.** Batches stay atomic, so one bad command still saves nothing. The error now includes `resume=TOKEN`. Send `resume TOKEN` with the corrected command and everything after it, and JoltCAD replays the commands that worked. A token is tied to the exact revision. If the document changed in the meantime, it is refused. A batch begun with `start` keeps its automatic `require` ([how to resume](docs/sessions.md#recover-from-a-failed-batch-without-resending-it)).
 - **Every command in the first reply.** The first `workspace` answer on a connection carries `manual`, the signature of every installed command. Clients no longer page through `capabilities` to find a name.
@@ -10,9 +21,6 @@ JoltCAD 1.2.0 changes how an AI client learns the commands and recovers from a m
 - **Several help topics at once.** `help fillet bevel cavity` answers all three. An unknown topic is reported in place and no longer rejects the batch.
 - **Star on GitHub.** About one desktop window in five shows a small invitation after 30 seconds. Press **Esc** to dismiss it or choose **Don’t ask again**. It never appears in previews or exports ([viewer controls](docs/view.md)).
 
-In four paired modeling prompts, clients took fewer than half as many turns (49 down to 22 on average). Total time did not improve: 227 seconds before and 236 after. With one or two runs per prompt, treat these as rough figures.
-
-Reopen JoltCAD and restart the MCP server in your AI client after updating. `resume` needs the 1.2.0 server.
 
 ## Introduced in 1.1.0
 

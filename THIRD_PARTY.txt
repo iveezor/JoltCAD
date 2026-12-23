@@ -1154,6 +1154,13 @@ Copyright (c) 2015-2018 The winapi-rs Developers
 LICENSE-APACHE
 [Apache-2.0 — see COMMON LICENSES]
 
+Intel Open Image Denoise weights     Apache-2.0
+Source https://github.com/RenderKit/oidn-weights
+File src/view/auger/weights/rt_hdr_calb_cnrm.tza, unmodified, embedded in builds with the gpu feature
+License text beside the file in LICENSE.txt
+
+[Apache-2.0 — see COMMON LICENSES]
+
 Inter Medium    SIL OFL 1.1
 Source https://github.com/rsms/inter
 See src/view/assets/Inter-LICENSE.txt for font notices.

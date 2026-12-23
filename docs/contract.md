@@ -1,10 +1,12 @@
-# JoltCAD 1.2.0 · AI modeling API
+# JoltCAD 1.3.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
 ## Start here
 
 Use `joltcad capabilities` to inspect the installed build without opening a document. In a confirmed MCP session send `capabilities`, then `capabilities fillet` or `capabilities topology 0`. The versioned JSON reports limits, fallback behavior and group examples. `help design` lists the extended modeling signatures and `help COMMAND` retrieves one. Optional Python workers run from the CLI only.
+
+**Choose the art style first.** Begin a new build with `style realistic`, `semi`, `cartoon`, `lowpoly`, `voxel`, `pixel` or `psx`, taken from the user's words. The reply is the recipe and triangle budget for that look. Block the shapes, give every part a surface with `dress S oak|brick|steel|...`, run `stylecheck` and apply its fixes, then judge a finished picture with `"preview":"photo"`. See [Route a build by art style](styles.md) and [Finished pictures and films](photo.md).
 
 JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. For a new build, send `start BATCH`. Otherwise send `workspace` alone first. If either reports `project=ask`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
 
@@ -36,22 +38,22 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 
 JoltCAD is engineered from the ground up as a deterministic, fail-closed modeling engine for AI agents. Every feature eliminates a failure mode common when LLMs drive Blender via `bpy` Python scripts:
 
-| Dimension | JoltCAD 1.2.0 | Blender via `bpy` scripting |
+| Dimension | JoltCAD 1.3.0 | Blender via `bpy` scripting |
 |---|---|---|
-| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **421 commands** across **20 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
+| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **426 commands** across **23 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
 | **Atomicity & safety** | Every batch stages on copy-on-write tables and **rolls back completely** on any error or failed `require` gate. Optimistic `rev=` locking, idempotent `op_id`/`receipt`, `trial`/`accept TOKEN`, and cooperative `deadline_ms`/cancellation are built in. | Partial Python failures leave mutated scenes half-applied with no transactional rollback, no optimistic revision guard, and no native staging token or structured repair diagnostic. |
 | **Footprint & speed** | Single stripped native Rust binary (**~11.5 MiB** Linux distribution build with external art), headless with zero display server or 300+ MB runtime. Instant **~1 ms** cold open; **12.8× faster** median warm edit-save-GLB on 12 matched scripted designs (**2.10 ms vs 26.86 ms**); ~140× faster cold build on the Switch pilot (9.16 ms vs 1,292 ms). | Heavy desktop installation (~300+ MB) with ~1.3 s cold startup per background process and higher warm edit-export latency; requires managing subprocesses or custom resident sockets. |
 | **Command compactness** | Declarative commands and procedural recipes keep prompts small (**29 vs 200 tokens** on the 20-plank fixture; **26 vs 4,245 tokens** with `kit`/`fx` recipes; 24 lights in 1 batched call vs 24). | Boilerplate-heavy `bpy`/`bmesh` scripts consume significantly more context tokens per edit and multiply retry cost on syntax or context errors. |
 | **Fail-closed verification** | Quantitative checks run *inside* the edit batch and reject defects before commit: `require`, `studio_check`, `glb_check`, `export_cost`, `diagnose`, `intersections`, `uvcheck`, `seamcheck`, `tangentcheck`, `pbrcheck`, `projectioncheck`, `texrepair`, `partclear`, `sweepjoint`, `panelgap`, `joinreport`, `bodydeviation`, `lightleak`, `cabinfit`, `strain`, `strainsweep`, `drift`, `loopcheck`, `ikcheck`, `deformcheck`, `skincheck`, `wheelcheck`, `organcontact`, `fxcheck`, `fxexposure`, `lockview`, `viewdiff`, `probeview`, `examine`. | Agents must write ad-hoc Python audit scripts or rely on repeated visual renders and blind trial-and-error to detect non-manifold cuts, stretched UVs, clipping highlights, or bad loop velocities. |
 | **Spatial ground truth** | Plain-text, git-diffable `.forge` command journal with exact meter coordinates (or physical `mm`/`cm`/`in` via `units`/`sized`) and stable names. Instant copy-on-write `undo`/`redo` (~3 ms p95 on 268k+ tri assets). Exact queries (`inspect`, `bounds`, `list`, `pointread`, `pickview`, `probeview`) eliminate spatial guessing: **6/6** correct edits (558 ms median) with coordinates vs **3/6** (1,721 ms) with preview images alone in the local vision-model trial. | Binary `.blend` state hides exact coordinates unless queried via custom Python; spatial hallucination from viewport images alone causes repeated positioning retries. |
 | **Game & Roblox delivery** | Turnkey per-mesh 20,000-triangle sealed partitioning (`studio_check`/`studio`), single-joint rigid & playback GLB batching (`deliver` with `edit`, `playback`, `joint`, `gpu` instancing + `snorm16` quantization + `meshopt` compression + DDS mips), MikkTSpace tangents, multi-channel & cavity bakes (`multibake`, `cavity`, `layerbake`), native Roblox FX & offline `JoltCAD.lua` plugin, and target-profile bundles for Roblox, Unity, Unreal, Godot and WebGL (`interchange game`). | Requires manual mesh splitting, custom Python export scripts, third-party add-ons, and manual Roblox/engine prep; no built-in per-mesh 20k sealed splitter or Roblox EditableMesh/FX bridge. |
-| **Full 3D + CAD pipeline** | Primitives, polycage topology & selective `fillet`, live CSG, 3D NURBS/Bezier curves/ornaments/arrays, SDF `fleshblend`/sculpt/retopo/groom organics, Class-A `bodypatch` panels & mechanisms, multi-UDIM UVs/paint/projection, layered optical PBR, IK/FK/secondary/wheel/corrective rigs, motion LODs, GPU compute, seeded CPU HDR path tracer, plus optional CLI workers for OpenCASCADE B-rep CAD (`precision`), parametric dependency graphs (`designflow`), lossless round-trips (`interchange`), and blind review (`evaluation`). | Broad general-purpose DCC (Geometry Nodes, arbitrary Cycles/EEVEE shader node graphs, compositor, Grease Pencil, VSE), but lacks native B-rep STEP CAD, fail-closed batch contracts, or built-in Roblox delivery. |
+| **Full 3D + CAD pipeline** | Primitives, polycage topology & selective `fillet`, live CSG, 3D NURBS/Bezier curves/ornaments/arrays, SDF `fleshblend`/sculpt/retopo/groom organics, Class-A `bodypatch` panels & mechanisms, multi-UDIM UVs/paint/projection, layered optical PBR, IK/FK/secondary/wheel/corrective rigs, motion LODs, GPU compute, art style recipes with one-command surfaces, a GPU path tracer with studio and daylight setups (`photo`, `film`), a seeded CPU HDR reference path tracer, plus optional CLI workers for OpenCASCADE B-rep CAD (`precision`), parametric dependency graphs (`designflow`), lossless round-trips (`interchange`), and blind review (`evaluation`). | Broad general-purpose DCC (Geometry Nodes, arbitrary Cycles/EEVEE shader node graphs, compositor, Grease Pencil, VSE), but lacks native B-rep STEP CAD, fail-closed batch contracts, or built-in Roblox delivery. |
 
-**Honest scope & Blender interoperability.** JoltCAD does not embed arbitrary Blender Cycles/EEVEE shader node graphs, Geometry Nodes, Grease Pencil, or video compositing. When external lookdev, Cycles compositing, or artist hand-finishing is needed, `export` outputs standards-compliant glTF 2.0 GLBs (with `KHR_materials_*` extensions, skins, clips, tangents and panels) and `joltcad interchange bridge` / `merge` / `validate` provides bidirectional `.blend` round-trips with explicit loss and conflict reports. See [GLB and Blender handoff](exchange.md) and [Portable interchange](interchange.md).
+**Honest scope & Blender interoperability.** JoltCAD does not embed arbitrary Blender Cycles/EEVEE shader node graphs, Geometry Nodes, Grease Pencil, or video compositing. `photo` and `film` render finished pictures without Blender. When external lookdev, compositing, shaped smoke, hair or artist hand-finishing is needed, `export` outputs standards-compliant glTF 2.0 GLBs (with `KHR_materials_*` extensions, skins, clips, tangents and panels) and `joltcad interchange bridge` / `merge` / `validate` provides bidirectional `.blend` round-trips with explicit loss and conflict reports. See [GLB and Blender handoff](exchange.md) and [Portable interchange](interchange.md).
 
-### Complete 20-group tool map
+### Complete 23-group tool map
 
-Read [Complete JoltCAD 1.2.0 tool reference](tools-reference.md) for **every single one of the 421 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
+Read [Complete JoltCAD 1.3.0 tool reference](tools-reference.md) for **every single one of the 426 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
 
 | # | Capability group | Commands | Scope & representative tools | Deep-dive guide |
 |---:|---|---:|---|---|
@@ -75,8 +77,11 @@ Read [Complete JoltCAD 1.2.0 tool reference](tools-reference.md) for **every sin
 | 18 | `motion-lod` | 2 | Pose-, silhouette-, seam-, and deformation-preserving animated LOD evaluation & export (`lodcheck`, `motionlod`) | [Rendering & LOD](rendering.md) |
 | 19 | `compute` | 1 | Multi-pass CPU vs hardware GPU compute benchmarking and channel-parity audit (`gpucheck`) | [Rendering & LOD](rendering.md) |
 | 20 | `offline` | 1 | Progressive seeded CPU HDR path tracer with edge-aware denoising, `.pfm` linear output & bounded scattering (`reference`; requires `reference` feature) | [Rendering & LOD](rendering.md) |
+| 21 | `style` | 2 | Art style routing with a recipe and budgets, plus a check that names the misses (`style`, `stylecheck`) | [Styles](styles.md) |
+| 22 | `dress` | 1 | 27 complete surfaces with metric texture coordinates in one command (`dress`) | [Styles](styles.md) |
+| 23 | `photo` | 2 | Path traced pictures and camera moves on the GPU with automatic framing and light (`photo`, `film`) | [Pictures and films](photo.md) |
 
-**Total: 20 groups · 419 signatures · 421 unique commands** (plus 4 offline CLI Python workers: [designflow](designflow.md), [precision](precision.md), [interchange](interchange.md), [evaluation](evaluation.md); the [Studio MCP agent](agent-import.md); and the offline [Studio plugin](plugin.md)).
+**Total: 23 groups · 425 signatures · 426 unique commands** (plus 4 offline CLI Python workers: [designflow](designflow.md), [precision](precision.md), [interchange](interchange.md), [evaluation](evaluation.md); the [Studio MCP agent](agent-import.md); and the offline [Studio plugin](plugin.md)).
 
 ### First result in one call
 
@@ -300,7 +305,7 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
 | `./joltcad designflow\|precision\|interchange\|evaluation [args...]` | Launch one of the four optional offline Python 3.11+ CLI workers (parametric recipes, OpenCASCADE B-rep CAD, portable interchange, or paired evaluation). |
-| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.2.0`). |
+| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.3.0`). |
 | `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Find the active file
@@ -493,7 +498,7 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 | Armatures, weight groups, IK and actions | `joint`, `bind`, `skin`, `geoskin`, `weightedit`, `weightbrush`, `clip`, `key`, `track`, `iksolve`, `splineik`, `secondary`, `wheel`, `retarget`, `pack` and `play`. Solvers write editable keys. Rerun them when their inputs change. |
 | Hair, fur, scales and soft anatomy | `landmark`, `bodyring`, `muscle`, `fleshblend` (SDF), `plating`, `groom`, `wingweb`, `eyelid` and `skinbridge` keep controls linked and validate contact/strain automatically. |
 | NURBS, curves, lattices and hard-surface panels | `curve3d`, `section3d`, `skinloft`, `railform`, `inlaywire`, `patharray`, `cagewarp`, `bodypatch`, `panelfit`, `panelgap`, `mechanism`, `sweepjoint` and `photoguide`. |
-| Lookdev, rendering and inspection passes | `lookdev`, `lockview`, `viewdiff`, `probeview`, `pickview`, `examine`, `trace`, `reference` (progressive HDR CPU path tracer) and `gpucheck`. |
+| Lookdev, rendering and inspection passes | `lookdev`, `lockview`, `viewdiff`, `probeview`, `pickview`, `examine`, `trace`, `photo`/`film` (GPU path tracer), `reference` (progressive HDR CPU path tracer) and `gpucheck`. |
 | Exact B-rep CAD, STEP and 3MF | Optional `joltcad precision` worker (CadQuery / OpenCASCADE B-rep solids, SciPy sketch constraint solver, STEP, SVG drawings, 3MF). |
 | Round-trip editing and target packaging | `export`, `studio`, `deliver` (`edit`/`playback`/`joint`/`gpu`) and `joltcad interchange` (`import`, `validate`, `bridge`, `merge`, `pack`, `game`). |
 

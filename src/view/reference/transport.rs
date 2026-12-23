@@ -54,6 +54,7 @@ pub(super) struct World<'a> {
     items: &'a [Draw],
     tree: Tree,
     sky: inspection::Sky,
+    light: Option<&'a auger::sky::Light>,
     lights: Vec<(Vec3, Vec3, f32)>,
     emitters: Vec<Luminaire>,
     total: f64,
@@ -116,6 +117,7 @@ impl<'a> World<'a> {
         items: &'a [Draw],
         projection: Projection,
         cfg: Settings,
+        light: Option<&'a auger::sky::Light>,
     ) -> Res<Self> {
         let effects = scene.fx_lights();
         let mut lights = Vec::new();
@@ -155,6 +157,7 @@ impl<'a> World<'a> {
             items,
             tree,
             sky: projection.sky(&effects),
+            light,
             lights,
             emitters,
             total,
@@ -333,9 +336,26 @@ impl<'a> World<'a> {
         }
         c
     }
+    fn sun(&self) -> auger::sky::Sun {
+        self.light.map_or(
+            auger::sky::Sun {
+                direction: self.sky.key(),
+                energy: self.sky.sun(),
+                slope: 0.015,
+            },
+            |l| l.sun,
+        )
+    }
+    fn background(&self, d: Vec3) -> Vec3 {
+        match self.light.and_then(|l| l.dome.as_ref()) {
+            Some(dome) => dome.at(d),
+            None => self.sky.background(d),
+        }
+    }
     fn direct(&self, b: &Vertex, rng: &mut Random) -> Vec3 {
+        let sun = self.sun();
         let mut light =
-            self.disk_light(b, self.sky.key(), f32::INFINITY, 0.015, self.sky.sun(), rng);
+            self.disk_light(b, sun.direction, f32::INFINITY, sun.slope, sun.energy, rng);
         if !self.emitters.is_empty() {
             light += self.sample_light(b, rng);
         }
@@ -407,7 +427,7 @@ impl<'a> World<'a> {
                 break;
             }
             let Some(hit) = self.tree.cast(self.items, origin, d, f32::INFINITY) else {
-                radiance += weight * path.attenuation(f32::INFINITY) * self.sky.background(d);
+                radiance += weight * path.attenuation(f32::INFINITY) * self.background(d);
                 break;
             };
             let p = origin + d * hit.distance;

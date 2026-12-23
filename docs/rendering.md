@@ -1,5 +1,7 @@
 # Choose a preview, a reference render or a lower detail model
 
+For a finished picture or a camera move use [photo and film](photo.md). This chapter covers quick drafts, a reproducible reference and detail levels.
+
 ## A fast change check
 
 For a framing check use `"preview":"quick"`. To inspect a moving part in a saved camera, request `"preview":"draft:CAMERA"` or `"preview":"draft:CAMERA:SECONDS"`. The draft follows the scene's displayed pose at the requested time. Its simplified shading omits effects, full material optics and shadows. Use regular saved views and [inspection](inspection.md) for surface approval.

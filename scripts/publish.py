@@ -108,14 +108,14 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-This release cuts the round trips an AI client needs to learn the commands and recover from a mistake. Existing scenes open without migration.
+This release adds JoltCAD's own renderer for finished pictures and films. Existing scenes open without migration.
 
-- **Finish a failed batch:** An error now includes `resume=TOKEN`. Send `resume TOKEN` with the fixed command and what follows. JoltCAD replays the commands that already worked and saves everything as one atomic edit ([guide]({base}/blob/{tag}/docs/sessions.md#recover-from-a-failed-batch-without-resending-it)).
-- **Every command in the first reply:** The first `workspace` answer carries the signature of all installed commands.
-- **More forgiving arguments:** `mat`, `bevel`, `fillet`, `unwrap`, `paintmap`, `radial` and `bake` accept documented defaults by name, such as `metal=.9` or `segments=5`. `help` takes several topics at once.
-- **Star on GitHub:** An occasional invitation in the desktop viewer. Dismiss it with **Esc** or choose **Don’t ask again**. It never appears in previews or exports.
+- **Finished pictures:** `photo auto Hero.png` frames, lights and path traces any scene on the graphics card, with fog, lens blur and a look that follows the art style ([guide]({base}/blob/{tag}/docs/photo.md)).
+- **Films:** `film orbit Turntable.mp4 4` or a glide through saved cameras, with playing clips and motion blur. MP4 needs ffmpeg.
+- **Speed:** On two measured scenes a picture took a fourth to a fifth of the time of Cycles with OptiX at the same samples and similar error ([numbers]({base}/blob/{tag}/docs/photo.md#measured-against-cycles)).
+- **Art styles:** `style realistic`, `cartoon`, `lowpoly`, `voxel`, `psx` and more set the look, triangle budget and materials ([styles]({base}/blob/{tag}/docs/styles.md)).
 
-The full engine has **421 commands across 20 groups** and four optional offline CLI workers (`designflow`, `precision`, `interchange`, `evaluation`):
+The full engine has **426 commands across 23 groups** and four optional offline CLI workers (`designflow`, `precision`, `interchange`, `evaluation`):
 
 - **Modeling, organics & assemblies:** Editable polygon cages with selective `fillet` and live `cutlive` booleans, 3D NURBS/Bézier curves and ornament generators, SDF `fleshblend`, non-destructive `sculpt` layers, quad-flow retopology, `groom` hair/fur, and physical-unit Class-A `bodypatch` panels with `panelgap` and `sweepjoint` checks.
 - **Materials, rigging, FX & delivery:** Physical `tilemap`/`stripmap`, 10-channel `multibake`, signed `cavity`, 3D painting, Khronos-extended optical `finish` and `layer` stacks, IK/spline-IK/secondary/wheel/retarget rigging with `strainsweep` and `loopcheck`, locked `lookdev`/`examine` inspection, progressive CPU HDR `reference` path tracing, `motionlod`, and `deliver` profiles (`edit`, `playback`, `joint`, `gpu`).

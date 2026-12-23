@@ -3,6 +3,7 @@ mod capabilities;
 pub use capabilities::observe_commands;
 pub use capabilities::{capabilities, manual};
 mod assemblies;
+mod dress;
 mod finishes;
 pub(crate) mod inspection;
 mod kinematics;
@@ -16,6 +17,9 @@ mod paths;
 mod pattern;
 mod pbr;
 mod profiles;
+mod style;
+#[cfg(any(feature = "gpu", feature = "reference"))]
+pub(crate) use style::Style;
 mod texturing;
 mod topology;
 mod validation;
@@ -124,11 +128,20 @@ pub fn help(op: Option<&str>) -> Res<String> {
         if name == "design" {
             return Ok(capabilities::design());
         }
-        if let Some(line) = capabilities::extension(name) {
+        if !matches!(name, "photo" | "film" | "finish")
+            && let Some(line) = capabilities::extension(name)
+        {
             return Ok(line.into());
         }
     }
+    if let Some(style) = op.and_then(style::Style::parse) {
+        return Ok(style.guide());
+    }
     match op {
+        Some("leaf")=>return Ok("leaf id length width fold arc [steps=16]. All in metres. Grows along +Z. fold lifts the center ridge, arc bends the tip toward +Y by that distance. A 12 cm leaf: leaf a .12 .05 .006 .03. link copies for a plant.".into()),
+        Some("lathe"|"tube")=>return Ok("lathe id sides radius,z radius,z ... (ascending z). A solid. For a hollow cup or vase, lathe a smaller cutter that rises above the rim, then boolean cup difference cutter.\ntube id radius sides x,y,z x,y,z ... An open path with capped ends. For a closed ring use torus.".into()),
+        Some("finish")=>return Ok(finishes::GUIDE.into()),
+        Some("photo"|"film")=>return Ok(crate::view::auger::GUIDE.into()),
         Some("build"|"workflow")=>return Ok("Separate project: write plain scene commands to a sibling SOURCE.jolt (up to 4 MiB), put PNGs next to the output, then call build NEW.forge SOURCE.jolt once. Runs require before atomic creation. Never replaces a file or switches the active session. CLI: joltcad build NEW.forge - reads stdin. Open via joltcad view NEW.forge or start joltcad mcp NEW.forge. For a camera sequence use help shots. Use help effects for panels and sprites. Holograms bob and scan. Use particles for soft glows. GLB includes panels as stills. Use studio for live effects.".into()),
         Some("bevel")=>return Ok("bevel id radius [segments=3]. For editable edge selections see help fillet. Convex low-poly solid, three planes per corner. 1 chamfers, 2..16 rounds. Rebuilds UVs, use before unwrap. Edit link source.".into()),
         Some("subsurface")=>return Ok("subsurface material weight radius_m [RRGGBB=FFFFFF]. 0..1, .0001..100m. 0 disables. Wrapped preview, thickness-based backlighting in trace. GLB extras only. For subdivision see help catmull.".into()),
@@ -235,6 +248,7 @@ pub struct Scene {
     pub(crate) viewpoint: Option<([f32; 3], [f32; 3], f32)>,
     pub(crate) rig: rig::Rig,
     playback: Option<(String, Option<f32>)>,
+    pub(crate) style: Option<style::Style>,
     mascots: BTreeMap<String, mascot::Record>,
     atlas_mats: std::collections::BTreeSet<String>,
     objects: Arc<BTreeMap<String, Object>>,
@@ -280,6 +294,7 @@ impl Default for Scene {
             regions: BTreeMap::new(),
             rig: rig::Rig::default(),
             playback: None,
+            style: None,
             mascots: Default::default(),
             atlas_mats: Default::default(),
             materials: Arc::new(BTreeMap::from([(
@@ -393,6 +408,7 @@ impl Scene {
             Some("reference") => {
                 Err("offline renderer omitted. Rebuild with --features reference".into())
             }
+            Some("photo" | "film") => crate::view::auger::write(self, fields, dir),
             Some("bodysheet") => assemblies::write(self, fields, dir),
             _ => Err("unknown design output".into()),
         }
@@ -590,10 +606,9 @@ impl Scene {
         assemblies::artwork_digest(self, &mut hash);
         hash.finish()
     }
-    fn texture_budget(&self) -> Res<()> {
+    fn texture_bytes(&self) -> usize {
         let mut seen = std::collections::HashSet::new();
-        let total: usize = self
-            .materials
+        self.materials
             .values()
             .flat_map(|m| m.textures())
             .chain(texturing::sources(&self.texturing))
@@ -601,10 +616,12 @@ impl Scene {
             .chain(layers::images(self))
             .filter(|t| seen.insert(Arc::as_ptr(t)))
             .map(|t| t.rgb.len())
-            .sum();
-        if total > crate::resources::texture_limit() {
+            .sum()
+    }
+    fn texture_budget(&self) -> Res<()> {
+        if self.texture_bytes() > crate::resources::texture_limit() {
             return Err(format!(
-                "{} MiB texture limit",
+                "{} MiB texture limit. Use smaller images or dress size=512",
                 crate::resources::texture_limit() >> 20
             ));
         }
@@ -708,8 +725,11 @@ impl Scene {
         if self.objects.len() + self.effects.items.len() > names.len() {
             names.push("...".into())
         }
+        let style = self
+            .style
+            .map_or(String::new(), |s| format!("style={} ", s.name()));
         format!(
-            "{} {} fx {}",
+            "{style}{} {} fx {}",
             self.stats(),
             self.effects.items.len(),
             names.join(" ")
@@ -723,6 +743,9 @@ impl Scene {
             notes.push(format!(
                 "{name} exceeds 20k tris. For Roblox use studio_check."
             ));
+        }
+        if self.style.is_none() && self.objects.len() > 2 {
+            notes.push("No style set. style realistic|semi|cartoon|lowpoly|voxel|pixel|psx routes surfaces, budgets and checks.".into());
         }
         if let Some(name) = self.rig.open_seam() {
             notes.push(format!("Loop {name} has mismatched endpoints. Check keys."));
@@ -1805,6 +1828,13 @@ impl Scene {
                     }
                     if !std::ptr::eq(before_refresh, Arc::as_ptr(&working.objects)) {
                         working.audit.take();
+                    }
+                    if record
+                        && fields[0] == "style"
+                        && let Some(s) = working.style
+                    {
+                        result += if result.is_empty() { "" } else { "\n" };
+                        result += &s.guide();
                     }
                     if record {
                         if !log.is_empty() {

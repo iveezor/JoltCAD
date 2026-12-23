@@ -103,6 +103,12 @@ impl Lights {
         }
     }
 
+    /// Zenith, horizon and ground colors, then the day factor.
+    #[cfg(feature = "gpu")]
+    pub(super) fn gradient(&self) -> (Vec3, Vec3, Vec3, f32) {
+        (self.sky, self.horizon, self.below, self.day)
+    }
+
     pub fn background(&self, direction: Vec3) -> Vec3 {
         // The horizon follows the camera pitch. Sky extends below the stage
         // as in an empty Studio place, without an artificial receiving floor.

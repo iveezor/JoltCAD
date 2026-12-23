@@ -87,6 +87,11 @@ impl Projection {
     pub fn depth(self, point: Vec3) -> f32 {
         (point - self.frame.center).dot(self.frame.eye) * self.frame.scale
     }
+    /// Metres in front of a perspective camera for a value from `depth`.
+    #[cfg(any(feature = "gpu", feature = "reference"))]
+    pub fn distance(self, depth: f32) -> f32 {
+        1. / self.frame.inv_distance - depth / self.frame.scale
+    }
 
     pub fn center(self) -> Vec3 {
         self.frame.center

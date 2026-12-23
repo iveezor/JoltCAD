@@ -12,8 +12,8 @@ use std::io::{BufRead, Read, Write};
 const ASK: &str = "Ask the user whether to continue this existing project or start a new one. Wait for their answer. Only after confirmation send project continue with the current rev, or project new.";
 // Some clients expose only tool descriptions. Keep the working rules in
 // both discovery paths, with extended recipes behind topic-specific help.
-const TASK_RULE: &str = "First 'workspace' (reply has manual, every command: skip capabilities) or 'start BATCH' (blank). project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
-const CRAFT: &str = "Use inspect ID for precise edits. Link bays, localize wear, light route. Horror: playful landmark, dark recess. Mascot: exaggerate silhouette, reuse rig. AI paint: mask fixed UVs, seamcheck. Swap clean/worn trim. pbrcheck roughness, metal, normals. help craft.";
+const TASK_RULE: &str = "First 'workspace' (reply has manual, every command: skip capabilities) or 'start BATCH' (blank). New build: begin with style realistic|semi|cartoon|lowpoly|voxel|pixel|psx, picked from the user's words. The reply is that look's recipe and budget. Then dress S oak|brick|steel.., stylecheck, preview=photo. project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
+const CRAFT: &str = "inspect ID for precise edits. Map: link bays, wear, landmark. Mascot: reuse rig. AI paint: fixed UVs, seamcheck, trim. pbrcheck. help craft.";
 fn instructions() -> String {
     format!("{TASK_RULE} {CRAFT} Test bends (strain), transitions (match), focus (fxcheck).")
 }
@@ -21,7 +21,7 @@ fn instructions() -> String {
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ; and preview=quick for blocking. On error send resume TOKEN + fix + rest. help camera for review:ID. bevel, catmull, maps, wear, bake, text, deform, lod, trace. kit A hall theme=play wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. help fillet|wheel|deliver|map|mascot|texture|trim|pbr. studio Folder or export a.glb alone."),
+        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ; and preview=quick for blocking. On error send resume TOKEN + fix + rest. kit A hall wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. photo auto a.png, studio Folder or export a.glb alone."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
@@ -30,9 +30,9 @@ fn tool() -> Value {
             "metrics":{"type":"boolean","description":"Include local phase timings in structuredContent."},
             "client_ms":{"type":"object","description":"Optional client-measured generation and transport times, milliseconds."},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"description":"PNG: quick (320x256), draft:CAMERA[:second], inspect:LOCK:PASS, review:CAMERA[:reference.png], model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
-                {"type":"string","enum":["quick","model","material","view"]},
-                {"type":"string","pattern":"^(review|inspect|draft):.+"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4},
+            "preview":{"description":"PNG: quick (320x256, blocking), photo or photo:CAMERA[:quality=draft:sky=day..] (path traced, final look), draft:CAMERA[:second], inspect:LOCK:PASS, review:CAMERA[:reference.png], model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
+                {"type":"string","enum":["quick","model","material","view","photo"]},
+                {"type":"string","pattern":"^(review|inspect|draft|photo):.+"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4},
                 {"type":"object","required":["eye","target","fov"]}
             ]}
         }}
@@ -61,6 +61,10 @@ fn parse_preview(raw: Option<&Value>) -> Result<PreviewSpec, String> {
                         Preview::Review(spec.into())
                     } else if let Some(spec) = s.strip_prefix("draft:") {
                         Preview::Draft(spec.into())
+                    } else if s == "photo" {
+                        Preview::Photo("auto".into())
+                    } else if let Some(spec) = s.strip_prefix("photo:") {
+                        Preview::Photo(spec.into())
                     } else if let Some(spec) = s.strip_prefix("inspect:") {
                         Preview::Inspect(spec.into())
                     } else {
