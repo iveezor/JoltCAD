@@ -322,12 +322,8 @@ struct Surface<'a> {
     tint: Vec3,
 }
 
-pub(super) fn opacity(f: &crate::Finish) -> f32 {
-    match f.alpha {
-        crate::Alpha::Opaque => 1.,
-        crate::Alpha::Blend => f.opacity,
-        crate::Alpha::Mask => f32::from(f.opacity >= f.cutoff),
-    }
+pub(super) fn opacity(f: &crate::Finish, uv: Vec2) -> f32 {
+    f.cover(f.cut_at(uv))
 }
 
 impl<'a> Surface<'a> {
@@ -486,7 +482,7 @@ impl Shader<'_> {
                     }
                 });
             let through = f.transmission + (1. - f.transmission) * f.membrane;
-            energy *= 1. - opacity(f) * (1. - through * (1. - metal));
+            energy *= 1. - opacity(f, hit.uv(draw)) * (1. - through * (1. - metal));
             if energy < 0.001 {
                 return 0.;
             }
@@ -547,7 +543,12 @@ impl Shader<'_> {
         }
         let slot = hit.slot as usize;
         let draw = &self.world.items[slot];
-        if draw.mat.finish.as_ref().is_some_and(|f| opacity(f) == 0.) {
+        if draw
+            .mat
+            .finish
+            .as_ref()
+            .is_some_and(|f| opacity(f, hit.uv(draw)) == 0.)
+        {
             if layers < 8 {
                 let p = hit.pos(draw);
                 let bias = epsilon(p).max(self.world.projection.extent() * 5e-7);
@@ -835,7 +836,7 @@ pub(super) fn highlights(
             clipped += 1;
             first_clip.get_or_insert([x, row]);
             let mat = &draw.mat;
-            let coverage = mat.finish.as_ref().map_or(1., |f| opacity(f));
+            let coverage = mat.finish.as_ref().map_or(1., |f| opacity(f, hit.uv(draw)));
             let sample = |tex: &Texture| {
                 if let Some(f) = &mat.finish
                     && f.triplanar > 0.

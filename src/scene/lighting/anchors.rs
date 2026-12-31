@@ -46,6 +46,11 @@ pub(super) struct Binding {
 }
 
 impl Scene {
+    /// The part an effect is fixed to.
+    pub(crate) fn fx_host(&self, id: &str) -> Option<&str> {
+        let binding = self.lighting.layers.get(id)?.binding.as_deref()?;
+        Some(&binding.host)
+    }
     pub(crate) fn has_surface_fx_on(&self, id: &str) -> bool {
         self.lighting.layers.values().any(|layer| {
             layer

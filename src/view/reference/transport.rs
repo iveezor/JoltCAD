@@ -60,6 +60,8 @@ pub(super) struct World<'a> {
     total: f64,
     cfg: Settings,
     projection: Projection,
+    /// Leave out the sky behind the scene.
+    pub(super) clear: bool,
 }
 struct Vertex<'a> {
     object: usize,
@@ -163,7 +165,15 @@ impl<'a> World<'a> {
             total,
             cfg,
             projection,
+            clear: false,
         })
+    }
+    /// Where a ray ends, on the face itself. Going there along the ray lands
+    /// below it on a wide map, and the face would shade itself.
+    fn place(&self, hit: &Contact) -> Vec3 {
+        let [a, b, c] = self.items[hit.object].tri_world(hit.face);
+        let w = hit.weights;
+        a * w.x + b * w.y + c * w.z
     }
     fn vertex(&self, hit: &Contact, p: Vec3, d: Vec3, path: &Media) -> Vertex<'a> {
         let item = &self.items[hit.object];
@@ -427,10 +437,13 @@ impl<'a> World<'a> {
                 break;
             }
             let Some(hit) = self.tree.cast(self.items, origin, d, f32::INFINITY) else {
+                if self.clear && bounce == 0 {
+                    break;
+                }
                 radiance += weight * path.attenuation(f32::INFINITY) * self.background(d);
                 break;
             };
-            let p = origin + d * hit.distance;
+            let p = self.place(&hit);
             let b = self.vertex(&hit, p, d, &path);
             let s = &b.s;
             let eps = offset(p);
@@ -530,7 +543,32 @@ impl<'a> World<'a> {
         }
         radiance
     }
+    /// Share of a pixel that is not open sky, from 0 to 255.
+    pub(super) fn cover(&self, i: usize, samples: u32) -> u8 {
+        let solid = (0..samples)
+            .filter(|&k| {
+                let (mut rng, mut o, d) = self.start(i, k);
+                for _ in 0..self.cfg.bounces + 16 {
+                    let Some(hit) = self.tree.cast(self.items, o, d, f32::INFINITY) else {
+                        return false;
+                    };
+                    let p = o + d * hit.distance;
+                    let opacity = self.vertex(&hit, p, d, &Media::default()).s.opacity;
+                    if opacity >= 1. || rng.next() < opacity {
+                        return true;
+                    }
+                    o = p + d * offset(p);
+                }
+                true
+            })
+            .count();
+        (solid as f32 / samples as f32 * 255. + 0.5) as u8
+    }
     pub(super) fn sample(&self, i: usize, index: u32) -> Vec3 {
+        let (mut rng, o, d) = self.start(i, index);
+        self.radiance(o, d, &mut rng)
+    }
+    fn start(&self, i: usize, index: u32) -> (Random, Vec3, Vec3) {
         let point = self.projection.pixel(i);
         let x = point.x as u32 + self.projection.offset.0 as u32;
         let y = point.y as u32 + self.projection.offset.1 as u32;
@@ -541,7 +579,7 @@ impl<'a> World<'a> {
         let mut rng = Random(key);
         let jitter = vec2(rng.next(), rng.next()) - 0.5;
         let (o, d) = self.projection.film_ray(point, jitter);
-        self.radiance(o, d, &mut rng)
+        (rng, o, d)
     }
     pub(super) fn guide(&self, i: usize) -> Guide {
         let (mut o, d) = self.projection.ray(self.projection.pixel(i));
@@ -549,7 +587,7 @@ impl<'a> World<'a> {
             let Some(hit) = self.tree.cast(self.items, o, d, f32::INFINITY) else {
                 break;
             };
-            let p = o + d * hit.distance;
+            let p = self.place(&hit);
             let b = self.vertex(&hit, p, d, &Media::default());
             if b.s.opacity == 0. {
                 o = p + d * offset(p);

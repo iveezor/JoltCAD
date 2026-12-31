@@ -29,6 +29,8 @@ curvekey clip joint start end ease|in|out|hermite [out_tangent in_tangent] [fps=
 retime clip new start end duration_factor [arc=joint] [fps=60]
 actionlayer base layer new add|mix blend [joints=a,b] [fps=60]
 breathe clip joint cycles rx,ry,rz dx,dy,dz [fps=60]
+swing clip joint[,joint..] rx,ry,rz [dx,dy,dz] [cycles=1] [phase=0] [lag=.1] [grow=1] [mirror=x|x,.5] [stroke=.5] (one line swings a whole chain, each joint lag of a cycle later, and its other side; adds to what is there. Swim, flap, tail, breath, sway)
+pulse clip joint[,joint..] rx,ry,rz [dx,dy,dz] at=s,s.. [dur=.2] [hold=0] [lag=0] [mirror=x] (out and back: blink, glance, nod, ear flick)
 geoskin object radius joint=region... [barrier=region] [mask=region]
 weightedit object normalize|prune min_weight|smooth passes amount [mask=region] [barrier=region]
 weightbrush object joint worldX,Y,Z radius strength [mask=region]

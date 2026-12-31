@@ -38,6 +38,7 @@ Place the optional clip or `@pack` before the options. Omit the selector to incl
 | Option | Meaning |
 |---|---|
 | `panels=0` | Snapshot panel artwork at a nonnegative time in seconds. Use `panels=off` to omit it. Check `glb_check` for effects that a GLB cannot play. |
+| `images=png` | Keep every picture lossless. Without it, a file with more than 12 million pixels of new maps stores its large opaque pictures as JPEG, which takes about a third of the room. `images=jpeg` does so for any file. |
 | `keep=Door,Glass*,Badge` | Exclude named nodes or trailing-star prefixes from grouping. Each selector must match an exported node. Up to 128 selectors. Vertex compaction remains independent. |
 | `cell=0.5` | Group by the center of each part's rest-pose world bounds, using half-meter cells here. Accepts 0.000001–1000000 m. Omit for one region. Cells are zero-origin integer XYZ coordinates in JoltCAD's Z-up space. Moving skins still need animated bounds in the player. |
 | `limit=20000` | Cap triangles per output mesh, from 1 to 2,000,000. The default is 2,000,000. Starts a new batch when necessary. An already oversized source fails with its name and count. Use `studio` for Studio partitioning. Repeated instances share the same per-mesh limit. |

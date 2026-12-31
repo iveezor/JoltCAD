@@ -62,7 +62,7 @@ arrayrelease id
 cagewarp id lattice|bend path|shrink host|taper|twist|squash|stretch [axis=z grid=3,3,3 controls=i,j,k:dx,dy,dz|... angle=45 factor=1.25 symmetry=x freeze=base,rim falloff=0:0,1:1 anchors=x,y,z,r|... strength=1]
 pathpop id (remove last modifier)
 runecut id path[,path...] [face=front|back|both|top|bottom|left|right kind=v|u width=.002 depth=m wall=m margin=m copies=1 offset=x,y,z wallmat=mat enamel=mat core=mat]
-gripwrap id [length=.16 width=.035 height=.028 taper=.83 pitch=.016 overlap=m roll=m stitch=.006 thread=m hole=m seam=90 sides=n threadmat=mat holemat=mat edgemat=mat] [:mat]
+gripwrap id [length=.16 width=.035 height=.028 taper=.83 pitch=.016 overlap=m roll=m stitch=.006 thread=m hole=m seam=90 sides=n threadmat=mat holemat=mat edgemat=mat] [:mat] (stitch=0 sides=16 for games: a tenth of the triangles)
 gemcut id [diameter=.032 sides=12 crown=35 table=.54 girdle=m pavilion=41 prongs=4 claw=m bezel=m gap=m metal=mat fallback=mat opaque=off] [:mat]
 bladegrind id [length=.82 width=.074 height=.012 fuller=m depth=m edge=m ridge=m point=.79 style=flat|hollow|convex polish=mat land=mat floor=mat repeat=1] [:mat]
 grindslice id distance_fraction

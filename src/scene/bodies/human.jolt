@@ -1,0 +1,428 @@
+// Reusable human base body and realistic skin shader for JoltCAD
+// Supports realistic (heads=7.5), stylized (heads=6..5), and chibi (heads=4..3.5), plus sex (0=male..1=female), build, age, face, smile, gaze.
+// A-pose (~40 deg arms), Z up, front -Y, meters, feet flat on z=0.
+
+def human(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, eye='#4a7a90', tris=13000, face='oval', smile=.28, gaze=0, gazeV=0, hands='relaxed', handle=0) {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let sm = clamp(smile, 0, 1)
+  let gzX = clamp(gaze, -25, 25)
+  let gzV = clamp(gazeV, -15, 15)
+
+  let fRound = 1 if face == 'round' else 0
+  let fSq = 1 if face == 'square' else 0
+  let fLong = 1 if face == 'long' else 0
+
+  // Age softens dimorphism in children (<18) and broadens waist slightly in older adults (>40)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let child = 1 - adult
+  let sxE = mix(.5, sx, adult)
+  let old = clamp((ag - 38) / 32, 0, 1)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let masc = 1 - sxE
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * masc)
+
+  // Head height & body height below chin (canonical proportions)
+  let hh = H / hd
+  let B = H - hh
+  let bw = b * (1 + .05 * old)
+  // Head width & depth (classic adult: width ~0.69*hh, depth ~0.82*hh; rounder/wider for stylized/chibi)
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly + .06 * fRound + .03 * fSq - .06 * fLong)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+
+  // Vertical body landmarks (fractions of body-below-chin height B) — preserved for clothing fit
+  let zChin = B
+  let zNeckBase = B * mix(.944, .955, styl)
+  let zSh = B * mix(.912, .920, styl)
+  let zChest = B * .800
+  let zWaist = B * .690
+  let zHip = B * .600
+  let zCrotch = B * mix(.550, .490, styl)
+  let zKnee = B * mix(.315, .265, styl)
+  let zCalf = B * mix(.226, .188, styl)
+  let zAnkle = B * .058
+
+  // Smooth anatomical torso widths — preserved for clothing fit
+  let shX = B * mix(.152, .118, sxE) * bw * mix(1, 1.08, styl)
+  let ribW = B * mix(.122, .096, sxE) * bw
+  let waistW = B * mix(.102, .080, sxE) * bw * (1 + .08 * old)
+  let hipW = B * mix(.103, .118, sxE) * bw
+  let torsoD = B * mix(.078, .068, sxE) * bw
+
+  // Materials
+  mat {id}_skin B9B4AE 0 .54
+  mat {id}_eye 466E82 0 .02
+  mat {id}_lash 1E130F 0 .45
+  mat {id}_brow 3C2A1E 0 .78
+  mat {id}_tear DAA29C 0 .42
+
+  // =========================================================================
+  // --- 1. BODY (smooth shoulders, clean upper back, athletic torso, shapely legs) ---
+  // =========================================================================
+  let nkR = hh * mix(.238, .188, sxE) * (bw**.44) * mix(1, .68, styl) * (1 + .08 * burly) * mix(.82, 1.0, adult)
+  let nkY = .012 * B
+
+  limb {id}_b.torso 28 {0},{.010*B},{zCrotch+.014*B},{hipW*.86},{torsoD*.94} {0},{.012*B},{zHip},{hipW*.98},{torsoD*1.02} {0},{.009*B},{mix(zHip,zWaist,.46)},{mix(hipW,waistW,.54)},{torsoD*.93} {0},{.006*B},{zWaist},{waistW},{torsoD*.86} {0},{-.003*B},{zChest},{ribW*1.02},{torsoD*1.08} {0},{.005*B},{zSh-.008*B},{ribW*.95},{torsoD*.98} {0},{nkY},{zNeckBase},{nkR*1.12},{nkR*1.08} :{id}_skin
+
+  limb {id}_b.upchest 18 {-shX*.78},{-.004*B},{zSh-.016*B},{.044*B*bw},{.044*B*bw} {0},{-.022*B*bw},{zSh-.022*B},{.050*B*bw},{.048*B*bw} {shX*.78},{-.004*B},{zSh-.016*B},{.044*B*bw},{.044*B*bw} :{id}_skin
+  limb {id}_b.upback 18 {-shX*.76},{.018*B*bw},{zSh-.020*B},{.044*B*bw},{.046*B*bw} {0},{.024*B*bw},{zSh-.018*B},{.052*B*bw},{.050*B*bw} {shX*.76},{.018*B*bw},{zSh-.020*B},{.044*B*bw},{.046*B*bw} :{id}_skin
+  limb {id}_b.midback 16 {-ribW*.64},{.022*B*bw},{zChest},{.042*B*bw},{.044*B*bw} {0},{.026*B*bw},{zChest+.010*B},{.046*B*bw},{.046*B*bw} {ribW*.64},{.022*B*bw},{zChest},{.042*B*bw},{.044*B*bw} :{id}_skin
+
+  let pecZ = zChest + .008 * B
+  let pecX = ribW * .52
+  if sxE < .55 or ag < 14 {
+    let mStr = (1 - sxE) * adult
+    limb {id}_b.pec 16 {pecX*.26},{-.036*B*bw},{pecZ+.006*B},{.044*B*bw},{.034*B*bw*(.88+.20*mStr)} {pecX*.98},{-.034*B*bw},{pecZ+.008*B},{.042*B*bw},{.032*B*bw*(.88+.20*mStr)} {shX*.82},{-.012*B*bw},{zSh-.018*B},{.030*B*bw},{.026*B*bw} :{id}_skin
+  } else {
+    let bst = clamp((sxE - .50) / .50, 0, 1) * adult
+    sphere {id}_b.bust 1 18 14 @{pecX*.64},{-.032*B*bw-.015*B*bst},{pecZ-.008*B} :{id}_skin
+    scale {id}_b.bust {.048*B*bw*(.92+.14*bst)} {.036*B*bw*(.88+.24*bst)} {.040*B*bw*(.92+.14*bst)}
+    limb {id}_b.pec 16 {-pecX*.76},{-.028*B*bw-.008*B*bst},{pecZ-.004*B},{.036*B*bw},{.032*B*bw} {0},{-.030*B*bw-.010*B*bst},{pecZ-.002*B},{.038*B*bw},{.032*B*bw} {pecX*.76},{-.028*B*bw-.008*B*bst},{pecZ-.004*B},{.036*B*bw},{.032*B*bw} :{id}_skin
+  }
+
+  limb {id}_b.lat 14 {ribW*.58},{.024*B*bw},{zChest-.010*B},{.040*B*bw},{.040*B*bw} {waistW*.60},{.018*B*bw},{zWaist+.025*B},{.032*B*bw},{.034*B*bw} {waistW*.54},{.014*B*bw},{zWaist-.015*B},{.026*B*bw},{.028*B*bw} :{id}_skin
+  limb {id}_b.glute 16 {hipW*.44},{.026*B*bw*(1+.18*sxE)},{zHip-.004*B},{.050*B*bw*(1+.08*sxE)},{.052*B*bw*(1+.08*sxE)} {hipW*.46},{.030*B*bw*(1+.20*sxE)},{zCrotch+.014*B},{.046*B*bw*(1+.10*sxE)},{.044*B*bw*(1+.10*sxE)} :{id}_skin
+
+  let trH = (.018 + .015 * burly) * B
+  limb {id}_b.neck 22 {0},{nkY+.003*B},{zNeckBase-.032*B},{nkR*1.22},{nkR*1.16} {0},{nkY},{zNeckBase+.006*B},{nkR*1.02},{nkR*1.04} {0},{nkY},{zNeckBase+.022*B},{nkR*.98},{nkR*1.00} :{id}_skin
+  limb {id}_b.trap 16 {nkR*.42},{nkY+.012*B},{zNeckBase+trH},{nkR*.72},{nkR*.68} {shX*.48},{.010*B*bw},{zSh+.008*B+.008*B*burly},{.028*B*bw*(.92+.18*burly)},{.028*B*bw*(.92+.16*burly)} {shX*.90},{.003*B*bw},{zSh-.008*B},{.028*B*bw},{.028*B*bw} :{id}_skin
+  limb {id}_b.clav 10 {nkR*.48},{-.022*B*bw},{zNeckBase-.014*B},{.009*B},{.008*B} {shX*.52},{-.024*B*bw},{zSh-.008*B},{.009*B},{.008*B} {shX*.88},{-.008*B*bw},{zSh-.006*B},{.010*B},{.009*B} :{id}_skin
+
+  // --- A-POSE ARMS (~40 deg from body, canonical landmarks preserved) ---
+  let armLen = H * mix(.342, .275, styl)
+  let ux = .643
+  let uz = -.766
+  let shZ = zSh - .010 * B
+  let elX = shX + ux * armLen * .48
+  let elY = .014 * B
+  let elZ = shZ + uz * armLen * .48
+  let wrX = shX + ux * armLen
+  let wrY = -.012 * B
+  let wrZ = shZ + uz * armLen
+  let armR = B * mix(.035, .0265, sxE) * (bw**.90)
+
+  limb {id}_b.delt 16 {shX*.82},{.002*B},{shZ-.002*B},{armR*1.14},{armR*1.12} {shX+ux*.06*armLen},{.004*B},{shZ+uz*.06*armLen},{armR*1.14},{armR*1.12} {shX+ux*.20*armLen},{.007*B},{shZ+uz*.20*armLen},{armR*1.02},{armR*1.02} :{id}_skin
+  limb {id}_b.arm 18 {shX*.96},{.002*B},{shZ-.002*B},{armR*1.08},{armR*1.08} {shX+ux*.24*armLen},{.008*B},{shZ+uz*.24*armLen},{armR*1.02},{armR*1.05} {elX},{elY},{elZ},{armR*.84},{armR*.88} {mix(elX,wrX,.28)},{mix(elY,wrY,.28)-.004*B},{mix(elZ,wrZ,.28)},{armR*.91},{armR*.93} {mix(elX,wrX,.68)},{mix(elY,wrY,.68)},{mix(elZ,wrZ,.68)},{armR*.68},{armR*.62} {wrX},{wrY},{wrZ},{armR*.54},{armR*.44} :{id}_skin
+
+  // --- SHAPELY LEGS, KNEES, CALVES & FEET (fuller upper thigh & softer knee especially on female!) ---
+  let hipX = hipW * .50
+  let knX2 = hipX * 1.06
+  let anX = hipX * 1.14
+  let legR = B * mix(.058, .057, sxE) * (bw**.80)
+  let thBoost = 1 + .10 * sxE
+
+  limb {id}_b.leg 22 {hipX},{.006*B},{zHip},{legR*1.12*thBoost},{legR*1.16*thBoost} {mix(hipX,knX2,.26)+.006*B},{-.005*B},{mix(zHip,zKnee,.26)},{legR*1.10*thBoost},{legR*1.16*thBoost} {mix(hipX,knX2,.70)},{-.007*B},{mix(zHip,zKnee,.70)},{legR*.84},{legR*.88} {knX2},{-.004*B},{zKnee},{legR*.66},{legR*.71} {mix(knX2,anX,.18)},{.002*B},{mix(zKnee,zCalf,.45)},{legR*.62},{legR*.66} {mix(knX2,anX,.34)},{.012*B},{zCalf+.010*B},{legR*.72},{legR*.78} {mix(knX2,anX,.72)},{.014*B},{mix(zCalf,zAnkle,.60)},{legR*.46},{legR*.52} {anX},{.010*B},{zAnkle},{legR*.36},{legR*.43} :{id}_skin
+  limb {id}_b.thigh 14 {hipX+.024*B*bw*thBoost},{.002*B},{zHip-.018*B},{legR*.78*thBoost},{legR*.88*thBoost} {mix(hipX,knX2,.34)+.016*B*bw*thBoost},{-.008*B},{mix(zHip,zKnee,.34)},{legR*.70*thBoost},{legR*.78*thBoost} {knX2+.006*B},{-.008*B},{zKnee+.040*B},{legR*.42},{legR*.48} :{id}_skin
+  sphere {id}_b.patella 1 12 10 @{knX2},{-.020*B*bw},{zKnee+.006*B} :{id}_skin
+  scale {id}_b.patella {legR*.36} {legR*.22} {legR*.42}
+  limb {id}_b.calf 14 {mix(knX2,anX,.28)+.008*B},{.024*B*bw},{zCalf+.026*B},{legR*.42},{legR*.48} {mix(knX2,anX,.42)},{.024*B*bw},{zCalf-.018*B},{legR*.35},{legR*.42} {anX},{.018*B*bw},{zAnkle+.012*B},{legR*.18},{legR*.24} :{id}_skin
+
+  let ftHW = H * .026 * (bw**.34)
+  limb {id}_b.foot 16 {anX},{.026*H},{.024*H},{ftHW*.64},{.022*H} {anX},{-.008*H},{.026*H},{ftHW*.72},{.024*H} {anX},{-.058*H},{.019*H},{ftHW*.94},{.017*H} {anX},{-.086*H},{.014*H},{ftHW*.95},{.012*H} :{id}_skin
+  limb {id}_b.t1 8 {anX-.60*ftHW},{-.086*H},{.013*H},{.0080*H},{.0095*H} {anX-.58*ftHW},{-.111*H},{.011*H},{.0074*H},{.0088*H} :{id}_skin
+  limb {id}_b.t2 8 {anX-.24*ftHW},{-.088*H},{.012*H},{.0058*H},{.0082*H} {anX-.24*ftHW},{-.112*H},{.010*H},{.0052*H},{.0074*H} :{id}_skin
+  limb {id}_b.t3 8 {anX+.05*ftHW},{-.087*H},{.0115*H},{.0054*H},{.0078*H} {anX+.07*ftHW},{-.107*H},{.0098*H},{.0048*H},{.0070*H} :{id}_skin
+  limb {id}_b.t4 8 {anX+.34*ftHW},{-.084*H},{.011*H},{.0050*H},{.0074*H} {anX+.37*ftHW},{-.101*H},{.0092*H},{.0044*H},{.0064*H} :{id}_skin
+  limb {id}_b.t5 8 {anX+.62*ftHW},{-.078*H},{.0105*H},{.0046*H},{.0068*H} {anX+.66*ftHW},{-.092*H},{.0088*H},{.0040*H},{.0058*H} :{id}_skin
+
+  if sxE < .55 or ag < 14 {
+    mirror {id}_b.pec,{id}_b.lat,{id}_b.glute,{id}_b.trap,{id}_b.clav,{id}_b.delt,{id}_b.arm,{id}_b.leg,{id}_b.thigh,{id}_b.patella,{id}_b.calf,{id}_b.foot,{id}_b.t1,{id}_b.t2,{id}_b.t3,{id}_b.t4,{id}_b.t5 x
+  } else {
+    mirror {id}_b.bust,{id}_b.lat,{id}_b.glute,{id}_b.trap,{id}_b.clav,{id}_b.delt,{id}_b.arm,{id}_b.leg,{id}_b.thigh,{id}_b.patella,{id}_b.calf,{id}_b.foot,{id}_b.t1,{id}_b.t2,{id}_b.t3,{id}_b.t4,{id}_b.t5 x
+  }
+
+  let bodyTris = round(tris * .40)
+  let handTris = round(tris * .080)
+  let headTris = round(tris * .44)
+
+  remesh {id}_b.* {bodyTris} name={id} blend={.0040*H} detail=190 symmetry=x texture=off
+
+  // =========================================================================
+  // --- 2. HIGH-DETAIL SEPARATE HANDS (crisp separate fingers, zero mittens!) ---
+  // =========================================================================
+  let hS = H * mix(.110, .100, styl) * (bw**.24)
+  let hx0 = wrX - ux * .018 * armLen
+  let hy0 = wrY + .002 * B
+  let hz0 = wrZ - uz * .018 * armLen
+  let pMidX = wrX + ux * .28 * hS
+  let pMidY = wrY - .022 * hS
+  let pMidZ = wrZ + uz * .28 * hS
+  let knX = wrX + ux * .49 * hS
+  let knY = wrY - .032 * hS
+  let knZ = wrZ + uz * .49 * hS
+  let dX = .766
+  let dZ = .643
+
+  limb {id}_hr.palm 14 {hx0},{hy0},{hz0},{armR*.52},{armR*.43} {wrX},{wrY},{wrZ},{.105*hS},{.180*hS} {pMidX},{pMidY},{pMidZ},{.094*hS},{.238*hS} {knX},{knY},{knZ},{.078*hS},{.232*hS} :{id}_skin
+  sphere {id}_hr.thenar {.095*hS} 12 8 @{wrX+ux*.20*hS-dX*.036*hS},{wrY-.138*hS},{wrZ+uz*.20*hS-dZ*.036*hS} :{id}_skin
+  sphere {id}_hr.hypo {.078*hS} 10 8 @{wrX+ux*.26*hS-dX*.024*hS},{wrY+.128*hS},{wrZ+uz*.26*hS-dZ*.024*hS} :{id}_skin
+
+  if hands=='grip' {
+    // Closed round a handle of radius handle (meters) that runs across the palm, thumb over the fingers.
+    let gr = clamp((handle if handle > 0 else .018 * H / 1.8) / hS, .055, .17), gd = gr + .074
+    limb {id}_hr.f1 10 {knX+(ux*(-.03)-dX*(0))*hS},{knY-0.176*hS},{knZ+(uz*(-.03)-dZ*(0))*hS},{0.049*hS} {knX+(ux*(.03+0.669*(gr+0.049))-dX*(gd-0.743*(gr+0.049)))*hS},{knY-0.176*hS},{knZ+(uz*(.03+0.669*(gr+0.049))-dZ*(gd-0.743*(gr+0.049)))*hS},{0.049*hS} {knX+(ux*(.03+0.999*(gr+0.045))-dX*(gd-0.035*(gr+0.045)))*hS},{knY-0.176*hS},{knZ+(uz*(.03+0.999*(gr+0.045))-dZ*(gd-0.035*(gr+0.045)))*hS},{0.045*hS} {knX+(ux*(.03+0.788*(gr+0.041))-dX*(gd+0.616*(gr+0.041)))*hS},{knY-0.176*hS},{knZ+(uz*(.03+0.788*(gr+0.041))-dZ*(gd+0.616*(gr+0.041)))*hS},{0.041*hS} {knX+(ux*(.03+0.139*(gr+0.041))-dX*(gd+0.990*(gr+0.041)))*hS},{knY-0.176*hS},{knZ+(uz*(.03+0.139*(gr+0.041))-dZ*(gd+0.990*(gr+0.041)))*hS},{0.041*hS} {knX+(ux*(.03-0.559*(gr+0.036))-dX*(gd+0.829*(gr+0.036)))*hS},{knY-0.176*hS},{knZ+(uz*(.03-0.559*(gr+0.036))-dZ*(gd+0.829*(gr+0.036)))*hS},{0.036*hS} :{id}_skin
+    limb {id}_hr.f2 10 {knX+(ux*(-.03)-dX*(0))*hS},{knY-0.058*hS},{knZ+(uz*(-.03)-dZ*(0))*hS},{0.051*hS} {knX+(ux*(.03+0.669*(gr+0.051))-dX*(gd-0.743*(gr+0.051)))*hS},{knY-0.058*hS},{knZ+(uz*(.03+0.669*(gr+0.051))-dZ*(gd-0.743*(gr+0.051)))*hS},{0.051*hS} {knX+(ux*(.03+0.999*(gr+0.047))-dX*(gd-0.035*(gr+0.047)))*hS},{knY-0.058*hS},{knZ+(uz*(.03+0.999*(gr+0.047))-dZ*(gd-0.035*(gr+0.047)))*hS},{0.047*hS} {knX+(ux*(.03+0.788*(gr+0.042))-dX*(gd+0.616*(gr+0.042)))*hS},{knY-0.058*hS},{knZ+(uz*(.03+0.788*(gr+0.042))-dZ*(gd+0.616*(gr+0.042)))*hS},{0.042*hS} {knX+(ux*(.03+0.139*(gr+0.042))-dX*(gd+0.990*(gr+0.042)))*hS},{knY-0.058*hS},{knZ+(uz*(.03+0.139*(gr+0.042))-dZ*(gd+0.990*(gr+0.042)))*hS},{0.042*hS} {knX+(ux*(.03-0.559*(gr+0.037))-dX*(gd+0.829*(gr+0.037)))*hS},{knY-0.058*hS},{knZ+(uz*(.03-0.559*(gr+0.037))-dZ*(gd+0.829*(gr+0.037)))*hS},{0.037*hS} :{id}_skin
+    limb {id}_hr.f3 10 {knX+(ux*(-.03)-dX*(0))*hS},{knY+0.060*hS},{knZ+(uz*(-.03)-dZ*(0))*hS},{0.048*hS} {knX+(ux*(.03+0.669*(gr+0.048))-dX*(gd-0.743*(gr+0.048)))*hS},{knY+0.060*hS},{knZ+(uz*(.03+0.669*(gr+0.048))-dZ*(gd-0.743*(gr+0.048)))*hS},{0.048*hS} {knX+(ux*(.03+0.999*(gr+0.044))-dX*(gd-0.035*(gr+0.044)))*hS},{knY+0.060*hS},{knZ+(uz*(.03+0.999*(gr+0.044))-dZ*(gd-0.035*(gr+0.044)))*hS},{0.044*hS} {knX+(ux*(.03+0.788*(gr+0.04))-dX*(gd+0.616*(gr+0.04)))*hS},{knY+0.060*hS},{knZ+(uz*(.03+0.788*(gr+0.04))-dZ*(gd+0.616*(gr+0.04)))*hS},{0.04*hS} {knX+(ux*(.03+0.139*(gr+0.04))-dX*(gd+0.990*(gr+0.04)))*hS},{knY+0.060*hS},{knZ+(uz*(.03+0.139*(gr+0.04))-dZ*(gd+0.990*(gr+0.04)))*hS},{0.04*hS} {knX+(ux*(.03-0.559*(gr+0.034))-dX*(gd+0.829*(gr+0.034)))*hS},{knY+0.060*hS},{knZ+(uz*(.03-0.559*(gr+0.034))-dZ*(gd+0.829*(gr+0.034)))*hS},{0.034*hS} :{id}_skin
+    limb {id}_hr.f4 10 {knX+(ux*(-.03)-dX*(0))*hS},{knY+0.170*hS},{knZ+(uz*(-.03)-dZ*(0))*hS},{0.043*hS} {knX+(ux*(.03+0.669*(gr+0.043))-dX*(gd-0.743*(gr+0.043)))*hS},{knY+0.170*hS},{knZ+(uz*(.03+0.669*(gr+0.043))-dZ*(gd-0.743*(gr+0.043)))*hS},{0.043*hS} {knX+(ux*(.03+0.999*(gr+0.039))-dX*(gd-0.035*(gr+0.039)))*hS},{knY+0.170*hS},{knZ+(uz*(.03+0.999*(gr+0.039))-dZ*(gd-0.035*(gr+0.039)))*hS},{0.039*hS} {knX+(ux*(.03+0.788*(gr+0.035))-dX*(gd+0.616*(gr+0.035)))*hS},{knY+0.170*hS},{knZ+(uz*(.03+0.788*(gr+0.035))-dZ*(gd+0.616*(gr+0.035)))*hS},{0.035*hS} {knX+(ux*(.03+0.139*(gr+0.035))-dX*(gd+0.990*(gr+0.035)))*hS},{knY+0.170*hS},{knZ+(uz*(.03+0.139*(gr+0.035))-dZ*(gd+0.990*(gr+0.035)))*hS},{0.035*hS} {knX+(ux*(.03-0.559*(gr+0.03))-dX*(gd+0.829*(gr+0.03)))*hS},{knY+0.170*hS},{knZ+(uz*(.03-0.559*(gr+0.03))-dZ*(gd+0.829*(gr+0.03)))*hS},{0.03*hS} :{id}_skin
+    limb {id}_hr.f0 12 {wrX+(ux*(.13)-dX*(.03))*hS},{wrY-0.150*hS},{wrZ+(uz*(.13)-dZ*(.03))*hS},{0.066*hS} {wrX+(ux*(.25-.3*gr)-dX*(.07+.4*gr))*hS},{wrY-0.215*hS},{wrZ+(uz*(.25-.3*gr)-dZ*(.07+.4*gr))*hS},{0.064*hS} {wrX+(ux*(.42-.9*gr)-dX*(.06+1.4*gr))*hS},{wrY-0.222*hS},{wrZ+(uz*(.42-.9*gr)-dZ*(.06+1.4*gr))*hS},{0.057*hS} {wrX+(ux*(.49-.75*gr)-dX*(.104+2*gr))*hS},{wrY-0.170*hS},{wrZ+(uz*(.49-.75*gr)-dZ*(.104+2*gr))*hS},{0.049*hS} {wrX+(ux*(.51-.4*gr)-dX*(.150+2.15*gr))*hS},{wrY-0.085*hS},{wrZ+(uz*(.51-.4*gr)-dZ*(.150+2.15*gr))*hS},{0.041*hS} :{id}_skin
+    sphere {id}_hr.web {.072*hS} 10 8 @{wrX+(ux*.29-dX*.045)*hS},{wrY-.175*hS},{wrZ+(uz*.29-dZ*.045)*hS} :{id}_skin
+  } else {
+    // At rest the fingers curl toward the palm and lie side by side, the thumb along them.
+    limb {id}_hr.f0 12 {wrX+ux*0.13*hS-dX*0.03*hS},{wrY-0.150*hS},{wrZ+uz*0.13*hS-dZ*0.03*hS},{0.064*hS} {wrX+ux*0.3*hS-dX*0.085*hS},{wrY-0.262*hS},{wrZ+uz*0.3*hS-dZ*0.085*hS},{0.055*hS} {wrX+ux*0.43*hS-dX*0.15*hS},{wrY-0.296*hS},{wrZ+uz*0.43*hS-dZ*0.15*hS},{0.048*hS} {wrX+ux*0.525*hS-dX*0.2*hS},{wrY-0.300*hS},{wrZ+uz*0.525*hS-dZ*0.2*hS},{0.038*hS} :{id}_skin
+    limb {id}_hr.f1 10 {knX+ux*0.0*hS-dX*0*hS},{knY-0.176*hS},{knZ+uz*0.0*hS-dZ*0*hS},{0.049*hS} {knX+ux*0.197*hS-dX*0.035*hS},{knY-0.186*hS},{knZ+uz*0.197*hS-dZ*0.035*hS},{0.045*hS} {knX+ux*0.318*hS-dX*0.105*hS},{knY-0.196*hS},{knZ+uz*0.318*hS-dZ*0.105*hS},{0.04*hS} {knX+ux*0.389*hS-dX*0.175*hS},{knY-0.206*hS},{knZ+uz*0.389*hS-dZ*0.175*hS},{0.033*hS} :{id}_skin
+    limb {id}_hr.f2 10 {knX+ux*0.012*hS-dX*0*hS},{knY-0.058*hS},{knZ+uz*0.012*hS-dZ*0*hS},{0.051*hS} {knX+ux*0.225*hS-dX*0.057*hS},{knY-0.062*hS},{knZ+uz*0.225*hS-dZ*0.057*hS},{0.047*hS} {knX+ux*0.339*hS-dX*0.153*hS},{knY-0.066*hS},{knZ+uz*0.339*hS-dZ*0.153*hS},{0.041*hS} {knX+ux*0.389*hS-dX*0.24*hS},{knY-0.070*hS},{knZ+uz*0.389*hS-dZ*0.24*hS},{0.034*hS} :{id}_skin
+    limb {id}_hr.f3 10 {knX+ux*0.0*hS-dX*0*hS},{knY+0.060*hS},{knZ+uz*0.0*hS-dZ*0*hS},{0.048*hS} {knX+ux*0.196*hS-dX*0.06*hS},{knY+0.064*hS},{knZ+uz*0.196*hS-dZ*0.06*hS},{0.044*hS} {knX+ux*0.302*hS-dX*0.159*hS},{knY+0.068*hS},{knZ+uz*0.302*hS-dZ*0.159*hS},{0.039*hS} {knX+ux*0.347*hS-dX*0.248*hS},{knY+0.072*hS},{knZ+uz*0.347*hS-dZ*0.248*hS},{0.032*hS} :{id}_skin
+    limb {id}_hr.f4 10 {knX+ux*-0.018*hS-dX*0*hS},{knY+0.172*hS},{knZ+uz*-0.018*hS-dZ*0*hS},{0.043*hS} {knX+ux*0.126*hS-dX*0.058*hS},{knY+0.184*hS},{knZ+uz*0.126*hS-dZ*0.058*hS},{0.039*hS} {knX+ux*0.199*hS-dX*0.14*hS},{knY+0.196*hS},{knZ+uz*0.199*hS-dZ*0.14*hS},{0.034*hS} {knX+ux*0.233*hS-dX*0.223*hS},{knY+0.208*hS},{knZ+uz*0.233*hS-dZ*0.223*hS},{0.028*hS} :{id}_skin
+  }
+
+  remesh {id}_hr.* {handTris} name={id}_hr blend={.0014*hS} detail=135 symmetry=off texture=off
+  mirror {id}_hr {id}_hl x
+
+  // =========================================================================
+  // --- 3. SCULPTED COHESIVE HEAD HULL (10-ring smooth loft — ZERO jaw ropes, ZERO cheek dents!) ---
+  // =========================================================================
+  let hcz = zChin
+  let hcy = .020 * hh
+
+  // Classical Loomis facial proportions (chin=0.00, mouth=0.19, nose=0.32, eye=0.49..0.43, crown=1.00)
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let browF = yMidF - (mix(.010, .000, sxE) + .006 * burly) * hh * adult
+
+  let skullW = hw * .500
+  let cheekW = hw * mix(.460, .448, sxE) * (1 + .04 * burly + .05 * fRound + .02 * child + .03 * styl)
+  let jawW = hw * mix(.395, .340, sxE) * (1 + .05 * burly + .09 * fSq + .06 * fRound - .05 * fLong + .07 * child + .06 * styl + .07 * old)
+  let chinW = hw * mix(.148, .128, sxE) * (1 + .14 * fSq + .08 * fRound - .04 * fLong + .14 * child + .10 * styl)
+  let lchk = cheekW * (.87 + .05 * child + .05 * styl + .04 * fRound - .06 * old)
+
+  // Harmonious profile: lips set cleanly into the face (zero beak!), balanced soft chin!
+  let mZ = hcz + hh * mix(.198, .172, styl) + .008 * hh * child
+  let mY = yMidF + hh * mix(.028, .040, styl)
+  let chinY = mY + hh * mix(.022, .032, sxE) + hh * .012 * styl + hh * .014 * child
+
+  // 10-ring, 12-point symmetric smooth loft forming a rounder crown, smooth cheeks, jawline & balanced chin!
+  let r0z = hcz + .004 * hh
+  let r1z = hcz + .054 * hh
+  let r2z = hcz + .144 * hh
+  let r3z = hcz + .250 * hh
+  let r4z = hcz + .392 * hh
+  let r5z = hcz + .518 * hh
+  let r6z = hcz + .632 * hh
+  let r7z = hcz + .778 * hh
+  let r8z = hcz + .912 * hh
+  let r9z = hcz + .996 * hh
+
+  let c0y = chinY + .032 * hh
+  let uY1 = chinY + .195 * hh + .025 * hh * old
+  let uY2 = hcy + .185 * hh + .020 * hh * old
+  let chinFwd = hh * mix(.008, .004, sxE) * mix(1.0, .4, styl) * adult
+  let fhChild = .022 * hh * child
+
+  loft {id}_h.head smooth {r0z}:0,{c0y-.024*hh}:{chinW*.42},{c0y-.012*hh}:{chinW*.56},{c0y}:{chinW*.42},{c0y+.016*hh}:{chinW*.22},{c0y+.026*hh}:0,{c0y+.028*hh}:{-chinW*.22},{c0y+.026*hh}:{-chinW*.42},{c0y+.016*hh}:{-chinW*.56},{c0y}:{-chinW*.42},{c0y-.012*hh} {r1z}:0,{chinY-chinFwd}:{chinW*.84},{chinY+.012*hh-chinFwd*.5}:{chinW*1.30},{chinY+.060*hh}:{chinW*1.16},{chinY+.128*hh}:{chinW*.74},{uY1-.015*hh}:0,{uY1}:{-chinW*.74},{uY1-.015*hh}:{-chinW*1.16},{chinY+.128*hh}:{-chinW*1.30},{chinY+.060*hh}:{-chinW*.84},{chinY+.012*hh-chinFwd*.5} {r2z}:0,{chinY+.005*hh}:{jawW*.56},{chinY+.028*hh}:{jawW*.90},{hcy-.130*hh}:{jawW},{hcy-.005*hh}:{jawW*.68},{hcy+.125*hh}:0,{uY2}:{-jawW*.68},{hcy+.125*hh}:{-jawW},{hcy-.005*hh}:{-jawW*.90},{hcy-.130*hh}:{-jawW*.56},{chinY+.028*hh} {r3z}:0,{mY-.002*hh}:{cheekW*.46},{mY+.036*hh}:{lchk},{hcy-.138*hh}:{cheekW*.94},{hcy+.020*hh}:{cheekW*.74},{hcy+.200*hh}:0,{hcy+.310*hh}:{-cheekW*.74},{hcy+.200*hh}:{-cheekW*.94},{hcy+.020*hh}:{-lchk},{hcy-.138*hh}:{-cheekW*.46},{mY+.036*hh} {r4z}:0,{yMidF+.008*hh}:{cheekW*.46},{yMidF+.048*hh}:{cheekW*.93},{hcy-.145*hh}:{cheekW},{hcy+.030*hh}:{cheekW*.86},{hcy+.250*hh}:0,{yBack-.045*hh}:{-cheekW*.86},{hcy+.250*hh}:{-cheekW},{hcy+.030*hh}:{-cheekW*.93},{hcy-.145*hh}:{-cheekW*.46},{yMidF+.048*hh} {r5z}:0,{browF+.012*hh}:{cheekW*.44},{browF+.056*hh}:{cheekW*.89},{hcy-.150*hh}:{skullW*.96},{hcy+.040*hh}:{skullW*.90},{hcy+.270*hh}:0,{yBack}:{-skullW*.90},{hcy+.270*hh}:{-skullW*.96},{hcy+.040*hh}:{-cheekW*.89},{hcy-.150*hh}:{-cheekW*.44},{browF+.056*hh} {r6z}:0,{browF}:{skullW*.44},{browF+.032*hh}:{skullW*.86},{hcy-.135*hh}:{skullW*.99},{hcy+.050*hh}:{skullW*.94},{hcy+.280*hh}:0,{yBack}:{-skullW*.94},{hcy+.280*hh}:{-skullW*.99},{hcy+.050*hh}:{-skullW*.86},{hcy-.135*hh}:{-skullW*.44},{browF+.032*hh} {r7z}:0,{yMidF+.047*hh-fhChild}:{skullW*.45},{yMidF+.081*hh-fhChild*.7}:{skullW*.82},{hcy-.095*hh}:{skullW*.95},{hcy+.065*hh}:{skullW*.88},{hcy+.265*hh}:0,{yBack-.032*hh}:{-skullW*.88},{hcy+.265*hh}:{-skullW*.95},{hcy+.065*hh}:{-skullW*.82},{hcy-.095*hh}:{-skullW*.45},{yMidF+.081*hh-fhChild*.7} {r8z}:0,{yMidF+.178*hh-fhChild*.5}:{skullW*.38},{yMidF+.202*hh-fhChild*.4}:{skullW*.62},{hcy-.025*hh}:{skullW*.70},{hcy+.082*hh}:{skullW*.62},{hcy+.220*hh}:0,{yBack-.134*hh}:{-skullW*.62},{hcy+.220*hh}:{-skullW*.70},{hcy+.082*hh}:{-skullW*.62},{hcy-.025*hh}:{-skullW*.38},{yMidF+.202*hh-fhChild*.4} {r9z}:0,{hcy-.060*hh}:{skullW*.15},{hcy-.044*hh}:{skullW*.23},{hcy+.025*hh}:{skullW*.22},{hcy+.100*hh}:{skullW*.14},{hcy+.142*hh}:0,{hcy+.158*hh}:{-skullW*.14},{hcy+.142*hh}:{-skullW*.22},{hcy+.100*hh}:{-skullW*.23},{hcy+.025*hh}:{-skullW*.15},{hcy-.044*hh} :{id}_skin
+
+  // Eye landmarks: fully enclosed at outer corner (zero white poking!) & tightly closed inner corner!
+  let eyeScale = mix(1.20, 1.58, styl) * mix(1.10, 1.0, adult) * mix(.98, 1.06, sxE) * (1 - .04 * burly) * (1 - .04 * old)
+  let ex = hw * mix(.196, .216, styl)
+  let ez = hcz + hh * mix(.492, .428, styl) - .018 * hh * child
+  let erd = hh * .071 * eyeScale
+  let ey = browF + hh * mix(.074, .086, styl)
+  let ePosY = ey + erd
+
+  // Compact orbital sockets tucked away from nose sidewall so BOTH inner and outer corners stay 100% sealed!
+  sphere {id}_orbcutl 1 22 16 @{ex+erd*.05},{ey},{ez+erd*.04}
+  scale {id}_orbcutl {erd*.72} {erd*.70} {erd*.64}
+  sphere {id}_orbcutr 1 22 16 @{-ex-erd*.05},{ey},{ez+erd*.04}
+  scale {id}_orbcutr {erd*.72} {erd*.70} {erd*.64}
+  boolean {id}_h.head difference {id}_orbcutl {id}_orbcutr
+
+  // Neck enters skull cleanly BEHIND the jaw & matches body neck seamlessly at zNeckBase!
+  limb {id}_h.neck 22 {0},{hcy+.105*hh},{hcz+.28*hh},{nkR*.98},{nkR*1.02} {0},{hcy+.082*hh},{hcz+.04*hh},{nkR*.96},{nkR*1.00} {0},{nkY},{zNeckBase+.012*B},{nkR*1.00},{nkR*1.02} {0},{nkY},{zNeckBase-.014*B},{nkR*1.08},{nkR*1.06} :{id}_skin
+  limb {id}_h.scm 10 {hw*.23},{hcy+.082*hh},{hcz+.18*hh},{.010*B},{.010*B} {nkR*.66},{nkY-.004*B},{zNeckBase+.030*B},{.010*B*(.88+.22*burly)},{.010*B*(.88+.22*burly)} {nkR*.32},{nkY-.018*B},{zNeckBase-.004*B},{.009*B},{.009*B} :{id}_skin
+
+  // 3.2 Clean Almond Eyelids: tight closed inner & outer corners hugging the rotated eyeball ellipsoid!
+  let eyeHW = erd * .92
+  let topOpen = mix(.48, .58, styl) * mix(.95, 1.06, sxE) * (1 - .14 * old) * (1 - .04 * burly)
+  let botOpen = mix(.38, .46, styl) * mix(.96, 1.04, sxE)
+  let tilt = erd * mix(.07, .14, sxE) * mix(1.0, .82, styl) * (1 - .25 * old)
+  let lidR = erd * 1.03
+  let uTh = erd * mix(.145, .125, sxE) * (1 + .15 * old)
+  let lTh = erd * mix(.085, .072, sxE) * (1 + .18 * old)
+  let inX = ex - eyeHW * .72
+  let inY = ePosY - erd * .76
+  let inZ = ez - erd * .05
+  let outX = ex + eyeHW * .90
+  let outY = ePosY - lidR * .44
+  let outZ = ez - erd * .01 + tilt
+
+  limb {id}_h.ulid 14 {inX},{inY},{inZ},{uTh*.92},{uTh*.88} {ex-eyeHW*.38},{ePosY-lidR*.88},{ez+erd*(topOpen*.90)+uTh},{uTh*1.06},{uTh*1.08} {ex-eyeHW*.02},{ePosY-lidR*.97},{ez+erd*topOpen+uTh*1.02},{uTh*1.10},{uTh*1.12} {ex+eyeHW*.48},{ePosY-lidR*.86},{ez+erd*(topOpen*.80)+tilt*.6+uTh},{uTh*1.06},{uTh*1.08} {outX},{outY},{outZ},{uTh*.96},{uTh*.90} :{id}_skin
+  limb {id}_h.llid 14 {inX},{inY},{inZ},{lTh*.92},{lTh*.88} {ex-eyeHW*.36},{ePosY-erd*.82},{ez-erd*(botOpen*.88)-lTh},{lTh*.96},{lTh*.92} {ex+eyeHW*.10},{ePosY-erd*.88},{ez-erd*botOpen-lTh},{lTh*.98},{lTh*.94} {ex+eyeHW*.54},{ePosY-erd*.76},{ez-erd*(botOpen*.76)+tilt*.5-lTh},{lTh*.96},{lTh*.92} {outX},{outY},{outZ},{lTh*.96},{lTh*.90} :{id}_skin
+  limb {id}_h.fold 12 {inX+.004*hh},{ePosY-lidR*.44},{ez+erd*(topOpen+.24)},{erd*.12},{erd*.12} {ex+eyeHW*.02},{ePosY-lidR*.64},{ez+erd*(topOpen+.34)},{erd*.14},{erd*.14*(1+.24*old)} {outX-.006*hh},{ePosY-lidR*.18},{ez+erd*(topOpen+.18)+tilt*.5},{erd*.10},{erd*.10} :{id}_skin
+
+  // 3.3 Refined Sculpted Human Nose (cuter/shorter button nose on children, stronger/longer on elders!)
+  let noseProj = hh * mix(.074, .042, styl) * mix(1.05, .84, sxE) * mix(.74, 1.0, adult) * (1 + .10 * old)
+  let noseTipY = yMidF - noseProj
+  let noseTipZ = hcz + hh * mix(.328, .292, styl) + .016 * hh * child - .012 * hh * old
+  let noseW = mix(.98, .80, sxE) * mix(.84, 1.0, adult) * (1 + .05 * burly + .10 * old)
+  let bridgeDip = mix(.004, .012, sxE) * hh + .006 * hh * child
+
+  // Smooth wedge dorsum emerging seamlessly from recessed glabella (ZERO lump between brows!)
+  limb {id}_h.nose 18 {0},{browF+.028*hh},{ez+erd*.72},{.028*hh*noseW},{.028*hh} {0},{yMidF+.022*hh+bridgeDip*.5},{ez-.008*hh},{.018*hh*noseW},{.024*hh} {0},{mix(yMidF+.014*hh,noseTipY,.50)+bridgeDip},{mix(ez-.008*hh,noseTipZ,.50)},{.019*hh*noseW},{.023*hh} {0},{noseTipY+.009*hh},{noseTipZ+.006*hh},{.022*hh*noseW},{.020*hh} {0},{noseTipY+.044*hh},{noseTipZ-.011*hh},{.017*hh*noseW},{.014*hh} :{id}_skin
+  // Broad flush nasal sidewalls blending smoothly into inner cheeks
+  limb {id}_h.nside 12 {.012*hh*noseW},{yMidF+.028*hh},{ez-.012*hh},{.022*hh*noseW},{.026*hh} {.018*hh*noseW},{mix(yMidF+.018*hh,noseTipY,.46)+.024*hh},{mix(ez,noseTipZ,.50)},{.024*hh*noseW},{.026*hh} {.022*hh*noseW},{noseTipY+.044*hh},{noseTipZ+.001*hh},{.024*hh*noseW},{.024*hh} :{id}_skin
+  sphere {id}_h.ntip 1 18 14 @{0},{noseTipY},{noseTipZ+.001*hh} :{id}_skin
+  scale {id}_h.ntip {.022*hh*noseW} {.020*hh} {.018*hh}
+  limb {id}_h.nwing 14 {.014*hh*noseW},{noseTipY+.024*hh},{noseTipZ-.005*hh},{.020*hh*noseW},{.018*hh} {.031*hh*noseW},{noseTipY+.042*hh},{noseTipZ-.006*hh},{.019*hh*noseW},{.017*hh} {.026*hh*noseW},{noseTipY+.064*hh},{noseTipZ-.006*hh},{.016*hh},{.015*hh} :{id}_skin
+
+  // Subtle nostril dimples strictly on the underside
+  sphere {id}_nostl 1 10 8 @{.015*hh*noseW},{noseTipY+.034*hh},{noseTipZ-.020*hh}
+  scale {id}_nostl {.0065*hh*noseW} {.010*hh} {.0065*hh}
+  sphere {id}_nostr 1 10 8 @{-.015*hh*noseW},{noseTipY+.034*hh},{noseTipZ-.020*hh}
+  scale {id}_nostr {.0065*hh*noseW} {.010*hh} {.0065*hh}
+  boolean {id}_h.nose difference {id}_nostl {id}_nostr
+
+  // 3.4 Appealing Sculpted Lips set cleanly into the face (ZERO beak in profile, ZERO upper-lip pinch!)
+  let mW = hw * mix(.206, .168, styl) * mix(1.02, .96, sxE) * mix(.92, 1.0, adult)
+  let lipFull = mix(.92, 1.12, sxE) * (1 - .28 * old) * mix(1.0, 1.04, styl)
+  let smLift = hh * (.006 + .018 * sm)
+  let smBack = hh * (.010 + .012 * sm)
+
+  // Softly recessed upper lip blending smoothly into the upper-lip skin (no shelf or pinch!)
+  limb {id}_h.ulip 14 {-mW*.96},{mY+.060*hh+smBack},{mZ+smLift},{.0045*hh},{.0045*hh} {-mW*.38},{mY+.012*hh},{mZ+.013*hh*lipFull},{.0095*hh*lipFull},{.0105*hh*lipFull} {0},{mY+.006*hh},{mZ+.010*hh*lipFull},{.0092*hh*lipFull},{.0095*hh*lipFull} {mW*.38},{mY+.012*hh},{mZ+.013*hh*lipFull},{.0095*hh*lipFull},{.0105*hh*lipFull} {mW*.96},{mY+.060*hh+smBack},{mZ+smLift},{.0045*hh},{.0045*hh} :{id}_skin
+
+  // Softly recessed lower lip tucked gently behind upper lip with smooth corners
+  limb {id}_h.llip 14 {-mW*.84},{mY+.056*hh+smBack},{mZ-.001*hh+smLift*.82},{.005*hh},{.005*hh} {-mW*.28},{mY+.019*hh},{mZ-.013*hh*lipFull},{.011*hh*lipFull},{.0115*hh*lipFull} {0},{mY+.015*hh},{mZ-.014*hh*lipFull},{.0115*hh*lipFull},{.012*hh*lipFull} {mW*.28},{mY+.019*hh},{mZ-.013*hh*lipFull},{.011*hh*lipFull},{.0115*hh*lipFull} {mW*.84},{mY+.056*hh+smBack},{mZ-.001*hh+smLift*.82},{.005*hh},{.005*hh} :{id}_skin
+
+  // Gentle 3D lip parting seam (shallower so upper lip never pinches!)
+  limb {id}_mcut 10 {-mW*.92},{mY+.054*hh+smBack},{mZ+smLift},{.0020*hh},{.0018*hh} {-mW*.40},{mY+.008*hh},{mZ+.001*hh+smLift*.22},{.0034*hh},{.0020*hh} {0},{mY+.002*hh},{mZ-.001*hh},{.0034*hh},{.0020*hh} {mW*.40},{mY+.008*hh},{mZ+.001*hh+smLift*.22},{.0034*hh},{.0020*hh} {mW*.92},{mY+.054*hh+smBack},{mZ+smLift},{.0020*hh},{.0018*hh}
+  boolean {id}_h.ulip difference {id}_mcut
+  limb {id}_mcut2 10 {-mW*.92},{mY+.054*hh+smBack},{mZ+smLift},{.0020*hh},{.0018*hh} {-mW*.40},{mY+.008*hh},{mZ+.001*hh+smLift*.22},{.0034*hh},{.0020*hh} {0},{mY+.002*hh},{mZ-.001*hh},{.0034*hh},{.0020*hh} {mW*.40},{mY+.008*hh},{mZ+.001*hh+smLift*.22},{.0034*hh},{.0020*hh} {mW*.92},{mY+.054*hh+smBack},{mZ+smLift},{.0020*hh},{.0018*hh}
+  boolean {id}_h.llip difference {id}_mcut2
+
+  // 3.5 Sculpted Human Ears (rolled helix rim, rounded lobe, antihelix & concha hollow)
+  let earX = hw * .464
+  let earY = hcy + .055 * hh
+  let earZ = ez - .052 * hh
+  let earH = hh * .238 * (1 + .06 * old)
+  sphere {id}_h.earplate 1 18 14 @{earX+.016*hh},{earY+.022*hh},{earZ} ^-12,18,0 :{id}_skin
+  scale {id}_h.earplate {.016*hh} {.054*hh} {.44*earH}
+  sphere {id}_earcut 1 14 10 @{earX+.024*hh},{earY+.006*hh},{earZ-.04*earH} ^-12,18,0
+  scale {id}_earcut {.018*hh} {.034*hh} {.28*earH}
+  boolean {id}_h.earplate difference {id}_earcut
+  limb {id}_h.ear 14 {earX+.004*hh},{earY-.026*hh},{earZ+.06*earH},{.012*hh} {earX+.018*hh},{earY-.020*hh},{earZ+.36*earH},{.013*hh} {earX+.032*hh},{earY+.018*hh},{earZ+.48*earH},{.014*hh} {earX+.046*hh},{earY+.056*hh},{earZ+.34*earH},{.014*hh} {earX+.044*hh},{earY+.062*hh},{earZ+.02*earH},{.013*hh} {earX+.030*hh},{earY+.040*hh},{earZ-.26*earH},{.014*hh} {earX+.014*hh},{earY+.008*hh},{earZ-.44*earH},{.018*hh} {earX},{earY-.016*hh},{earZ-.34*earH},{.013*hh} :{id}_skin
+  limb {id}_h.earin 10 {earX+.016*hh},{earY+.002*hh},{earZ+.26*earH},{.009*hh} {earX+.030*hh},{earY+.034*hh},{earZ+.18*earH},{.010*hh} {earX+.028*hh},{earY+.034*hh},{earZ-.10*earH},{.010*hh} {earX+.016*hh},{earY+.008*hh},{earZ-.22*earH},{.009*hh} :{id}_skin
+  sphere {id}_h.tragus {.011*hh} 10 8 @{earX+.008*hh},{earY-.018*hh},{earZ-.10*earH} :{id}_skin
+
+  mirror {id}_h.scm,{id}_h.ulid,{id}_h.llid,{id}_h.fold,{id}_h.nside,{id}_h.nwing,{id}_h.earplate,{id}_h.ear,{id}_h.earin,{id}_h.tragus x
+
+  // High-detail head remesh (~1.2mm voxels, crisp features over the already silky-smooth loft hull!)
+  remesh {id}_h.* {headTris} name={id}_h blend={.010*hh} detail=200 symmetry=x texture=off focus={0},{yMidF+.06*hh},{hcz+.38*hh},{.42*hh}:2.8
+
+  // Real sculpted age lines & facial character for older adults (age > 45): forehead creases, nasolabial folds, under-eye hollows, crow's feet!
+  if old > .20 {
+    let oStr = clamp((old - .20) / .80, 0, 1)
+    sculptlayer {id}_age {id}_h
+    sculptstroke {id}_age crease {0},{browF+.012*hh},{hcz+.70*hh}/{ex*.68},{browF+.032*hh},{hcz+.695*hh}/{ex*1.12},{browF+.068*hh},{hcz+.685*hh} {.022*hh} {.95*oStr} mirror=x
+    sculptstroke {id}_age crease {0},{browF+.024*hh},{hcz+.75*hh}/{ex*.65},{browF+.042*hh},{hcz+.745*hh}/{ex*1.05},{browF+.076*hh},{hcz+.735*hh} {.022*hh} {.82*oStr} mirror=x
+    sculptstroke {id}_age crease {.016*hh},{browF+.004*hh},{ez+erd*1.05}/{.018*hh},{browF+.002*hh},{ez+erd*1.55} {.016*hh} {.85*oStr} mirror=x
+    sculptstroke {id}_age crease {.044*hh*noseW},{noseTipY+.060*hh},{noseTipZ-.006*hh}/{mW*1.08},{mY+.036*hh},{mZ+.028*hh}/{mW*1.16},{mY+.056*hh},{mZ-.040*hh} {.026*hh} {.95*oStr} mirror=x
+    sculptstroke {id}_age crease {ex-eyeHW*.52},{ePosY-lidR*.84},{ez-erd*(botOpen+.36)}/{ex+eyeHW*.18},{ePosY-lidR*.88},{ez-erd*(botOpen+.44)}/{ex+eyeHW*.76},{ePosY-lidR*.64},{ez-erd*(botOpen+.24)} {.022*hh} {.95*oStr} mirror=x
+    sculptstroke {id}_age clay {ex*1.18},{mY+.072*hh},{mZ+.045*hh}/{ex*1.36},{mY+.115*hh},{mZ+.015*hh} {.055*hh} {-.48*oStr} mirror=x
+    sculptstroke {id}_age crease {outX+.004*hh},{outY+.008*hh},{outZ}/{outX+.034*hh},{outY+.042*hh},{outZ-.010*hh} {.016*hh} {.75*oStr} mirror=x
+    sculptfreeze {id}_h
+  }
+
+  // Unite body, high-res head, and crisp separate hands into ONE clean watertight skin mesh & restore smooth shading!
+  boolean {id} union {id}_h {id}_hr {id}_hl
+  shade {id} 180
+
+  // =========================================================================
+  // --- 4. EXPRESSIVE EYES, SUBTLE TEAR POINT, CRISP LASHES & CALM 3D EYEBROWS ---
+  // =========================================================================
+  // Flattened ellipsoid angled along the orbital rim: fills the inner corner completely & tucks cleanly behind the outer corner!
+  sphere {id}.eye.l 1 22 16 @{ex-erd*.11},{ePosY-erd*.05},{ez} ^0,0,18 :{id}_eye
+  scale {id}.eye.l {erd*.98} {erd*.86} {erd*.98}
+  mirror {id}.eye.l {id}.eye.r x
+
+  // Tiny flat pale-pink tear point right in the inner corner (no orange hollow!)
+  sphere {id}.tear.l 1 10 8 @{inX+erd*.04},{inY+erd*.01},{inZ+erd*.01} :{id}_tear
+  scale {id}.tear.l {erd*.12} {erd*.07} {erd*.10}
+  mirror {id}.tear.l {id}.tear.r x
+
+  // Crisp upper lash line smoothly framing the upper lid rim
+  let lashR = erd * mix(.048, .076, sxE) * mix(1.0, 1.14, styl)
+  let lashWing = erd * (.02 + .08 * sxE + .04 * styl)
+  let lR = erd * 1.11
+  limb {id}.lash.l 8 {inX+erd*.04},{ePosY-lR*.68},{inZ+erd*.02},{lashR*.38},{lashR*.34} {ex-eyeHW*.40},{ePosY-lR*.94},{ez+erd*(topOpen*.90)},{lashR*.92},{lashR*.90} {ex+eyeHW*.02},{ePosY-lR*1.01},{ez+erd*(topOpen+.02)},{lashR*1.08},{lashR*1.06} {ex+eyeHW*.52},{ePosY-lR*.86},{ez+erd*(topOpen*.80)+tilt*.6},{lashR*1.02},{lashR*.98} {outX+lashWing*.20},{ePosY-lR*.42},{outZ+lashWing*.16},{lashR*.40},{lashR*.34} :{id}_lash
+  mirror {id}.lash.l {id}.lash.r x
+
+  // Calm, nearly level, softly arched 3D Eyebrows spanning full eye width (zero sad or angry tilt!)
+  let brZ = ez + erd * mix(.94, 1.06, sxE) + .018 * hh * mix(1.0, .55, styl) - .005 * hh * old
+  let brArch = hh * mix(.009, .016, sxE) * (1 - .15 * old)
+  let brH = hh * mix(.0145, .0122, sxE) * mix(.76, 1.0, adult) * (1 + .22 * old * masc)
+  let brD = .0085 * hh
+  limb {id}.brow.l 8 {ex-eyeHW*.82},{browF+.001*hh},{brZ+brArch*.15},{brD*.80},{brH*.82} {ex-eyeHW*.14},{browF+.008*hh},{brZ+brArch*.78},{brD},{brH} {ex+eyeHW*.52},{browF+.032*hh},{brZ+brArch*.92},{brD*.95},{brH*.84} {ex+eyeHW*1.08},{browF+.080*hh},{brZ+brArch*.25},{brD*.55},{brH*.34} :{id}_brow
+  mirror {id}.brow.l {id}.brow.r x
+
+  // Eye gaze vector compensated for 18-deg orbital wrap + lively iris shader!
+  let gdx = sind(gzX)
+  let gdz = sind(gzV)
+  let irisR = mix(.43, .59, styl) * mix(1.06, 1.0, adult)
+  let pupilR = irisR * .42
+  shader {id}.eye.* nO=normalize(o) look=normalize(vec3({gdx}-sign(p.x)*.16,-1,{gdz}+.01)) r=acos(clamp(dot(nO,look),-1,1)) a=atan(nO.z,nO.x) f=noise(vec3(a*22,r*14,0)) f2=noise(vec3(a*42,r*8,2)) caustic=smoothstep(.08,-.32,nO.z)*smoothstep({irisR},{pupilR},r) irisCol=mix({eye},mix({eye}*1.45,#fff4dc,.18),caustic*.55) iris=ramp(r+.010*f,0,#080709,{pupilR-.02},#080709,{pupilR+.025},irisCol*.75,{irisR*.72},irisCol,{irisR*.92},irisCol*.45,{irisR},#1a1d24,{irisR+.035},#f3ebe4,.86,#e8d6cc,1,#d9d3cf) fibers=(1+.18*f+.10*f2)*step(r,{irisR}) shade=mix(1,.46,smoothstep(.10,.46,nO.z)) g1=smoothstep(.085,.038,length(nO-normalize(vec3(-.20,-.93,.26)))) g2=smoothstep(.050,.020,length(nO-normalize(vec3(.18,-.95,-.15)))) base=mix(iris,iris*fibers,step(r,{irisR}))*shade color=mix(mix(base,#ffffff,.94*g1),#fff8f0,.42*g2) rough=.02
+}
+
+// Realistic human skin shader: regional subsurface warmth, soft Cupid's bow lip tint,
+// textured 3D eyebrows, crisp crew-neck shirt & fitted shorts with zero collar tearing.
+def plaincoat(id, h=1.8, heads=7.5, build=1, tone='#dfa989', lip='#bc6e66', brow='#3c2a1e', suit='#56616c', gloves='#', res=2048) {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * .72
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+
+  let ex = hw * mix(.196, .216, styl)
+  let ez = hcz + hh * mix(.492, .428, styl)
+  let ey = yMidF + hh * mix(.074, .086, styl)
+  let mZ = hcz + hh * mix(.198, .172, styl)
+  let mY = yMidF + hh * mix(.028, .040, styl)
+  let mW = hw * mix(.206, .168, styl)
+  let nTipY = yMidF - hh * mix(.074, .042, styl)
+  let nTipZ = hcz + hh * mix(.328, .292, styl)
+
+  // Clothing geometry coordinates: bulletproof crew-neck over burly traps & clean armpits at any build!
+  let zNeckBase = B * mix(.944, .955, styl)
+  let zSh = B * mix(.912, .920, styl)
+  let zChest = B * .800
+  let shX = B * .152 * b * mix(1, 1.08, styl)
+  let shZ = zSh - .010 * B
+  let armLen = H * mix(.342, .275, styl)
+  let ux = .643
+  let uz = -.766
+  let nkY = .012 * B
+  let slvLen = armLen * mix(.22, .26, styl)
+  let hem = B * mix(.440, .395, styl)
+  let belt = B * .628
+  let colRad = B * mix(.050, .054, styl) * (1 + .10 * b)
+
+  // 1. Main body + face skin & fitted shirt/shorts shader (deep inner socket painted shaded eye-white #d9d3cf!)
+  shader {id} res={res} ax=abs(p.x) pores=fbm(p*{260/hh}) macro=fbm(p*{18/hh}) hdM=smoothstep({hcz-.02*hh},{hcz+.05*hh},p.z) blush=hdM*smoothstep({.19*hh},{.03*hh},length((vec3(ax,p.y,p.z)-vec3({ex*1.20},{ey+.02*hh},{ez-.11*hh}))*vec3(.85,1.1,1.1))) nosewarm=hdM*smoothstep({.085*hh},{.02*hh},length(vec3(ax,p.y-{nTipY},p.z-{nTipZ}))) earwarm=hdM*smoothstep({.12*hh},{.03*hh},length(vec3(ax-{hw*.46},p.y-{hcy+.05*hh},p.z-{ez-.05*hh}))) kneew=smoothstep({.07*B},{.015*B},abs(p.z-{B*.315}))*smoothstep(-.2,-.7,n.y) base={tone}*(1+.034*macro+.012*pores) warm=mix(base,#d87c6a,.22*blush+.14*nosewarm+.14*earwarm+.09*kneew) cav=mix(warm,warm*vec3(.78,.70,.68),.38*cavity) orbsh=hdM*smoothstep({.115*hh},{.025*hh},length((vec3(ax,p.y,p.z)-vec3({ex},{ey+.01*hh},{ez+.015*hh}))*vec3(.78,1.2,1.25)))*smoothstep(.20,-.35,n.z) cav2=mix(cav,cav*vec3(.84,.79,.77),.28*orbsh) sockW=hdM*smoothstep({.075*hh},{.038*hh},length((vec3(ax,p.y,p.z)-vec3({ex-.022*hh},{ey+.028*hh},{ez}))*vec3(.95,.75,1.45)))*smoothstep({ey+.008*hh},{ey+.032*hh},p.y)*smoothstep({ex+.03*hh},{ex-.01*hh},ax)*smoothstep(.10,.36,cavity) cav3=mix(cav2,#d9d3cf*(1-.24*cavity),sockW) nosh=hdM*smoothstep({.022*hh},{.006*hh},length((vec3(ax,p.y,p.z)-vec3({.017*hh},{nTipY+.036*hh},{nTipZ-.022*hh}))*vec3(1,.8,1.1)))*smoothstep(.15,-.50,n.z) bow={.0070*hh}*sin(clamp(ax/{mW*.52},0,1)*3.14) lipz=(p.z-({mZ}+bow*step({mZ},p.z)))/{.024*hh} lipd=length(vec3(ax/{mW*1.04},(p.y-{mY})/{.072*hh},lipz)) lipm=hdM*smoothstep(1.06,.48,lipd)*smoothstep(-.08,-.55,n.y) smCurve={mZ}+{.008*hh}*pow(clamp(ax/{mW},0,1),1.8) lipseam=hdM*max(smoothstep(.92,.25,lipd)*smoothstep(.18,.62,cavity),smoothstep({.0045*hh},{.0012*hh},abs(p.z-smCurve))*smoothstep({mW*.96},{mW*.70},ax))*smoothstep(-.10,-.55,n.y) c1=mix(cav3,{lip},.68*lipm) c2=mix(c1,#622e2b,max(.58*lipseam,.78*nosh)) armD=(ax-{shX*.90})*{ux}+(p.z-{shZ})*{uz} armBound={shX*.94}+max(0.,{zChest}-p.z)*.54 inArm=smoothstep(armBound-{.010*B},armBound+{.006*B},ax) slvM=mix(1.0,smoothstep({slvLen+.003*B},{slvLen-.003*B},armD),inArm) nkRad=length(vec2(ax*1.04,(p.y-{nkY}+{.016*B})*.92)) colHole=length(vec3(ax*1.04,(p.y-{nkY}+{.018*B})*.92,min(0.,p.z-{zNeckBase+.010*B})*1.12)) zColCap=mix({zNeckBase+.004*B},{zNeckBase+.058*B},smoothstep({colRad*.85},{colRad*1.55},ax)) colM=smoothstep({colRad-.003*B},{colRad+.003*B},colHole)*smoothstep(zColCap+{.004*B},zColCap-{.003*B},p.z) worn=slvM*colM*smoothstep({hem-.003*B},{hem+.003*B},p.z)*step(p.z,{hcz-.008*hh}) hemd=min(min(mix(1.0,abs(armD-{slvLen}),inArm),abs(p.z-{hem})),min(abs(p.z-{belt}),min(abs(colHole-{colRad}),abs(p.z-zColCap)))) stitch=worn*smoothstep({.0085*B},{.0068*B},hemd)*smoothstep({.0040*B},{.0056*B},hemd) knit=fbm(stretch(p*{880/hh},vec3(0,0,1),4)) cloth={suit}*mix(1,.62,step(p.z,{belt}))*(1+.045*macro+.09*knit)*(1-.32*stitch) color=mix(c2,cloth,worn) rough=mix(mix(.52,.30,lipm)+.035*pores,.88,worn) height=.00016*pores+worn*(.0010+.00012*knit-.00045*stitch)
+
+  // Thin cloth gloves with three raised seams on the back and a hem at the wrist.
+  if gloves != '#' {
+    let gS = H * mix(.110, .100, styl) * (b**.24), gY = -.07 * gS
+    shader {id} res={res} along=(abs(p.x)-{shX})*.643+({shZ}-p.z)*.766 hand=step({armLen*.86},along) reach=(along-{armLen})/{gS} sy=(p.y-{gY})/{gS} dart=min(abs(sy),min(abs(sy-.08),abs(sy+.08))) back=smoothstep(.25,.6,n.x*sign(p.x)*.766+n.z*.643)*smoothstep(.06,.1,reach)*smoothstep(.45,.4,reach) seam=back*smoothstep(.013,.004,dart) hem=smoothstep(.02,.008,abs(reach+.02)) weave=fbm(p*{900/hh}) mask=hand color={gloves}*(.97+.05*weave)*(1-.16*seam-.12*hem-.3*cavity) rough=.82 height=.0004*seam+.0003*hem+.00008*weave
+  }
+
+  // 2. Textured 3D eyebrows (hair strands flowing along the brow arch)
+  shader {id}.brow.* res=512 s=fbm(stretch(p*{340/hh},vec3(1,0,.22),6)) color={brow}*(.78+.34*s) rough=.76 height=.0003*s
+}

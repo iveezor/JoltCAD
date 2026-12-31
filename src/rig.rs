@@ -28,7 +28,7 @@ track clip joint t,rx,ry,rz[,dx,dy,dz] ...
 unkey clip joint second
 reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]
 drift clip candidate [fps=48 [max_mm]]
-strain clip second [max_percent]
+strain clip [second [max_percent]]
 match source cut target|@pack [fade=.2 [fps=30]]
 joinclip new source cut target|@pack [fade=.2 [fps=30]]
 pack name clip...
@@ -192,9 +192,7 @@ fn sort_dedup_times(times: &mut Vec<f32>) {
     times.dedup();
 }
 fn matches_pattern(id: &str, pattern: &str) -> bool {
-    pattern
-        .strip_suffix('*')
-        .map_or(id == pattern, |p| id.starts_with(p))
+    crate::scene::picks(pattern, id)
 }
 fn world_points(d: &Draw) -> Vec<Vec3> {
     d.mesh
@@ -317,6 +315,87 @@ impl Rig {
     pub(crate) fn is_bound(&self, id: &str) -> bool {
         self.bindings.contains_key(id)
     }
+    /// Whether the skeleton starts with these joints. More may follow, such as
+    /// the ones of a braid or a cape.
+    pub(crate) fn same_joints(&self, names: &[String]) -> bool {
+        self.joints.len() >= names.len() && self.joints.iter().zip(names).all(|(j, n)| j.name == *n)
+    }
+    /// Joint positions at rest and the parent of each joint.
+    pub(crate) fn layout(&self) -> (Vec<Vec3>, Vec<usize>) {
+        self.joints
+            .iter()
+            .map(|j| (j.origin, j.parent.unwrap_or(0)))
+            .unzip()
+    }
+    /// Replace or add a clip from sampled turns and shifts for each joint.
+    pub(crate) fn put_clip(
+        &mut self,
+        name: &str,
+        seconds: f32,
+        looping: bool,
+        tracks: Vec<Vec<(f32, Quat, Vec3)>>,
+    ) -> Res<()> {
+        let mode = if looping { "loop" } else { "once" };
+        self.clips.remove(name);
+        self.edit(&["clip", name, &seconds.to_string(), mode], &[])?;
+        let clip = Arc::make_mut(self.clips.get_mut(name).ok_or("clip was not made")?);
+        for (j, keys) in tracks.into_iter().enumerate() {
+            if !keys.is_empty() {
+                let keys = keys.into_iter().map(|(t, rot, offset)| Key {
+                    t: canon_zero(t.min(seconds)),
+                    rot,
+                    offset,
+                });
+                clip.tracks.insert(j, keys.collect());
+            }
+        }
+        Ok(())
+    }
+    /// Turns of one joint in a clip, in place of the ones it had.
+    pub(crate) fn put_track(
+        &mut self,
+        clip: &str,
+        j: usize,
+        keys: &[(f32, Quat, Vec3)],
+    ) -> Res<()> {
+        let clip = Arc::make_mut(self.clips.get_mut(clip).ok_or("clip not found")?);
+        let end = clip.seconds;
+        let keys = keys.iter().map(|&(t, rot, offset)| Key {
+            t: canon_zero(t.min(end)),
+            rot,
+            offset,
+        });
+        clip.tracks.insert(j, keys.collect());
+        Ok(())
+    }
+    pub(crate) fn oriented(&self) -> bool {
+        self.kin.oriented
+    }
+    /// The one joint that carries a stiff part.
+    pub(crate) fn rigid_joint(&self, id: &str) -> Option<usize> {
+        match self.bindings.get(id)? {
+            Binding::Rigid(j) => Some(*j),
+            _ => None,
+        }
+    }
+    /// Hang a part on one joint.
+    pub(crate) fn bind_rigid(&mut self, id: &str, joint: usize) {
+        self.forget(id);
+        self.bindings.insert(id.into(), Binding::Rigid(joint));
+    }
+    /// Lift the root of a clip, blended in between two times.
+    pub(crate) fn raise(&mut self, clip: &str, by: f32, from: f32, to: f32) -> Res<()> {
+        let clip = Arc::make_mut(self.clips.get_mut(clip).ok_or("clip not found")?);
+        for k in clip.tracks.entry(0).or_default() {
+            let t = ((k.t - from) / (to - from)).clamp(0., 1.);
+            k.offset.z += by * t * t * (3. - 2. * t);
+        }
+        Ok(())
+    }
+    /// Back to an empty rig, clips included.
+    pub(crate) fn drop_skeleton(&mut self) {
+        *self = Self::default();
+    }
     pub fn forget(&mut self, id: &str) {
         self.bindings.remove(id);
         self.discard_deform(id);
@@ -326,6 +405,9 @@ impl Rig {
             .iter()
             .position(|j| j.name == name)
             .ok_or_else(|| format!("unknown joint {name:.60}"))
+    }
+    pub(crate) fn clip_names(&self) -> Vec<String> {
+        self.clips.keys().cloned().collect()
     }
     pub(crate) fn deform_joint(&self, name: &str) -> Res<usize> {
         let i = self.joint(name)?;
@@ -633,11 +715,34 @@ impl Rig {
             ["keys", name, filter @ ..] if filter.len() <= 1 => {
                 let selected = filter.first().map(|s| self.joint(s)).transpose()?;
                 let mut lines = Vec::new();
-                for (&j, track) in &self.clip(name)?.tracks {
+                let tracks = &self.clip(name)?.tracks;
+                // Too much to read at once becomes one line per joint.
+                let many = selected.is_none() && tracks.values().map(Vec::len).sum::<usize>() > 240;
+                for (&j, track) in tracks {
                     if selected.is_some_and(|q| q != j) {
                         continue;
                     }
-                    for k in track {
+                    if many {
+                        let joint = &self.joints[j].name;
+                        let ends = [0, track.len() - 1].map(|i| track[i].t);
+                        lines.push(format!(
+                            "{joint} {} keys {}..{} s, keys {name} {joint} lists them",
+                            track.len(),
+                            ends[0],
+                            ends[1]
+                        ));
+                        continue;
+                    }
+                    // Baked motion has a key in every frame.
+                    let step = if track.len() > 64 {
+                        track.len().div_ceil(24)
+                    } else {
+                        1
+                    };
+                    if step > 1 {
+                        lines.push(format!("one in {step} of {} keys", track.len()));
+                    }
+                    for k in track.iter().step_by(step) {
                         let (x, y, z) = k.rot.to_euler(EulerRot::XYZEx);
                         lines.push(format!(
                             "{} {} {:?} {:?}",
@@ -714,6 +819,19 @@ impl Rig {
         transforms
     }
 
+    /// Joints and shares of every vertex of a bound part.
+    pub(crate) fn weights_of(&self, id: &str, draw: &Draw) -> Option<Vec<([u8; 4], [f32; 4])>> {
+        Some(match self.bindings.get(id)? {
+            Binding::Rigid(j) => {
+                let one = ([*j as u8, 0, 0, 0], [1., 0., 0., 0.]);
+                vec![one; draw.mesh.positions.len()]
+            }
+            smooth => {
+                let all = self.paint(draw, smooth);
+                all.iter().map(|w| (w.ids, w.values)).collect()
+            }
+        })
+    }
     // Distance to outgoing bone segments. A leaf has just a point influence.
     // Candidate assignment is independent of vertex order, UV splits and triangle cuts.
     fn paint(&self, draw: &Draw, binding: &Binding) -> Arc<[Weights]> {

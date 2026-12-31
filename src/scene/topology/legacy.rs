@@ -43,12 +43,7 @@ pub(super) fn sync(s: &mut Scene, fields: &[&str]) -> Res<()> {
             .topology
             .models
             .iter()
-            .filter(|(name, m)| {
-                !m.cuts.is_empty()
-                    && selector
-                        .strip_suffix('*')
-                        .map_or(name.as_str() == selector, |prefix| name.starts_with(prefix))
-            })
+            .filter(|(name, m)| !m.cuts.is_empty() && picks(selector, name))
             .map(|(name, _)| name.clone())
             .collect::<Vec<_>>();
         for name in targets {

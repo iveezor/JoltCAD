@@ -7,6 +7,8 @@ pub(super) enum Look {
     /// Filmic response with a soft shoulder. Bright colors ease toward white.
     #[default]
     Film,
+    /// The same curve without the grade, as most programs show a model.
+    Plain,
     /// Keeps authored colors exact until close to white.
     Neutral,
     /// The simple curve used by trace and reference.
@@ -24,13 +26,14 @@ impl Look {
     pub fn parse(name: &str) -> Res<Self> {
         Ok(match name {
             "film" => Self::Film,
+            "plain" => Self::Plain,
             "neutral" => Self::Neutral,
             "soft" => Self::Soft,
             "flat" => Self::Flat,
             "toon" => Self::Toon,
             "pixel" => Self::Pixel,
             "psx" => Self::Psx,
-            _ => return Err("look is film, neutral, soft, flat, toon, pixel or psx".into()),
+            _ => return Err("look is film, plain, neutral, soft, flat, toon, pixel or psx".into()),
         })
     }
     /// The picture that suits a declared art style.
@@ -50,13 +53,15 @@ impl Look {
             Self::Neutral | Self::Psx => Some(1),
             Self::Soft => Some(2),
             Self::Flat => Some(3),
+            Self::Plain => Some(4),
             Self::Toon | Self::Pixel => None,
         }
     }
     pub fn map(self, c: Vec3) -> Vec3 {
         let c = c.max(Vec3::ZERO);
         match self {
-            Self::Film => film(c),
+            Self::Film => film(c, 1.22),
+            Self::Plain => film(c, 1.),
             Self::Neutral | Self::Toon | Self::Pixel | Self::Psx => neutral(c),
             Self::Soft => c / (1. + c),
             Self::Flat => c,
@@ -162,7 +167,11 @@ fn outline(hits: &[Hit], width: usize, i: usize, reach: i32, parts: bool) -> boo
         })
 }
 /// Repeat whole pixels to reach the requested size.
-pub(super) fn enlarge(small: &[u32], from: (usize, usize), to: (usize, usize)) -> Vec<u32> {
+pub(super) fn enlarge<T: Copy + Send + Sync>(
+    small: &[T],
+    from: (usize, usize),
+    to: (usize, usize),
+) -> Vec<T> {
     let scale = to.0.div_ceil(from.0).max(to.1.div_ceil(from.1));
     (0..to.0 * to.1)
         .into_par_iter()
@@ -170,8 +179,8 @@ pub(super) fn enlarge(small: &[u32], from: (usize, usize), to: (usize, usize)) -
         .collect()
 }
 /// AgX (Troy Sobotka) with Benjamin Wrensch's polynomial fit of its curve,
-/// followed by a moderate contrast and saturation grade.
-fn film(c: Vec3) -> Vec3 {
+/// followed by a grade of contrast and saturation, 1 for none.
+fn film(c: Vec3, grade: f32) -> Vec3 {
     const INSET: Mat3 = Mat3::from_cols_array(&[
         0.842_479_1,
         0.042_328_24,
@@ -201,9 +210,9 @@ fn film(c: Vec3) -> Vec3 {
     let curve =
         15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x
             - 0.00232;
-    let y = curve.max(Vec3::ZERO).map(|v| v.powf(1.22));
+    let y = curve.max(Vec3::ZERO).map(|v| v.powf(grade));
     let gray = crate::media::luma(y);
-    let y = Vec3::splat(gray) + (y - gray) * 1.22;
+    let y = Vec3::splat(gray) + (y - gray) * grade;
     (OUTSET * y)
         .max(Vec3::ZERO)
         .map(|v| v.powf(2.2))
@@ -243,7 +252,7 @@ mod tests {
     use super::*;
     #[test]
     fn curves_are_monotonic_and_bounded() {
-        for look in [Look::Film, Look::Neutral, Look::Soft] {
+        for look in [Look::Film, Look::Plain, Look::Neutral, Look::Soft] {
             let mut last = -1.;
             for i in 0..400 {
                 let v = look.map(Vec3::splat((i as f32 * 0.05 - 10.).exp2()));

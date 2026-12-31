@@ -305,7 +305,7 @@ slot_bake id [size=1024 [padding=4]] | off
 crease id edges weight
 sharp id edges on|off
 bevel_weight id edges weight
-fillet id radius|off [segments=3] [edges=angle:30] [measure=radius|width] [profile=.5] [end=flat|arc] [inner=flat|arc] [outer=arc|flat] [harden=on|off] [slot=material]
+fillet id|prefix* radius|off [segments=3] [edges=angle:30] [measure=radius|width] [profile=.5] [end=flat|arc] [inner=flat|arc] [outer=arc|flat] [harden=on|off] [slot=material]
 fillet_edit id [segments=N] [radius=R|width=W] [fillet options...]
 fillet_info id
 intersections id

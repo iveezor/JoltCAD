@@ -18,6 +18,9 @@ pub struct Finish {
     pub alpha: Alpha,
     pub cutoff: f32,
     pub opacity: f32,
+    /// Where the surface is there at all: leaves, fences, lace. Gray, times
+    /// the opacity.
+    pub cutout: Option<Arc<Texture>>,
     pub transmission: f32,
     pub ior: f32,
     pub thickness: f32,
@@ -53,6 +56,7 @@ impl Default for Finish {
             alpha: Alpha::Opaque,
             cutoff: 0.5,
             opacity: 1.,
+            cutout: None,
             transmission: 0.,
             ior: 1.5,
             thickness: 0.,
@@ -80,7 +84,7 @@ impl Default for Finish {
     }
 }
 impl Finish {
-    pub fn channels(&self) -> [Option<&Arc<Texture>>; 6] {
+    pub fn channels(&self) -> [Option<&Arc<Texture>>; 7] {
         [
             &self.emitter,
             &self.thickness_map,
@@ -88,6 +92,7 @@ impl Finish {
             &self.polish,
             &self.coat_normal,
             &self.coat_map,
+            &self.cutout,
         ]
         .map(Option::as_ref)
     }
@@ -97,10 +102,35 @@ impl Finish {
     pub fn needs_tangents(&self) -> bool {
         self.anisotropy > 0. || self.brush.is_some() || self.coat_normal.is_some()
     }
+    /// An ordinary surface that may give light and have holes.
+    pub(crate) fn only_glows(&self) -> bool {
+        self.factors()[7..31] == Self::default().factors()[7..31]
+            && self.channels()[1..6].iter().all(Option::is_none)
+            && !self.transparent()
+    }
+    /// Has holes with a hard edge.
+    pub(crate) fn holed(&self) -> bool {
+        self.alpha == Alpha::Mask && self.cutout.is_some()
+    }
     pub fn transparent(&self) -> bool {
         self.transmission > 0.
             || self.membrane > 0.
+            || self.alpha == Alpha::Blend && self.cutout.is_some()
             || (self.alpha != Alpha::Opaque && self.opacity < 1.)
+    }
+    /// How much of the surface is there. `cut` is what the cutout picture says.
+    pub fn cover(&self, cut: Option<f32>) -> f32 {
+        let a = self.opacity * cut.unwrap_or(1.);
+        match self.alpha {
+            Alpha::Opaque => 1.,
+            Alpha::Blend => a,
+            Alpha::Mask => f32::from(a >= self.cutoff),
+        }
+    }
+    /// The cutout picture at a point of the surface.
+    pub(crate) fn cut_at(&self, uv: glam::Vec2) -> Option<f32> {
+        let t = self.cutout.as_ref()?;
+        Some(crate::view::sample_map(t, uv, false).x)
     }
     /// Stable and independent of allocation addresses. Hash image bytes separately.
     pub fn factors(&self) -> [f32; 32] {
@@ -180,4 +210,37 @@ impl Finish {
         }
         Ok(())
     }
+}
+
+/// A color picture with the cutout as its fourth channel, as engines read it.
+pub(crate) fn with_alpha(
+    color: Option<&Texture>,
+    cut: &Texture,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let (w, h) = color.map_or((cut.width, cut.height), |t| {
+        (t.width.max(cut.width), t.height.max(cut.height))
+    });
+    if w == 0 || h == 0 || w > 8192 || h > 8192 {
+        return Err("invalid cutout size".into());
+    }
+    let same = |t: &Texture| (t.width, t.height) == (w, h);
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for i in 0..(w * h) as usize {
+        let uv = || {
+            glam::vec2((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5)
+                / glam::vec2(w as f32, h as f32)
+        };
+        match color {
+            None => out.extend([255; 3]),
+            Some(t) if same(t) && t.is_grayscale() => out.extend([t.rgb[i]; 3]),
+            Some(t) if same(t) => out.extend(&t.rgb[i * 3..i * 3 + 3]),
+            Some(t) => out.extend(crate::atlas::srgb(crate::view::sample_map(t, uv(), true))),
+        }
+        out.push(if same(cut) && cut.is_grayscale() {
+            cut.rgb[i]
+        } else {
+            (crate::view::sample_map(cut, uv(), false).x * 255.).round() as u8
+        });
+    }
+    Ok((w, h, out))
 }

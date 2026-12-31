@@ -372,9 +372,16 @@ fn pinned_weights_follow_split_vertices_and_survive_reskin_and_export() {
             assert_eq!(&ids[i * 4..i * 4 + 2], &[1, 2]);
         }
     }
+    // Another shape takes the weights over where the old one had them.
+    let (_, _, text) = next
+        .batch(
+            "unregion rim;reshape cuff box 1 1 1;region rim cuff z max;weights rim",
+            dir,
+        )
+        .unwrap();
     assert!(
-        next.batch("unregion rim;reshape cuff box 1 1 1", dir)
-            .is_err()
+        text.contains("pinned=4") && text.contains("upper=0.750000 lower=0.250000"),
+        "{text}"
     );
     assert!(
         next.batch(
@@ -412,4 +419,27 @@ fn delivery_sampling_keeps_original_keys_and_does_not_edit_the_action() {
     ] {
         assert!(s.export_glb(bad).is_err());
     }
+}
+
+#[test]
+fn bind_takes_a_list_of_parts() {
+    let s = build(
+        "box a 1 1 1;box b1 1 1 1 @2,0,0;box b2 1 1 1 @4,0,0;box c 1 1 1 @6,0,0;\
+         joint Root - 0 0 0;joint Rest Root 0 0 1;joint Tip Root 0 0 2;bind * Rest;bind a,b* Tip",
+    );
+    let tell = |joint: &str| s.batch(joint, Path::new(".")).unwrap().2;
+    let (tip, rest) = (tell("rig Tip"), tell("rig Rest"));
+    assert!(tip.contains("a b1 b2") && !tip.contains(" c"), "{tip}");
+    assert!(rest.contains('c') && !rest.contains("b1"), "{rest}");
+    let mut code = String::from("clip long 30");
+    for i in 0..=250 {
+        code += &format!(";key long Tip {} 0 0 {i}", i as f32 / 10.);
+    }
+    let s = s.batch(&code, Path::new(".")).unwrap().0.unwrap();
+    let ask = |code: &str| s.batch(code, Path::new(".")).unwrap().2;
+    assert!(ask("keys long").contains("Tip 251 keys 0..25 s"));
+    // Baked motion: a few of the keys show the course.
+    let one = ask("keys long Tip");
+    assert!(one.starts_with("one in 11 of 251 keys"), "{one}");
+    assert_eq!(one.lines().count(), 24);
 }

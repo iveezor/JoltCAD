@@ -10,13 +10,15 @@ mod bench;
 mod camera;
 pub(crate) mod compute;
 mod contact;
+mod framing;
 pub(crate) mod inspection;
+pub(crate) mod marks;
 pub use camera::render_camera;
 #[cfg(target_os = "linux")]
 mod desktop;
 mod fx;
 #[cfg(feature = "gpu")]
-mod gpu;
+pub(crate) mod gpu;
 #[cfg(not(feature = "gpu"))]
 mod gpu {
     use super::*;
@@ -126,7 +128,7 @@ impl Camera {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Frame {
     center: Vec3,
     eye: Vec3,
@@ -901,13 +903,18 @@ fn shadow_depth(items: &[Draw], center: Vec3, shadows: &KeyShadow) -> Vec<f32> {
         side, basis, scale, ..
     } = *shadows;
     let mut depth = vec![f32::NEG_INFINITY; side * side];
+    let holed: Vec<_> = items.iter().map(Draw::holed).collect();
     raster(
         items,
         side,
         &mut depth,
         0.,
         |p| basis * (p - center) * scale + vec3(0.5, 0.5, 0.) * (side as f32),
-        |d, _, _, z, _, _| *d = d.max(z),
+        |d, id, first, z, b, c| {
+            if !holed[id] || items[id].there(first / 3, 1. - b - c, b, c) {
+                *d = d.max(z)
+            }
+        },
     );
 
     depth
@@ -915,6 +922,7 @@ fn shadow_depth(items: &[Draw], center: Vec3, shadows: &KeyShadow) -> Vec<f32> {
 
 fn visibility(items: &[Draw], f: &Frame, (w, h): (usize, usize)) -> Vec<Hit> {
     let mut hits: Vec<_> = (0..w * h).into_par_iter().map(|_| EMPTY).collect();
+    let holed: Vec<_> = items.iter().map(Draw::holed).collect();
     raster(
         items,
         w,
@@ -922,7 +930,7 @@ fn visibility(items: &[Draw], f: &Frame, (w, h): (usize, usize)) -> Vec<Hit> {
         f.inv_focal(),
         |p| f.project(p),
         |hit, id, first, z, b, c| {
-            if z > hit.z {
+            if z > hit.z && (!holed[id] || items[id].there(first / 3, 1. - b - c, b, c)) {
                 *hit = Hit {
                     z,
                     id: id as u32,
@@ -1161,7 +1169,7 @@ fn shade_frame(
         if n.dot(eye) < 0. {
             n = -n;
         }
-        if mat.finish.is_some() && mode != Mode::Solid {
+        if mat.finish.as_ref().is_some_and(|f| !f.only_glows()) && mode != Mode::Solid {
             let relative = f.relative(plane, hit.z);
             let p = relative + f.center;
             let uv = optics::coords(obj, index / 3, vec3(wa, wb, wc));
@@ -1180,6 +1188,14 @@ fn shade_frame(
         }
         let mut base = Vec3::from(mat.color);
         let (mut metal, mut rough) = (mat.metallic, mat.roughness);
+        let mut glow = Vec3::ZERO;
+        if let Some(f) = mat.finish.as_deref().filter(|_| mode != Mode::Solid) {
+            glow = Vec3::from(f.emission) * f.strength;
+            if let Some(tex) = &f.emitter {
+                let uv = optics::coords(obj, index / 3, vec3(wa, wb, wc));
+                glow *= texture(tex, uv);
+            }
+        }
         if mode != Mode::Solid && (mat.texture.is_some() || mat.maps.active()) {
             let at = |j: usize| Vec2::from(mesh.uvs[j]);
             let uv = at(a) * wa + at(b) * wb + at(c) * wc;
@@ -1233,13 +1249,13 @@ fn shade_frame(
                 let v = contacts
                     .as_ref()
                     .map_or(1., |c| c.visibility(relative + f.center, n.z));
-                (shaded + base * direct) * ((0.12 + 0.88 * ao) * v)
+                (shaded + base * direct) * ((0.12 + 0.88 * ao) * v) + glow
             } else {
-                shaded * (0.76 + 0.24 * ao) + base * direct
+                shaded * (0.76 + 0.24 * ao) + base * direct + glow
             };
             return c * (c * 1.65 + 0.22) / (c * (c * 1.62 + 0.60) + 0.26);
         }
-        let color = (shaded + base * direct) * ao;
+        let color = (shaded + base * direct) * ao + glow;
         // Shoulder on bright reflections only. Keep diffuse midtones stable.
         color.min(Vec3::splat(0.65))
             + (color - 0.65).max(Vec3::ZERO) / (1. + (color - 0.65).max(Vec3::ZERO) / 0.35)
@@ -1607,6 +1623,8 @@ fn open_window(
     let mut cache: Option<Backdrop> = None;
     let mut override_mode: Option<Mode> = None;
     let mut inspector = inspection::Inspector::default();
+    let mut shown = None;
+    let (finished, pictures) = std::sync::mpsc::channel::<String>();
     while window.is_open() {
         let (w, h) = window.get_size();
         let (w, h) = (w.max(1), h.max(1));
@@ -1678,6 +1696,26 @@ fn open_window(
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
         if let (Some(u), Some(scene)) = (ui.as_mut(), active.as_ref()) {
             redraw |= inspector.input(&window, u, scene, ctrl, shift);
+        }
+        if let (Some(u), Ok(note)) = (ui.as_mut(), pictures.try_recv()) {
+            u.note(&note);
+        }
+        // F12 finishes the picture on screen, Shift F12 without a background.
+        if !captured
+            && window.is_key_pressed(Key::F12, KeyRepeat::No)
+            && let (Some(u), Some(scene), Some((frame, size))) = (ui.as_mut(), &active, shown)
+        {
+            let time = paused.unwrap_or_else(|| start.elapsed()).as_secs_f32();
+            let (scene, path, finished) = (scene.clone(), u.path.clone(), finished.clone());
+            u.note("Rendering…");
+            std::thread::spawn(move || {
+                let view = Saved::held(frame, size);
+                let done = auger::snapshot(&scene, &path, view, time, shift);
+                let _ = finished.send(match done {
+                    Ok(name) => format!("Saved {name}"),
+                    Err(e) => format!("Could not render · {e}"),
+                });
+            });
         }
         if !captured {
             for key in window.get_keys_pressed(KeyRepeat::No) {
@@ -1812,6 +1850,7 @@ fn open_window(
             if inspector.enabled {
                 inspector.camera(base.frame, (x, y));
             }
+            shown = Some((base.frame, (x, y)));
             if animated && !playing {
                 cache = Some(base);
                 presented.1 = x;

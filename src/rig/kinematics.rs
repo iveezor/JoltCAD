@@ -13,6 +13,7 @@ mod motion;
 mod secondary;
 mod solve;
 mod sweep;
+mod swing;
 mod weights;
 mod wheel;
 

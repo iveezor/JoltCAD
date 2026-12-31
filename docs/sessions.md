@@ -4,7 +4,7 @@ Use the [project handshake](contract.md) before editing. A resident MCP connecti
 
 ## Ask the running build
 
-The first `workspace` reply in a connection includes `manual`, every signature in every group in one block (~25 KB). Read it once; do not page through `capabilities GROUP` afterward just to discover command names, since that repeats the same text one page at a time and costs a round trip per page.
+The first `workspace` reply in a connection includes `manual`, every signature in every group with a craft guide, the common style guides and worked examples in one block (~40 KB). Say what you are about to make and it comes cut to that job, about 40% shorter: `workspace realistic vehicle`, `workspace semi person clip`, `workspace cartoon land animal`. The first word is the look (`realistic semi cartoon lowpoly voxel pixel psx`), the others are the subjects (`person animal land vehicle machine weapon prop building room clip`, or everyday words for them such as `tiger` or `car`). What is left out is named at the end. Words it does not know change nothing. `style NAME` does not repeat a guide that the manual held. Read it once and build from it; do not page through `capabilities GROUP` afterward just to discover command names, since that repeats the same text one page at a time and costs a round trip per page.
 
 ```text
 capabilities fillet
@@ -18,15 +18,67 @@ Use a group name to page through up to 16 signatures per request. Follow the ret
 
 ## Recover from a failed batch without resending it
 
-A batch is atomic: if command 9 of 12 is wrong, nothing from that call is saved, including commands 1 through 8. Resending all 12 to fix one line wastes most of the reply. Instead:
+A batch is atomic. If command 2 of 7 is wrong, nothing is saved. The server keeps the whole batch, reads on past the mistake and lists every other mistake that does not follow from an earlier one, up to eight:
 
 ```text
-fillet case .002 bogus=1
-command 4 (fillet case .002 bogus=1): unknown option 'bogus'
-resume=181d681aee3c598d (3 of the earlier commands already worked). Resend only the fixed command and everything after it: resume 181d681aee3c598d FIXED_COMMANDS...
+start box a 1 1 1;box b 1 1;fillet a .1 bogus=1;box c 1 1 1;move c 0 0 2;box d 1 1
+command 2 (box b 1 1): usage: box id x y z [bevel=0 [segments=3]]
+command 3 (fillet a .1 bogus=1): unknown option 'bogus'
+command 6 (box d 1 1): usage: box id x y z [bevel=0 [segments=3]]
+earlier: #1 box a 1 1 1
+resume=181d681aee3c598d (nothing saved yet, the other commands are kept). Send only corrections by number: ...
 ```
 
-Send `resume TOKEN` followed by the corrected command and every command after it (the ones not yet tried). The server replays the commands that already succeeded and applies the new ones as a single atomic batch. A token is valid only for the exact current revision and is replaced by the next failure; an edit from elsewhere or an unrelated call invalidates it, and the original full batch still works as a fallback.
+`earlier` lists the commands that made or changed the parts in question, so nobody has to count. Send the corrections and nothing else:
+
+```text
+resume 181d681aee3c598d #2 box b 1 1 1;#3 fillet a .1;#6 box d 1 1 1
+```
+
+Commands after a number replace that command, so `#2 box b 1 1 1;move b 2 0 0` puts two in its place. `#3` with nothing after it drops the command. The corrected batch runs as one atomic edit. If something is still wrong, the reply has new numbers and a new token. Without a number, the text replaces the failed command and everything after it. A token holds for one revision. The last four failed batches stay correctable, and `#+ COMMAND` adds one to the end. An edit from elsewhere invalidates it, and sending the whole batch again always works. Batches begun with `start` or `trial` keep that meaning.
+
+A corrected batch goes on from the last good state before the first change, so painting that took seconds is not done again. The result is the one a batch without the mistake would have had. A batch that read a picture from a file starts over, since the file may have changed.
+
+### Repairs
+
+Some mistakes have one sensible answer. MCP batches apply it and name it in the reply after `mended:`. The saved file holds the commands that ran. When five or more surfaces or parts went as asked, one line counts them, so the lines that remain are worth reading.
+
+| Mistake | Repair |
+| --- | --- |
+| Another edit on a part with live cuts or fillets | `cage_apply` or `cage_release` first |
+| `bind` to the root joint | A new child joint `ROOT_body` at the origin |
+| `delete` of a part that copies follow | `unlink` for the copies, they keep their shape |
+| `decimate` below what seams allow | `budget` at the same limit |
+| `scatter` where nothing fits | A smaller `gap=` and a steeper `slope=` |
+| `fillet` or `bevel` wider than the part allows | 90% of the reported safe radius |
+| `bevel` on a part that is not convex | `fillet` with the same radius |
+| Baking or painting before `unwrap` | `unwrap` at the requested size |
+| `paint` with a recipe name such as `iron` | `dress` with that recipe |
+| `stripmap` on uneven sections | `tilemap` at the same scale |
+| Cutter faces that touch the part | The cutter grows by 0.15 to 0.55% |
+| `loft` rings out of order | Sorted by height |
+| `dress` or a cut on a linked copy | `unlink` first |
+| `array` or `radial` with one copy | Skipped |
+| `delete` of parts that are not there | The rest is deleted |
+| `preview` as a command | Skipped, it is a field beside `code` |
+| `check ID` | `check` of the whole scene |
+| A pond wider than its hollow | The largest radius that fits |
+| `reshape` of a linked copy | Its source takes the shape, all copies follow |
+| Part names with spaces between them for `coat`, `dress`, `etch`, `facets` or `mat` | One list with commas |
+| Several places in one `ring=` | One line for each |
+| `tube`, `limb` or `lathe` points joined with `/` | Points with spaces |
+
+A query that finds nothing, such as `bounds` of a missing part, reports that in place and does not undo the edits beside it. `require`, every `...check` and `strict` still do.
+
+## Several steps in one request
+
+Edits, files and the end of the task may share one MCP request:
+
+```json
+{"code":"start style cartoon;box crate .6 .6 .6;dress crate planks;stylecheck;icon crate Crate.png;studio Parts;done","preview":"photo"}
+```
+
+Steps run in order. The preview shows the scene after the last edit. If a step fails, the ones before it stay done and the reply lists what has not run. `op_id` and `replace` need a single step.
 
 ## Review a small change
 

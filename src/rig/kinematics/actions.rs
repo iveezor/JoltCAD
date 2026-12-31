@@ -230,6 +230,8 @@ impl Rig {
             ["actionlayer", base, layer, new, kind, blend, opts @ ..] => {
                 self.layer(base, layer, new, kind, factor(blend)?, opts)?;
             }
+            ["swing", name, joints, turn, rest @ ..] => self.swing(name, joints, turn, rest)?,
+            ["pulse", name, joints, turn, rest @ ..] => self.pulse(name, joints, turn, rest)?,
             ["breathe", name, joint, cycles, rotation, offset, args @ ..] if args.len() <= 1 => {
                 let j = self.joint(joint)?;
                 let turns = count(cycles, 1, 1000)?;

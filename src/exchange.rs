@@ -1,4 +1,5 @@
 //! Self-contained glTF 2.0. Draws can share their geometry even when their materials differ.
+pub(crate) mod fbx;
 mod finishes;
 mod metadata;
 use metadata::{Accessor, MeshRecord, Node, View};
@@ -54,6 +55,8 @@ struct Buffer {
     bytes: Vec<u8>,
     views: Vec<View>,
     accessors: Vec<Accessor>,
+    /// Large pictures as JPEG.
+    light: bool,
 }
 
 impl Buffer {
@@ -209,6 +212,12 @@ impl Buffer {
 
     fn png(&mut self, w: u32, h: u32, color: png::ColorType, data: &[u8]) -> Result<Value, String> {
         let start = self.bytes.len();
+        if self.light && color == png::ColorType::Rgb && w.min(h) >= 256 {
+            let bytes = crate::jpeg::encode(w as usize, h as usize, data, 89);
+            self.bytes.extend(bytes);
+            let view = self.view(start, None);
+            return Ok(json!({"bufferView":view,"mimeType":"image/jpeg"}));
+        }
         {
             let mut encoder = png::Encoder::new(&mut self.bytes, w, h);
             encoder.set_color(color);
@@ -241,6 +250,7 @@ struct Export {
     packed_ids: HashMap<[ImageKey; 3], usize>,
     sidecars: Option<HashMap<*const Texture, usize>>,
     image_ids: HashMap<*const Texture, usize>,
+    cut_ids: HashMap<(ImageKey, *const Texture), usize>,
     mesh_ids: HashMap<(*const Mesh, usize), usize>,
     nodes: Vec<Node>,
     meshes: Vec<MeshRecord>,
@@ -258,6 +268,23 @@ impl Export {
         let i = self.images.len();
         self.images.push(self.buffer.image(tex)?);
         self.image_ids.insert(key, i);
+        Ok(i)
+    }
+    /// Color with the cutout in its fourth channel.
+    fn cut_id(
+        &mut self,
+        color: Option<&Arc<Texture>>,
+        cut: &Arc<Texture>,
+    ) -> Result<usize, String> {
+        let key = (color.map(Arc::as_ptr), Arc::as_ptr(cut));
+        if let Some(&i) = self.cut_ids.get(&key) {
+            return Ok(i);
+        }
+        let (w, h, rgba) = crate::finish::with_alpha(color.map(Arc::as_ref), cut)?;
+        let i = self.images.len();
+        self.images
+            .push(self.buffer.png(w, h, png::ColorType::Rgba, &rgba)?);
+        self.cut_ids.insert(key, i);
         Ok(i)
     }
     fn packed(
@@ -357,7 +384,11 @@ impl Export {
         };
         let mut pbr =
             json!({"baseColorFactor":[r,g,b,1.0],"metallicFactor":metal,"roughnessFactor":rough});
-        if let Some(t) = &material.texture {
+        let cut = material.finish.as_ref().and_then(|f| f.cutout.as_ref());
+        if let Some(cut) = cut {
+            let i = self.cut_id(material.texture.as_ref(), cut)?;
+            pbr["baseColorTexture"] = json!({"index":i});
+        } else if let Some(t) = &material.texture {
             pbr["baseColorTexture"] = json!({"index":self.image_id(t)?});
         }
         let polish = material.finish.as_ref().and_then(|f| f.polish.as_ref());
@@ -480,6 +511,33 @@ pub(crate) fn pack_glb(mut json: Vec<u8>, mut out: Vec<u8>) -> Result<Vec<u8>, S
     Ok(out)
 }
 
+thread_local! {
+    static LIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Write files for people with many large pictures as JPEG. A set of painted
+/// maps takes a tenth of the room and nobody sees the difference.
+pub(crate) fn light<T>(on: bool, work: impl FnOnce() -> T) -> T {
+    let before = LIGHT.replace(on);
+    let out = work();
+    LIGHT.set(before);
+    out
+}
+/// Whether the pictures of these parts would make a heavy file.
+pub(crate) fn heavy(items: &[(String, Draw)]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let maps = items.iter().flat_map(|(_, d)| {
+        let m = &d.mat.maps;
+        [
+            d.mat.texture.as_ref(),
+            m.normal.as_ref(),
+            m.roughness.as_ref(),
+        ]
+    });
+    let new = maps.flatten().filter(|t| seen.insert(Arc::as_ptr(t)));
+    let pixels: u64 = new.map(|t| u64::from(t.width) * u64::from(t.height)).sum();
+    pixels > 12 << 20
+}
+
 pub fn glb(items: &[(String, Draw)]) -> Result<Vec<u8>, String> {
     with_panels(items, &[])
 }
@@ -496,6 +554,7 @@ pub(crate) fn with_panels(items: &[(String, Draw)], panels: &[Panel]) -> Result<
             .then(HashMap::new),
         ..Export::default()
     };
+    out.buffer.light = LIGHT.get();
     for (name, draw) in items {
         out.add(name, draw).map_err(|e| format!("{name}: {e}"))?;
     }

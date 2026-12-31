@@ -325,6 +325,103 @@ impl Geometry {
         Ok(())
     }
 }
+/// The best adapter for work without a window. The Vulkan loader crashes when
+/// one thread opens it while another opens or closes it, so the process keeps
+/// one connection to the driver and never lets go of it. OpenGL starts slowly
+/// and has fewer bindings, so it only steps in when asked and needed.
+pub(crate) fn adapter(old: bool) -> Res<w::Adapter> {
+    use std::sync::{Mutex, OnceLock};
+    static OPEN: Mutex<()> = Mutex::new(());
+    static MODERN: OnceLock<w::Instance> = OnceLock::new();
+    static OLD: OnceLock<w::Instance> = OnceLock::new();
+    let find = |list: &'static OnceLock<w::Instance>, backends| {
+        let instance = {
+            let _one = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+            list.get_or_init(|| {
+                let mut about = w::InstanceDescriptor::new_without_display_handle();
+                about.backends = backends;
+                w::Instance::new(about)
+            })
+        };
+        pollster::block_on(instance.request_adapter(&w::RequestAdapterOptions {
+            power_preference: w::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))
+        .map_err(|e| e.to_string())
+    };
+    let cpu = |a: &w::Adapter| a.get_info().device_type == w::DeviceType::Cpu;
+    match find(&MODERN, w::Backends::PRIMARY) {
+        Ok(a) if !cpu(&a) => Ok(a),
+        first if old => find(&OLD, w::Backends::GL).or(first),
+        first => first,
+    }
+}
+/// Shows whether a graphics card did its work. Metal reports a submission that
+/// the driver aborted as finished, and later ones then do nothing at all. So
+/// each submission also copies a new number, which only arrives when it ran.
+pub(super) struct Stamp {
+    from: w::Buffer,
+    last: std::cell::Cell<u32>,
+}
+pub(super) struct Proof {
+    to: w::Buffer,
+    number: u32,
+}
+impl Stamp {
+    pub(super) fn new(d: &w::Device) -> Self {
+        Self {
+            from: d.create_buffer(&w::BufferDescriptor {
+                label: Some("stamp"),
+                size: 4,
+                usage: w::BufferUsages::COPY_SRC | w::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            last: std::cell::Cell::new(0x4a6f_6c74),
+        }
+    }
+    /// Mark the work so far. Submit the encoder before marking another one.
+    pub(super) fn mark(&self, d: &w::Device, q: &w::Queue, e: &mut w::CommandEncoder) -> Proof {
+        let number = self.last.get().wrapping_add(1);
+        self.last.set(number);
+        q.write_buffer(&self.from, 0, &number.to_le_bytes());
+        let to = d.create_buffer(&w::BufferDescriptor {
+            label: Some("proof"),
+            size: 8,
+            usage: w::BufferUsages::MAP_READ | w::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        e.copy_buffer_to_buffer(&self.from, 0, &to, 0, 4);
+        Proof { to, number }
+    }
+    /// Whether the card does anything at all.
+    pub(super) fn greet(&self, d: &w::Device, q: &w::Queue) -> Res<()> {
+        let mut e = d.create_command_encoder(&Default::default());
+        let proof = self.mark(d, q, &mut e);
+        proof.check(d, q.submit([e.finish()])).map(drop)
+    }
+}
+impl Proof {
+    /// Bring back one more number from the start of a buffer.
+    pub(super) fn attach(&self, e: &mut w::CommandEncoder, from: &w::Buffer) {
+        e.copy_buffer_to_buffer(from, 0, &self.to, 4, 4);
+    }
+    /// Wait for a submission, and return the attached number if it ran.
+    pub(super) fn check(self, d: &w::Device, index: w::SubmissionIndex) -> Res<u32> {
+        self.to.map_async(w::MapMode::Read, .., |_| {});
+        d.poll(w::PollType::Wait {
+            submission_index: Some(index),
+            timeout: Some(Duration::from_secs(60)),
+        })
+        .map_err(|e| e.to_string())?;
+        let view = self.to.get_mapped_range(..).map_err(|e| e.to_string())?;
+        let word = |i: usize| u32::from_le_bytes([view[i], view[i + 1], view[i + 2], view[i + 3]]);
+        if word(0) == self.number {
+            Ok(word(4))
+        } else {
+            Err("the graphics driver stopped the work".into())
+        }
+    }
+}
 pub(super) struct Gpu {
     pub(super) name: String,
     pub(super) device: w::Device,
@@ -333,15 +430,11 @@ pub(super) struct Gpu {
     passes: [Pass; 2],
     geometry: Option<Geometry>,
     targets: Option<[Target; 2]>,
+    stamp: Stamp,
 }
 impl Gpu {
     pub(super) fn open() -> Res<Self> {
-        let instance = w::Instance::new(w::InstanceDescriptor::new_without_display_handle());
-        let adapter = pollster::block_on(instance.request_adapter(&w::RequestAdapterOptions {
-            power_preference: w::PowerPreference::HighPerformance,
-            ..Default::default()
-        }))
-        .map_err(|e| e.to_string())?;
+        let adapter = adapter(true)?;
         let info = adapter.get_info();
         if info.device_type == w::DeviceType::Cpu {
             return Err("software-only adapter".into());
@@ -370,8 +463,11 @@ impl Gpu {
         if failed.load(Ordering::Acquire) {
             return Err("pipeline creation failed".into());
         }
+        let stamp = Stamp::new(&device);
+        stamp.greet(&device, &queue)?;
         Ok(Self {
             name: format!("{} ({:?})", info.name, info.backend),
+            stamp,
             device,
             queue,
             failed,
@@ -424,6 +520,7 @@ impl Gpu {
             );
             p.draw(&mut encoder, &targets[i], &geom.groups[i], geom.count);
         }
+        let proof = self.stamp.mark(d, q, &mut encoder);
         let submission = q.submit([encoder.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
         for (i, target) in targets.iter().enumerate() {
@@ -451,7 +548,7 @@ impl Gpu {
             mapped: [false; 2],
         };
         if let Err(e) = d.poll(w::PollType::Wait {
-            submission_index: Some(submission),
+            submission_index: Some(submission.clone()),
             timeout: Some(Duration::from_secs(5)),
         }) {
             while let Ok((i, Ok(()))) = rx.try_recv() {
@@ -477,6 +574,11 @@ impl Gpu {
         if self.failed.load(Ordering::Acquire) {
             return Err("GPU submission failed".into());
         }
+        if let Err(e) = proof.check(d, submission) {
+            // Nothing sent to this device will run any more.
+            self.failed.store(true, Ordering::Release);
+            return Err(e);
+        }
         let vis = targets[0].copy_mapped()?;
         let shd = targets[1].copy_mapped()?;
         Ok((vis, shd))
@@ -493,6 +595,7 @@ pub(super) fn sample(
 ) -> Option<Samples> {
     let pref = std::env::var_os("JOLTCAD_GPU");
     if items.is_empty()
+        || items.iter().any(Draw::holed)
         || pref.as_deref() == Some(std::ffi::OsStr::new("off"))
         || (pref.as_deref() != Some(std::ffi::OsStr::new("on"))
             && (!repeated || items.iter().map(|o| o.mesh.indices.len()).sum::<usize>() < 60000))
@@ -547,6 +650,22 @@ pub(super) fn probe() -> Res<String> {
     Ok(format!("{} · visibility and shadow test passed", gpu.name))
 }
 
+#[cfg(test)]
+#[test]
+fn work_that_never_ran_is_noticed() {
+    let Ok(adapter) = adapter(false) else { return };
+    let Ok((d, q)) = pollster::block_on(adapter.request_device(&Default::default())) else {
+        return;
+    };
+    let stamp = Stamp::new(&d);
+    stamp.greet(&d, &q).unwrap();
+    let mut encoder = d.create_command_encoder(&Default::default());
+    let lost = stamp.mark(&d, &q, &mut encoder);
+    drop(encoder);
+    let error = lost.check(&d, q.submit([])).unwrap_err();
+    assert!(error.contains("stopped the work"), "{error}");
+    stamp.greet(&d, &q).unwrap();
+}
 #[cfg(test)]
 #[test]
 #[ignore = "requires a hardware GPU. Run with cargo test --release --lib gpu_parity -- --ignored"]

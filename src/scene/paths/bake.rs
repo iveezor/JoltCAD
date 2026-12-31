@@ -128,6 +128,7 @@ pub(super) fn transfer(
         }
         if let Some(f) = &mat.finish {
             if f.transparent()
+                || f.holed()
                 || f.coat != 0.
                 || f.anisotropy != 0.
                 || f.iridescence != 0.

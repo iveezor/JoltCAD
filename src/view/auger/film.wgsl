@@ -15,6 +15,9 @@ struct Job {
     // Exposure and tone curve of the display image.
     gain: f32,
     look: u32,
+    // 1 leaves open sky clear, 2 also keeps the shadow on the ground.
+    cutout: u32,
+    spare: u32,
 }
 // Planes of 16 channels inside a one pixel border, or tight groups of four.
 override MATRIX: bool = false;
@@ -29,6 +32,7 @@ override MATRIX: bool = false;
 @group(0) @binding(8) var<storage, read_write> tensor: array<vec2u>;
 @group(0) @binding(9) var<storage, read_write> clean: array<vec4f>;
 @group(0) @binding(10) var<storage, read_write> display: array<u32>;
+@group(0) @binding(11) var<storage, read> dim: array<vec4f>;
 
 fn luma(c: vec3f) -> f32 {
     return dot(c, vec3f(0.212671, 0.715160, 0.072169));
@@ -170,8 +174,27 @@ fn average(@builtin(global_invocation_id) id: vec3u) {
     clean[i] = vec4f(film[i].xyz / film[i].w, film[i].w);
 }
 
+// Light left on the ground, as a picture of its own.
+@compute @workgroup_size(8, 8)
+fn silhouette(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= J.size) { return; }
+    let i = id.y * J.size.x + id.x;
+    var g = even[i].xy;
+    if guide[i * 2u + 1u].w < 0.75 * film[i].w {
+        // Pixels on the rim of the subject see little ground. Neighbors help.
+        for (var y = -2; y <= 2; y++) {
+            for (var x = -2; x <= 2; x++) {
+                let p = vec2i(id.xy) + vec2i(x, y);
+                if any(p < vec2i(0)) || any(p >= vec2i(J.size)) { continue; }
+                g += even[u32(p.y) * J.size.x + u32(p.x)].xy;
+            }
+        }
+    }
+    clean[i] = vec4f(vec3f(select(1.0, g.y / g.x, g.x > 1e-9)), 1.0);
+}
+
 // The display curves of look.rs, which documents them.
-fn agx(c: vec3f) -> vec3f {
+fn agx(c: vec3f, grade: f32) -> vec3f {
     let inset = mat3x3f(
         0.8424791, 0.04232824, 0.042375654,
         0.0784336, 0.8784686, 0.0784336,
@@ -188,9 +211,9 @@ fn agx(c: vec3f) -> vec3f {
     let x4 = x2 * x2;
     let curve = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2
         + 0.1191 * x - 0.00232;
-    let y = pow(max(curve, vec3f(0.0)), vec3f(1.22));
+    let y = pow(max(curve, vec3f(0.0)), vec3f(grade));
     let gray = dot(y, vec3f(0.2126, 0.7152, 0.0722));
-    let graded = outset * (gray + (y - gray) * 1.22);
+    let graded = outset * (gray + (y - gray) * grade);
     return min(pow(max(graded, vec3f(0.0)), vec3f(2.2)), vec3f(1.0));
 }
 fn neutral(color: vec3f) -> vec3f {
@@ -208,15 +231,27 @@ fn neutral(color: vec3f) -> vec3f {
 fn develop(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= J.size) { return; }
     let i = id.y * J.size.x + id.x;
-    var c = max(clean[i].xyz * J.gain, vec3f(0.0));
+    var cover = 0u;
+    var gain = J.gain;
+    if J.cutout > 0u {
+        // Color belongs to the covered part of the pixel alone.
+        let solid = clamp(1.0 - guide[i * 2u + 1u].w / film[i].w, 0.0, 1.0);
+        gain /= max(solid, 1.0 / 256.0);
+        cover = u32(solid * 255.0 + 0.5) << 24u;
+    }
+    if J.cutout == 2u {
+        display[J.size.x * J.size.y + i] = u32(clamp(1.0 - dim[i].x, 0.0, 1.0) * 255.0 + 0.5);
+    }
+    var c = max(clean[i].xyz * gain, vec3f(0.0));
     switch J.look {
-        case 0u: { c = agx(c); }
+        case 0u: { c = agx(c, 1.22); }
         case 1u: { c = neutral(c); }
         case 2u: { c = c / (1.0 + c); }
+        case 4u: { c = agx(c, 1.0); }
         default: {}
     }
     c = clamp(c, vec3f(0.0), vec3f(1.0));
     let s = select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
     let b = vec3u(s * 255.0 + 0.5);
-    display[i] = b.x << 16u | b.y << 8u | b.z;
+    display[i] = cover | b.x << 16u | b.y << 8u | b.z;
 }

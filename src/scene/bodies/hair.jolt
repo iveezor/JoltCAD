@@ -1,0 +1,945 @@
+// Hair and beard styles for JoltCAD human characters
+// Styles: buzzhair, shorthair, slickhair, curlyhair, bobhair, longhair, ponytailhair, bunhair, braidhair, spikyhair
+//         stubblebeard, shortbeard, fullbeard, moustachebeard, wizardbeard
+// Every def matches human.jolt head & shoulder landmarks across h, heads (3.5..8.5), build, sex, age.
+
+// Internal helper (name does not end in hair/beard/hat/wear/coat): smooth round dome scalp with
+// gentle natural M-shaped hairline (soft widow's peak, subtle temple bays, neat side temples) whose
+// front edge dives smoothly into the forehead skin so thickness tapers to zero (ZERO helmet shelf!).
+def _scalpbase(id, sw, hcz, hcy, yMidF, yBack, hh, matid, lift=1.0, nape=.26) {
+  let l = lift
+  loft {id}.hair.cap smooth {hcz+nape*hh}:0,{hcy+.27*hh}:{sw*.30},{hcy+.27*hh}:{sw*.48},{hcy+.22*hh}:{sw*.58},{hcy+.16*hh}:{sw*.48},{hcy+.28*hh}:0,{yBack-.050*hh}:{-sw*.48},{hcy+.28*hh}:{-sw*.58},{hcy+.16*hh}:{-sw*.48},{hcy+.22*hh}:{-sw*.30},{hcy+.27*hh} {hcz+.48*hh}:0,{hcy+.16*hh}:{sw*.46},{hcy+.12*hh}:{sw*.86},{hcy+.04*hh}:{sw*1.01},{hcy+.10*hh}:{sw*.98},{hcy+.29*hh}:0,{yBack+.032*hh*l}:{-sw*.98},{hcy+.29*hh}:{-sw*1.01},{hcy+.10*hh}:{-sw*.86},{hcy+.04*hh}:{-sw*.46},{hcy+.12*hh} {hcz+.72*hh}:0,{yMidF+.080*hh}:{sw*.46},{yMidF+.126*hh}:{sw*.86},{hcy-.116*hh}:{sw*1.02},{hcy+.06*hh}:{sw*.98},{hcy+.30*hh}:0,{yBack+.032*hh*l}:{-sw*.98},{hcy+.30*hh}:{-sw*1.02},{hcy+.06*hh}:{-sw*.86},{hcy-.116*hh}:{-sw*.46},{yMidF+.126*hh} {hcz+.80*hh}:0,{yMidF+.042*hh}:{sw*.46},{yMidF+.094*hh}:{sw*.85},{hcy-.114*hh}:{sw*1.02},{hcy+.06*hh}:{sw*.97},{hcy+.30*hh}:0,{yBack+.032*hh*l}:{-sw*.97},{hcy+.30*hh}:{-sw*1.02},{hcy+.06*hh}:{-sw*.85},{hcy-.114*hh}:{-sw*.46},{yMidF+.094*hh} {hcz+.91*hh}:0,{yMidF+.132*hh}:{sw*.42},{yMidF+.166*hh}:{sw*.70},{hcy-.022*hh}:{sw*.78},{hcy+.08*hh}:{sw*.70},{hcy+.25*hh}:0,{yBack-.058*hh}:{-sw*.70},{hcy+.25*hh}:{-sw*.78},{hcy+.08*hh}:{-sw*.70},{hcy-.022*hh}:{-sw*.42},{yMidF+.166*hh} {hcz+(1.022+.022*l)*hh}:0,{hcy-.04*hh}:{sw*.12},{hcy-.02*hh}:{sw*.18},{hcy+.04*hh}:{sw*.16},{hcy+.10*hh}:{sw*.10},{hcy+.14*hh}:0,{hcy+.15*hh}:{-sw*.10},{hcy+.14*hh}:{-sw*.16},{hcy+.10*hh}:{-sw*.18},{hcy+.04*hh}:{-sw*.12},{hcy-.02*hh} :{matid}
+}
+
+// =========================================================================
+// 1. BUZZHAIR (clean close-cropped buzz cut with natural M-hairline, temples & faded nape)
+// =========================================================================
+def buzzhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .504
+  let ez = hcz + hh * mix(.492, .428, styl) - .018 * hh * (1 - adult)
+  let cx = 0
+  let cy = hcy + .04 * hh
+  let cz = hcz + .58 * hh
+
+  mat {id}_buzz 3B2618 0 .82
+  _scalpbase {id} {sw} {hcz} {hcy} {yMidF} {yBack} {hh} {id}_buzz lift=.72 nape=.30
+  // Crisp flush short sideburns hugging the temple right in front of the ears
+  limb {id}.hair.sb.l 8 {sw*.90},{hcy-.07*hh},{hcz+.76*hh},0,0 {sw*.94},{hcy-.06*hh},{hcz+.68*hh},{.024*hh},{.009*hh} {sw*.94},{hcy-.04*hh},{ez+.04*hh},{.020*hh},{.008*hh} {sw*.90},{hcy-.02*hh},{ez-.05*hh},{.012*hh},{.005*hh} {sw*.86},{hcy},{ez-.09*hh},0,0 from={cx},{cy},{cz} :{id}_buzz
+  mirror {id}.hair.sb.l {id}.hair.sb.r x
+
+  shader {id}.hair.* res=1024 p0=fbm(p*{520/hh}) p1=noise(p*{920/hh}) fade=smoothstep({hcz+.28*hh},{hcz+.62*hh},p.z) c={color}*(.74+.24*p0+.12*p1)*mix(.82,1.02,fade)*(1-.22*cavity) color=c rough=.80+.12*p0 height=.0008*p0+.0004*p1
+}
+
+// =========================================================================
+// 2. SHORTHAIR (layered side-parted game hair: flush side-swept fringe starting at hairline + rich strands!)
+// =========================================================================
+def shorthair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .510
+  let ez = hcz + hh * mix(.492, .428, styl) - .018 * hh * (1 - adult)
+  let cy = hcy + .04 * hh
+  let cz = hcz + .58 * hh
+
+  mat {id}_hair 3B2618 0 .46
+
+  // 1. Sculpted asymmetric side-parted hair volume hugging the hairline cleanly (ZERO thick forehead shelf!)
+  loft {id}.hair.vol smooth {hcz+.24*hh}:0,{hcy+.30*hh}:{sw*.32},{hcy+.28*hh}:{sw*.52},{hcy+.20*hh}:{sw*.60},{hcy+.14*hh}:{sw*.48},{hcy+.28*hh}:0,{yBack-.050*hh}:{-sw*.48},{hcy+.28*hh}:{-sw*.60},{hcy+.14*hh}:{-sw*.52},{hcy+.20*hh}:{-sw*.32},{hcy+.28*hh} {hcz+.48*hh}:0,{hcy+.16*hh}:{sw*.46},{hcy+.12*hh}:{sw*.86},{hcy+.04*hh}:{sw*1.01},{hcy+.12*hh}:{sw*.94},{hcy+.29*hh}:0,{yBack+.042*hh}:{-sw*.94},{hcy+.29*hh}:{-sw*.99},{hcy+.12*hh}:{-sw*.85},{hcy+.04*hh}:{-sw*.46},{hcy+.12*hh} {hcz+.73*hh}:0,{yMidF+.072*hh}:{sw*.48},{yMidF+.115*hh}:{sw*.88},{hcy-.11*hh}:{sw*1.04},{hcy+.05*hh}:{sw*.97},{hcy+.30*hh}:0,{yBack+.050*hh}:{-sw*.96},{hcy+.30*hh}:{-sw*1.02},{hcy+.05*hh}:{-sw*.86},{hcy-.10*hh}:{-sw*.46},{yMidF+.125*hh} {hcz+.82*hh}:{sw*.04},{yMidF+.052*hh}:{sw*.50},{yMidF+.088*hh}:{sw*.90},{hcy-.10*hh}:{sw*1.05},{hcy+.06*hh}:{sw*.97},{hcy+.30*hh}:0,{yBack+.048*hh}:{-sw*.95},{hcy+.30*hh}:{-sw*1.01},{hcy+.06*hh}:{-sw*.87},{hcy-.09*hh}:{-sw*.45},{yMidF+.108*hh} {hcz+.93*hh}:{sw*.05},{yMidF+.105*hh}:{sw*.52},{yMidF+.138*hh}:{sw*.82},{hcy-.02*hh}:{sw*.90},{hcy+.09*hh}:{sw*.80},{hcy+.26*hh}:0,{yBack-.030*hh}:{-sw*.76},{hcy+.26*hh}:{-sw*.84},{hcy+.09*hh}:{-sw*.74},{hcy-.02*hh}:{-sw*.42},{yMidF+.155*hh} {hcz+1.055*hh}:{sw*.05},{hcy-.08*hh}:{sw*.32},{hcy-.05*hh}:{sw*.46},{hcy+.04*hh}:{sw*.42},{hcy+.14*hh}:{sw*.28},{hcy+.21*hh}:0,{hcy+.23*hh}:{-sw*.25},{hcy+.21*hh}:{-sw*.36},{hcy+.14*hh}:{-sw*.40},{hcy+.04*hh}:{-sw*.26},{hcy-.05*hh} :{id}_hair
+
+  // 2. Flat broad overlapping top-sweep ribbons lying smoothly along the crown via from= (seamless into fringe!)
+  let px = -sw * .40
+  for i in 0..6 {
+    let t = i / 5.0
+    let y0 = mix(yMidF + .056 * hh, hcy + .24 * hh, t)
+    let z0 = mix(hcz + .84 * hh, hcz + .94 * hh, sin(t * 2.5))
+    let yM = mix(yMidF + .060 * hh, hcy + .25 * hh, t)
+    let zM = hcz + (.975 + .072 * sin(t * 2.9)) * hh
+    let xE = sw * mix(.94, 1.00, t)
+    let yE = mix(yMidF + .075 * hh, hcy + .22 * hh, t)
+    let zE = mix(hcz + .70 * hh, hcz + .58 * hh, t)
+    limb {id}.hair.top{i} 10 {px},{y0},{z0},0,0 {sw*.16},{yM},{zM},{.098*hh},{.024*hh} {xE},{yE},{zE},{.078*hh},{.020*hh} {xE*.96},{yE+.04*hh},{zE-.09*hh},0,0 from=0,{cy},{cz} :{id}_hair
+  }
+
+  // 3. Flush side-swept fringe starting AT the hairline, rising slightly and lying CLOSE to the forehead (ZERO visor overhang!)
+  limb {id}.hair.fr0 10 {px},{yMidF+.080*hh},{hcz+.84*hh},0,0 {-sw*.04},{yMidF+.048*hh},{hcz+.84*hh},{.062*hh},{.020*hh} {sw*.46},{yMidF+.056*hh},{hcz+.77*hh},{.066*hh},{.020*hh} {sw*.86},{hcy-.13*hh},{hcz+.66*hh},{.046*hh},{.016*hh} {sw*.94},{hcy-.10*hh},{hcz+.56*hh},0,0 from=0,{cy},{cz} :{id}_hair
+  limb {id}.hair.fr1 10 {px+.05*hh},{yMidF+.072*hh},{hcz+.80*hh},0,0 {sw*.14},{yMidF+.044*hh},{hcz+.78*hh},{.048*hh},{.016*hh} {sw*.56},{yMidF+.064*hh},{hcz+.71*hh},{.044*hh},{.015*hh} {sw*.86},{hcy-.12*hh},{hcz+.61*hh},0,0 from=0,{cy},{cz} :{id}_hair
+  limb {id}.hair.fr2 10 {px+.02*hh},{yMidF+.105*hh},{hcz+.86*hh},0,0 {-sw*.64},{yMidF+.084*hh},{hcz+.77*hh},{.050*hh},{.018*hh} {-sw*.94},{hcy-.11*hh},{hcz+.65*hh},{.038*hh},{.015*hh} {-sw*.94},{hcy-.08*hh},{hcz+.52*hh},0,0 from=0,{cy},{cz} :{id}_hair
+
+  // 4. Flush tapered nape tips emerging from INSIDE lower occiput
+  for i in 0..7 {
+    let t = (i / 6.0) * 2.0 - 1.0
+    let ang = t * 1.08
+    let sn = sin(ang)
+    let cs = cos(ang)
+    let x0 = sn * sw * .78
+    let y0 = hcy + .08 * hh + cs * (yBack - hcy - .052 * hh)
+    let z0 = hcz + (.50 - .03 * abs(t)) * hh
+    let x1 = sn * sw * .64
+    let y1 = hcy + .08 * hh + cs * (yBack - hcy - .095 * hh)
+    let z1 = hcz + (.31 + .06 * abs(t)) * hh
+    let z2 = hcz + (.20 + .07 * abs(t)) * hh
+    limb {id}.hair.np{i} 8 {x0},{y0},{z0},0,0 {x1},{y1},{z1},{.048*hh},{.014*hh} {x1*.84},{y1-.020*hh},{z2},0,0 from=0,{cy},{cz} :{id}_hair
+  }
+
+  // Neat sideburns framing temples in front of ears
+  limb {id}.hair.sb.l 8 {sw*.93},{hcy-.11*hh},{hcz+.74*hh},0,0 {sw*.96},{hcy-.07*hh},{ez+.06*hh},{.032*hh},{.014*hh} {sw*.92},{hcy-.04*hh},{ez-.05*hh},{.018*hh},{.009*hh} {sw*.86},{hcy-.02*hh},{ez-.10*hh},0,0 from=0,{cy},{cz} :{id}_hair
+  mirror {id}.hair.sb.l {id}.hair.sb.r x
+
+  shader {id}.hair.vol res=1024 ang=atan(p.x,p.y-{hcy}) st=fbm(vec3(ang*44,p.z*{14/hh},length(vec2(p.x,p.y-{hcy}))*{18/hh})) rg=ridge(vec3(ang*78,p.z*{22/hh},1)) hi=smoothstep({hcz+.32*hh},{hcz+1.02*hh},p.z) color={color}*(.72+.28*st+.20*rg)*mix(.84,1.06,hi)*(1-.28*cavity) rough=.38+.24*(1-rg) height=.0012*st+.0005*rg
+  shader {id}.hair.top*,{id}.hair.fr*,{id}.hair.np*,{id}.hair.sb* res=1024 s1=fbm(vec3(grain.x*{250/hh},grain.y*{250/hh},grain.z*{12/hh})) s2=ridge(vec3(grain.x*{440/hh},grain.y*{440/hh},grain.z*{20/hh})) hi=smoothstep({hcz+.32*hh},{hcz+1.02*hh},p.z) color={color}*(.72+.28*s1+.22*s2)*mix(.84,1.08,hi)*(1-.28*cavity) rough=.36+.24*(1-s2) height=.0013*s1+.0006*s2
+}
+
+// =========================================================================
+// 3. SLICKHAIR (combed-back glossy pompadour with subtle widow's peak, receding temples & thin front edge!)
+// =========================================================================
+def slickhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .508
+  let cy = hcy + .04 * hh
+  let cz = hcz + .58 * hh
+
+  mat {id}_shair 3B2618 0 .30
+
+  // 1. Sleek swept-back pompadour volume with thin M-shaped hairline (gentle widow's peak + receding temples, ZERO thick shelf!)
+  loft {id}.hair.vol smooth {hcz+.24*hh}:0,{hcy+.30*hh}:{sw*.30},{hcy+.28*hh}:{sw*.50},{hcy+.20*hh}:{sw*.58},{hcy+.14*hh}:{sw*.46},{hcy+.28*hh}:0,{yBack-.050*hh}:{-sw*.46},{hcy+.28*hh}:{-sw*.58},{hcy+.14*hh}:{-sw*.50},{hcy+.20*hh}:{-sw*.30},{hcy+.28*hh} {hcz+.52*hh}:0,{hcy+.16*hh}:{sw*.46},{hcy+.12*hh}:{sw*.85},{hcy+.04*hh}:{sw*.99},{hcy+.12*hh}:{sw*.92},{hcy+.29*hh}:0,{yBack+.042*hh}:{-sw*.92},{hcy+.29*hh}:{-sw*.99},{hcy+.12*hh}:{-sw*.85},{hcy+.04*hh}:{-sw*.46},{hcy+.12*hh} {hcz+.72*hh}:0,{yMidF+.086*hh}:{sw*.46},{yMidF+.146*hh}:{sw*.85},{hcy-.114*hh}:{sw*1.00},{hcy+.06*hh}:{sw*.94},{hcy+.30*hh}:0,{yBack+.052*hh}:{-sw*.94},{hcy+.30*hh}:{-sw*1.00},{hcy+.06*hh}:{-sw*.85},{hcy-.114*hh}:{-sw*.46},{yMidF+.146*hh} {hcz+.80*hh}:0,{yMidF+.044*hh}:{sw*.46},{yMidF+.116*hh}:{sw*.84},{hcy-.112*hh}:{sw*1.00},{hcy+.06*hh}:{sw*.95},{hcy+.30*hh}:0,{yBack+.054*hh}:{-sw*.95},{hcy+.30*hh}:{-sw*1.00},{hcy+.06*hh}:{-sw*.84},{hcy-.112*hh}:{-sw*.46},{yMidF+.116*hh} {hcz+.95*hh}:0,{yMidF+.088*hh}:{sw*.44},{yMidF+.134*hh}:{sw*.74},{hcy-.01*hh}:{sw*.82},{hcy+.09*hh}:{sw*.74},{hcy+.27*hh}:0,{yBack-.010*hh}:{-sw*.74},{hcy+.27*hh}:{-sw*.82},{hcy+.09*hh}:{-sw*.74},{hcy-.01*hh}:{-sw*.44},{yMidF+.134*hh} {hcz+1.092*hh}:0,{yMidF+.170*hh}:{sw*.28},{yMidF+.200*hh}:{sw*.42},{hcy+.04*hh}:{sw*.40},{hcy+.16*hh}:{sw*.28},{hcy+.24*hh}:0,{hcy+.27*hh}:{-sw*.28},{hcy+.24*hh}:{-sw*.40},{hcy+.16*hh}:{-sw*.42},{hcy+.04*hh}:{-sw*.28},{yMidF+.200*hh} :{id}_shair
+
+  // 2. 5 flat, smoothly tapered combed-back waves lying flush along the pompadour via from=
+  for i in 0..5 {
+    let t = (i / 4.0) * 2.0 - 1.0
+    let c = cos(t * 1.15)
+    let x0 = t * sw * .48
+    let y0 = yMidF + (.085 + .090 * t * t) * hh
+    let z0 = hcz + (.86 + .03 * c) * hh
+    let x1 = t * sw * .52
+    let y1 = yMidF + (.135 + .090 * t * t) * hh
+    let z1 = hcz + (.94 + .138 * c) * hh
+    let x2 = t * sw * .58
+    let y2 = hcy + (.18 + .13 * c) * hh
+    let z2 = hcz + (.89 + .140 * c) * hh
+    let x3 = t * sw * .56
+    let y3 = yBack + (.018 * c - .03 * t * t) * hh
+    let z3 = hcz + (.54 - .03 * abs(t)) * hh
+    let z4 = hcz + (.24 + .07 * abs(t)) * hh
+    limb {id}.hair.sw{i} 8 {x0},{y0},{z0},0,0 {x1},{y1},{z1},{.068*hh},{.018*hh} {x2},{y2},{z2},{.072*hh},{.018*hh} {x3},{y3},{z3},{.056*hh},{.014*hh} {x3*.76},{y3-.055*hh},{z4},0,0 from=0,{cy},{cz} :{id}_shair
+  }
+
+  // Sleek combed-back side sweeps tucked FLUSH against the head (zero rear flare behind ears!)
+  for s in [-1, 1] {
+    limb {id}.hair.sd{s+1} 8 {s*sw*.88},{hcy-.10*hh},{hcz+.73*hh},0,0 {s*sw*.96},{hcy+.05*hh},{hcz+.65*hh},{.038*hh},{.014*hh} {s*sw*.78},{yBack-.07*hh},{hcz+.46*hh},{.032*hh},{.012*hh} {s*sw*.60},{yBack-.10*hh},{hcz+.36*hh},0,0 from=0,{cy},{cz} :{id}_shair
+  }
+
+  shader {id}.hair.vol res=1024 st=fbm(vec3(p.x*{220/hh},p.y*{16/hh},p.z*{16/hh})) rg=ridge(vec3(p.x*{380/hh},p.y*{24/hh},p.z*{24/hh})) color={color}*(.70+.26*st+.26*rg)*(1-.26*cavity) rough=.24+.20*(1-rg) height=.0012*st+.0006*rg
+  shader {id}.hair.sw*,{id}.hair.sd* res=1024 s1=fbm(vec3(grain.x*{280/hh},grain.y*{280/hh},grain.z*{12/hh})) s2=ridge(vec3(grain.x*{480/hh},grain.y*{480/hh},grain.z*{18/hh})) color={color}*(.70+.26*s1+.26*s2)*(1-.26*cavity) rough=.22+.20*(1-s2) height=.0013*s1+.0006*s2
+}
+
+// =========================================================================
+// 4. CURLYHAIR (close volume cap + 52 genuine coiled 3D ringlets spiraling outward with strand shading!)
+// =========================================================================
+def curlyhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .514
+
+  mat {id}_chair 3B2618 0 .50
+
+  // 1. Close sculpted under-cap with soft cushion volume below & natural M-hairline (eliminates bare scalp gaps!)
+  loft {id}.hair.cap smooth {hcz+.24*hh}:0,{hcy+.26*hh}:{sw*.42},{hcy+.22*hh}:{sw*.78},{hcy+.12*hh}:{sw*.94},{hcy+.12*hh}:{sw*.84},{hcy+.28*hh}:0,{yBack+.04*hh}:{-sw*.84},{hcy+.28*hh}:{-sw*.94},{hcy+.12*hh}:{-sw*.78},{hcy+.12*hh}:{-sw*.42},{hcy+.22*hh} {hcz+.52*hh}:0,{hcy+.16*hh}:{sw*.52},{hcy+.10*hh}:{sw*.94},{hcy-.02*hh}:{sw*1.08},{hcy+.08*hh}:{sw*1.02},{hcy+.30*hh}:0,{yBack+.075*hh}:{-sw*1.02},{hcy+.30*hh}:{-sw*1.08},{hcy+.08*hh}:{-sw*.94},{hcy-.02*hh}:{-sw*.52},{hcy+.10*hh} {hcz+.74*hh}:0,{yMidF+.072*hh}:{sw*.48},{yMidF+.138*hh}:{sw*.88},{hcy-.11*hh}:{sw*1.08},{hcy+.06*hh}:{sw*1.02},{hcy+.30*hh}:0,{yBack+.070*hh}:{-sw*1.02},{hcy+.30*hh}:{-sw*1.08},{hcy+.06*hh}:{-sw*.88},{hcy-.11*hh}:{-sw*.48},{yMidF+.138*hh} {hcz+.82*hh}:0,{yMidF+.042*hh}:{sw*.48},{yMidF+.105*hh}:{sw*.90},{hcy-.10*hh}:{sw*1.08},{hcy+.06*hh}:{sw*1.00},{hcy+.29*hh}:0,{yBack+.055*hh}:{-sw*1.00},{hcy+.29*hh}:{-sw*1.08},{hcy+.06*hh}:{-sw*.90},{hcy-.10*hh}:{-sw*.48},{yMidF+.105*hh} {hcz+.95*hh}:0,{yMidF+.120*hh}:{sw*.44},{yMidF+.155*hh}:{sw*.72},{hcy-.01*hh}:{sw*.80},{hcy+.09*hh}:{sw*.70},{hcy+.25*hh}:0,{yBack-.045*hh}:{-sw*.70},{hcy+.25*hh}:{-sw*.80},{hcy+.09*hh}:{-sw*.72},{hcy-.01*hh}:{-sw*.44},{yMidF+.155*hh} {hcz+1.06*hh}:0,{hcy-.04*hh}:{sw*.16},{hcy-.02*hh}:{sw*.24},{hcy+.04*hh}:{sw*.22},{hcy+.11*hh}:{sw*.14},{hcy+.15*hh}:0,{hcy+.16*hh}:{-sw*.14},{hcy+.15*hh}:{-sw*.22},{hcy+.11*hh}:{-sw*.24},{hcy+.04*hh}:{-sw*.16},{hcy-.02*hh} :{id}_chair
+
+  // 2. 42 plump, silky coiled 3D ringlets (6 sides, smooth ~1.0-1.1 turn spirals, r=.042-.052*hh, <6,300 tris total!)
+  // Tier A: 8 crown rosette curls spiraling outward from the top of the head
+  for i in 0..8 {
+    let a = (i / 8.0) * 6.28318 + .35
+    let sn = sin(a)
+    let cs = cos(a)
+    let dir = 1 if i % 2 == 0 else -1
+    let ph = i * 1.37
+    let tr = (.044 + .007 * (i % 3)) * hh
+    let lr = (.038 + .009 * (i % 2)) * hh
+    let rx = sn * sw * .22
+    let ry = hcy + .04 * hh + cs * hdp * .14
+    let rz = hcz + (1.04 - .02 * (i % 2)) * hh
+    let ux = -cs
+    let uy = sn
+    let ox = sn * (.26 + .04 * (i % 2)) * hh
+    let oy = cs * (.28 + .04 * (i % 2)) * hh
+    let oz = -.14 * hh
+    let th1 = ph + dir * 1.45
+    let th2 = ph + dir * 2.95
+    let th3 = ph + dir * 4.45
+    let th4 = ph + dir * 5.95
+    limb {id}.hair.ct{i} 6 {rx},{ry},{rz},{tr*.82} {rx+ox*.28+lr*(cos(th1)*ux+sin(th1)*sn*.4)},{ry+oy*.28+lr*(cos(th1)*uy+sin(th1)*cs*.4)},{rz+oz*.10+lr*.85*sin(th1)+.03*hh},{tr} {rx+ox*.58+lr*(cos(th2)*ux+sin(th2)*sn*.4)},{ry+oy*.58+lr*(cos(th2)*uy+sin(th2)*cs*.4)},{rz+oz*.36+lr*.80*sin(th2)+.02*hh},{tr*.88} {rx+ox*.84+lr*.80*(cos(th3)*ux+sin(th3)*sn*.4)},{ry+oy*.84+lr*.80*(cos(th3)*uy+sin(th3)*cs*.4)},{rz+oz*.70+lr*.70*sin(th3)},{tr*.60} {rx+ox+lr*.45*(cos(th4)*ux)},{ry+oy+lr*.45*(cos(th4)*uy)},{rz+oz+lr*.40*sin(th4)},0 :{id}_chair
+  }
+
+  // Tier A2: 6 upper-back & crown-shoulder curls sealing the upper occiput completely (ZERO bare cap patch!)
+  for i in 0..6 {
+    let t = (i / 5.0) * 2.0 - 1.0
+    let a = t * 1.45
+    let sn = sin(a)
+    let cs = cos(a)
+    let dir = 1 if i % 2 == 0 else -1
+    let ph = i * 1.9 + .5
+    let tr = (.046 + .006 * (i % 2)) * hh
+    let lr = (.040 + .008 * (i % 2)) * hh
+    let rx = sn * sw * .60
+    let ry = hcy + .06 * hh + cs * (yBack - hcy - .08 * hh)
+    let rz = hcz + (.97 - .03 * abs(t)) * hh
+    let ux = -cs
+    let uy = sn
+    let ox = sn * (.20 + .03 * (i % 2)) * hh
+    let oy = cs * (.24 + .03 * (i % 2)) * hh
+    let oz = -.24 * hh
+    let th1 = ph + dir * 1.45
+    let th2 = ph + dir * 2.95
+    let th3 = ph + dir * 4.45
+    let th4 = ph + dir * 5.95
+    limb {id}.hair.ck{i} 6 {rx},{ry},{rz},{tr*.82} {rx+ox*.30+lr*(cos(th1)*ux+sin(th1)*sn)},{ry+oy*.30+lr*(cos(th1)*uy+sin(th1)*cs)},{rz+oz*.20+.02*hh},{tr} {rx+ox*.62+lr*(cos(th2)*ux+sin(th2)*sn)},{ry+oy*.62+lr*(cos(th2)*uy+sin(th2)*cs)},{rz+oz*.54},{tr*.88} {rx+ox*.88+lr*.78*(cos(th3)*ux+sin(th3)*sn)},{ry+oy*.88+lr*.78*(cos(th3)*uy+sin(th3)*cs)},{rz+oz*.82},{tr*.58} {rx+ox+lr*.40*(cos(th4)*ux+sin(th4)*sn)},{ry+oy+lr*.40*(cos(th4)*uy+sin(th4)*cs)},{rz+oz},0 :{id}_chair
+  }
+
+  // Tier B: 10 upper halo curls framing the forehead above brows and cascading outward around upper sides & back
+  for i in 0..10 {
+    let a = (i / 10.0) * 6.28318 + .18
+    let sn = sin(a)
+    let cs = cos(a)
+    let isF = max(0, -cs)
+    let dir = 1 if i % 2 == 0 else -1
+    let ph = i * 1.71
+    let tr = (.044 + .007 * (i % 3)) * hh * mix(1.0, .86, isF)
+    let lr = (.040 + .009 * (i % 2)) * hh * mix(1.0, .74, isF)
+    let rx = sn * sw * mix(.84, .68, isF)
+    let ry = hcy + .03 * hh + cs * mix(yBack - hcy - .02 * hh, -(yMidF - hcy) - .06 * hh, isF)
+    let rz = hcz + mix(.89, .92, isF) * hh + .02 * hh * sin(i * 2.1)
+    let ux = -cs
+    let uy = sn
+    let ox = sn * (.16 + .04 * (i % 2)) * hh * mix(1.0, .62, isF)
+    let oy = cs * (.17 + .04 * (i % 2)) * hh * mix(1.0, .60, isF)
+    let oz = -(.24 + .05 * (i % 3)) * hh * mix(1.0, .62, isF)
+    let th1 = ph + dir * 1.50
+    let th2 = ph + dir * 3.00
+    let th3 = ph + dir * 4.55
+    let th4 = ph + dir * 6.05
+    limb {id}.hair.cu{i} 6 {rx},{ry},{rz},{tr*.78} {rx+ox*.30+lr*(cos(th1)*ux+sin(th1)*sn)},{ry+oy*.30+lr*(cos(th1)*uy+sin(th1)*cs)},{rz+oz*.22+.02*hh},{tr} {rx+ox*.64+lr*(cos(th2)*ux+sin(th2)*sn)},{ry+oy*.64+lr*(cos(th2)*uy+sin(th2)*cs)},{rz+oz*.54},{tr*.86} {rx+ox*.90+lr*.78*(cos(th3)*ux+sin(th3)*sn)},{ry+oy*.90+lr*.78*(cos(th3)*uy+sin(th3)*cs)},{rz+oz*.82},{tr*.58} {rx+ox+lr*.40*(cos(th4)*ux+sin(th4)*sn)},{ry+oy+lr*.40*(cos(th4)*uy+sin(th4)*cs)},{rz+oz},0 :{id}_chair
+  }
+
+  // Tier C: 10 mid-head curls from temples around ears & occiput (full natural bouncy silhouette!)
+  for i in 0..10 {
+    let t = (i / 9.0) * 2.0 - 1.0
+    let a = t * 1.88
+    let sn = sin(a)
+    let cs = cos(a)
+    let dir = 1 if i % 2 == 0 else -1
+    let ph = i * 2.09
+    let tr = (.046 + .007 * (i % 3)) * hh
+    let lr = (.042 + .009 * (i % 2)) * hh
+    let rx = sn * sw * 1.02
+    let ry = hcy + .03 * hh + cs * (yBack - hcy + .04 * hh)
+    let rz = hcz + (.72 - .05 * abs(t) + .03 * sin(i * 1.9)) * hh
+    let ux = -cs
+    let uy = sn
+    let ox = sn * (.12 + .04 * (i % 2)) * hh
+    let oy = cs * (.13 + .04 * (i % 2)) * hh
+    let oz = -(.28 + .05 * (i % 3)) * hh
+    let th1 = ph + dir * 1.50
+    let th2 = ph + dir * 3.05
+    let th3 = ph + dir * 4.60
+    let th4 = ph + dir * 6.10
+    limb {id}.hair.cm{i} 6 {rx},{ry},{rz},{tr*.80} {rx+ox*.32+lr*(cos(th1)*ux+sin(th1)*sn)},{ry+oy*.32+lr*(cos(th1)*uy+sin(th1)*cs)},{rz+oz*.24},{tr} {rx+ox*.66+lr*(cos(th2)*ux+sin(th2)*sn)},{ry+oy*.66+lr*(cos(th2)*uy+sin(th2)*cs)},{rz+oz*.56},{tr*.88} {rx+ox*.92+lr*.78*(cos(th3)*ux+sin(th3)*sn)},{ry+oy*.92+lr*.78*(cos(th3)*uy+sin(th3)*cs)},{rz+oz*.82},{tr*.58} {rx+ox+lr*.40*(cos(th4)*ux+sin(th4)*sn)},{ry+oy+lr*.40*(cos(th4)*uy+sin(th4)*cs)},{rz+oz},0 :{id}_chair
+  }
+
+  // Tier D: 8 lower cheek/ear & nape ringlets cascading cleanly around jaw & back of neck!
+  for i in 0..8 {
+    let t = (i / 7.0) * 2.0 - 1.0
+    let a = t * 1.56
+    let sn = sin(a)
+    let cs = cos(a)
+    let dir = 1 if i % 2 == 0 else -1
+    let ph = i * 1.53 + .6
+    let tr = (.044 + .007 * (i % 3)) * hh
+    let lr = (.039 + .008 * (i % 2)) * hh
+    let rx = sn * sw * 1.04
+    let ry = hcy + .04 * hh + cs * (yBack - hcy + .05 * hh)
+    let rz = hcz + (.48 - .04 * (i % 2)) * hh
+    let ux = -cs
+    let uy = sn
+    let ox = sn * (.07 + .03 * (i % 2)) * hh
+    let oy = cs * (.08 + .03 * (i % 2)) * hh
+    let oz = -(.26 + .05 * (i % 3)) * hh
+    let th1 = ph + dir * 1.50
+    let th2 = ph + dir * 3.05
+    let th3 = ph + dir * 4.60
+    let th4 = ph + dir * 6.10
+    limb {id}.hair.cb{i} 6 {rx},{ry},{rz},{tr*.78} {rx+ox*.30+lr*(cos(th1)*ux+sin(th1)*sn)},{ry+oy*.30+lr*(cos(th1)*uy+sin(th1)*cs)},{rz+oz*.24},{tr} {rx+ox*.64+lr*(cos(th2)*ux+sin(th2)*sn)},{ry+oy*.64+lr*(cos(th2)*uy+sin(th2)*cs)},{rz+oz*.56},{tr*.86} {rx+ox*.90+lr*.76*(cos(th3)*ux+sin(th3)*sn)},{ry+oy*.90+lr*.76*(cos(th3)*uy+sin(th3)*cs)},{rz+oz*.82},{tr*.56} {rx+ox+lr*.38*(cos(th4)*ux+sin(th4)*sn)},{ry+oy+lr*.38*(cos(th4)*uy+sin(th4)*cs)},{rz+oz},0 :{id}_chair
+  }
+
+  shader {id}.hair.cap res=1024 ang=atan(p.x,p.y-{hcy}) st=fbm(vec3(ang*42,p.z*{16/hh},1)) rg=ridge(vec3(ang*76,p.z*{24/hh},2)) color={color}*(.58+.26*st+.18*rg)*(1-.36*cavity) rough=.44+.22*(1-rg) height=.0011*st+.0005*rg
+  shader {id}.hair.ct*,{id}.hair.ck*,{id}.hair.cu*,{id}.hair.cm*,{id}.hair.cb* res=1024 s1=fbm(vec3(grain.x*{280/hh},grain.y*{280/hh},grain.z*{14/hh})) s2=ridge(vec3(grain.x*{460/hh},grain.y*{460/hh},grain.z*{22/hh})) hi=smoothstep({hcz+.25*hh},{hcz+1.08*hh},p.z) color={color}*(.68+.30*s1+.24*s2)*mix(.86,1.10,hi)*(1-.32*cavity) rough=.40+.24*(1-s2) height=.0014*s1+.0006*s2
+}
+
+// =========================================================================
+// 5. BOBHAIR (sleek chin-length classic bob curving smoothly inward around the jawline!)
+// =========================================================================
+def bobhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .514
+  let cy = hcy + .04 * hh
+  let cz = hcz + .58 * hh
+
+  mat {id}_bob 3B2618 0 .40
+
+  // Smooth sculpted bob shell with soft rounded crown profile, full temples & sleek chin-level inward curl!
+  loft {id}.hair.shell smooth {hcz+.11*hh}:0,{hcy+.18*hh}:{sw*.48},{hcy+.14*hh}:{sw*.84},{hcy-.08*hh}:{sw*.94},{hcy+.04*hh}:{sw*.86},{hcy+.28*hh}:0,{yBack+.02*hh}:{-sw*.86},{hcy+.28*hh}:{-sw*.94},{hcy+.04*hh}:{-sw*.84},{hcy-.08*hh}:{-sw*.48},{hcy+.14*hh} {hcz+.28*hh}:0,{hcy+.16*hh}:{sw*.58},{hcy+.08*hh}:{sw*1.04},{hcy-.14*hh}:{sw*1.16},{hcy+.04*hh}:{sw*1.04},{hcy+.30*hh}:0,{yBack+.082*hh}:{-sw*1.04},{hcy+.30*hh}:{-sw*1.16},{hcy+.04*hh}:{-sw*1.04},{hcy-.14*hh}:{-sw*.58},{hcy+.08*hh} {hcz+.60*hh}:0,{hcy+.08*hh}:{sw*.58},{hcy+.01*hh}:{sw*1.04},{hcy-.16*hh}:{sw*1.14},{hcy+.05*hh}:{sw*1.04},{hcy+.30*hh}:0,{yBack+.080*hh}:{-sw*1.04},{hcy+.30*hh}:{-sw*1.14},{hcy+.05*hh}:{-sw*1.04},{hcy-.16*hh}:{-sw*.58},{hcy+.01*hh} {hcz+.80*hh}:0,{yMidF+.032*hh}:{sw*.50},{yMidF+.064*hh}:{sw*.93},{hcy-.11*hh}:{sw*1.05},{hcy+.06*hh}:{sw*.94},{hcy+.28*hh}:0,{yBack+.032*hh}:{-sw*.94},{hcy+.28*hh}:{-sw*1.05},{hcy+.06*hh}:{-sw*.93},{hcy-.11*hh}:{-sw*.50},{yMidF+.064*hh} {hcz+.96*hh}:0,{yMidF+.125*hh}:{sw*.42},{yMidF+.155*hh}:{sw*.68},{hcy-.01*hh}:{sw*.75},{hcy+.08*hh}:{sw*.65},{hcy+.23*hh}:0,{yBack-.050*hh}:{-sw*.65},{hcy+.23*hh}:{-sw*.75},{hcy+.08*hh}:{-sw*.68},{hcy-.01*hh}:{-sw*.42},{yMidF+.155*hh} {hcz+1.062*hh}:0,{hcy-.04*hh}:{sw*.12},{hcy-.02*hh}:{sw*.18},{hcy+.04*hh}:{sw*.16},{hcy+.10*hh}:{sw*.10},{hcy+.14*hh}:0,{hcy+.15*hh}:{-sw*.10},{hcy+.14*hh}:{-sw*.16},{hcy+.10*hh}:{-sw*.18},{hcy+.04*hh}:{-sw*.12},{hcy-.02*hh} :{id}_bob
+
+  // Flush curved parted curtain bangs hugging forehead & temple continuously via from=
+  let px = -sw * .20
+  limb {id}.hair.bg0 10 {px},{yMidF+.068*hh},{hcz+.91*hh},0,0 {sw*.34},{yMidF+.056*hh},{hcz+.82*hh},{.054*hh},{.020*hh} {sw*.92},{hcy-.13*hh},{hcz+.62*hh},{.056*hh},{.022*hh} {sw*1.06},{hcy-.13*hh},{hcz+.30*hh},{.052*hh},{.020*hh} {sw*.88},{hcy-.11*hh},{hcz+.12*hh},0,0 from=0,{cy},{cz} :{id}_bob
+  limb {id}.hair.bg2 10 {px-.01*hh},{yMidF+.068*hh},{hcz+.90*hh},0,0 {-sw*.64},{yMidF+.066*hh},{hcz+.78*hh},{.052*hh},{.020*hh} {-sw*1.04},{hcy-.13*hh},{hcz+.46*hh},{.054*hh},{.022*hh} {-sw*1.02},{hcy-.12*hh},{hcz+.22*hh},{.046*hh},{.018*hh} {-sw*.88},{hcy-.11*hh},{hcz+.11*hh},0,0 from=0,{cy},{cz} :{id}_bob
+
+  shader {id}.hair.shell res=1024 ang=atan(p.x,p.y-{hcy}) st=fbm(vec3(ang*48,p.z*{14/hh},1)) rg=ridge(vec3(ang*86,p.z*{22/hh},2)) color={color}*(.72+.26*st+.26*rg)*(1-.28*cavity) rough=.32+.22*(1-rg) height=.0013*st+.0006*rg
+  shader {id}.hair.bg* res=1024 s1=fbm(vec3(grain.x*{250/hh},grain.y*{250/hh},grain.z*{12/hh})) s2=ridge(vec3(grain.x*{440/hh},grain.y*{440/hh},grain.z*{18/hh})) color={color}*(.72+.26*s1+.26*s2)*(1-.28*cavity) rough=.30+.22*(1-s2) height=.0013*s1+.0006*s2
+}
+
+// =========================================================================
+// 6. LONGHAIR (lush cohesive flowing long hair curtain + graceful flush face-framing drapes!)
+// =========================================================================
+def longhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let bw = b * (1 + .05 * clamp((ag - 38) / 32, 0, 1))
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .514
+  let zSh = B * mix(.912, .920, styl)
+  let zChest = B * .800
+  let shX = B * mix(.152, .118, sxE) * bw * mix(1, 1.08, styl)
+  let torsoD = B * mix(.078, .068, sxE) * bw
+  let cy = hcy + .04 * hh
+  let cz = hcz + .58 * hh
+
+  mat {id}_lhair 3B2618 0 .40
+
+  // 1. Cohesive flowing back-and-side hair cape: smooth round crown, gentle nape curve & gracefully tapered U-hem!
+  let bkY0 = max(yBack + .02 * hh, torsoD * 1.12 + .020 * B)
+  let bkY1 = max(yBack + .05 * hh, torsoD * 1.24 + .032 * B)
+  let bkW = max(sw * 1.06, shX * .74)
+  loft {id}.hair.cape smooth {zChest-.08*B}:0,{bkY1-.01*hh}:{bkW*.28},{bkY1-.01*hh}:{bkW*.52},{bkY1-.03*hh}:{bkW*.40},{bkY1+.02*hh}:0,{bkY1+.04*hh}:{-bkW*.40},{bkY1+.02*hh}:{-bkW*.52},{bkY1-.03*hh}:{-bkW*.28},{bkY1-.01*hh} {zSh-.03*B}:0,{bkY0-.03*hh}:{bkW*.46},{bkY0-.02*hh}:{bkW*.88},{bkY0-.08*hh}:{bkW*.74},{bkY0+.04*hh}:0,{bkY0+.09*hh}:{-bkW*.74},{bkY0+.04*hh}:{-bkW*.88},{bkY0-.08*hh}:{-bkW*.46},{bkY0-.02*hh} {hcz+.24*hh}:0,{hcy+.16*hh}:{sw*.60},{hcy+.10*hh}:{sw*1.10},{hcy-.08*hh}:{sw*.98},{yBack+.02*hh}:0,{yBack+.075*hh}:{-sw*.98},{yBack+.02*hh}:{-sw*1.10},{hcy-.08*hh}:{-sw*.60},{hcy+.10*hh} {hcz+.60*hh}:0,{hcy+.08*hh}:{sw*.58},{hcy+.02*hh}:{sw*1.09},{hcy-.11*hh}:{sw*1.00},{yBack+.03*hh}:0,{yBack+.075*hh}:{-sw*1.00},{yBack+.03*hh}:{-sw*1.09},{hcy-.11*hh}:{-sw*.58},{hcy+.02*hh} {hcz+.81*hh}:0,{yMidF+.042*hh}:{sw*.50},{yMidF+.068*hh}:{sw*.92},{hcy-.09*hh}:{sw*.96},{yBack+.01*hh}:0,{yBack+.030*hh}:{-sw*.96},{yBack+.01*hh}:{-sw*.92},{hcy-.09*hh}:{-sw*.50},{yMidF+.068*hh} {hcz+.96*hh}:0,{yMidF+.135*hh}:{sw*.40},{yMidF+.165*hh}:{sw*.66},{hcy-.01*hh}:{sw*.64},{yBack-.055*hh}:0,{yBack-.040*hh}:{-sw*.64},{yBack-.055*hh}:{-sw*.66},{hcy-.01*hh}:{-sw*.40},{yMidF+.165*hh} {hcz+1.062*hh}:0,{hcy-.04*hh}:{sw*.12},{hcy-.02*hh}:{sw*.18},{hcy+.04*hh}:{sw*.15},{hcy+.11*hh}:0,{hcy+.14*hh}:{-sw*.15},{hcy+.11*hh}:{-sw*.18},{hcy+.04*hh}:{-sw*.12},{hcy-.02*hh} :{id}_lhair
+
+  // 2. Smooth parted forehead curtains tucked FLUSH against forehead & temples via from= (ZERO visor lip!)
+  for s in [-1, 1] {
+    limb {id}.hair.fr{s+1}_0 8 {0},{yMidF+.088*hh},{hcz+.92*hh},0,0 {s*sw*.54},{yMidF+.072*hh},{hcz+.82*hh},{.054*hh},{.018*hh} {s*sw*.98},{hcy-.11*hh},{hcz+.58*hh},{.056*hh},{.022*hh} {s*sw*1.04},{hcy-.04*hh},{hcz+.22*hh},{.052*hh},{.024*hh} {s*min(shX*.62,sw*1.16)},{hcy+.03*hh},{zSh-.03*B},{.046*hh},{.022*hh} {s*min(shX*.56,sw*1.06)},{bkY0-.04*hh},{zChest-.04*B},0,0 from=0,{cy},{cz} :{id}_lhair
+    limb {id}.hair.fr{s+1}_1 8 {s*sw*.12},{yMidF+.105*hh},{hcz+.95*hh},0,0 {s*sw*.78},{hcy-.04*hh},{hcz+.76*hh},{.054*hh},{.020*hh} {s*sw*1.08},{hcy+.04*hh},{hcz+.42*hh},{.060*hh},{.024*hh} {s*min(shX*.72,sw*1.16)},{bkY0-.04*hh},{zSh-.01*B},{.058*hh},{.024*hh} {s*min(shX*.62,sw*1.06)},{bkY1-.02*hh},{zChest-.08*B},0,0 from=0,{cy},{cz} :{id}_lhair
+  }
+
+  // 3. 7 wide overlapping layered U-hem back locks blending seamlessly out of the cape
+  for i in 0..7 {
+    let t = (i / 6.0) * 2.0 - 1.0
+    let c = cos(t * 1.25)
+    let x0 = t * bkW * .78
+    let z0 = zSh + .03 * B
+    let z1 = zChest - (.02 + .07 * c) * B
+    let z2 = z1 - (.07 + .07 * c) * B
+    limb {id}.hair.tip{i} 8 {x0},{bkY0+.01*hh*c},{z0},0,0 {x0*.88},{bkY1+.022*hh*c},{z1},{.096*hh},{.022*hh} {x0*.70},{bkY1+.025*hh*c},{z2},0,0 up=0,1,0 :{id}_lhair
+  }
+
+  shader {id}.hair.cape res=1024 ang=atan(p.x,p.y-{hcy}) st=fbm(vec3(ang*48,p.z*{11/hh},1)) rg=ridge(vec3(ang*88,p.z*{18/hh},2)) gloss=smoothstep({zChest},{hcz+.95*hh},p.z) color={color}*(.70+.28*st+.24*rg)*mix(.88,1.08,gloss)*(1-.28*cavity) rough=.34+.22*(1-rg) height=.0013*st+.0006*rg
+  shader {id}.hair.fr*,{id}.hair.tip* res=1024 s1=fbm(vec3(grain.x*{240/hh},grain.y*{240/hh},grain.z*{12/hh})) s2=ridge(vec3(grain.x*{420/hh},grain.y*{420/hh},grain.z*{18/hh})) gloss=smoothstep({zChest},{hcz+.95*hh},p.z) color={color}*(.70+.28*s1+.24*s2)*mix(.88,1.08,gloss)*(1-.28*cavity) rough=.32+.22*(1-s2) height=.0014*s1+.0006*s2
+}
+
+// =========================================================================
+// 7. PONYTAILHAIR (natural M-hairline pulled-back crown + hair-tie + lush high ponytail + wisps!)
+// =========================================================================
+def ponytailhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let bw = b * (1 + .05 * clamp((ag - 38) / 32, 0, 1))
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .506
+  let ez = hcz + hh * mix(.492, .428, styl) - .018 * hh * (1 - adult)
+  let zSh = B * mix(.912, .920, styl)
+  let torsoD = B * mix(.078, .068, sxE) * bw
+
+  mat {id}_phair 3B2618 0 .42
+  mat {id}_ptie 1E1A1C 0 .70
+  _scalpbase {id} {sw} {hcz} {hcy} {yMidF} {yBack} {hh} {id}_phair lift=1.14 nape=.26
+
+  let tieY = yBack + .02 * hh
+  let tieZ = hcz + .82 * hh
+
+  torus {id}.hair.tie {.076*hh} {.020*hh} 20 8 @{0},{tieY+.028*hh},{tieZ+.005*hh} ^-72,0,0 :{id}_ptie
+
+  // Lush 7-lock arcing & cascading ponytail plume
+  let tailBackY = max(yBack + .22 * hh, torsoD * 1.25 + .05 * B)
+  for i in 0..7 {
+    let t = (i / 6.0) * 2.0 - 1.0
+    let c = cos(t * 1.25)
+    let wS = (.064 + .016 * c) * hh
+    let x1 = t * .115 * hh
+    let y1 = tieY + (.18 + .05 * c) * hh
+    let z1 = tieZ + (.055 * c - .03 * t * t) * hh
+    let x2 = t * .155 * hh + sin(i * 1.6) * .018 * hh
+    let y2 = tailBackY + .06 * hh * c
+    let z2 = hcz + (.28 - .05 * abs(t)) * hh
+    let x3 = t * .105 * hh - sin(i * 1.8) * .020 * hh
+    let y3 = tailBackY + .02 * hh * c
+    let z3 = zSh - (.06 + .10 * c) * B
+    limb {id}.hair.pt{i} 7 {t*.042*hh},{tieY+.01*hh},{tieZ},{wS*.62},{wS*.62} {x1},{y1},{z1},{wS},{wS*.88} {x2},{y2},{z2},{wS*1.08},{wS*.72} {x3},{y3},{z3},{wS*.68},{wS*.50} {x3*.75},{y3+.02*hh},{z3-.09*B},0,0 :{id}_phair
+  }
+
+  // Delicate flush face-framing temple wisps hugging cheek cleanly
+  limb {id}.hair.wisp.l 7 {sw*.86},{hcy-.11*hh},{hcz+.74*hh},0,0 {sw*.96},{hcy-.09*hh},{ez+.04*hh},{.014*hh},{.011*hh} {sw*.92},{hcy-.10*hh},{ez-.10*hh},{.011*hh},{.009*hh} {sw*.86},{hcy-.09*hh},{ez-.18*hh},0,0 :{id}_phair
+  mirror {id}.hair.wisp.l {id}.hair.wisp.r x
+
+  shader {id}.hair.cap res=1024 st=fbm(vec3(p.x*{220/hh},p.y*{18/hh},p.z*{18/hh})) rg=ridge(vec3(p.x*{380/hh},p.y*{26/hh},p.z*{26/hh})) color={color}*(.72+.26*st+.22*rg)*(1-.28*cavity) rough=.36+.22*(1-rg) height=.0013*st+.0006*rg
+  shader {id}.hair.pt*,{id}.hair.wisp* res=1024 s1=fbm(vec3(grain.x*{250/hh},grain.y*{250/hh},grain.z*{12/hh})) s2=ridge(vec3(grain.x*{430/hh},grain.y*{430/hh},grain.z*{18/hh})) color={color}*(.72+.28*s1+.24*s2)*(1-.28*cavity) rough=.34+.22*(1-s2) height=.0014*s1+.0006*s2
+}
+
+// =========================================================================
+// 8. BUNHAIR (natural M-hairline pulled-back crown + sculpted coiled high bun + soft temple wisps!)
+// =========================================================================
+def bunhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .506
+  let ez = hcz + hh * mix(.492, .428, styl) - .018 * hh * (1 - adult)
+
+  mat {id}_bhair 3B2618 0 .44
+  mat {id}_btie 1E1A1C 0 .72
+  _scalpbase {id} {sw} {hcz} {hcy} {yMidF} {yBack} {hh} {id}_bhair lift=1.14 nape=.26
+
+  let bunY = yBack - .01 * hh
+  let bunZ = hcz + .89 * hh
+
+  // Sculpted twisted bun (core + 3 coiled spiral braid wraps + sleek hairband!)
+  let bR = .168 * hh
+  let bcY = bunY + .095 * hh
+  let bcZ = bunZ + .055 * hh
+  sphere {id}.hair.buncore 1 18 14 @{0},{bcY},{bcZ} ^30,0,0 :{id}_bhair
+  scale {id}.hair.buncore {bR*1.06} {bR*.86} {bR*.95}
+  for k in 0..3 {
+    let a0 = k * 2.094
+    let rC = bR * (.86 - .18 * k)
+    let oN = (.035 * k - .025) * hh
+    limb {id}.hair.coil{k} 8 {cos(a0)*rC},{bcY+oN+sin(a0)*rC*.45},{bcZ+sin(a0)*rC*.80},{.046*hh} {cos(a0+1.1)*rC*1.05},{bcY+oN+.02*hh+sin(a0+1.1)*rC*.45},{bcZ+sin(a0+1.1)*rC*.82},{.052*hh} {cos(a0+2.3)*rC},{bcY+oN+.04*hh+sin(a0+2.3)*rC*.45},{bcZ+sin(a0+2.3)*rC*.78},{.048*hh} {cos(a0+3.5)*rC*.85},{bcY+oN+.03*hh+sin(a0+3.5)*rC*.40},{bcZ+sin(a0+3.5)*rC*.72},{.036*hh} :{id}_bhair
+  }
+  torus {id}.hair.tie {bR*.78} {.018*hh} 20 8 @{0},{bunY+.028*hh},{bunZ+.018*hh} ^-60,0,0 :{id}_btie
+
+  limb {id}.hair.wisp.l 7 {sw*.86},{hcy-.11*hh},{hcz+.74*hh},0,0 {sw*.96},{hcy-.09*hh},{ez+.04*hh},{.014*hh},{.011*hh} {sw*.92},{hcy-.10*hh},{ez-.10*hh},{.011*hh},{.009*hh} {sw*.86},{hcy-.09*hh},{ez-.18*hh},0,0 :{id}_bhair
+  mirror {id}.hair.wisp.l {id}.hair.wisp.r x
+
+  shader {id}.hair.cap,{id}.hair.buncore res=1024 st=fbm(vec3(p.x*{220/hh},p.y*{20/hh},p.z*{20/hh})) rg=ridge(vec3(p.x*{380/hh},p.y*{30/hh},p.z*{30/hh})) color={color}*(.72+.26*st+.22*rg)*(1-.28*cavity) rough=.36+.22*(1-rg) height=.0013*st+.0006*rg
+  shader {id}.hair.coil*,{id}.hair.wisp* res=1024 s1=fbm(vec3(grain.x*{260/hh},grain.y*{260/hh},grain.z*{14/hh})) s2=ridge(vec3(grain.x*{440/hh},grain.y*{440/hh},grain.z*{22/hh})) color={color}*(.72+.28*s1+.22*s2)*(1-.28*cavity) rough=.36+.22*(1-s2) height=.0013*s1+.0006*s2
+}
+
+// =========================================================================
+// 9. BRAIDHAIR (natural M-hairline pulled-back crown + thick woven back braid + tassel!)
+// =========================================================================
+def braidhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let bw = b * (1 + .05 * clamp((ag - 38) / 32, 0, 1))
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .506
+  let ez = hcz + hh * mix(.492, .428, styl) - .018 * hh * (1 - adult)
+  let zChest = B * .800
+  let torsoD = B * mix(.078, .068, sxE) * bw
+
+  mat {id}_brhair 3B2618 0 .44
+  mat {id}_brtie 2B1A16 0 .68
+  _scalpbase {id} {sw} {hcz} {hcy} {yMidF} {yBack} {hh} {id}_brhair lift=1.14 nape=.26
+
+  let brRootZ = hcz + .38 * hh
+  let brBackY = max(yBack + .04 * hh, torsoD * 1.24 + .035 * B)
+
+  // Thick plush woven 11-segment interlocking plait descending cleanly down the back!
+  let brEndZ = zChest - .08 * B
+  let brLen = brRootZ - brEndZ
+  for i in 0..11 {
+    let t = i / 10.0
+    let s = 1 if i % 2 == 0 else -1
+    let zA = mix(brRootZ + .12 * hh, brEndZ + .05 * B, t)
+    let zB = zA - brLen / 7.2
+    let yA = mix(yBack + .01 * hh, brBackY, smoothstep(0, .35, t))
+    let yB = mix(yBack + .02 * hh, brBackY + .01 * hh, smoothstep(0, .40, t + .08))
+    let sc = mix(1.12, .62, t)
+    let rx = .082 * hh * sc
+    let ry = .058 * hh * sc
+    limb {id}.hair.pl{i} 8 {s*.068*hh*sc},{yA-.01*hh},{zA},{rx*.85},{ry*.85} {s*.012*hh*sc},{yA+.022*hh},{mix(zA,zB,.52)},{rx},{ry} {-s*.050*hh*sc},{yB},{zB},{rx*.82},{ry*.82} :{id}_brhair
+  }
+
+  torus {id}.hair.tie {.052*hh} {.016*hh} 20 8 @{0},{brBackY},{brEndZ+.015*B} :{id}_brtie
+  limb {id}.hair.tassel 10 {0},{brBackY},{brEndZ+.02*B},{.050*hh} {0},{brBackY+.01*hh},{brEndZ-.04*B},{.062*hh} {0},{brBackY+.015*hh},{brEndZ-.11*B},0 :{id}_brhair
+
+  limb {id}.hair.wisp.l 7 {sw*.86},{hcy-.11*hh},{hcz+.74*hh},0,0 {sw*.96},{hcy-.09*hh},{ez+.04*hh},{.014*hh},{.011*hh} {sw*.92},{hcy-.10*hh},{ez-.10*hh},{.011*hh},{.009*hh} {sw*.86},{hcy-.09*hh},{ez-.18*hh},0,0 :{id}_brhair
+  mirror {id}.hair.wisp.l {id}.hair.wisp.r x
+
+  shader {id}.hair.cap res=1024 ang=atan(p.x,p.y-{hcy}) st=fbm(vec3(ang*44,p.z*{14/hh},1)) rg=ridge(vec3(ang*80,p.z*{22/hh},2)) color={color}*(.70+.28*st+.22*rg)*(1-.30*cavity) rough=.38+.22*(1-rg) height=.0013*st+.0006*rg
+  shader {id}.hair.pl*,{id}.hair.tassel,{id}.hair.wisp* res=1024 s1=fbm(vec3(grain.x*{250/hh},grain.y*{250/hh},grain.z*{14/hh})) s2=ridge(vec3(grain.x*{430/hh},grain.y*{430/hh},grain.z*{22/hh})) color={color}*(.70+.28*s1+.24*s2)*(1-.34*cavity) rough=.38+.24*(1-s2) height=.0015*s1+.0006*s2
+}
+
+// =========================================================================
+// 10. SPIKYHAIR (sleek shingled flat pointed hero locks using from=: wide root, thin blade, uneven tips!)
+// =========================================================================
+def spikyhair(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let yBack = hcy + hdp * .500
+  let sw = hw * .510
+  let ez = hcz + hh * mix(.492, .428, styl) - .018 * hh * (1 - adult)
+  let cy = hcy + .04 * hh
+  let cz = hcz + .58 * hh
+
+  mat {id}_spkhair 3B2618 0 .42
+  _scalpbase {id} {sw} {hcz} {hcy} {yMidF} {yBack} {hh} {id}_spkhair lift=1.15 nape=.24
+
+  // 1. 7 flat pointed forehead fringe shingles (tucked 0,0 root inside crown -> ZERO gap, uneven tips, hugging skull via from=!)
+  limb {id}.hair.fg0 8 {-sw*.68},{hcy-.01*hh},{hcz+.95*hh},0,0 {-sw*.96},{hcy-.13*hh},{hcz+.74*hh},{.076*hh},{.019*hh} {-sw*1.04},{hcy-.14*hh},{hcz+.52*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+  limb {id}.hair.fg1 8 {-sw*.40},{yMidF+.16*hh},{hcz+.98*hh},0,0 {-sw*.64},{yMidF+.052*hh},{hcz+.78*hh},{.084*hh},{.021*hh} {-sw*.76},{yMidF+.032*hh},{hcz+.61*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+  limb {id}.hair.fg2 8 {-sw*.16},{yMidF+.15*hh},{hcz+1.00*hh},0,0 {-sw*.24},{yMidF+.034*hh},{hcz+.81*hh},{.090*hh},{.022*hh} {-sw*.38},{yMidF+.012*hh},{hcz+.66*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+  limb {id}.hair.fg3 8 {sw*.02},{yMidF+.15*hh},{hcz+1.01*hh},0,0 {sw*.08},{yMidF+.028*hh},{hcz+.80*hh},{.094*hh},{.024*hh} {sw*.16},{yMidF-.004*hh},{hcz+.58*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+  limb {id}.hair.fg4 8 {sw*.24},{yMidF+.15*hh},{hcz+1.00*hh},0,0 {sw*.42},{yMidF+.044*hh},{hcz+.81*hh},{.086*hh},{.021*hh} {sw*.34},{yMidF+.022*hh},{hcz+.65*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+  limb {id}.hair.fg5 8 {sw*.50},{yMidF+.17*hh},{hcz+.96*hh},0,0 {sw*.76},{yMidF+.078*hh},{hcz+.76*hh},{.080*hh},{.020*hh} {sw*.88},{hcy-.13*hh},{hcz+.59*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+  limb {id}.hair.fg6 8 {sw*.72},{hcy},{hcz+.94*hh},0,0 {sw*.98},{hcy-.12*hh},{hcz+.72*hh},{.074*hh},{.018*hh} {sw*1.04},{hcy-.12*hh},{hcz+.49*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+
+  // 2. 9 layered upper-crown shingled flat locks arching smoothly over the crown & cascading into upper sides/back (ZERO floating horizontal tips!)
+  for i in 0..9 {
+    let t = (i / 8.0) * 2.0 - 1.0
+    let c = cos(t * 1.25)
+    let stg = .05 * sin(i * 2.3)
+    let row = i % 2
+    let x0 = t * sw * .34
+    let y0 = hcy + (.02 + .10 * row) * hh
+    let z0 = hcz + (1.03 - .02 * abs(t)) * hh
+    let x1 = t * sw * .78 + stg * sw
+    let y1 = y0 + (.10 + .08 * row) * hh
+    let z1 = hcz + (1.05 + .04 * c - .04 * row) * hh
+    let x2 = t * sw * 1.12 + stg * sw * 1.4
+    let y2 = y1 + (.16 + .09 * row) * hh
+    let z2 = hcz + (.88 + .07 * c - .08 * row + .04 * sin(i * 1.7)) * hh
+    let rW = (.108 - .012 * abs(t)) * hh
+    limb {id}.hair.cr{i} 8 {x0},{y0},{z0},0,0 {x1},{y1},{z1},{rW},{rW*.24} {x2},{y2},{z2},0,0 from=0,{cy},{cz} :{id}_spkhair
+  }
+
+  // 2b. 3 upper-back crown bridge shingles seamlessly linking crown into lower back shingles!
+  for i in 0..3 {
+    let t = (i - 1.0) * .62
+    let x0 = t * sw * .52
+    let y0 = hcy + .16 * hh
+    let z0 = hcz + 1.01 * hh
+    let x1 = t * sw * .72
+    let y1 = yBack + .04 * hh
+    let z1 = hcz + (.88 - .03 * abs(t)) * hh
+    let z2 = hcz + (.64 - .04 * abs(t)) * hh
+    limb {id}.hair.mb{i} 8 {x0},{y0},{z0},0,0 {x1},{y1},{z1},{.110*hh},{.026*hh} {x1*1.08},{y1+.07*hh},{z2},0,0 from=0,{cy},{cz} :{id}_spkhair
+  }
+
+  // 3. 6 layered flat temple & sideburn shingles sweeping cleanly around both ears!
+  for s in [-1, 1] {
+    limb {id}.hair.sd{s+1}_0 8 {s*sw*.76},{hcy-.02*hh},{hcz+.88*hh},0,0 {s*sw*1.04},{hcy+.04*hh},{hcz+.74*hh},{.078*hh},{.019*hh} {s*sw*1.12},{hcy+.18*hh},{hcz+.62*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+    limb {id}.hair.sd{s+1}_1 8 {s*sw*.88},{hcy-.08*hh},{hcz+.74*hh},0,0 {s*sw*.98},{hcy-.06*hh},{ez+.04*hh},{.052*hh},{.014*hh} {s*sw*.94},{hcy-.08*hh},{ez-.14*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+    limb {id}.hair.sd{s+1}_2 8 {s*sw*.84},{hcy+.08*hh},{hcz+.70*hh},0,0 {s*sw*1.06},{hcy+.20*hh},{hcz+.56*hh},{.074*hh},{.018*hh} {s*sw*1.12},{hcy+.32*hh},{hcz+.40*hh},0,0 from=0,{cy},{cz} :{id}_spkhair
+  }
+
+  // 4. 11 shingled flat pointed back & nape locks overlapping cleanly down the occiput!
+  for i in 0..11 {
+    let t = (i / 10.0) * 2.0 - 1.0
+    let ang = t * 1.40
+    let sn = sin(ang)
+    let cs = cos(ang)
+    let row = i % 2
+    let x0 = sn * sw * .78
+    let y0 = hcy + .05 * hh + cs * (yBack - hcy - .02 * hh)
+    let z0 = hcz + (.86 - .16 * row) * hh
+    let x1 = sn * sw * 1.02
+    let y1 = hcy + .06 * hh + cs * (yBack - hcy + .07 * hh)
+    let z1 = z0 - (.12 + .06 * row) * hh
+    let x2 = sn * sw * (1.10 - .16 * row)
+    let y2 = hcy + .06 * hh + cs * (yBack - hcy + (.14 - .05 * row) * hh)
+    let z2 = z0 - (.30 + .16 * row + .04 * sin(i * 2.1)) * hh
+    let rK = (.096 - .010 * row) * hh
+    limb {id}.hair.bk{i} 8 {x0},{y0},{z0},0,0 {x1},{y1},{z1},{rK},{rK*.24} {x2},{y2},{z2},0,0 from=0,{cy},{cz} :{id}_spkhair
+  }
+
+  shader {id}.hair.cap res=1024 ang=atan(p.x,p.y-{hcy}) st=fbm(vec3(ang*40,p.z*{14/hh},1)) rg=ridge(vec3(ang*72,p.z*{22/hh},2)) color={color}*(.70+.28*st+.22*rg)*(1-.28*cavity) rough=.38+.22*(1-rg) height=.0013*st+.0006*rg
+  shader {id}.hair.fg*,{id}.hair.cr*,{id}.hair.mb*,{id}.hair.sd*,{id}.hair.bk* res=1024 s1=fbm(vec3(grain.x*{260/hh},grain.y*{260/hh},grain.z*{12/hh})) s2=ridge(vec3(grain.x*{440/hh},grain.y*{440/hh},grain.z*{18/hh})) tip=smoothstep({hcz+.50*hh},{hcz+1.14*hh},p.z) color={color}*(.70+.28*s1+.22*s2)*mix(.88,1.12,tip)*(1-.28*cavity) rough=.36+.22*(1-s2) height=.0014*s1+.0006*s2
+}
+
+// =========================================================================
+// 11. STUBBLEBEARD (authentic close-cropped 3-day stubble blended seamlessly onto jaw, chin & lip!)
+// =========================================================================
+def stubblebeard(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let child = 1 - adult
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let mZ = hcz + hh * mix(.198, .172, styl) + .008 * hh * child
+  let mY = yMidF + hh * mix(.028, .040, styl)
+  let mW = hw * mix(.206, .168, styl)
+
+  shader {id} res=2048 ax=abs(p.x) stTop={hcz+.25*hh}+{.15*hh}*smoothstep({hw*.24},{hw*.44},ax) inFace=smoothstep({hcz-.03*hh},{hcz+.01*hh},p.z)*smoothstep(stTop+{.03*hh},stTop-{.03*hh},p.z)*smoothstep({hcy+.04*hh},{hcy-.08*hh},p.y) lipHole=smoothstep({.026*hh},{.042*hh},length(vec3(ax/{mW*1.08}*{.045*hh},(p.y-{mY})*.55,p.z-{mZ}))) stacheM=smoothstep({.028*hh},{.006*hh},abs(p.z-({mZ+.026*hh})))*smoothstep({mW*1.12},{mW*.76},ax)*smoothstep(-.1,-.5,n.y) maskA=clamp(inFace*lipHole+stacheM,0,1) dot1=smoothstep(-.15,.45,noise(p*{760/hh})) dot2=smoothstep(.05,.55,noise(p*{1350/hh}+3.1)) speck=.48+.34*dot1+.18*dot2 mask=maskA*(.72*speck) color=mix(color,{color}*.82,.86) rough=mix(rough,.80,.75) height=.00055*dot2
+}
+
+// =========================================================================
+// 12. SHORTBEARD (closely trimmed modern boxed beard joining seamlessly to temple hair in front of ears!)
+// =========================================================================
+def shortbeard(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let child = 1 - adult
+  let sxE = mix(.5, sx, adult)
+  let old = clamp((ag - 38) / 32, 0, 1)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let sw = hw * .506
+  let cheekW = hw * mix(.460, .448, sxE) * (1 + .04 * burly + .02 * child + .03 * styl)
+  let jawW = hw * mix(.395, .340, sxE) * (1 + .05 * burly + .07 * child + .06 * styl + .07 * old)
+  let mZ = hcz + hh * mix(.198, .172, styl) + .008 * hh * child
+  let mY = yMidF + hh * mix(.028, .040, styl)
+  let chinY = mY + hh * mix(.022, .032, sxE) + hh * .012 * styl + hh * .014 * child
+  let mW = hw * mix(.206, .168, styl)
+
+  mat {id}_sbeard 3B2618 0 .68
+
+  // Continuous sideburn-to-jawline sweep staying cleanly OUTSIDE the cheek up to temple hair at z=.68*hh (ZERO stray dot!)
+  limb {id}_sb.jaw 12 {-sw*.94},{hcy-.05*hh},{hcz+.69*hh},{.010*hh},{.020*hh} {-cheekW*.97},{hcy-.04*hh},{hcz+.46*hh},{.026*hh},{.034*hh} {-jawW*.99},{hcy-.07*hh},{hcz+.21*hh},{.042*hh},{.046*hh} {-jawW*.64},{chinY+.032*hh},{hcz+.07*hh},{.052*hh},{.054*hh} {0},{chinY-.008*hh},{hcz+.030*hh},{.060*hh},{.058*hh} {jawW*.64},{chinY+.032*hh},{hcz+.07*hh},{.052*hh},{.054*hh} {jawW*.99},{hcy-.07*hh},{hcz+.21*hh},{.042*hh},{.046*hh} {cheekW*.97},{hcy-.04*hh},{hcz+.46*hh},{.026*hh},{.034*hh} {sw*.94},{hcy-.05*hh},{hcz+.69*hh},{.010*hh},{.020*hh} :{id}_sbeard
+  limb {id}_sb.sub 10 {-jawW*.66},{hcy-.09*hh},{hcz+.13*hh},{.038*hh} {0},{chinY+.038*hh},{hcz+.052*hh},{.046*hh} {jawW*.66},{hcy-.09*hh},{hcz+.13*hh},{.038*hh} :{id}_sbeard
+  limb {id}_sb.chk.l 10 {cheekW*.97},{hcy-.05*hh},{hcz+.36*hh},{.028*hh},{.038*hh} {jawW*.86},{hcy-.14*hh},{hcz+.19*hh},{.040*hh},{.044*hh} {mW*1.12},{mY+.044*hh},{mZ-.028*hh},{.032*hh},{.038*hh} {mW*.54},{chinY+.010*hh},{hcz+.088*hh},{.038*hh},{.040*hh} :{id}_sbeard
+  mirror {id}_sb.chk.l {id}_sb.chk.r x
+  limb {id}_sb.stache 10 {-mW*1.10},{mY+.048*hh},{mZ-.008*hh},{.016*hh},{.016*hh} {-mW*.54},{mY+.005*hh},{mZ+.024*hh},{.020*hh},{.017*hh} {0},{mY-.004*hh},{mZ+.029*hh},{.019*hh},{.016*hh} {mW*.54},{mY+.005*hh},{mZ+.024*hh},{.020*hh},{.017*hh} {mW*1.10},{mY+.048*hh},{mZ-.008*hh},{.016*hh},{.016*hh} :{id}_sbeard
+  limb {id}_sb.soul 8 {0},{mY+.012*hh},{mZ-.038*hh},{.020*hh},{.016*hh} {0},{chinY-.004*hh},{hcz+.072*hh},{.034*hh},{.028*hh} :{id}_sbeard
+
+  remesh {id}_sb.* 1600 name={id}.beard.main blend={.016*hh} detail=85 symmetry=x texture=off
+  shade {id}.beard.main 180
+
+  shader {id}.beard.* res=1024 s1=fbm(stretch(p*{380/hh},vec3(0,.2,1),5)) s2=ridge(stretch(p*{620/hh},vec3(0,.2,1),4)) color={color}*(.70+.28*s1+.20*s2)*(1-.32*cavity) rough=.64+.22*(1-s2) height=.0014*s1+.0006*s2
+}
+
+// =========================================================================
+// 13. FULLBEARD (sculpted lush full beard joining seamlessly to temple hair in front of ears!)
+// =========================================================================
+def fullbeard(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let child = 1 - adult
+  let sxE = mix(.5, sx, adult)
+  let old = clamp((ag - 38) / 32, 0, 1)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let sw = hw * .506
+  let cheekW = hw * mix(.460, .448, sxE) * (1 + .04 * burly + .02 * child + .03 * styl)
+  let jawW = hw * mix(.395, .340, sxE) * (1 + .05 * burly + .07 * child + .06 * styl + .07 * old)
+  let mZ = hcz + hh * mix(.198, .172, styl) + .008 * hh * child
+  let mY = yMidF + hh * mix(.028, .040, styl)
+  let chinY = mY + hh * mix(.022, .032, sxE) + hh * .012 * styl + hh * .014 * child
+  let mW = hw * mix(.206, .168, styl)
+
+  mat {id}_beard 3B2618 0 .64
+
+  // Continuous sideburn-to-jawline sweep joining cleanly up to the temple hair at z=.69*hh (never ends in mid-air!)
+  limb {id}.beard.jaw 12 {-sw*.94},{hcy-.05*hh},{hcz+.70*hh},0,0 {-cheekW*.97},{hcy-.04*hh},{hcz+.46*hh},{.032*hh},{.042*hh} {-jawW*.99},{hcy-.07*hh},{hcz+.21*hh},{.060*hh},{.068*hh} {-jawW*.64},{chinY+.032*hh},{hcz+.05*hh},{.082*hh},{.086*hh} {0},{chinY-.022*hh},{hcz-.015*hh},{.094*hh},{.098*hh} {jawW*.64},{chinY+.032*hh},{hcz+.05*hh},{.082*hh},{.086*hh} {jawW*.99},{hcy-.07*hh},{hcz+.21*hh},{.060*hh},{.068*hh} {cheekW*.97},{hcy-.04*hh},{hcz+.46*hh},{.032*hh},{.042*hh} {sw*.94},{hcy-.05*hh},{hcz+.70*hh},0,0 :{id}_beard
+  limb {id}.beard.chk.l 8 {sw*.93},{hcy-.06*hh},{hcz+.68*hh},0,0 {cheekW*.96},{hcy-.05*hh},{hcz+.44*hh},{.030*hh},{.042*hh} {jawW*.88},{hcy-.13*hh},{hcz+.22*hh},{.050*hh},{.056*hh} {mW*1.04},{mY+.042*hh},{mZ-.025*hh},{.042*hh},{.048*hh} :{id}_beard
+  mirror {id}.beard.chk.l {id}.beard.chk.r x
+
+  for i in 0..7 {
+    let t = (i / 6.0) * 2.0 - 1.0
+    let c = cos(t * 1.25)
+    let x0 = t * jawW * .82
+    let y0 = mix(chinY - .015 * hh, hcy - .09 * hh, t * t)
+    let z0 = hcz + (.14 + .12 * t * t) * hh
+    let x1 = t * jawW * .64
+    let y1 = y0 - .025 * hh * c
+    let z1 = hcz + (.02 + .09 * t * t) * hh
+    let z2 = hcz - (.095 * c - .09 * t * t) * hh
+    limb {id}.beard.lk{i} 8 {x0},{y0},{z0},{.056*hh},{.044*hh} {x1},{y1},{z1},{.060*hh},{.048*hh} {x1*.72},{y1+.022*hh},{z2},0,0 :{id}_beard
+  }
+
+  limb {id}.beard.stache 10 {-mW*1.12},{mY+.062*hh},{mZ-.024*hh},{.022*hh},{.020*hh} {-mW*.58},{mY+.010*hh},{mZ+.020*hh},{.028*hh},{.024*hh} {0},{mY-.004*hh},{mZ+.028*hh},{.026*hh},{.024*hh} {mW*.58},{mY+.010*hh},{mZ+.020*hh},{.028*hh},{.024*hh} {mW*1.12},{mY+.062*hh},{mZ-.024*hh},{.022*hh},{.020*hh} :{id}_beard
+  limb {id}.beard.soul 8 {0},{mY+.012*hh},{mZ-.028*hh},{.022*hh},{.016*hh} {0},{chinY-.012*hh},{hcz+.075*hh},{.034*hh},{.028*hh} :{id}_beard
+
+  shader {id}.beard.* res=1024 s1=fbm(vec3(grain.x*{280/hh},grain.y*{280/hh},grain.z*{16/hh})) s2=ridge(vec3(grain.x*{460/hh},grain.y*{460/hh},grain.z*{24/hh})) color={color}*(.72+.30*s1+.20*s2)*(1-.30*cavity) rough=.52+.24*(1-s2) height=.0015*s1+.0006*s2
+}
+
+// =========================================================================
+// 14. MOUSTACHEBEARD (classic sculpted gentleman / handlebar moustache!)
+// =========================================================================
+def moustachebeard(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#3b2618') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let child = 1 - adult
+  let sxE = mix(.5, sx, adult)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let mZ = hcz + hh * mix(.198, .172, styl) + .008 * hh * child
+  let mY = yMidF + hh * mix(.028, .040, styl)
+  let mW = hw * mix(.206, .168, styl)
+
+  mat {id}_mst 3B2618 0 .56
+
+  limb {id}.beard.stache.l 10 {0},{mY-.006*hh},{mZ+.030*hh},{.026*hh},{.024*hh} {mW*.45},{mY-.002*hh},{mZ+.026*hh},{.030*hh},{.026*hh} {mW*.96},{mY+.026*hh},{mZ-.002*hh},{.025*hh},{.022*hh} {mW*1.32},{mY+.042*hh},{mZ-.006*hh},{.015*hh},{.014*hh} {mW*1.46},{mY+.036*hh},{mZ+.018*hh},0,0 :{id}_mst
+  mirror {id}.beard.stache.l {id}.beard.stache.r x
+
+  shader {id}.beard.* res=512 s1=fbm(vec3(grain.x*{320/hh},grain.y*{320/hh},grain.z*{16/hh})) s2=ridge(vec3(grain.x*{500/hh},grain.y*{500/hh},grain.z*{24/hh})) color={color}*(.72+.28*s1+.22*s2)*(1-.28*cavity) rough=.48+.24*(1-s2) height=.0014*s1+.0006*s2
+}
+
+// =========================================================================
+// 15. WIZARDBEARD (epic long flowing layered wizard beard draping naturally over the chest!)
+// =========================================================================
+def wizardbeard(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#cfc9be') {
+  let H = clamp(h, .5, 2.5)
+  let hd = clamp(heads, 3.0, 8.5)
+  let b = clamp(build, .65, 1.45)
+  let sx = clamp(sex, 0, 1)
+  let ag = clamp(age, 5, 80)
+  let adult = clamp((ag - 8) / 12, 0, 1)
+  let child = 1 - adult
+  let sxE = mix(.5, sx, adult)
+  let old = clamp((ag - 38) / 32, 0, 1)
+  let styl = clamp((7.5 - hd) / 4.0, 0, 1)
+  let burly = clamp((b - .95) / .50, 0, 1) * (.35 + .65 * (1 - sxE))
+  let hh = H / hd
+  let B = H - hh
+  let bw = b * (1 + .05 * old)
+  let hw = hh * mix(.69, .83, styl) * mix(1.02, .98, sxE) * (1 + .05 * burly)
+  let hdp = hh * mix(.82, .88, styl) * (1 + .02 * burly)
+  let hcz = B
+  let hcy = .020 * hh
+  let yMidF = hcy - hdp * .490
+  let sw = hw * .506
+  let cheekW = hw * mix(.460, .448, sxE) * (1 + .04 * burly + .02 * child + .03 * styl)
+  let jawW = hw * mix(.395, .340, sxE) * (1 + .05 * burly + .07 * child + .06 * styl + .07 * old)
+  let mZ = hcz + hh * mix(.198, .172, styl) + .008 * hh * child
+  let mY = yMidF + hh * mix(.028, .040, styl)
+  let chinY = mY + hh * mix(.022, .032, sxE) + hh * .012 * styl + hh * .014 * child
+  let mW = hw * mix(.206, .168, styl)
+  let zChest = B * .800
+  let torsoD = B * mix(.078, .068, sxE) * bw
+
+  mat {id}_wbeard CFC9BE 0 .56
+
+  // 1. Sleek tapered cheek/jaw transition joining seamlessly up to the temple hair at z=.68*hh!
+  limb {id}.beard.jaw 12 {-sw*.94},{hcy-.05*hh},{hcz+.68*hh},0,0 {-cheekW*.96},{hcy-.04*hh},{hcz+.42*hh},{.034*hh},{.042*hh} {-jawW*.94},{hcy-.07*hh},{hcz+.20*hh},{.048*hh},{.052*hh} {-jawW*.64},{chinY+.025*hh},{hcz+.05*hh},{.074*hh},{.072*hh} {0},{chinY-.022*hh},{hcz-.020*hh},{.092*hh},{.084*hh} {jawW*.64},{chinY+.025*hh},{hcz+.05*hh},{.074*hh},{.072*hh} {jawW*.94},{hcy-.07*hh},{hcz+.20*hh},{.048*hh},{.052*hh} {cheekW*.96},{hcy-.04*hh},{hcz+.42*hh},{.034*hh},{.042*hh} {sw*.94},{hcy-.05*hh},{hcz+.68*hh},0,0 :{id}_wbeard
+
+  // 2. Cohesive central beard body + 7 overlapping wavy locks hugging the chest contour cleanly
+  let chY = min(chinY - .01 * hh, -torsoD * 1.05 - .018 * B)
+  let belY = -torsoD * 1.02 - .012 * B
+  let zMid = zChest + .02 * B
+  let zTip = zChest - .20 * B
+  limb {id}.beard.core 10 {0},{chinY+.005*hh},{hcz+.06*hh},{jawW*.72},{.078*hh} {0},{chY+.022*hh},{zMid+.03*B},{jawW*.64},{.064*hh} {0},{belY+.018*hh},{zChest-.08*B},{jawW*.40},{.044*hh} {0},{belY+.014*hh},{zTip},0,0 :{id}_wbeard
+
+  for i in 0..7 {
+    let t = (i / 6.0) * 2.0 - 1.0
+    let c = cos(t * 1.25)
+    let x0 = t * jawW * .66
+    let y0 = mix(chinY - .018 * hh, chinY + .035 * hh, t * t)
+    let z0 = hcz + (.10 + .08 * t * t) * hh
+    let x1 = t * jawW * .62 + sin(i * 1.7) * .014 * hh
+    let y1 = mix(chY - .010 * hh * c, chinY + .02 * hh, t * t * .45)
+    let z1 = zMid + .04 * hh * t * t
+    let x2 = t * jawW * .42 - sin(i * 1.5) * .016 * hh
+    let y2 = belY - .012 * hh * c
+    let z2 = zChest - (.04 + .10 * c) * B
+    let x3 = t * jawW * .16
+    let z3 = z2 - (.08 + .09 * c) * B
+    let rw = (.076 + .018 * c) * hh
+    let rh = (.044 + .010 * c) * hh
+    limb {id}.beard.lk{i} 8 {x0},{y0},{z0},{rw*.82},{rh*.82} {x1},{y1},{z1},{rw},{rh} {x2},{y2},{z2},{rw*.76},{rh*.70} {x3},{y2+.01*hh},{z3},0,0 :{id}_wbeard
+  }
+
+  // Grand sweeping wizard moustache blending seamlessly into the cheek beard!
+  limb {id}.beard.stache.l 10 {0},{mY-.008*hh},{mZ+.032*hh},{.030*hh},{.026*hh} {mW*.58},{mY-.004*hh},{mZ+.024*hh},{.034*hh},{.028*hh} {mW*1.10},{mY+.034*hh},{mZ-.026*hh},{.030*hh},{.026*hh} {mW*1.20},{mY+.050*hh},{mZ-.110*hh},{.020*hh},{.018*hh} {mW*1.08},{mY+.054*hh},{mZ-.165*hh},0,0 :{id}_wbeard
+  mirror {id}.beard.stache.l {id}.beard.stache.r x
+
+  shader {id}.beard.* res=1024 s1=fbm(vec3(grain.x*{240/hh},grain.y*{240/hh},grain.z*{12/hh})) s2=ridge(vec3(grain.x*{400/hh},grain.y*{400/hh},grain.z*{18/hh})) color={color}*(.74+.26*s1+.22*s2)*(1-.28*cavity) rough=.46+.24*(1-s2) height=.0015*s1+.0006*s2
+}

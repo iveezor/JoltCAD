@@ -16,13 +16,48 @@ require 20000
 
 Use `inspect suit` for the result and preview front and side views. `character` operates on one selected object. The default applies when you explicitly use this command. Creation, rigging and export do not silently decimate. For multiple body pieces, budget each by screen area and joint movement. Finish with `require` for a total-scene triangle limit or `studio_check` for the Studio per-part report. The native Studio exporter can partition dense geometry when keeping surface detail is more important than reducing draw calls.
 
+## A whole model inside a limit
+
+```text
+budget * 5000
+require 5000
+```
+
+`budget S N` brings the selection to at most N triangles, from 4 to 2,000,000. It never goes over. Model in full detail first, then call it once, last, on everything. Names, transforms, joints, skin weights and clips stay. Parts that move with a joint keep moving with it.
+
+Every part offers coarser versions of itself, measured by how much of the visible surface would be wrong. Round parts get evenly divided shapes. Small parts can move into the picture of the surface under them. Spokes, chains, grilles and railings can become flat see-through pictures. Leaves, fur and scales are thinned evenly and the rest grow. Parts that sit on or in each other, such as tire, rim and hub or a cab and its windows, can share one closed skin, and then the windows are painted on. Linked copies stay linked. The triangles then go where they are seen. A part that has no place left is named in the reply:
+
+```text
+* 21954 to 2998 triangles of 3000, 36 small parts moved into the picture under them, 1 grown into the part they lie on, 10 left out (d.claw.fl4, ..)
+```
+
+| Option | Meaning |
+|---|---|
+| `texture=1024` | Largest side of a baked picture. `128` with `style psx` for a PS1 look. `off` keeps plain materials and uses no pictures, card pictures too |
+| `sheet=needed` | Bakes a picture only where detail would be lost. `sheet=all` puts every part on one picture and the see-through cards on a second, which gives one image to repaint with an image generator and one material in the engine |
+| `cards=on` | `off` keeps geometry everywhere |
+| `focus=head*:4` | Counts errors on these parts four times |
+
+Usual limits:
+
+| Look | Triangles |
+|---|---|
+| PS1 | 300 to 800 for a prop, 500 to 1,500 for a vehicle |
+| Low poly, mobile | 1,500 to 5,000 |
+| Game ready | 8,000 to 20,000. Roblox takes 20,000 for each mesh |
+| Hero close-up | 50,000 and more |
+
+`card S` makes the flat picture by hand: `card wheel.spokes* sides=2`. Without `axis=` it looks along the thinnest direction.
+
+Below a few hundred triangles a model of many separate parts loses some of them. Say what matters with `focus=`. `decimate` reduces one part and keeps its texture coordinates, but its seams set a lower bound. MCP batches switch to `budget` when a `decimate` cannot reach its number.
+
 ## Commands
 
 | Command | Behavior |
 |---|---|
 | `subdivide id [levels=1 [crease=180]]` | Smooth the triangle mesh with 1–6 Loop subdivision steps. Each step multiplies triangle count by four. The input must fit the resulting scene limit of two million triangles. The crease threshold is a dihedral angle in degrees from 0 to 180. At 180 all edges smooth. Lower values protect edges sharper than the threshold. For instance, `subdivide housing 2 45` keeps square corners on a box. |
 | `catmull id [levels=1 [crease=180]]` | Catmull-Clark subdivision, 1–6 levels with the same crease angle and scene limits. Recovers eligible coplanar triangle pairs as quads and treats the remaining triangles as three-sided faces. The first level produces four to six times the source triangle count. Each additional level inside this command multiplies by four. Prefer one multilevel invocation to repeated calls, because the mesh stored between commands is triangulated. |
-| `decimate id target [polish=1]` | Reduce to an integer upper bound of 4–2,000,000 triangles. Each valid collapse removes two triangles, so odd budgets round down when reducing. If already under budget, retain the original mesh without changing its normals. |
+| `decimate S target\|50% [polish=1]` | Reduce a part to an integer upper bound of 4–2,000,000 triangles, several parts to that many together, or with `50%` each to that share of what it has. Leaves and other open cards are thinned card by card and the rest grow a little. Of several parts, one whose seams allow no less goes as far as it can and is named. Each valid collapse removes two triangles, so odd budgets round down when reducing. If already under budget, retain the original mesh without changing its normals. |
 | `character id [target=20000 [polish=1]]` | The same reduction with a per-object default budget. Use `character head 6000` for a smaller part. The operation does not invent a character, retopologize into quads or bind a skeleton. |
 
 Each operation replaces the named mesh only. Existing copies keep their original geometry. Object transform, material and texture image stay in place. Set polish to 0 to keep the exact normals on surviving vertices. Set it to 1 for an angle-weighted normal pass after reduction. This step blends 35% of the rebuilt smooth normal into the surviving one when they agree within 60°. It respects split normals, smooths across matching UV-seam normals and never moves a vertex.

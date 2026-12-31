@@ -1,6 +1,6 @@
 [package]
 name = "joltcad"
-version = "1.3.0"
+version = "1.4.0"
 edition = "2024"
 license-file = "LICENSE"
 default-run = "joltcad"
@@ -29,6 +29,9 @@ serde_core = { version = "1", default-features = false }
 glam = "0.32"
 earcutr = "0.4"
 png = "0.17"
+# Pictures and packed lists inside imported GLB and FBX models.
+zune-jpeg = "0.5"
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 rayon = "1"
 minifb = { version="0.28", default-features=false, features=["x11"] }
 boolmesh = "0.2.3"
@@ -39,6 +42,7 @@ ring = "0.17.14"
 wgpu = { optional = true, version = "30.0.2", default-features = false, features = ["std", "vulkan", "dx12", "metal", "wgsl"] }
 pollster = { version = "0.4", optional = true }
 bytemuck = "1"
+resvg = { version = "0.49.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11-dl = "2.21"

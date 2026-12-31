@@ -1,14 +1,15 @@
 //! Closed, indexed, right-handed Z-up triangle meshes with split UV and normal seams.
 mod bevel;
 pub(crate) use bevel::bevel;
+mod flow;
 mod forms;
 mod lettering;
 use crate::Mesh;
 use glam::{Vec2, Vec3, vec2, vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-pub const HELP: &str = "text id width height depth WORDS_WITH_SPACES (Inter, XY, extrusion Z)
-mesh id x,y,z,u,v ... / i,j,k ... (closed, zero based)
+pub const HELP: &str = "text id width height depth WORDS... [curve=6] (Inter, XY, extrusion Z, curve=2 for small letters in games)
+mesh id x,y,z[,u,v] ... / i,j,k ... (closed, zero based)
 leaf id length width fold arc [steps=16]
 sweep id radiusX radiusY twistDegrees sides x,y,z x,y,z ...
 box id x y z [bevel=0 [segments=3]]
@@ -16,11 +17,13 @@ cylinder id radius depth [sides=32]
 cone id bottom_radius top_radius depth [sides=32]
 sphere id radius [sides=32 [rings=16]]
 torus id major_radius minor_radius [sides=48 [tube_sides=12]]
-extrude id depth x,y x,y x,y ...
-lathe id sides radius,z radius,z ... (ascending z)
-tube id radius sides x,y,z x,y,z ...
+extrude id depth [smooth] x,y x,y x,y ...
+lathe id sides [smooth] radius,z radius,z ... (outline from the bottom up, flats and hollow walls allowed)
+tube id radius sides [smooth] x,y,z x,y,z ... (last point = first point closes a ring)
 taper id z,w,d[,x,y] z,w,d[,x,y] ... (ascending z)
-loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)";
+loft id [smooth] z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings. smooth, here and in extrude, lathe and tube: one curve through a few points, a point twice stays a corner: car body, hull, helmet, vase, window, rim)
+limb id sides x,y,z,r[,high] x,y,z,r[,high] ... [up=x,y,z|from=x,y,z] (smooth through all points and radii, round ends, r=0 is a tip: body, leg, neck, tail, horn, branch, bottle. r,high = half width across and half height)
+sheet id thickness row row ... (row = x,y,z/x,y,z/.., same count, smooth both ways, a point twice is a hard corner: wing, cloth, awning, sail, ear, car panel)";
 
 fn number(arg: &str) -> Result<f32, String> {
     arg.parse::<f32>()
@@ -62,8 +65,30 @@ pub fn build(op: &str, a: &[&str]) -> Result<Mesh, String> {
             .ok_or_else(|| format!("expected an integer in {min}..={max}, got {v:.40}")),
     };
     let sides = |i| count(i, 32, 3, 512);
+    if matches!(op, "extrude" | "lathe" | "tube" | "loft")
+        && let Some(i) = a.iter().position(|s| *s == "smooth")
+    {
+        let a: Vec<&str> = [&a[..i], &a[i + 1..]].concat();
+        return smooth(op, &a);
+    }
     let mesh = match (op, a.len()) {
-        ("text", 4) => lettering::build(a[3], positive(a[0])?, positive(a[1])?, positive(a[2])?)?,
+        ("text", 4..) => {
+            let (words, steps) = match a[a.len() - 1].strip_prefix("curve=") {
+                Some(n) if a.len() > 4 => {
+                    let n = n.parse().ok().filter(|n| (1..=8).contains(n));
+                    let n = n.ok_or("curve expects 1..8 steps for each bend of a letter")?;
+                    (&a[3..a.len() - 1], Some(n))
+                }
+                _ => (&a[3..], None),
+            };
+            lettering::build(
+                &words.join("_"),
+                positive(a[0])?,
+                positive(a[1])?,
+                positive(a[2])?,
+                steps,
+            )?
+        }
         ("mesh", _) => return forms::indexed(a),
         ("leaf", 4..=5) => forms::leaf(
             positive(a[0])?,
@@ -125,24 +150,28 @@ pub fn build(op: &str, a: &[&str]) -> Result<Mesh, String> {
             extrude(points, positive(a[0])? * 0.5)?
         }
         ("lathe", 3..=513) => {
-            let points = a[1..]
+            let mut points = a[1..]
                 .iter()
                 .map(|s| tuple(s).map(Vec2::from_array))
                 .collect::<Result<Vec<_>, _>>()?;
-            if points.windows(2).any(|p| p[1].y <= p[0].y)
-                || points
-                    .iter()
-                    .enumerate()
-                    .any(|(i, p)| p.x < 0. || (p.x == 0. && i != 0 && i + 1 != points.len()))
+            if points
+                .iter()
+                .enumerate()
+                .any(|(i, p)| p.x < 0. || (p.x == 0. && i != 0 && i + 1 != points.len()))
                 || points.iter().all(|p| p.x == 0.)
             {
-                return Err("lathe needs strictly ascending z and positive radii (only endpoints may be tips, at least one radius must be positive)".into());
+                return Err("lathe needs positive radii (only endpoints may be tips, at least one radius must be positive)".into());
+            }
+            if points.windows(2).any(|p| p[1].y <= p[0].y) {
+                outline(&mut points)?;
             }
             let n = sides(0)?;
             budget(points.len(), n)?;
             lathe(&points, n)
         }
         ("loft" | "taper", 2..=128) => loft(a, op == "taper")?,
+        ("limb", 3..=257) => flow::limb(sides(0)?, &a[1..])?,
+        ("sheet", 3..=257) => flow::sheet(positive(a[0])?, &a[1..])?,
         ("tube", 4..=514) => {
             let n = sides(1)?;
             budget(a.len() - 2, n)?;
@@ -150,7 +179,7 @@ pub fn build(op: &str, a: &[&str]) -> Result<Mesh, String> {
                 .iter()
                 .map(|s| tuple(s).map(Vec3::from_array))
                 .collect::<Result<Vec<_>, _>>()?;
-            tube(&p, Vec2::splat(positive(a[0])?), 0., n)?
+            return snug(&p, positive(a[0])?, n);
         }
         _ => {
             return Err(HELP
@@ -162,7 +191,67 @@ pub fn build(op: &str, a: &[&str]) -> Result<Mesh, String> {
                 ));
         }
     };
-    // Catch ill-conditioned inputs, including dimensions that round together in f32.
+    sound(mesh)
+}
+/// The same shapes with a curve through the points instead of straight lines.
+fn smooth(op: &str, a: &[&str]) -> Result<Mesh, String> {
+    let lead = match op {
+        "loft" => 0,
+        "tube" => 2,
+        _ => 1,
+    };
+    if a.len() < lead + 2 {
+        return Err(format!("smooth {op} needs more points"));
+    }
+    let sides = |i: usize| {
+        let n = a[i].parse().ok().filter(|n| (3..=512).contains(n));
+        n.ok_or_else(|| format!("expected an integer in 3..=512, got {:.40}", a[i]))
+    };
+    let flat = || {
+        let points = a[lead..].iter().map(|s| tuple(s).map(Vec2::from_array));
+        points.collect::<Result<Vec<_>, _>>()
+    };
+    let mesh = match op {
+        "loft" => {
+            let rings = a.iter().map(|ring| {
+                let mut parts = ring.split(':');
+                let z = number(parts.next().unwrap())?;
+                let ring = parts.map(|s| tuple(s).map(Vec2::from_array));
+                Ok((z, ring.collect::<Result<Vec<_>, String>>()?))
+            });
+            flow::body(rings.collect::<Result<Vec<_>, String>>()?)?
+        }
+        "tube" => {
+            let points = a[2..].iter().map(|s| tuple(s).map(Vec3::from_array));
+            let points = flow::path(&points.collect::<Result<Vec<_>, _>>()?, false)?;
+            let n = sides(1)?;
+            budget(points.len(), n)?;
+            return snug(&points, positive(a[0])?, n);
+        }
+        "extrude" => {
+            let points: Vec<Vec3> = flat()?.iter().map(|p| p.extend(0.)).collect();
+            let points = flow::path(&points, true)?;
+            let points = points.iter().map(|p| p.truncate()).collect();
+            extrude(points, positive(a[0])? * 0.5)?
+        }
+        _ => {
+            let mut points = flat()?;
+            if points.iter().any(|p| p.x < 0.) {
+                return Err("lathe needs positive radii".into());
+            }
+            points = flow::turned(&points)?;
+            if points.windows(2).any(|p| p[1].y <= p[0].y) {
+                outline(&mut points)?;
+            }
+            let n = sides(0)?;
+            budget(points.len(), n)?;
+            lathe(&points, n)
+        }
+    };
+    sound(crate::surface::shade(&mesh, 40.)?)
+}
+/// Catch ill-conditioned inputs, including dimensions that round together in f32.
+fn sound(mesh: Mesh) -> Result<Mesh, String> {
     for t in mesh.indices.as_chunks::<3>().0 {
         let p = |i: u32| Vec3::from(mesh.positions[i as usize]);
         let cross = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
@@ -262,8 +351,57 @@ fn connect(m: &mut Mesh, a: u32, b: u32, n: usize, lo_tip: bool, hi_tip: bool) {
         }
     }
 }
+/// Accept flats, undercuts and hollow walls when the outline, closed along the
+/// axis, is simple. A wall that ends beside its start becomes a ring.
+fn outline(p: &mut Vec<Vec2>) -> Result<(), String> {
+    const HINT: &str = "lathe outline crosses itself. List radius,z along the surface: bottom, up the outside, then down the inside if hollow";
+    p.dedup();
+    let open = |p: &[Vec2]| p[0].x > 0. && p[p.len() - 1].x > 0.;
+    if open(p) && p[0] != p[p.len() - 1] && p[p.len() - 1].y <= p[0].y {
+        p.push(p[0]);
+    }
+    let ring = p[0] == p[p.len() - 1];
+    let mut shape = p[..p.len() - usize::from(ring)].to_vec();
+    if !ring {
+        // Down the axis from the last point to the first.
+        for end in [p[p.len() - 1], p[0]] {
+            if end.x > 0. {
+                shape.push(vec2(0., end.y));
+            }
+        }
+    }
+    let area = simple(&shape).ok_or(HINT)?;
+    if area < 0. {
+        p.reverse();
+    }
+    Ok(())
+}
+/// Twice the signed area of a polygon whose sides only meet at corners.
+fn simple(p: &[Vec2]) -> Option<f64> {
+    let n = p.len();
+    if n < 3 {
+        return None;
+    }
+    for i in 0..n {
+        let (a, b, c) = (p[i], p[(i + 1) % n], p[(i + 2) % n]);
+        // A corner may be straight but never fold back.
+        if a == b || orient(a, b, c) == 0. && (b - a).dot(c - b) <= 0. {
+            return None;
+        }
+        for j in i + 2..n {
+            if !(i == 0 && j == n - 1) && intersects(a, b, p[j], p[(j + 1) % n]) {
+                return None;
+            }
+        }
+    }
+    let area = (0..n)
+        .map(|i| orient(Vec2::ZERO, p[i], p[(i + 1) % n]))
+        .sum::<f64>();
+    (area != 0.).then_some(area)
+}
 fn lathe(profile: &[Vec2], n: usize) -> Mesh {
     let rings = profile.len();
+    let ring = profile[0] == profile[rings - 1];
     let mut m = buffers(2 * (rings - 1) * (n + 1) + 2 * n, 2 * rings * n - 4);
     let dirs = directions(n);
     let total = profile.windows(2).map(|e| e[0].distance(e[1])).sum::<f32>();
@@ -294,10 +432,10 @@ fn lathe(profile: &[Vec2], n: usize) -> Mesh {
             }
         }
         connect(&mut m, starts[0], starts[1], n, e[0].x == 0., e[1].x == 0.);
-        if i == 0 && e[0].x != 0. {
+        if i == 0 && e[0].x != 0. && !ring {
             cap(&mut m, starts[0], n, -Vec3::Z, false);
         }
-        if i + 2 == profile.len() && e[1].x != 0. {
+        if i + 2 == rings && e[1].x != 0. && !ring {
             cap(&mut m, starts[1], n, Vec3::Z, true);
         }
     }
@@ -353,6 +491,78 @@ fn torus(major: f32, minor: f32, n: usize, rings: usize) -> Mesh {
     }
     m
 }
+/// A round tube. Where the path turns tighter than the tube is thick, the
+/// inside of the bend is pressed flat instead of folding over.
+fn snug(path: &[Vec3], radius: f32, n: usize) -> Result<Mesh, String> {
+    let mut mesh = tube(path, Vec2::splat(radius), 0., n)?;
+    let why = match sound(mesh.clone()) {
+        Ok(whole) => return Ok(whole),
+        Err(why) => why,
+    };
+    let (rows, closed) = (path.len(), path[0] == path[path.len() - 1]);
+    let ahead: Vec<Vec3> = (path.windows(2))
+        .map(|w| (w[1] - w[0]).normalize_or_zero())
+        .collect();
+    // The plane of every row and how fast it leans over the inner side.
+    let joint = |i: usize| -> (Vec3, Vec3) {
+        let after = ahead.get(i).or(closed.then_some(&ahead[0]));
+        let before = match i.checked_sub(1) {
+            Some(k) => Some(&ahead[k]),
+            None => closed.then_some(&ahead[rows - 2]),
+        };
+        let (Some(a), Some(b)) = (before, after) else {
+            return (Vec3::ZERO, Vec3::ZERO);
+        };
+        let plane = (a + b).normalize_or_zero();
+        (plane, *b - *a)
+    };
+    let mut reach = vec![(Vec3::ZERO, f32::INFINITY); rows];
+    for (i, slot) in reach.iter_mut().enumerate() {
+        let (plane, turn) = joint(i);
+        let inward = (turn - plane * turn.dot(plane)).normalize_or_zero();
+        if inward == Vec3::ZERO {
+            continue;
+        }
+        // Where the planes of the two neighbors meet this one.
+        let mut room = f32::INFINITY;
+        let back = i.checked_sub(1).or(closed.then_some(rows - 2));
+        let on = (i + 1 < rows).then_some(i + 1);
+        for k in [back, on.or(closed.then_some(1))] {
+            let Some(k) = k else { continue };
+            let gap = path[k].distance(path[i]);
+            let next = joint(k).0;
+            let next = if next == Vec3::ZERO {
+                ahead[k.min(rows - 2)]
+            } else {
+                next
+            };
+            let lean = plane.angle_between(next);
+            room = room.min(gap / lean.max(1e-4));
+        }
+        *slot = (inward, 0.8 * room);
+    }
+    for (i, (inward, room)) in reach.into_iter().enumerate() {
+        for v in &mut mesh.positions[i * (n + 1)..(i + 1) * (n + 1)] {
+            let p = Vec3::from(*v) - path[i];
+            let deep = p.dot(inward);
+            if deep > room {
+                // Rows keep their order and never quite touch.
+                let deep = room * (1. + 0.15 * (1. - room / deep));
+                *v = (path[i] + p + inward * (deep - p.dot(inward))).into();
+            }
+        }
+    }
+    // The caps repeat the first and the last row.
+    let caps = rows * (n + 1);
+    if mesh.positions.len() == caps + 2 * n {
+        for j in 0..n {
+            mesh.positions[caps + j] = mesh.positions[j];
+            mesh.positions[caps + n + j] = mesh.positions[(rows - 1) * (n + 1) + j];
+        }
+    }
+    let shaded = crate::surface::shade(&mesh, 60.).map_err(|_| why.clone())?;
+    sound(shaded).map_err(|_| why)
+}
 fn tube(path: &[Vec3], radius: Vec2, twist: f32, n: usize) -> Result<Mesh, String> {
     let mut m = buffers(path.len() * (n + 1) + 2 * n, 2 * path.len() * n - 4);
     let section = directions(n);
@@ -366,17 +576,42 @@ fn tube(path: &[Vec3], radius: Vec2, twist: f32, n: usize) -> Result<Mesh, Strin
                 .ok_or("tube contains repeated points")
         })
         .collect::<Result<Vec<_>, _>>()?;
-    if path.first() == path.last() {
-        return Err("tube path must be open".into());
+    let closed = path.first() == path.last();
+    if closed && twist != 0. {
+        return Err("a closed path takes no twist".into());
+    }
+    let ends = if closed {
+        let joint = dirs[0] + dirs[dirs.len() - 1];
+        let joint = joint.try_normalize().ok_or("tube reverses direction")?;
+        [joint; 2]
+    } else {
+        [dirs[0], dirs[dirs.len() - 1]]
+    };
+    // Around a ring the section comes back turned. Every row takes its share.
+    let mut turn = 0.;
+    if closed {
+        let x0 = ends[0].any_orthonormal_vector();
+        let (mut x, mut t) = (x0, ends[0]);
+        for i in 1..path.len() {
+            let next = match dirs.get(i) {
+                Some(d) => (dirs[i - 1] + *d)
+                    .try_normalize()
+                    .ok_or("tube reverses direction")?,
+                None => ends[1],
+            };
+            x = glam::Quat::from_rotation_arc(t, next) * x;
+            t = next;
+        }
+        turn = x.dot(t.cross(x0)).atan2(x.dot(x0));
     }
     let mut prev = 0;
-    let mut tangent = dirs[0];
+    let mut tangent = ends[0];
     let mut x = tangent.any_orthonormal_vector();
     for (i, &center) in path.iter().enumerate() {
         if i > 0 {
             dist += path[i - 1].distance(center);
             let next = if i == dirs.len() {
-                dirs[i - 1]
+                ends[1]
             } else {
                 (dirs[i - 1] + dirs[i])
                     .try_normalize()
@@ -391,10 +626,10 @@ fn tube(path: &[Vec3], radius: Vec2, twist: f32, n: usize) -> Result<Mesh, Strin
         }
         let y = tangent.cross(x);
         // Preserve the original tube basis, including signed zero in exported normals.
-        let (axis, side) = if twist == 0. {
+        let (axis, side) = if twist == 0. && turn == 0. {
             (x, y)
         } else {
-            let (s, c) = (twist * dist / total).sin_cos();
+            let (s, c) = ((twist - turn) * dist / total).sin_cos();
             (x * c + y * s, y * c - x * s)
         };
         let start = m.positions.len() as u32;
@@ -416,10 +651,17 @@ fn tube(path: &[Vec3], radius: Vec2, twist: f32, n: usize) -> Result<Mesh, Strin
                 vec2(j as f32 / n as f32, 0.75 * dist / total),
             );
         }
+        if closed && i == dirs.len() {
+            let (first, last) = m.positions.split_at_mut(start as usize);
+            last.copy_from_slice(&first[..=n]);
+        }
         if i > 0 {
             connect(&mut m, prev, start, n, false, false);
         }
         prev = start;
+    }
+    if closed {
+        return Ok(m);
     }
     cap(&mut m, 0, n, -dirs[0], false);
     cap(&mut m, prev, n, tangent, true);
@@ -557,6 +799,25 @@ fn intersects(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
         && orient(a, b, c) * orient(a, b, d) <= 0.
         && orient(c, d, a) * orient(c, d, b) <= 0.
 }
+/// The same corners in an order that does not cross itself. Every crossing
+/// goes away by walking the part between its two sides the other way.
+pub(crate) fn untangled(mut p: Vec<Vec2>) -> Vec<Vec2> {
+    let n = p.len();
+    for _ in 0..200 {
+        let mut found = None;
+        'search: for i in 0..n {
+            for j in i + 2..n {
+                if (i > 0 || j < n - 1) && intersects(p[i], p[i + 1], p[j], p[(j + 1) % n]) {
+                    found = Some((i, j));
+                    break 'search;
+                }
+            }
+        }
+        let Some((i, j)) = found else { break };
+        p[i + 1..=j].reverse();
+    }
+    p
+}
 fn validate_polygon(p: &[Vec2], label: &str) -> Result<f64, String> {
     let n = p.len();
     let mut area = 0.;
@@ -589,6 +850,17 @@ fn validate_polygon(p: &[Vec2], label: &str) -> Result<f64, String> {
 }
 
 fn extrude(mut p: Vec<Vec2>, half: f32) -> Result<Mesh, String> {
+    // A corner on a straight side adds nothing to a prism.
+    let straight = |p: &[Vec2], i: usize| {
+        let n = p.len();
+        let (a, b, c) = (p[(i + n - 1) % n], p[i], p[(i + 1) % n]);
+        orient(a, b, c) == 0. && (b - a).dot(c - b) > 0.
+    };
+    while p.len() > 3
+        && let Some(i) = (0..p.len()).find(|&i| straight(&p, i))
+    {
+        p.remove(i);
+    }
     let n = p.len();
     let area = validate_polygon(&p, "extrude")?;
     let mut lo = p[0];
@@ -645,10 +917,55 @@ fn triangulate(p: &[Vec2]) -> Result<Vec<usize>, String> {
         .flat_map(|v| v.as_dvec2().to_array())
         .collect::<Vec<_>>();
     let triangles = earcutr::earcut(&xy, &[], 2).map_err(|_| "cannot triangulate polygon")?;
-    if triangles.len() != 3 * (n - 2) {
-        return Err("incomplete polygon triangulation".into());
+    let full = |t: &[usize; 3]| wide(t.map(|i| p[i]));
+    if triangles.len() == 3 * (n - 2) && triangles.as_chunks::<3>().0.iter().all(full) {
+        return Ok(triangles);
     }
-    Ok(triangles)
+    clip(p).ok_or("incomplete polygon triangulation".into())
+}
+/// A triangle that single precision can still tell from a line.
+fn wide(t: [Vec2; 3]) -> bool {
+    let [a, b, c] = t;
+    let side = a.distance(b).max(b.distance(c)).max(c.distance(a));
+    let reach = t.iter().fold(0_f32, |r, p| r.max(p.abs().max_element()));
+    orient(a, b, c).abs() > 1e-6 * (side * reach) as f64
+}
+
+/// Ear clipping that keeps corners on straight sides. Counterclockwise input.
+fn clip(p: &[Vec2]) -> Option<Vec<usize>> {
+    let mut left: Vec<usize> = (0..p.len()).collect();
+    let mut out = Vec::with_capacity(3 * (p.len() - 2));
+    while left.len() > 3 {
+        let n = left.len();
+        let corner = |i: usize| [left[(i + n - 1) % n], left[i], left[(i + 1) % n]];
+        let ear = |i: usize| {
+            let t = corner(i);
+            let [a, b, c] = t.map(|i| p[i]);
+            orient(a, b, c) > 0.
+                && left.iter().filter(|i| !t.contains(i)).all(|&i| {
+                    orient(a, b, p[i]) < 0. || orient(b, c, p[i]) < 0. || orient(c, a, p[i]) < 0.
+                })
+        };
+        let ear = (0..n)
+            .find(|&i| wide(corner(i).map(|i| p[i])) && ear(i))
+            .or_else(|| (0..n).find(|&i| ear(i)))?;
+        out.extend(corner(ear));
+        left.remove(ear);
+    }
+    out.extend(&left);
+    (orient(p[left[0]], p[left[1]], p[left[2]]) > 0.).then_some(out)
+}
+/// Sides of two rings run in roughly the same directions overall.
+fn aligned(lower: &[Vec2], upper: &[Vec2]) -> bool {
+    let n = lower.len();
+    let (mut along, mut total) = (0., 0.);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (a, b) = (lower[j] - lower[i], upper[j] - upper[i]);
+        along += a.dot(b);
+        total += a.length() * b.length();
+    }
+    along > 0.5 * total
 }
 
 // A horizontal slice of a side triangle is parallel to its base. Its two
@@ -759,7 +1076,15 @@ fn loft_sections(raw: Vec<(f32, Vec<Vec2>)>) -> Result<Mesh, String> {
         {
             return Err("loft needs ascending z and equal vertex counts".into());
         }
-        let area = validate_polygon(&profile, &format!("loft ring {}", index + 1))?;
+        // Straight corners are fine here. Other rings may bend at them.
+        let area = match simple(&profile) {
+            Some(area) => {
+                concave |= (0..n)
+                    .any(|i| orient(profile[i], profile[(i + 1) % n], profile[(i + 2) % n]) == 0.);
+                area
+            }
+            None => validate_polygon(&profile, &format!("loft ring {}", index + 1))?,
+        };
         let ccw = area > 0.;
         if *winding.get_or_insert(ccw) != ccw {
             return Err("loft rings must share a winding".into());
@@ -809,20 +1134,28 @@ fn loft_sections(raw: Vec<(f32, Vec<Vec2>)>) -> Result<Mesh, String> {
         if concave {
             check_sides(lower, upper, band + 1)?;
         }
+        let mut checked = false;
         for i in 0..n {
             let j = (i + 1) % n;
             let k = (i + 2) % n;
             let low = lower[j] - lower[i];
             let high = upper[j] - upper[i];
             let turn = low.perp_dot(lower[k] - lower[j]).signum();
-            if low.dot(high) <= 0.
-                || high.perp_dot(upper[k] - upper[j]) * turn <= 0.
-                || low.perp_dot(upper[k] - upper[j]) * turn <= 0.
-                || high.perp_dot(lower[k] - lower[j]) * turn <= 0.
+            if !checked
+                && (low.dot(high) <= 0.
+                    || high.perp_dot(upper[k] - upper[j]) * turn <= 0.
+                    || low.perp_dot(upper[k] - upper[j]) * turn <= 0.
+                    || high.perp_dot(lower[k] - lower[j]) * turn <= 0.)
             {
-                return Err(
-                    "loft twists too far, align starting points or add intermediate rings".into(),
-                );
+                // Corners may straighten or turn the other way as long as the
+                // rings point the same way and no side passes through another.
+                if !aligned(lower, upper) || check_sides(lower, upper, band + 1).is_err() {
+                    return Err(
+                        "loft twists too far, align starting points or add intermediate rings"
+                            .into(),
+                    );
+                }
+                checked = true;
             }
             let pts = [
                 lower[i].extend(*z0),
@@ -934,8 +1267,11 @@ mod tests {
 
     fn check_closed(s: &str, expected: usize) {
         let m = parse(s).unwrap_or_else(|e| panic!("{s}: {e}"));
-        let count = m.positions.len();
         assert_eq!(m.indices.len(), 3 * expected, "{s}");
+        closed(s, &m);
+    }
+    fn closed(s: &str, m: &Mesh) {
+        let count = m.positions.len();
         assert_eq!(count, m.normals.len());
         assert_eq!(count, m.uvs.len());
         assert!(m.positions.iter().flatten().all(|x| x.is_finite()));
@@ -1017,12 +1353,69 @@ mod tests {
         }
     }
     #[test]
+    fn smooth_forms_are_closed() {
+        let count = |cmd: &str| {
+            parse(cmd)
+                .unwrap_or_else(|e| panic!("{cmd}: {e}"))
+                .indices
+                .len()
+                / 3
+        };
+        for cmd in [
+            "limb 12 0,0,0,.1 0,0,1,.1",
+            "limb 3 0,0,0,.1 0,0,1,0",
+            "limb 16 0,-.8,.9,.05 0,-.5,1,.16,.2 0,0,1,.2,.18 0,.6,1,.12 0,1.4,.6,0",
+            "limb 10 .2,0,1,.1 .22,-.05,.5,.06 .2,.1,.1,.04",
+            // Tighter than its own radius, so the inside is gathered.
+            "limb 16 0,0,0,.3 0,0,.4,.3 0,.4,.4,.3 0,.8,.4,.1",
+            "limb 8 1,0,0,0 0,0,0,.1 -1,0,0,0",
+            "limb 8 0,0,0,.1 0,0,.5,.1 0,0,.5,.1 0,.5,.5,.1",
+            "sheet .02 0,0,0/1,0,0 0,1,0/1,1,0",
+            "sheet .02 0,0,0/1,0,.3/2,0,0 0,1,.2/1,1,.6/2,1,.2 0,2,0/1,2,.2/2,2,-.3",
+            // A fan from one point, like a wing from its wrist.
+            "sheet .01 0,0,0/1,0,.2/2,0,0 0,0,0/.9,.7,.1/1.6,1.2,-.2 0,0,0/.4,.9,.1/.5,1.6,-.1",
+            "sheet .02 0,0,0/1,0,0/1,0,0/1,0,1 0,2,0/1,2,0/1,2,0/1,2,1",
+        ] {
+            check_closed(cmd, count(cmd));
+        }
+        // Straight and even needs no rows in between.
+        assert_eq!(count("limb 12 0,0,0,.1 0,0,1,.1"), 2 * 12 * 6);
+        assert_eq!(count("sheet .02 0,0,0/1,0,0 0,1,0/1,1,0"), 12);
+        // Radii are half extents: wide across, high along the upper side.
+        let m = parse("limb 32 0,0,0,.2,.1 0,1,0,.2,.1").unwrap();
+        let size = |k: usize| m.positions.iter().fold(0f32, |v, p| v.max(p[k].abs()));
+        assert!((size(0) - 0.2).abs() < 1e-3 && (size(2) - 0.1).abs() < 1e-3);
+        for cmd in [
+            "limb 12 0,0,0,.1",
+            "limb 12 0,0,0 0,0,1",
+            "limb 12 0,0,0,.1 0,0,1,0 0,0,2,.1",
+            "limb 12 0,0,0,.1 0,0,0,.1",
+            "sheet .1 0,0,0/1,0,0",
+            "sheet .1 0,0,0/1,0,0 0,1,0",
+            "sheet 0 0,0,0/1,0,0 0,1,0/1,1,0",
+        ] {
+            assert!(parse(cmd).is_err(), "accepted {cmd}");
+        }
+    }
+    #[test]
     fn winding_and_sweep_frames() {
         check_closed("extrude 2 0,0 3,0 1,1 0,3", 12);
         check_closed("extrude 2 0,0 0,3 1,1 3,0", 12);
         check_closed("extrude 2 0,0 1,0 1,1", 8);
         check_closed("tube .1 16 0,0,0 1,0,0 1,1,1 2,2,1", 124);
         check_closed("tube .1 6 0,0,0 0,0,-1", 20);
+        // A ring has no caps, and its section meets itself without a jump.
+        check_closed("tube .1 8 0,0,0 1,0,0 1,1,.4 0,1,0 0,0,0", 4 * 2 * 8);
+        check_closed(
+            "tube .05 6 0,0,0 1,0,.3 1.4,1,-.2 .3,1.5,.5 -.4,.6,0 0,0,0",
+            60,
+        );
+        for step in [1, 2, 6] {
+            let m = parse(&format!("text 1 .2 .02 O curve={step}")).unwrap();
+            assert!(m.indices.len() / 3 <= 180 * step, "{}", m.indices.len() / 3);
+        }
+        let (a, b) = (parse("text 1 .2 .02 BO"), parse("text 1 .2 .02 BO curve=6"));
+        assert_eq!(a.unwrap().positions, b.unwrap().positions);
     }
     #[test]
     fn loft_sections_are_sealed() {
@@ -1047,14 +1440,65 @@ mod tests {
         check_closed("loft 0:-2,-1:2,-1:2,1:-2,1 3:-1,-1:1,-1:1,1:-1,1", 12);
         check_closed("loft -1:0,0:0,2:2,0 0:0,0:0,1:1,0 1:1,0:1,1:3,0", 14);
         check_closed("loft 0:0,0:2,0:2,2:0,2 1:1,0:2,1:1,2:0,1", 12);
+        // A dent that opens into a corner.
+        check_closed("loft 0:0,0:3,0:1,1:0,3 1:0,0:1,0:1,1:0,1", 12);
         for cmd in [
             "loft 0:0,0:1,0:0,1 0:0,0:1,0:0,1",
             "loft 0:0,0:1,0:0,1 1:0,0:0,1:1,0",
             "loft 0:0,0:1,0:0,1 1:0,0:1,0:1,1:0,1",
-            "loft 0:0,0:3,0:1,1:0,3 1:0,0:1,0:1,1:0,1",
             "loft 0:0,0:1,0:1,1:0,1 1:1,0:1,1:0,1:0,0",
         ] {
             assert!(parse(cmd).is_err(), "accepted {cmd}");
+        }
+    }
+
+    #[test]
+    fn smooth_shapes_pass_through_their_points() {
+        let far = |m: &Mesh, p: Vec3| {
+            let all = m.positions.iter().map(|q| Vec3::from(*q).distance(p));
+            all.fold(f32::MAX, f32::min)
+        };
+        let ring = "1,0:.7,.7:0,1:-.7,.7:-1,0:-.7,-.7:0,-1:.7,-.7";
+        let hull = parse(&format!("loft smooth 0:{ring} 1:{ring} 2:{ring}")).unwrap();
+        closed("hull", &hull);
+        assert!(far(&hull, vec3(0.7, 0.7, 1.)) < 1e-5);
+        // Eight points make a circle, a point twice a corner.
+        for p in &hull.positions {
+            assert!((p[0].hypot(p[1]) - 1.).abs() < 0.02, "{p:?}");
+        }
+        let square = "1,1:1,1:-1,1:-1,1:-1,-1:-1,-1:1,-1:1,-1";
+        let block = parse(&format!("loft smooth 0:{square} 1:{square}")).unwrap();
+        closed("block", &block);
+        assert_eq!(block.indices.len() / 3, 12);
+        // Clockwise rings turn the right way out as well.
+        let back: Vec<&str> = ring.split(':').rev().collect();
+        let back = back.join(":");
+        closed(
+            "inline",
+            &parse(&format!("loft smooth 0:{back} 1:{back}")).unwrap(),
+        );
+
+        let dome = parse("lathe 24 smooth 1,0 1,0 .8,.6 0,1").unwrap();
+        closed("dome", &dome);
+        let high = dome.positions.iter().map(|p| p[2]).fold(0., f32::max);
+        assert!((high - 1.).abs() < 1e-5, "{high}");
+        let vase = parse("lathe 24 smooth 0,0 .3,0 .3,0 .5,.4 .2,.9 .3,1.1").unwrap();
+        closed("vase", &vase);
+        closed(
+            "inline",
+            &parse("lathe 16 smooth .3,0 .4,.1 .3,.2 .2,.1 .3,0").unwrap(),
+        );
+        let plate = parse("extrude .1 smooth 1,0 .7,.7 0,1 -.7,.7 -1,0 0,-.4").unwrap();
+        closed("plate", &plate);
+        assert!(plate.indices.len() / 3 > 60);
+        let rim = parse("tube .05 8 smooth 1,0,0 0,1,0 -1,0,0 0,-1,0 1,0,0").unwrap();
+        closed("rim", &rim);
+        for bad in [
+            "loft smooth 0:0,0:1,0:0,1",
+            "tube .1 8 smooth 0,0,0",
+            "lathe 8 smooth",
+        ] {
+            assert!(parse(bad).is_err(), "accepted {bad}");
         }
     }
 

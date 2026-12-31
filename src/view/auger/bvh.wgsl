@@ -70,7 +70,8 @@ fn traverse(o: vec3f, d: vec3f, limit_t: f32, mask: u32, any: bool) -> Hit {
                 if mask != 3u {
                     let clear = mats[objects[verts[i * 3u].object]].opacity < 1.0
                         || mats[objects[verts[i * 3u].object]].transmission > 0.0
-                        || mats[objects[verts[i * 3u].object]].membrane > 0.0;
+                        || mats[objects[verts[i * 3u].object]].membrane > 0.0
+                        || mats[objects[verts[i * 3u].object]].coats.z != 0xffffffffu;
                     if (mask == 1u) == clear { continue; }
                 }
                 best = Hit(t, i, clamp(vec2f(u, v), vec2f(0.0), vec2f(1.0)));

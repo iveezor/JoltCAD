@@ -209,7 +209,9 @@ fn layers_share_masks_and_rebuild_only_changed_targets() {
         .0
         .unwrap();
     assert_eq!(check(&changed, 256)["dirty"], 2);
-    assert!(changed.batch("layerbake wear * 4096", dir).is_err());
+    // Four parts at this size are more than the pictures of a scene may take.
+    let four = "link a c @4,0,0;link a d @6,0,0;layerbake wear * 4096";
+    assert!(changed.batch(four, dir).is_err());
 }
 
 #[test]
@@ -429,4 +431,46 @@ fn polished_cast_and_weathered_variants_separate_geometry_shading_and_cost() {
     assert!(worn.glb(None).unwrap().len() > cast.glb(None).unwrap().len());
     let doc = json(&worn);
     assert!(doc["materials"][0]["pbrMetallicRoughness"]["metallicRoughnessTexture"].is_object());
+}
+
+#[test]
+fn looks_of_light_alone_need_no_pictures() {
+    let s = make(
+        "box a 1 1 1;box b 1 1 1 @2,0,0;box c 1 1 1 @4,0,0;dress a glass;dress b,c velvet tint=203060;dress c chrome rough=.1",
+    );
+    let v = json(&s);
+    let mats = v["materials"].as_array().unwrap();
+    let named = |k: &str| {
+        mats.iter()
+            .find(|m| m["name"].as_str().unwrap().starts_with(k))
+            .unwrap_or_else(|| panic!("{k}: {mats:?}"))
+    };
+    let glass = &named("glass")["extensions"];
+    assert_eq!(
+        glass["KHR_materials_transmission"]["transmissionFactor"],
+        1.
+    );
+    assert!(named("velvet")["extensions"]["KHR_materials_sheen"].is_object());
+    assert_eq!(
+        named("chrome")["pbrMetallicRoughness"]["metallicFactor"],
+        1.
+    );
+    assert!(v["images"].as_array().is_none_or(Vec::is_empty));
+}
+
+#[test]
+fn a_finish_on_parts_leaves_the_others() {
+    let s = make(
+        "mat paint AA2211 0 .5;box a 1 1 1 :paint;box b 1 1 1 @2,0,0 :paint;finish a coat=1 coat_rough=.05",
+    );
+    let v = json(&s);
+    let coated = v["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["extensions"]["KHR_materials_clearcoat"].is_object())
+        .count();
+    assert_eq!((coated, v["materials"].as_array().unwrap().len()), (1, 2));
+    let (_, _, note) = s.batch("materials", Path::new(".")).unwrap();
+    assert!(note.contains("paint"), "{note}");
 }

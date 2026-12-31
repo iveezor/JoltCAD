@@ -38,6 +38,27 @@ pub(super) fn axis(s: &str) -> Res<usize> {
 fn list<T: Ord>(expr: &str, parse: fn(&str) -> Res<T>) -> Res<BTreeSet<T>> {
     expr.split(',').map(parse).collect()
 }
+/// Faces by number, with ranges such as 0-11 or f4-9.
+fn face_list(expr: &str) -> Res<FaceSet> {
+    let mut out = FaceSet::new();
+    for item in expr.split(',') {
+        match item.split_once('-') {
+            Some((a, b)) => {
+                let (a, b) = (face_id(a)?, face_id(b)?);
+                if b < a || b - a > MAX_CORNERS {
+                    return Err(format!(
+                        "face range {item:.30} runs backwards or is too long"
+                    ));
+                }
+                out.extend(a..=b);
+            }
+            None => {
+                out.insert(face_id(item)?);
+            }
+        }
+    }
+    Ok(out)
+}
 impl Selection {
     pub fn len(&self) -> usize {
         match self {
@@ -356,7 +377,14 @@ impl Cage {
                 Vertices(v) => Vertices(v.clone()),
             },
             ("edge", [ids]) => Edges(list(ids, edge_id)?),
-            ("face", [ids]) => Faces(list(ids, face_id)?),
+            ("face", [ids]) => {
+                let mut faces = face_list(ids)?;
+                if ids.contains('-') {
+                    // A range covers the faces that exist in it.
+                    faces.retain(|k| self.faces.contains_key(k));
+                }
+                Faces(faces)
+            }
             ("vertex", [ids]) => Vertices(list(ids, vertex_id)?),
             _ => return Err(format!("unknown {kind} predicate {expr:.60}")),
         };

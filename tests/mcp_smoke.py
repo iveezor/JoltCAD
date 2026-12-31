@@ -1,7 +1,7 @@
 """Exercise the real stdio transport through the Python MCP SDK."""
-import asyncio, base64, json, os, tempfile
+import asyncio, base64, io, json, os, tempfile
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -17,7 +17,7 @@ async def main():
             tools = (await s.list_tools()).tools
             assert [t.name for t in tools] == ["joltcad"]
             for guidance in (server.instructions, tools[0].description):
-                for marker in ("help craft", "landmark", "wear", "rig", "mascot", "seamcheck", "trim", "pbrcheck", "inspect id"):
+                for marker in ("help craft", "landmark", "autorig", "tree", "coat", "remesh", "viewpaint", "marks", "ship", "inspect id"):
                     assert marker in guidance.lower(), marker
                 assert len(guidance.encode()) < 850
                 assert "code='done'" in guidance and "code='cancel'" in guidance
@@ -53,7 +53,11 @@ async def main():
             assert path.read_bytes() == raw
             await request("export sample.glb")
             assert (Path(tmp)/"sample.glb").read_bytes()[:4] == b"glTF"
-            await request("export sample.glb",True)
+            # Its own file may be written again, one from elsewhere may not.
+            await request("export sample.glb")
+            (Path(tmp)/"other.glb").write_bytes(b"mine")
+            await request("export other.glb",True)
+            assert (Path(tmp)/"other.glb").read_bytes() == b"mine"
             await request("export ../outside.glb",True)
             await request("sphere moon 1",replace=True,rev=first)
             assert (await request("list"))[0].text.endswith(" moon")
@@ -130,6 +134,20 @@ async def main():
             frames = sorted((Path(tmp)/"Cut").glob("*.png"))
             assert len(frames)==2 and frames[0].read_bytes()!=frames[1].read_bytes()
             assert path.read_bytes()==active
+            # Two mistakes come back together and are corrected by number.
+            failed=(await request("box tag .3 .1 .3 @0,0,3;move tagg 1 0 0;ball tag .1",True))[0].text
+            assert "command 2 " in failed and "command 3 " in failed and path.read_bytes()==active
+            token=failed.split("resume=")[1].split()[0]
+            # Corrections, a picture and the end of the task share one request.
+            r=await request(f"resume {token} #2 move tag 1 0 0;#3;icon tag Tag.png size=48 samples=2;done",
+                            preview=[32,25])
+            assert "task=done" in r[0].text and r[1].mimeType=="image/png" and path.read_bytes()!=active
+            with Image.open(Path(tmp)/"Tag.png") as icon:
+                assert icon.size==(48,48) and icon.mode=="RGBA"
+                seen=[icon.getpixel(p) for p in ((0,0),(24,24))]
+                assert seen[0][3]==0 and seen[1][3]==255, (seen, r[0].text)
+            stopped=(await request("move tag 0 0 .1;icon missing Lost.png size=48;done",True))[0].text
+            assert "Not run: done" in stopped and not (Path(tmp)/"Lost.png").exists()
             await request("done")
             # Reconnect with existing work. Even start must ask before touching it.
             retained=path.read_bytes()
@@ -142,8 +160,11 @@ async def main():
             current=msg.split()[0][4:]
             info=json.loads((await request("project continue",rev=current))[0].text.split(" ",1)[1])
             assert "objects" in info["summary"] and info["project"]=="confirmed"
-            await request("start box a 1 1 1",True)
-            assert path.read_bytes()==retained
+            # In a confirmed project start adds to what is there.
+            await request("start box extra 1 1 1")
+            assert path.read_bytes().startswith(retained)
+            both=await request("export both.glb",preview=[20,15])
+            assert both[1].mimeType=="image/png" and (Path(tmp)/"both.glb").is_file()
             await request("cancel")
         path=Path(tmp)/"gate.forge"
         params=StdioServerParameters(command=str(binary),args=["mcp",str(path)])
@@ -208,7 +229,12 @@ async def main():
             lens={"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}
             inside=await request("viewpoint 0,-3.45,1.5 0,2,1.9 55",preview=lens)
             assert inside[1].mimeType=="image/png" and inside[1].data != built[1].data
-            assert (await request("stats",preview="view"))[1].data==inside[1].data
+            # Path traced twice, so the noise may differ a little.
+            again=(await request("stats",preview="view"))[1]
+            pair=[Image.open(io.BytesIO(base64.b64decode(i.data))).convert("RGB") for i in (inside[1],again)]
+            assert pair[0].size==pair[1].size
+            gap=ImageStat.Stat(ImageChops.difference(*pair)).mean
+            assert max(gap)<2, gap
             await request("viewpoint off",True,preview="view")
             current=path.read_bytes()
             for invalid in ({"fov":0},{"target":lens["eye"]},{"eye":[1,2]},{"x":0}):
@@ -254,6 +280,16 @@ async def main():
             assert saved[1].data==trial[1].data
             assert (await request("stats",preview="quick"))[1].data==saved[1].data
             await request("done")
-            print("MCP",server.protocolVersion, "SDK smoke passed")
+        # The manual is cut to the job. A style guide in it is not sent again.
+        job = StdioServerParameters(command=str(binary), args=["mcp", str(Path(tmp)/"job.forge")])
+        async with stdio_client(job) as (r,w), ClientSession(r,w) as s:
+            await s.initialize()
+            async def say(code):
+                return (await s.call_tool("joltcad", dict(code=code))).content[0].text
+            manual = await say("workspace semi vehicle")
+            assert "detail ID KIND" in manual and "terrain ID" not in manual and len(manual) < 30_000
+            reply = await say("style semi;box a 1 1 1;style")
+            assert "style=semi budget" in reply and "pushed shapes" not in reply, reply
+        print("MCP",server.protocolVersion, "SDK smoke passed")
 if __name__=="__main__":
     asyncio.run(main())

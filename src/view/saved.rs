@@ -11,13 +11,58 @@ pub(crate) struct Saved {
     width: u32,
     height: u32,
     pub(super) ev: f32,
+    /// A view taken from the window, with the width it had there.
+    held: Option<(Frame, u32)>,
 }
 impl Saved {
     pub(super) fn size(self) -> (usize, usize) {
         (self.width as usize, self.height as usize)
     }
 }
-/// Camera moves and framing for finished pictures.
+impl Saved {
+    pub(super) fn aim(
+        eye: Vec3,
+        target: Vec3,
+        lens: f32,
+        sensor: f32,
+        (width, height): (u32, u32),
+    ) -> Result<Self, String> {
+        if !eye.is_finite() || !target.is_finite() || eye.distance(target) < 1e-4 {
+            return Err("scene is too small or too large to frame".into());
+        }
+        Ok(Self {
+            eye,
+            target,
+            lens,
+            sensor,
+            width,
+            height,
+            ev: 0.,
+            held: None,
+        })
+    }
+    /// The view in the window, as large as a finished picture.
+    pub(super) fn held(frame: Frame, (w, h): (usize, usize)) -> Self {
+        let away = if frame.inv_distance > 0. {
+            frame.inv_distance.recip()
+        } else {
+            frame.extent + 1.
+        };
+        let grow = (1920. / w.max(h) as f32).max(1.);
+        let size = |n: usize| ((n as f32 * grow) as u32).clamp(1, 4096);
+        Self {
+            eye: frame.center + frame.eye * away,
+            target: frame.center,
+            lens: 50.,
+            sensor: framing::SENSOR,
+            width: size(w),
+            height: size(h),
+            ev: 0.,
+            held: Some((frame, w as u32)),
+        }
+    }
+}
+/// Camera moves for finished pictures.
 #[cfg(any(feature = "gpu", feature = "reference"))]
 impl Saved {
     pub(super) fn position(self) -> Vec3 {
@@ -41,26 +86,6 @@ impl Saved {
             height,
             ..self
         }
-    }
-    pub(super) fn aim(
-        eye: Vec3,
-        target: Vec3,
-        lens: f32,
-        sensor: f32,
-        (width, height): (u32, u32),
-    ) -> Result<Self, String> {
-        if !eye.is_finite() || !target.is_finite() || eye.distance(target) < 1e-4 {
-            return Err("scene is too small or too large to frame".into());
-        }
-        Ok(Self {
-            eye,
-            target,
-            lens,
-            sensor,
-            width,
-            height,
-            ev: 0.,
-        })
     }
     /// Glide through several cameras. Position, aim and zoom follow one
     /// smooth curve that starts and stops at rest.
@@ -101,10 +126,7 @@ impl Saved {
 impl Saved {
     pub(crate) fn parse(args: &[&str]) -> Result<Self, String> {
         let [ex, ey, ez, tx, ty, tz, l, s, w, h, rest @ ..] = args else {
-            return Err(
-                "camera ID eyeX eyeY eyeZ targetX targetY targetZ lens sensor width height [EV]"
-                    .into(),
-            );
+            return Err(framing::CAMERA.into());
         };
         let eye = vec3(&[ex, ey, ez])?;
         let target = vec3(&[tx, ty, tz])?;
@@ -132,6 +154,7 @@ impl Saved {
             width,
             height,
             ev,
+            held: None,
         })
     }
     pub(super) fn same_framing(self, other: Self) -> bool {
@@ -146,6 +169,14 @@ impl Saved {
         serde_json::json!({"eye":self.eye.to_array(),"target":self.target.to_array(),"lens":self.lens,"sensor":self.sensor,"width":self.width,"height":self.height,"ev":self.ev}).to_string()
     }
     pub(super) fn frame(self, w: usize, h: usize) -> Frame {
+        if let Some((frame, width)) = self.held {
+            let grow = w as f32 / width as f32;
+            return Frame {
+                origin: (frame.origin + 0.5) * grow - 0.5,
+                scale: frame.scale * grow,
+                ..frame
+            };
+        }
         let distance = self.eye.distance(self.target);
         let eye = (self.eye - self.target) / distance;
         let right = Vec3::Z.cross(eye).normalize_or(Vec3::X);

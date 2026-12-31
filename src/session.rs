@@ -3,6 +3,8 @@
 pub(crate) mod assets;
 mod history;
 use crate::operation as job;
+use crate::scene::mend::{Mark, commands};
+use crate::scene::script::{self, Script};
 use crate::{Scene, delivery, view};
 use assets::Assets;
 use history::{History, Meta};
@@ -22,29 +24,97 @@ pub enum Preview {
     Quick,
     Review(String),
     Inspect(String),
+    Marks,
+    Changed,
+    Beside(String),
+    Moments(String),
+    Final,
+    /// Front, back and close-ups in one picture.
+    Photos,
+    /// Close-ups of named parts.
+    Near(String),
     Draft(String),
     Photo(String),
+    Icon(String),
     Model,
     Material,
     Saved,
     Camera([f32; 3], [f32; 3], f32),
     Timing(f32),
 }
+/// Put what a picture says about itself into the reply.
+fn told(text: &mut String, (png, note): (Vec<u8>, String)) -> Result<Vec<u8>, String> {
+    *text += &format!("\n{note}");
+    Ok(png)
+}
 // Only the last successful draft lives in this connection. Keep the commands,
 // not another potentially multi-million-triangle scene or a second texture set.
 struct Draft {
     token: String,
     code: String,
+    names: script::Names,
     artwork: ring::digest::Digest,
 }
-// Set when a batch fails partway through. Holds the commands that already
-// succeeded so a fix only needs to resend the failing one and what follows.
+// A batch that failed. The client corrects single commands by number and
+// everything else is taken from here.
 struct Partial {
     token: String,
-    prefix: String,
+    commands: Vec<String>,
+    failed: usize,
     revision: String,
     // The batch began with start, so its automatic require still applies.
     start: bool,
+    trial: bool,
+    marks: Vec<Mark>,
+}
+impl Partial {
+    /// `#14 CMD;CMD;#31 CMD` replaces single commands and `#40` alone drops
+    /// one. Without a number, the text replaces the failed command and all
+    /// that followed it. Also tells the number of the first that changed.
+    fn corrected(&self, fixes: &str) -> Res<(String, usize)> {
+        let mut fixes = commands(fixes).peekable();
+        if !fixes.peek().is_some_and(|c| c.starts_with('#')) {
+            let kept = self.commands[..self.failed - 1].iter().map(String::as_str);
+            let all = kept.chain(fixes).collect::<Vec<_>>().join(";\n");
+            return Ok((all, self.failed));
+        }
+        let mut changed: std::collections::BTreeMap<usize, Vec<&str>> = Default::default();
+        let mut at = 0;
+        for fix in fixes {
+            let fix = if let Some(rest) = fix.strip_prefix('#') {
+                let (n, cmd) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                // #+ adds to the end, like the number after the last.
+                let end = self.commands.len() + 1;
+                let more = n == "+";
+                at = (if more { Some(end) } else { n.parse().ok() })
+                    // One past the end adds to the batch.
+                    .filter(|n| (1..=end).contains(n))
+                    .ok_or_else(|| {
+                        format!(
+                            "#{n:.12} is not a command of this batch, use 1..{}",
+                            self.commands.len()
+                        )
+                    })?;
+                if more {
+                    changed.entry(at).or_default();
+                } else if changed.insert(at, vec![]).is_some() {
+                    return Err(format!("#{at} is corrected twice"));
+                }
+                cmd.trim()
+            } else {
+                fix
+            };
+            if !fix.is_empty() {
+                changed.get_mut(&at).unwrap().push(fix);
+            }
+        }
+        let first = *changed.keys().next().unwrap();
+        let all = self.commands.iter().enumerate();
+        let all = all.flat_map(|(i, cmd)| changed.remove(&(i + 1)).unwrap_or(vec![cmd]));
+        let mut all = all.collect::<Vec<_>>();
+        all.extend(changed.into_values().flatten());
+        Ok((all.join(";\n"), first))
+    }
 }
 #[derive(PartialEq)]
 struct PreviewKey {
@@ -58,7 +128,12 @@ pub struct Session {
     // camera only. Invalidate with the base scene and on external reloads.
     trial_preview: Option<(String, (PreviewKey, Vec<u8>))>,
     draft: Option<Draft>,
-    partial: Option<Partial>,
+    // The last failed batches, newest first.
+    partial: Vec<Partial>,
+    // What earlier batches called by a name.
+    names: script::Names,
+    // Surfaces of the last failed or trial batch. Its successor needs them.
+    baked: crate::scene::Surfaces,
     baseline: Option<(String, Vec<u32>)>,
     path: PathBuf,
     source: String,
@@ -78,14 +153,6 @@ pub struct Response {
     pub text: String,
     pub png: Option<Vec<u8>>,
 }
-fn commands(source: &str) -> impl Iterator<Item = &str> {
-    source
-        .lines()
-        .flat_map(|line| line.split("//").next().unwrap().split(';'))
-        .map(str::trim)
-        .filter(|cmd| !cmd.is_empty())
-}
-
 fn revision(source: &str) -> String {
     extend_revision(0xcbf29ce484222325, source)
 }
@@ -180,6 +247,7 @@ pub fn build(path: &Path, input: impl Read) -> Res<String> {
         return Err("project input exceeds 4 MiB".into());
     }
     let code = String::from_utf8(raw).map_err(|e| e.to_string())?;
+    let code = crate::scene::mend::joined(&code);
     let (scene, log, _) = Scene::default().batch(&code, parent(path))?;
     let scene = scene.ok_or("build needs scene edits")?;
     let report = scene.enforce(crate::scene::MAX_TRIS)?;
@@ -196,17 +264,51 @@ pub fn build_file(path: &Path, source: &Path) -> Res<String> {
     build(path, fs::File::open(source).map_err(err)?)
 }
 
+fn nonce() -> Option<String> {
+    use ring::rand::SecureRandom;
+    let mut bytes = [0; 8];
+    ring::rand::SystemRandom::new().fill(&mut bytes).ok()?;
+    Some(format!("{:016x}", u64::from_be_bytes(bytes)))
+}
+/// Split a request that edits, writes files and finishes the task into calls
+/// that run one after another. Anything else stays in one piece.
+pub fn steps(code: &str) -> Vec<String> {
+    let code = &*crate::scene::mend::joined(code);
+    let mut out: Vec<(bool, String)> = Vec::new();
+    for cmd in commands(code) {
+        let op = cmd.split_whitespace().next().unwrap_or_default();
+        let alone = is_output_command(op) || matches!(cmd, "done" | "cancel");
+        match out.last_mut().filter(|last| !alone && !last.0) {
+            Some((_, batch)) => *batch += &format!(";\n{cmd}"),
+            None => out.push((alone, cmd.into())),
+        }
+    }
+    let last = out.len().saturating_sub(1);
+    let ends = |s: &str| matches!(s, "done" | "cancel");
+    if out.len() < 2 || out[..last].iter().any(|s| ends(&s.1)) || out[0].1.starts_with("trial") {
+        return vec![code.into()];
+    }
+    out.into_iter().map(|s| s.1).collect()
+}
+/// Whether a step only writes files or ends the task.
+pub fn stands_alone(step: &str) -> bool {
+    let op = step.split_whitespace().next().unwrap_or_default();
+    is_output_command(op) || matches!(step, "done" | "cancel")
+}
 fn is_output_command(op: &str) -> bool {
     matches!(
         op,
         "deliver"
             | "texkit"
             | "examine"
+            | "viewkit"
+            | "ship"
             | "bodysheet"
             | "motionlod"
             | "reference"
             | "photo"
             | "film"
+            | "icon"
             | "studio"
             | "uvkit"
             | "frames"
@@ -216,6 +318,41 @@ fn is_output_command(op: &str) -> bool {
             | "build"
             | "export"
     )
+}
+
+/// Files this process wrote, with the size and time they had then.
+type Written = std::collections::HashMap<PathBuf, (u64, std::time::SystemTime)>;
+static WRITTEN: std::sync::Mutex<Option<Written>> = std::sync::Mutex::new(None);
+
+fn written(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    let m = path.symlink_metadata().ok().filter(|m| m.is_file())?;
+    Some((m.len(), m.modified().ok()?))
+}
+/// Whether an export or a picture may go here. It never replaces a file of
+/// someone else, only one that this process wrote and nobody changed since.
+/// Tells whether there is one.
+pub fn vacant(path: &Path) -> Res<bool> {
+    if path.symlink_metadata().is_err() {
+        return Ok(false);
+    }
+    let all = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let known = all.as_ref().and_then(|all| all.get(path));
+    if known.is_some() && known == written(path).as_ref() {
+        return Ok(true);
+    }
+    Err(format!(
+        "{} exists and is not from this session. Choose an unused name",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    ))
+}
+/// Publish an export or a picture.
+pub fn publish(path: &Path, bytes: &[u8]) -> Res<()> {
+    write_atomic(path, bytes, vacant(path)?)?;
+    if let Some(now) = written(path) {
+        let mut all = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+        all.get_or_insert_default().insert(path.to_owned(), now);
+    }
+    Ok(())
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8], replace: bool) -> Res<()> {
@@ -316,7 +453,9 @@ impl Session {
             last_preview: None,
             trial_preview: None,
             draft: None,
-            partial: None,
+            partial: vec![],
+            names: Default::default(),
+            baked: Vec::new(),
             baseline: None,
             path: path.into(),
             meta: Meta {
@@ -420,6 +559,53 @@ impl Session {
             Some(Preview::Camera(eye, target, fov)),
         )
     }
+    /// Remember a failed batch and tell the client how to correct it. Nothing
+    /// reaches the scene until all of it works.
+    fn keep(
+        &mut self,
+        code: &str,
+        failed: &[usize],
+        start: bool,
+        trial: bool,
+        error: &str,
+        marks: Vec<Mark>,
+    ) -> String {
+        let mut commands: Vec<_> = commands(code).map(str::to_owned).collect();
+        if start {
+            // Added again with the corrected batch.
+            commands.pop();
+        }
+        let others = commands.len().saturating_sub(1);
+        // A single command is as short as its correction.
+        let Some(token) = (others > 0).then(nonce).flatten() else {
+            return error.into();
+        };
+        let mut hint = crate::scene::mend::earlier(&commands, failed);
+        if !hint.is_empty() {
+            hint = format!("\nearlier: {hint}");
+        }
+        let failed = failed[0].min(commands.len());
+        self.partial.truncate(3);
+        // One of them at most is worth the memory.
+        for old in &mut self.partial {
+            old.marks = vec![];
+        }
+        self.partial.insert(
+            0,
+            Partial {
+                token: token.clone(),
+                commands,
+                failed,
+                revision: self.meta.revision.clone(),
+                start,
+                trial,
+                marks,
+            },
+        );
+        format!(
+            "{error}{hint}\nresume={token} (nothing saved yet, the other commands are kept). Send only corrections by number: resume {token} #{failed} FIXED_COMMAND;#N ..."
+        )
+    }
     fn apply_inner(
         &mut self,
         req: Request<'_>,
@@ -430,12 +616,16 @@ impl Session {
     ) -> Res<Response> {
         job::stage("parse");
         job::checkpoint()?;
-        let raw = req.code.trim();
-        let first = raw.split_whitespace().next();
-        let trial = first == Some("trial");
-        if trial {
-            self.discard_draft()
+        let whole = crate::scene::mend::joined(req.code.trim());
+        let mut raw = &*whole;
+        // Replacing everything is a start already.
+        if let Some(rest) = raw.strip_prefix("start ").filter(|_| mcp && req.replace) {
+            raw = rest.trim_start();
         }
+        let first = raw.split_whitespace().next();
+        // A trial is never saved, wherever the word stands in the batch.
+        let mut trial = first == Some("trial")
+            || mcp && commands(raw).any(|c| c.split_whitespace().next() == Some("trial"));
         if !seconds.is_finite() || seconds < 0. {
             return Err("preview time must be finite and nonnegative".into());
         }
@@ -488,6 +678,9 @@ impl Session {
         let mut start = mcp && first == Some("start");
         let accepting = mcp && first == Some("accept");
         let resuming = mcp && first == Some("resume");
+        let mut marks = vec![];
+        let mut corrected = None;
+        let mut names = self.names.clone();
         let expanded;
         let code = if resuming {
             // Compare after the reload above. The document may have changed on disk.
@@ -503,17 +696,16 @@ impl Session {
             }
             let partial = self
                 .partial
-                .as_ref()
-                .filter(|p| p.token == token && p.revision == self.meta.revision)
+                .iter()
+                .find(|p| p.token == token.trim() && p.revision == self.meta.revision)
                 .ok_or(
                     "resume token missing, already used, or the document changed. Resend the complete batch.",
                 )?;
-            start = partial.start;
-            expanded = format!(
-                "{}\n{tail}{}",
-                partial.prefix,
-                if start { "\nrequire" } else { "" }
-            );
+            (start, trial) = (partial.start, partial.trial);
+            let (all, first) = partial.corrected(tail)?;
+            expanded = all + if start { "\nrequire" } else { "" };
+            corrected = Some(first);
+            marks = partial.marks.clone();
             if expanded.len() > 65536 {
                 return Err("code exceeds 64 KiB".into());
             }
@@ -526,19 +718,22 @@ impl Session {
             if req.replace {
                 return Err("accept cannot replace a project".into());
             }
-            draft.code.as_str()
-        } else if trial || start {
-            if start && self.has_work() {
-                return Err(if allow_existing {
-                    format!(
-                        "rev={} start needs a blank project. Use a regular batch for this confirmed project.",
-                        self.meta.revision
-                    )
-                } else {
-                    self.ask()
-                });
+            names = draft.names.clone();
+            expanded = draft.code.clone();
+            expanded.as_str()
+        } else if first == Some("trial") || start {
+            // In a confirmed project the batch adds to what is there.
+            if start && self.has_work() && !allow_existing {
+                return Err(self.ask());
             }
             let body = raw[5..].trim();
+            // The word stands for the commands, and some send it as well.
+            let body = match body.split_once(|c: char| c.is_whitespace() || c == ';') {
+                Some((word, rest)) if word.eq_ignore_ascii_case("batch") => rest.trim(),
+                // Both words at once: a try from scratch is a try.
+                Some(("start", rest)) if !start => rest.trim(),
+                _ => body,
+            };
             if req.replace
                 || body.is_empty()
                 || body.split_whitespace().next().is_some_and(|op| {
@@ -608,9 +803,34 @@ impl Session {
                 return Err("draft artwork changed. Retry trial to review the new images".into());
             }
         }
+        if trial {
+            self.discard_draft()
+        }
+        // From here on there are only plain commands.
+        let written = code;
+        names.see(&self.scene, req.replace);
+        let script = match script::unfold(written, &mut names) {
+            Ok(script) => script,
+            Err(wrong) => {
+                let (failed, lines): (Vec<_>, Vec<_>) = wrong.into_iter().unzip();
+                let told = lines.join("\n");
+                if req.replace || !mcp {
+                    return Err(told);
+                }
+                return Err(self.keep(written, &failed, start, trial, &told, vec![]));
+            }
+        };
+        if let Some(first) = corrected {
+            // States from before the first correction still hold.
+            let same = script.as_ref().map_or(first - 1, |s| s.before(first));
+            marks.retain(|m: &Mark| m.done <= same);
+        }
+        let plain = script.as_ref().map(|s| s.code.clone());
+        let code = plain.as_deref().unwrap_or(written);
         let dir = parent(&self.path);
         job::stage("evaluate");
         let mut text = String::new();
+        let mut shown = None;
         let mut update = None;
         let mut appended = None;
         let mut restored = None;
@@ -643,6 +863,8 @@ impl Session {
             text = if matches!(
                 words[0],
                 "texkit"
+                    | "viewkit"
+                    | "ship"
                     | "deliver"
                     | "examine"
                     | "bodysheet"
@@ -650,8 +872,15 @@ impl Session {
                     | "reference"
                     | "photo"
                     | "film"
+                    | "icon"
             ) {
-                self.scene.design_output(&words, dir)?
+                let told = self.scene.design_output(&words, dir)?;
+                // Send the picture along, so nobody has to open the file.
+                if mcp && matches!(words[0], "photo" | "icon") {
+                    let file = words.iter().find(|w| w.ends_with(".png"));
+                    shown = file.and_then(|f| crate::media::glance(&dir.join(f), 960));
+                }
+                told
             } else {
                 delivery::session(&self.scene, dir, &words)?
             };
@@ -709,7 +938,7 @@ impl Session {
                 || "outcome=unknown".to_owned(),
                 |rev| format!("outcome=committed committed_rev={rev}"),
             );
-        } else if code == "workspace" {
+        } else if code_first == Some("workspace") {
             if req.replace || req.preview.is_some() {
                 return Err("workspace must be alone".into());
             }
@@ -752,54 +981,41 @@ impl Session {
             // Queries and incremental edits need no blank scene.
             let empty = req.replace.then(Scene::default);
             let base = empty.as_ref().unwrap_or(&self.scene);
-            let (s, log, answer) = if trial {
-                let (batch, touched) = Assets::detect(|| base.batch(code, dir))?;
-                touched_assets = touched;
-                batch
+            let mut mistakes = crate::scene::mend::Mistakes {
+                script,
+                ..Default::default()
+            };
+            let run = || {
+                if mcp {
+                    base.lenient(code, dir, &mut mistakes, marks)
+                } else {
+                    base.batch(code, dir)
+                }
+            };
+            let outcome = if trial {
+                Assets::detect(run).map(|(batch, touched)| (batch, None, touched))
             } else {
                 let seed = if req.replace {
                     Assets::default()
                 } else {
                     self.meta.assets.clone()
                 };
-                let (batch, updated, touched) = match seed.capture(|| base.batch(code, dir)) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        // Batches stay fully atomic: nothing already typed is kept in the
-                        // scene. This only remembers which commands had already succeeded,
-                        // so the client can resend just the fix instead of the whole batch.
-                        if mcp && !req.replace {
-                            let failed_at = e
-                                .strip_prefix("command ")
-                                .and_then(|s| s.split_once(" ("))
-                                .and_then(|(n, _)| n.parse::<usize>().ok());
-                            if let Some(n) = failed_at.filter(|&n| n > 1) {
-                                let prefix =
-                                    commands(code).take(n - 1).collect::<Vec<_>>().join(";\n");
-                                use ring::rand::SecureRandom;
-                                let mut nonce = [0; 8];
-                                if ring::rand::SystemRandom::new().fill(&mut nonce).is_ok() {
-                                    let token = format!("{:016x}", u64::from_be_bytes(nonce));
-                                    self.partial = Some(Partial {
-                                        token: token.clone(),
-                                        prefix,
-                                        revision: self.meta.revision.clone(),
-                                        start,
-                                    });
-                                    return Err(format!(
-                                        "{e}\nresume={token} ({} of the earlier commands already worked). Resend only the fixed command and everything after it: resume {token} FIXED_COMMANDS...",
-                                        n - 1
-                                    ));
-                                }
-                            }
-                        }
-                        return Err(e);
-                    }
-                };
-                assets = updated;
-                touched_assets = touched;
-                batch
+                seed.capture(run)
+                    .map(|(batch, updated, touched)| (batch, Some(updated), touched))
             };
+            let ((s, log, answer), updated, touched) = match outcome {
+                Ok(done) => done,
+                Err(e) if mistakes.list.is_empty() || req.replace => return Err(e),
+                Err(e) => {
+                    let source = |n| mistakes.script.as_ref().map_or(n, |s: &Script| s.source(n));
+                    let failed: Vec<_> = mistakes.list.iter().map(|m| source(m.0)).collect();
+                    self.baked = mistakes.baked;
+                    let marks = mistakes.marks;
+                    return Err(self.keep(written, &failed, start, trial, &e, marks));
+                }
+            };
+            assets = updated.unwrap_or_default();
+            touched_assets = touched;
             text = answer;
             if let Some(scene) = s {
                 // Build only the small suffix. Commits stream self.source + suffix
@@ -862,10 +1078,38 @@ impl Session {
         let reusable = update.is_some()
             && !special
             && !touched_assets
-            && !matches!(sheet, Some(Preview::Review(_) | Preview::Inspect(_)));
+            && !matches!(
+                sheet,
+                Some(
+                    Preview::Review(_)
+                        | Preview::Inspect(_)
+                        | Preview::Marks
+                        | Preview::Changed
+                        | Preview::Beside(_)
+                        | Preview::Moments(_)
+                        | Preview::Final
+                        | Preview::Photos
+                        | Preview::Near(_)
+                )
+            );
         let key = req
             .preview
-            .filter(|_| (!trial && !matches!(sheet, Some(Preview::Review(_)))) || reusable)
+            .filter(|_| {
+                let told = matches!(
+                    sheet,
+                    Some(
+                        Preview::Review(_)
+                            | Preview::Marks
+                            | Preview::Changed
+                            | Preview::Beside(_)
+                            | Preview::Moments(_)
+                            | Preview::Final
+                            | Preview::Photos
+                            | Preview::Near(_)
+                    )
+                );
+                (!trial && !told) || reusable
+            })
             .map(|frame| PreviewKey {
                 frame,
                 time: seconds,
@@ -888,6 +1132,7 @@ impl Session {
             job::stage("preview");
             job::checkpoint()?;
         }
+        let listed = matches!(sheet, Some(Preview::Marks | Preview::Final));
         let png = if let Some((_, image)) = cached {
             job::preview_hit();
             Some(image.clone())
@@ -921,7 +1166,36 @@ impl Session {
                         text += &format!("\nphoto {note}");
                         Ok(png)
                     }
+                    Some(Preview::Icon(spec)) => {
+                        let (png, note) = view::auger::preview_icons(scene, dir, &spec)?;
+                        text += &format!("\nicon {note}");
+                        Ok(png)
+                    }
                     Some(Preview::Inspect(spec)) => scene.inspection_preview(&spec),
+                    Some(Preview::Marks) => told(&mut text, view::marks::mistakes(scene)?),
+                    Some(Preview::Changed) => {
+                        // Without an edit in this batch, the last saved one.
+                        let old = if update.is_some() {
+                            Some(self.scene.as_ref())
+                        } else {
+                            self.history.previous().map(|p| p.0)
+                        };
+                        told(
+                            &mut text,
+                            view::marks::changed(old.unwrap_or(&Scene::default()), scene)?,
+                        )
+                    }
+                    Some(Preview::Beside(spec)) => {
+                        told(&mut text, view::marks::beside(scene, dir, &spec)?)
+                    }
+                    Some(Preview::Moments(spec)) => {
+                        told(&mut text, view::marks::moments(scene, &spec)?)
+                    }
+                    Some(Preview::Final) => told(&mut text, view::marks::last_look(scene, dir)?),
+                    Some(Preview::Photos) => told(&mut text, view::marks::photos(scene, dir)?),
+                    Some(Preview::Near(spec)) => {
+                        told(&mut text, view::marks::near(scene, dir, &spec)?)
+                    }
                     Some(Preview::Quick) => view::quick(scene),
                     Some(Preview::Model) => view::model_sheet(scene),
                     Some(Preview::Material) => view::material_sheet(scene),
@@ -929,10 +1203,24 @@ impl Session {
                         let (eye, target, fov) = scene
                             .viewpoint()
                             .ok_or("set viewpoint first. See help camera")?;
-                        view::render_camera(scene, seconds, w, h, eye, target, fov)
+                        if seconds == 0. {
+                            let shot = view::marks::Shot {
+                                eye: eye.into(),
+                                target: target.into(),
+                                fov,
+                            };
+                            view::marks::aimed(scene, dir, shot, (w as usize, h as usize))
+                        } else {
+                            view::render_camera(scene, seconds, w, h, eye, target, fov)
+                        }
                     }
                     Some(Preview::Camera(eye, target, fov)) => {
-                        view::render_camera(scene, seconds, w, h, eye, target, fov)
+                        let shot = view::marks::Shot {
+                            eye: eye.into(),
+                            target: target.into(),
+                            fov,
+                        };
+                        view::marks::aimed(scene, dir, shot, (w as usize, h as usize))
                     }
                     Some(Preview::Timing(end)) => view::timing_sheet(scene, seconds, end, az, el),
                     None => view::render_scene(scene, seconds, w, h, az, el),
@@ -944,7 +1232,12 @@ impl Session {
         }
         let remember = cached.is_none();
         let notes = if mcp && update.is_some() {
-            scene.craft_notes()
+            let mut notes = scene.craft_notes();
+            // The picture with marks lists them already.
+            if !listed {
+                notes.extend(scene.new_mistakes(&self.scene));
+            }
+            notes
         } else {
             vec![]
         };
@@ -952,15 +1245,12 @@ impl Session {
         if trial {
             let hint = if mcp && update.is_some() && (allow_existing || !self.has_work()) {
                 // A previous response from the same base revision must never select a newer trial.
-                use ring::rand::SecureRandom;
-                let mut nonce = [0; 8];
-                ring::rand::SystemRandom::new()
-                    .fill(&mut nonce)
-                    .map_err(|_| "could not generate a draft ID")?;
-                let token = format!("{:016x}", u64::from_be_bytes(nonce));
+                let token = nonce().ok_or("could not generate a draft ID")?;
+                self.baked = scene.surfaces();
                 self.draft = Some(Draft {
                     token: token.clone(),
                     code: code.to_string(),
+                    names: names.clone(),
                     artwork: scene.artwork_digest(),
                 });
                 format!(" accept {token}")
@@ -1012,7 +1302,8 @@ impl Session {
                     .record(code, old, old_meta, &self.source, &self.scene, new_len);
             }
             self.discard_draft();
-            self.partial = None;
+            self.partial.clear();
+            self.baked.clear();
             if appended.is_some() {
                 self.source.push_str(&new);
             } else {
@@ -1039,16 +1330,62 @@ impl Session {
         if text.is_empty() {
             text = self.scene.stats();
         }
+        if mcp {
+            text = folded(&text);
+        }
         for note in notes {
             text.push_str("\nTip: ");
             text.push_str(&note);
+        }
+        if !trial {
+            self.names = names;
         }
         #[cfg(feature = "command-audit")]
         crate::observe_commands(first.unwrap_or_default());
         Ok(Response {
             saved,
             text: format!("rev={} {text}", self.meta.revision),
-            png,
+            png: png.or(shown),
         })
     }
+}
+/// Many surfaces that went well take one line. What needs a look stays.
+fn folded(text: &str) -> String {
+    let routine = |l: &str| {
+        let made = matches!(
+            l.split(' ').next(),
+            Some("print" | "shader" | "coat" | "etch")
+        ) && l.contains(" pixels per meter");
+        let placed = l.ends_with(" triangles") && l.matches(", ").count() == 1;
+        let odd = [
+            "beside",
+            "under",
+            "stretched",
+            "cut at",
+            "only ",
+            "emoved",
+            "steep",
+            "hidden",
+        ];
+        (made || placed) && !odd.iter().any(|w| l.contains(w))
+    };
+    let count = text.lines().filter(|l| routine(l)).count();
+    if count < 5 {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut told = false;
+    for line in text.lines() {
+        if !routine(line) {
+            out += line;
+        } else if !told {
+            told = true;
+            out += &format!("{count} surfaces and parts made as asked");
+        } else {
+            continue;
+        }
+        out.push('\n');
+    }
+    out.truncate(out.trim_end().len());
+    out
 }

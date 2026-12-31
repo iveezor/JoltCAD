@@ -622,7 +622,7 @@ impl<'a> Diagnostics<'a> {
         report["valid_pixels"] = json!(total.valid);
         report["unresolved_pixels"] = json!(total.unknown);
         report["flagged_pixels"] = json!(total.flagged);
-        report["mean"] = json!((total.valid > 0).then(|| total.sum / total.valid as f64));
+        report["mean"] = json!((total.valid > 0).then_some(total.sum / total.valid as f64));
         report["probe_pixel"] = json!(total.peak.map(|(_, i)| [i % p.size.0, i / p.size.0]));
         Ok((pixels, report))
     }

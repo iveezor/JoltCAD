@@ -899,3 +899,15 @@ fn membranes_reject_intersections_across_separate_sheet_islands() {
     let b = edit(&s, "membrane fins off");
     assert_eq!(query(&b, "boundaries fins").lines().count(), 2);
 }
+#[test]
+fn rims_beside_a_corner_and_far_slivers_stay_clean() {
+    // A wheel arch whose rim passes a few micrometers from the body's edge.
+    let s = make(
+        "loft b .45:.78,.14:.85,.30:.88,.60:.78,.78:.60,.80:-.60,.80:-.78,.78:-.88,.60:-.85,.30:-.78,.14 1.28:.80,.15:.88,.36:.93,.60:.82,.82:.56,.75:-.56,.75:-.82,.82:-.93,.60:-.88,.36:-.80,.15 1.80:.76,.17:.84,.34:.87,.50:.74,.64:.50,.60:-.50,.60:-.74,.64:-.87,.50:-.84,.34:-.76,.17;rotate b 90 0 0;cylinder c .39 .5 20;rotate c 0 90 0;at c .85 -1.28 .335;cutlive b arch difference c;require",
+    );
+    edit(&s, "move c 0 .01 0;require");
+    // Slivers left by a keyhole keep an area in the texture.
+    make(
+        "style semi;extrude L .07 -.085,.435 -.085,.29 -.06,.235 0,.205 .06,.235 .085,.29 .085,.435;rotate L 90 0 0;at L 0 -.315 0;fillet L .01 segments=2 edges=angle:20;cage_apply L;cage_release L;cylinder kh .017 .05 16;rotate kh 90 0 0;at kh 0 -.35 .325;extrude kh2 .05 -.007,.325 -.014,.265 .014,.265 .007,.325;rotate kh2 90 0 0;at kh2 0 -.35 0;boolean L difference kh;boolean L difference kh2;dress L steel tint=E0A83C name=brass size=128;require",
+    );
+}

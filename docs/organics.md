@@ -48,7 +48,7 @@ require
 
 ## Implicit blends and cuts
 
-`fleshblend ID CELL SMOOTH BASE OPERAND ...` samples the signed distances of closed, consistently outward solids in operand order. Use `+mass` for smooth union, `!horn` for sharp union, `-socket` for a hard cut and `~carve` for a smooth cut. Cell size sets the world lattice spacing. The smoothing width may be zero. Set a cell smaller than the thinnest feature you need to keep.
+`fleshblend ID CELL SMOOTH BASE OPERAND ...` samples the signed distances of closed, consistently outward solids in operand order. Use `+mass` for smooth union, `!horn` for sharp union, `-socket` for a hard cut and `~carve` for a smooth cut. One command takes up to 31 operands. Cell size sets the world lattice spacing. The smoothing width may be zero. Set a cell smaller than the thinnest feature you need to keep.
 
 `zone=X,Y,Z,R` confines the smoothing width, tangential relaxation and optional local resampling. `protect=MASK,...` attenuates them at protected areas on any operand. The whole solid is contoured on a common grid. Changes outside a zone can still arise from discretizing the original inputs. `crease=60` preserves sharp shading transitions and freezes sharp vertices during cleanup. `relax=1` requests 0–5 tangential passes. With a zone, `reproject=1` through `3` evaluates the original signed fields again at movable points and corrects them toward the zero surface. `budget=N` caps output triangles.
 
@@ -67,9 +67,9 @@ require
 
 ## Sculpt layers
 
-`sculptlayer NAME OBJECT [LEVEL]` saves a base on the first layer. Level 0 uses the base vertices. Levels 1–3 split every triangle into four per step. The highest enabled layer with actual detail determines the displayed resolution. All copies of a geometric point move together across split normals and UVs.
+`sculptlayer NAME OBJECT [LEVEL]` saves a base on the first layer. Level 0 uses the base vertices. Levels 1–3 split every triangle into four per step. The highest enabled layer with actual detail determines the displayed resolution. All copies of a geometric point move together across split normals and UVs. If the object was cut or built again under the same name, the layer of that name starts over on the new shape and the reply says so.
 
-`sculptstroke LAYER BRUSH CENTER RADIUS STRENGTH` records one stroke with strength from −1 to 1. Negative values reverse the movement. Repeat the command along a stroke path. `mask=NAME,...` protects named areas on this object when the stroke is made. `mirror=x|y|z` reflects the center and direction through the chosen world coordinate plane. `pose=CLIP,SECONDS` uses the evaluated skin including dual quaternions and corrective regions, then applies the inverse point transform to store the movement in the rest surface. A singular frame or a collapsed or reversed face rejects the edit.
+`sculptstroke LAYER BRUSH CENTER RADIUS STRENGTH` records one stroke with strength from −1 to 1. Negative values reverse the movement. `x,y,z/x,y,z/..` as the center draws one stroke along a path, and `taper=0..1` thins it toward both ends. `mask=NAME,...` protects named areas on this object when the stroke is made. `mirror=x|y|z` reflects the center and direction through the chosen world coordinate plane. `pose=CLIP,SECONDS` uses the evaluated skin including dual quaternions and corrective regions, then applies the inverse point transform to store the movement in the rest surface. A singular frame or a collapsed or reversed face rejects the edit.
 
 | Brush | Movement |
 | --- | --- |
@@ -105,6 +105,8 @@ sculptinfo fine
 actionlayer turn turn delivery mix 1 fps=60
 require
 ```
+
+`sculptbake OBJECT [size=1024] [shade=.3]` ends the work: the fine levels become a normal map and a soft shade map on the low-poly base, and the stack is released. Unwrap first or let the command do it.
 
 ## Local topology and dense detail
 

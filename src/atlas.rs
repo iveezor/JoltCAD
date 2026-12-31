@@ -14,6 +14,8 @@ use uvunwrap::{Density, MeshInput, Options, Packing};
 
 type Items = [(String, Draw)];
 type Result<T> = std::result::Result<T, String>;
+/// Corners, triangles, and the corner of the mesh each came from.
+type Welded = (Vec<[f32; 3]>, Vec<u32>, Vec<u32>);
 
 fn validate(items: &Items, size: u32, padding: u32) -> Result<()> {
     if items.is_empty() {
@@ -55,9 +57,9 @@ pub fn unwrap(items: &Items, size: u32, padding: u32) -> Result<Vec<Mesh>> {
     validate(items, size, padding)?;
     // Strip legacy UV seams before charting. Keep exactly coincident corners
     // with different normals distinct, so authored hard edges can guide cuts.
-    let canonical: Vec<_> = items
-        .iter()
-        .map(|(_, d)| {
+    // Triangles in `alone` share no corner with others.
+    let weld = |alone: &std::collections::HashSet<(usize, usize)>| -> Vec<Welded> {
+        let each = |(item, (_, d)): (usize, &(String, Draw))| {
             let mut ids = std::collections::HashMap::new();
             let scale = Vec3::new(
                 d.matrix.x_axis.length(),
@@ -70,39 +72,93 @@ pub fn unwrap(items: &Items, size: u32, padding: u32) -> Result<Vec<Mesh>> {
                 .mesh
                 .indices
                 .iter()
-                .map(|&i| {
+                .enumerate()
+                .map(|(corner, &i)| {
                     let k = i as usize;
                     let p = d.mesh.positions[k];
                     let n = d.mesh.normals[k];
-                    *ids.entry((p.map(crate::parse::f32_key), n.map(crate::parse::f32_key)))
-                        .or_insert_with(|| {
-                            positions.push((Vec3::from(p) * scale).into());
-                            refs.push(i);
-                            (positions.len() - 1) as u32
-                        })
+                    let own = alone.contains(&(item, corner / 3)).then_some(corner);
+                    let key = (
+                        p.map(crate::parse::f32_key),
+                        n.map(crate::parse::f32_key),
+                        own,
+                    );
+                    *ids.entry(key).or_insert_with(|| {
+                        positions.push((Vec3::from(p) * scale).into());
+                        refs.push(i);
+                        (positions.len() - 1) as u32
+                    })
                 })
                 .collect();
             (positions, indices, refs)
-        })
-        .collect();
-    let inputs: Vec<_> = canonical
-        .iter()
-        .map(|(p, i, _)| MeshInput::new(p, i))
-        .collect();
-    let many = items.len() > 32 || inputs.iter().map(|m| m.indices.len()).sum::<usize>() > 120_000;
+        };
+        items.iter().enumerate().map(each).collect()
+    };
+    let mut canonical = weld(&Default::default());
+    let corners: usize = canonical.iter().map(|m| m.1.len()).sum();
     let options = Options {
         density: Density::Auto { page_size: size },
         padding,
         // Bound placement work on entire assemblies and larger atlas requests.
-        packing: if many || size > 1536 {
+        packing: if items.len() > 32 || corners > 120_000 || size > 1536 {
             Packing::Fast
         } else {
             Packing::Shape
         },
         ..Default::default()
     };
-    let atlas = uvunwrap::generate(&inputs, &options).map_err(|e| format!("unwrap failed: {e}"))?;
-    if atlas.page_count != 1 || atlas.meshes.len() != items.len() {
+    let run = |meshes: &[Welded], options: &Options| {
+        let inputs: Vec<_> = meshes.iter().map(|m| MeshInput::new(&m.0, &m.1)).collect();
+        uvunwrap::generate(&inputs, options).map_err(|e| format!("unwrap failed: {e}"))
+    };
+    let fits = |a: &uvunwrap::Atlas| a.page_count == 1 && a.meshes.len() == items.len();
+    // Seen flat, a triangle of a thin folded plate can end up as a line.
+    // Flatter charts with more seams keep its area.
+    let folded = |a: &uvunwrap::Atlas| -> std::collections::HashSet<(usize, usize)> {
+        let line = |m: &uvunwrap::OutputMesh, t: &[u32; 3]| {
+            let [p, q, r] = t.map(|i| Vec2::from(m.vertices[i as usize].uv).as_dvec2());
+            (q - p).perp_dot(r - p) == 0.
+                && p.distance(q).max(p.distance(r)) * f64::from(size) >= 1.
+        };
+        let each = (a.meshes.iter().enumerate()).flat_map(|(item, m)| {
+            let faces = m.indices.as_chunks::<3>().0.iter().enumerate();
+            faces
+                .filter(move |(_, t)| line(m, t))
+                .map(move |(face, _)| (item, face))
+        });
+        each.collect()
+    };
+    let mut atlas = run(&canonical, &options)?;
+    for angle in [45., 25., 10.] {
+        if !fits(&atlas) || folded(&atlas).is_empty() {
+            break;
+        }
+        let next = run(
+            &canonical,
+            &Options {
+                max_chart_angle: angle,
+                ..options
+            },
+        )?;
+        if fits(&next) {
+            atlas = next;
+        }
+    }
+    // What is a line even so gets a chart of its own.
+    let mut alone = folded(&atlas);
+    for _ in 0..3 {
+        if !fits(&atlas) || folded(&atlas).is_empty() {
+            break;
+        }
+        let split = weld(&alone);
+        let next = run(&split, &options)?;
+        if !fits(&next) {
+            break;
+        }
+        (atlas, canonical) = (next, split);
+        alone.extend(folded(&atlas));
+    }
+    if !fits(&atlas) {
         return Err(
             "charts do not fit one page, increase size or reduce padding or selection".into(),
         );
@@ -177,6 +233,10 @@ fn raster_centers(
         }
         let signed_area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
         if signed_area == 0. {
+            if (hi - lo).max_element() < 1. {
+                // Too small for a pixel of its own.
+                continue;
+            }
             return Err(format!(
                 "{name}: UV triangle {face} is collapsed, unwrap first"
             ));

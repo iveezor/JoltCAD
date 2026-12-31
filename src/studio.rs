@@ -374,6 +374,18 @@ impl Prepared {
             .map(Arc::as_ref)
             .collect()
     }
+    /// What a color picture of this delivery leaves out.
+    pub fn cutout(&self, color: &crate::Texture) -> Option<&crate::Texture> {
+        self.draws.iter().find_map(|(_, d)| {
+            let same = d
+                .mat
+                .texture
+                .as_ref()
+                .is_some_and(|t| std::ptr::eq(&**t, color));
+            let cut = d.mat.finish.as_ref()?.cutout.as_deref()?;
+            same.then_some(cut)
+        })
+    }
     pub fn manifest(&self, files: &[String]) -> Res<Vec<u8>> {
         let textures = self.textures();
         let tex_index: HashMap<*const crate::Texture, usize> = textures
@@ -394,6 +406,9 @@ impl Prepared {
                     "node":id, "source":source, "triangles":d.mesh.indices.len()/3, "vertices":d.mesh.positions.len(),
                     "normalMap":normal,"roughnessMap":roughness,"metalnessMap":metalness,"baseColorLinear":d.mat.color,"texture":texture,"metallic":d.mat.metallic,"roughness":d.mat.roughness
                 });
+                if d.mat.finish.as_ref().is_some_and(|f| f.cutout.is_some()) {
+                    info["alphaMode"] = json!("Transparency");
+                }
                 if d.mat.maps.active() {
                     info["maps"] = json!({"roughness":roughness,"metalness":metalness,"normal":normal});
                 }

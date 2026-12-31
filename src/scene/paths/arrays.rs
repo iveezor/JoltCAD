@@ -280,7 +280,8 @@ impl Group {
                 choices.push(name.to_owned());
             }
         }
-        let src_prefix = self.source.strip_suffix('*');
+        let many = self.source.contains(['*', ',']);
+        let src_prefix = many.then(|| prefix(&self.source).unwrap_or(""));
         if src_prefix.is_some() && choices.len() > 1 {
             return Err("named variants need an individual source".into());
         }

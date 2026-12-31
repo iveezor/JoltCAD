@@ -1,65 +1,10 @@
-//! Framing and the set around a subject.
-use super::*;
+//! Orbits and the set around a subject.
+use super::{
+    framing::{SENSOR, axes, is_ground},
+    *,
+};
 use crate::{Material, Mesh};
-use std::sync::Arc;
 
-const LENS: f32 = 60.;
-const SENSOR: f32 = 36.;
-/// Directions from the subject to the camera, to its right and up.
-fn axes([azimuth, elevation]: [f32; 2]) -> [Vec3; 3] {
-    let elevation = elevation.to_radians();
-    let (s, c) = azimuth.to_radians().sin_cos();
-    let out = vec3(s * elevation.cos(), -c * elevation.cos(), elevation.sin());
-    let right = Vec3::Z.cross(out).normalize();
-    [out, right, out.cross(right)]
-}
-/// The closest three-quarter view that keeps every vertex inside the frame.
-/// Wide ground is left to run out of the picture when something stands on it.
-pub(super) fn portrait(items: &[Draw], angles: [f32; 2], (w, h): (u32, u32)) -> Res<Saved> {
-    let area = bounds(items)?;
-    let ground = |d: &&Draw| d.world_bounds().is_some_and(|b| is_ground(b, area));
-    let mut kept: Vec<&Draw> = items.iter().filter(|d| !ground(d)).collect();
-    let mut margin = 0.86;
-    if kept.iter().all(|d| d.world_bounds().is_none()) {
-        kept = items.iter().collect();
-    } else if kept.len() < items.len() {
-        margin = 0.78;
-    }
-    let [out, right, up] = axes(angles);
-    let tan_x = SENSOR / LENS * 0.5 * margin;
-    let tan_y = tan_x * h as f32 / w as f32;
-    // How far each side of the view pyramid must move to clear the subject,
-    // then the nearest and farthest depth.
-    const NONE: [f32; 6] = [f32::MIN; 6];
-    let join = |a: [f32; 6], b: [f32; 6]| std::array::from_fn(|i| a[i].max(b[i]));
-    let origin = (area.0 + area.1) * 0.5;
-    let reach = kept
-        .par_iter()
-        .map(|d| {
-            d.mesh
-                .positions
-                .par_iter()
-                .with_min_len(4096)
-                .fold(
-                    || NONE,
-                    |most, p| {
-                        let p = d.matrix.transform_point3((*p).into()) - origin;
-                        let (x, y, z) = (p.dot(right) / tan_x, p.dot(up) / tan_y, p.dot(out));
-                        join(most, [z + x, z - x, z + y, z - y, z, -z])
-                    },
-                )
-                .reduce(|| NONE, join)
-        })
-        .reduce(|| NONE, join);
-    let back = ((reach[0] + reach[1]).max(reach[2] + reach[3]) * 0.5).max(reach[4] + 0.002);
-    let eye = origin
-        + right * (tan_x * (reach[0] - reach[1]) * 0.5)
-        + up * (tan_y * (reach[2] - reach[3]) * 0.5)
-        + out * back;
-    // Focus on the front third of the subject.
-    let depth = back - (reach[4] * 0.67 - reach[5] * 0.33);
-    Saved::aim(eye, eye - out * depth.max(0.001), LENS, SENSOR, (w, h))
-}
 /// Evenly spaced views on one circle that never lose a corner.
 pub(super) fn orbit(
     (lo, hi): (Vec3, Vec3),
@@ -68,6 +13,7 @@ pub(super) fn orbit(
 ) -> impl Fn(f32) -> Res<Saved> {
     let center = (lo + hi) * 0.5;
     let half = (hi - lo) * 0.5;
+    const LENS: f32 = 60.;
     let tan_x = SENSOR / LENS * 0.5 * 0.86;
     let tan_y = tan_x * h as f32 / w as f32;
     let wide = half.truncate().length();
@@ -82,12 +28,6 @@ pub(super) fn orbit(
     }
 }
 
-fn is_ground((a, b): (Vec3, Vec3), (lo, hi): (Vec3, Vec3)) -> bool {
-    let (s, span) = (b - a, hi - lo);
-    s.x * s.y >= 0.55 * span.x * span.y
-        && s.z <= 0.12 * s.x.min(s.y)
-        && a.z <= lo.z + 0.25 * span.z.max(1e-6)
-}
 /// True when a wide, thin and low part already serves as the ground.
 fn grounded(items: &[Draw], area: (Vec3, Vec3)) -> bool {
     items
@@ -177,6 +117,30 @@ pub(super) fn set(
     }])
 }
 
+/// A white ground that shows nothing but the shadow of the subject.
+pub(super) fn catcher((lo, hi): (Vec3, Vec3)) -> Draw {
+    let size = (hi - lo).length().max(1e-3);
+    let center = ((lo + hi) * 0.5).truncate();
+    let far = size * 600.;
+    let mesh = Mesh {
+        positions: [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+            .map(|(x, y)| [center.x + x * far, center.y + y * far, lo.z - size * 1e-5])
+            .to_vec(),
+        normals: vec![[0., 0., 1.]; 4],
+        uvs: vec![[0.; 2]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+    };
+    Draw {
+        mesh: Arc::new(mesh),
+        matrix: glam::Mat4::IDENTITY,
+        mat: Material {
+            color: [0.72; 3],
+            roughness: 1.,
+            ..Default::default()
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,7 +165,9 @@ mod tests {
             let (scene, ..) = Scene::default().batch(part, Path::new(".")).unwrap();
             let items = scene.unwrap().items();
             for azimuth in [0., 32., 200.] {
-                let view = portrait(&items, [azimuth, 14.], (800, 600)).unwrap();
+                let view = Framing::new([azimuth, 14.], (800, 600))
+                    .portrait(&items)
+                    .unwrap();
                 let (a, b) = cover(view, &items[0]);
                 assert!(
                     a.min_element() > 40. && b.x < 760. && b.y < 560.,
@@ -228,7 +194,9 @@ mod tests {
             .0
             .unwrap()
             .items();
-        let view = portrait(&items, [32., 14.], (800, 600)).unwrap();
+        let view = Framing::new([32., 14.], (800, 600))
+            .portrait(&items)
+            .unwrap();
         let (a, b) = cover(view, &items[1]);
         assert!(b.y - a.y > 400. || b.x - a.x > 560., "{a} {b}");
     }

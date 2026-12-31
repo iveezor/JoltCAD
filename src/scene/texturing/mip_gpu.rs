@@ -24,12 +24,7 @@ const SHADER: &str = r#"
 }
 "#;
 pub(super) fn measure(chain: &mips::Chain, aniso: u32) -> Res<Timing> {
-    let instance = w::Instance::new(w::InstanceDescriptor::new_without_display_handle());
-    let adapter = pollster::block_on(instance.request_adapter(&w::RequestAdapterOptions {
-        power_preference: w::PowerPreference::HighPerformance,
-        ..Default::default()
-    }))
-    .map_err(|e| e.to_string())?;
+    let adapter = crate::view::gpu::adapter(true)?;
     let info = adapter.get_info();
     if info.device_type == w::DeviceType::Cpu {
         return Err("hardware GPU unavailable, omit gpu=on to keep CPU measurements".into());

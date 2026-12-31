@@ -14,6 +14,7 @@ After 30 seconds, about one in five desktop windows shows a small **Star on GitH
 | Numpad 1, 3, 7 | Front, right and top in orthographic view. Hold Ctrl for the opposite side. |
 | Numpad 5 or P | Switch between perspective and orthographic projection |
 | V | Recall the saved viewpoint |
+| F12 | Render this view as a finished picture beside the document, `NAME-1.png` and so on. Hold Shift for a clear background. |
 | Tab | Hide or restore the controls |
 | Space | Pause or resume the rig, flipbooks and particles together in this window |
 | 1 | Solid · neutral clay to inspect shapes without paint or effects |
@@ -105,6 +106,8 @@ The viewport uses interpolated normals, two-sided shading, soft shadows and scre
 Navigation keeps the viewport dimensions within the pixel budget. A short pause restores the full shading sample count. Settled views of opaque geometry use 2 × 2 supersampling through 2,097,152 output pixels and one sample per pixel above that threshold. Very fine textures can alias and screen-space occlusion can miss hidden geometry. Preview cost grows with overlapping geometry, texture sampling and image area. No preview step changes mesh resolution or exported textures.
 
 ## Saved views
+
+`camera ID auto` or `camera ID PART[*]` places a camera for you, close enough to fill the picture with the scene or with those parts. Add `view=front`, `lens=85`, `size=1024x1024`, `pad=.1` or `ev=.5` as needed. Views are `hero`, `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, `low` or `AZIMUTH,ELEVATION`. The numbers are fixed when you send the command, so send it again after the subject grows.
 
 `camera ID ex ey ez tx ty tz lens sensor width height [EV]` stores a named Z-up perspective view. Eye and target are in world meters. Lens and horizontal sensor width are in millimeters. The horizontal field of view is twice atan(sensor / (2 × lens)). Set EV between −12 and 12. Use `cameras` to list IDs or `cameras ID` for JSON. The live viewport remains independently controllable.
 

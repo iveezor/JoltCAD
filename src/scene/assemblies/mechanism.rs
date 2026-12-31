@@ -238,15 +238,12 @@ fn solve(s: &mut Scene) -> Res<()> {
 pub(super) fn refresh(s: &mut Scene, fields: &[&str]) -> Res<()> {
     let fields = fields.strip_prefix(&["sized"]).unwrap_or(fields);
     if let [op, sel, ..] = fields {
-        let selected = |name: &str| {
-            sel.strip_suffix('*')
-                .map_or(name == *sel, |p| name.starts_with(p))
-        };
+        let selected = |name: &str| picks(sel, name);
         let ports = &s.assemblies.motion.ports;
         if matches!(*op, "origin" | "pivotref")
             && ports
                 .values()
-                .any(|p| p.owner.as_deref().is_some_and(&selected))
+                .any(|p| p.owner.as_deref().is_some_and(selected))
         {
             return Err("remove hardpoints before changing the object's local origin".into());
         }
@@ -255,7 +252,7 @@ pub(super) fn refresh(s: &mut Scene, fields: &[&str]) -> Res<()> {
             "at" | "move" | "rotate" | "onframe" | "turnabout" | "snappoint"
         ) {
             for (name, j) in &s.assemblies.motion.mates {
-                if ports[&j.child].owner.as_deref().is_some_and(&selected) {
+                if ports[&j.child].owner.as_deref().is_some_and(selected) {
                     return Err(format!(
                         "use drivejoint or unmount {name} before positioning a driven member"
                     ));

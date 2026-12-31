@@ -1,0 +1,404 @@
+// h is total nose-to-tail length in metres. Pass the same h and kind to all three calls.
+// Kinds: shark, dolphin, whale, fish (reef), octopus and ray. One skeleton per document.
+// Example: fish(Reef,kind=fish); fishcoat(Reef,kind=fish); fishwalk(Reef,kind=fish)
+// len shifts posterior station spacing. jaw controls the shark gape. tris adjusts section density.
+// Design sections in thousandths of total length. Axial stations are y, half-beam, lower and upper contour.
+def fish(id,h=2,kind=shark,build=1,len=1,tail=1,fin=1,jaw=.32,eye='#090e15',tris=26000) {
+  let s=h/1000, g=clamp(build,.8,1.22), F=clamp(fin,.76,1.3), T=clamp(tail,.78,1.22), J=clamp(jaw,0,1)
+  let q=clamp(tris/26000,.45,1), A=clamp(len,.85,1.15)
+  mat {id}_skin 516578 0 .38
+  let lidcolor='#bc5618' if kind=='fish' else '#243344'
+  mat {id}_edge {lidcolor} 0 .4
+  mat {id}_dark 19161d 0 .41
+  mat {id}_lip 532f31 0 .34
+  mat {id}_pale e6e3d6 0 .38
+  mat {id}_eye {eye} 0 .068
+  mat {id}_gold ce8c31 0 .23
+  mat {id}_light fcffff 0 .12
+  let extras=[]
+  joint Root - 0 0 0
+  if kind=='shark' {
+    let z=133*T, ex=54*g, ey=96, ez=z+9, er=8, angle=68
+    let rings=[[0,1,4,6],[4,10,0,10],[14,21,-4,14],[32,33,-8,20],[54,43,-11,26],[75,50,-12,33],[96,56,-13,40],[120,62,-15,47],[144,67,-21,54],[170,71,-51,60],[200,75,-65,67],[245,80,-74,76],[295,84,-81,83],[351,86,-84,87],[416,84,-83,86],[495,77,-76,79],[579,64,-62,66],[660,48,-47,51],[725,33,-32,37],[779,22,-21,26],[823,17,-14,22],[860,14,-11,24],[890,9,-5,23],[910,2,3,11]]
+    let chin=[[46,2,-23,-19],[49,12,-28,-16],[61,30,-34,-14],[83,43,-40,-16],[110,54,-47,-18],[139,61,-52,-21],[167,62,-57,-20],[193,57,-59,-18],[222,28,-52,-34]]
+    let extras=[['jaw',2,chin]]
+    let fins=[['dorsal',0,[[66,321,510,17],[90,352,484,14],[113,376,470,10],[147,401,459,7],[174,427,456,4],[183,442,454,2],[185,450,452,1]]],['second',0,[[26,711,787,7],[43,738,767,5],[61,758,764,2],[63,762,764,1]]],['anal',0,[[-22,721,794,7],[-39,749,773,4],[-55,770,774,1]]],['caudal',0,[[-133,980,982,1],[-129,966,983,2],[-111,938,977,4],[-80,906,956,6],[-40,879,930,8],[-13,854,919,12],[9,836,920,15],[34,872,929,11],[72,893,947,8],[114,924,974,6],[134,942,969,4],[147,957,986,3],[163,980,997,2],[167,998,1000,1]]],['wing',1,[[43,201,388,17,-45],[89,238,360,15,-49],[125,266,353,12,-56],[167,309,366,9,-68],[216,368,402,6,-80],[239,411,429,4,-88],[247,430,433,1,-91]]],['pelvic',1,[[24,527,637,10,-50],[58,557,630,8,-54],[80,590,627,5,-59],[93,627,632,1,-63]]]]
+  }
+  if kind=='dolphin' {
+    let z=100, ex=56*g, ey=164, ez=z-9, er=7.3, angle=70
+    let rings=[[0,2,-16,-11],[4,12,-22,-6],[14,17,-24,-5],[45,20,-26,-4],[69,26,-27,-3],[78,31,-29,1],[89,37,-32,20],[102,42,-35,33],[124,49,-42,46],[147,54,-47,51],[171,59,-52,55],[205,63,-59,59],[276,71,-68,65],[363,75,-72,70],[448,73,-68,69],[531,64,-55,65],[607,51,-42,56],[683,35,-32,43],[754,22,-24,32],[823,14,-19,20],[887,12,-13,11],[934,10,-7,7],[951,2,-2,2]]
+    let fins=[['wing',1,[[33,220,338,17,-39],[65,239,317,12,-42],[91,265,323,10,-49],[129,308,347,7,-65],[154,348,372,4,-83],[161,370,382,3,-92],[164,381,383,1,-99]]],['dorsal',0,[[45,361,570,17],[74,415,537,14],[105,454,519,10],[137,484,519,7],[157,514,536,4],[164,541,549,2],[165,547,549,1]]],['flukes',1,[[-6,862,947,12,0],[14,870,970,12,0],[35,879,966,11,1],[83,902,962,9,5],[116,925,970,6,8],[144,968,985,4,7],[157,994,1000,1,3]]]]
+  }
+  if kind=='whale' {
+    let z=123, ex=85*g, ey=252, ez=z-2, er=5.9, angle=80
+    let rings=[[0,3,4,11],[6,25,-8,16],[17,40,-17,21],[39,53,-30,24],[75,65,-45,29],[118,73,-58,36],[165,79,-71,44],[211,84,-79,58],[251,87,-86,71],[292,91,-91,81],[336,94,-94,87],[402,94,-91,86],[468,88,-84,77],[540,76,-72,68],[600,63,-55,61],[642,55,-45,57],[708,41,-35,42],[771,29,-26,31],[825,21,-18,21],[888,15,-10,13],[942,12,-3,9],[967,2,1,4]]
+    let fins=[['wing',1,[[51,249,413,18,-22],[91,275,388,16,-32],[122,294,390,15,-43],[142,312,403,14,-50],[153,306,408,13,-55],[166,327,413,13,-59],[180,322,420,13,-63],[192,346,427,12,-66],[205,339,433,12,-71],[219,367,442,12,-76],[230,374,451,11,-82],[257,403,474,9,-93],[290,434,486,8,-104],[307,459,493,6,-113],[319,487,496,3,-120],[321,495,497,1,-122]]],['dorsal',0,[[42,478,709,20],[65,526,672,15],[75,579,642,10],[91,605,634,6],[104,622,637,3],[107,636,639,1]]],['flukes',1,[[-5,853,952,14,2],[16,856,978,14,3],[42,861,974,13,3],[78,872,970,12,5],[104,886,973,10,9],[136,903,968,9,14],[177,925,978,8,18],[205,948,989,5,15],[227,991,1000,1,11]]]]
+  }
+  if kind=='fish' {
+    let z=246, ex=73*g, ey=146, ez=z+55, er=30, angle=68
+    let rings=[[0,7,-18,-5],[10,24,-29,10],[29,39,-55,18],[65,55,-84,55],[99,70,-108,96],[152,85,-137,140],[227,97,-162,171],[308,103,-181,190],[389,105,-180,197],[469,99,-160,182],[547,86,-136,162],[614,66,-109,132],[684,49,-75,90],[742,33,-55,63],[790,26,-48,51],[835,13,-37,37],[864,3,-18,17]]
+    let fins=[['dorsal',0,[[47,204,766,10],[110,203,738,10],[165,214,700,9],[199,226,683,8],[230,263,658,7],[254,300,639,6],[267,318,615,5],[273,331,403,3],[281,340,358,2]]],['anal',0,[[-62,398,758,11],[-114,432,720,10],[-169,488,681,7],[-195,517,647,6],[-207,556,609,4],[-209,578,594,2]]],['caudal',0,[[-145,937,943,2],[-137,916,961,5],[-107,871,980,7],[-64,827,992,9],[-42,780,996,11],[0,774,1003,12],[42,780,996,11],[64,827,992,9],[107,871,980,7],[137,916,961,5],[145,937,943,2]]],['wing',1,[[78,213,331,32,-22],[109,247,368,47,-21],[134,282,414,57,-20],[153,330,442,58,-20],[165,391,450,45,-20],[171,424,442,21,-21]]],['pelvic',1,[[22,244,374,21,-156],[42,286,397,21,-179],[58,334,414,19,-205],[75,378,433,12,-231],[81,415,429,4,-242]]]]
+  }
+  if kind=='ray' {
+    let ex=68*g, ey=84, ez=89, er=10.3, angle=57
+    joint Head Root 0 {160*s} {48*s}
+    joint Tail Head 0 {358*s} {45*s}
+    joint Wrist Tail 0 {517*s} {45*s}
+    joint Fluke Wrist 0 {764*s} {47*s}
+    let rig="Head Tail"
+    for side,x in [['l',-1],['r',1]] {
+      joint Fin{side} Head {x*124*F*s} {199*s} {38*s}
+      joint Tip{side} Fin{side} {x*266*F*s} {230*s} {53*s}
+      let rig=rig+" Fin"+side+" Tip"+side
+      sphere {id}.brow.{side} {20*s} 16 9 @{54*g*x*s},{98*s},{83*s} :{id}_skin
+      scale {id}.brow.{side} 1.25 1.88 1.06
+      sphere {id}.vent.{side} {9*s} 14 7 @{62*g*x*s},{118*s},{98*s} ^-19,{17*x},0 :{id}_dark
+      scale {id}.vent.{side} .84 1.47 .46
+    }
+    bind {id}.brow.* Head
+    bind {id}.vent.* Head
+    let rows=[[0,-1.72,428,0,102],[31,2.27,414,2,99],[54,25,389,5,87],[72,63,379,12,72],[94,86,363,19,58],[138,105,332,25,49],[180,130,302,28,48],[236,161,281,31,50],[285,194,272,39,55],[335,227,268,53,65],[369,257,275,71,79],[385,274,277,82,85]]
+    let v="", f="", count=2*round(19*q)
+    for i in 0..23 {
+      let j=i-11, row=rows[abs(j)], strip="", faces=""
+      for k in 0..count {
+        let a=6.2831853*k/count, t=.5+.5*sin(a), X=row[0]*sign(j)*mix(g,F,smoothstep(1,6,abs(j))), Y=mix(row[1],row[2],t), Z=mix(row[3],row[4],.5-.5*cos(a))+.35+8*sin(t*5.5)
+        let strip=strip+" "+X+","+Y+","+Z
+        let b=i*count, m=b+k, n=b+(k+1)%count
+        if i>0 {
+          let faces=faces+" "+(m-count)+","+(n-count)+","+m+" "+m+","+(n-count)+","+n
+        }
+        if k>0 and k<count-1 {
+          if i==0 {
+            let faces=faces+" 0,"+(k+1)+","+k
+          }
+          if i==22 {
+            let faces=faces+" "+b+","+m+","+n
+          }
+        }
+      }
+      let v=v+strip, f=f+faces
+    }
+    mesh {id} {v} / {f} :{id}_skin
+    scale {id} {s} {s} {s}
+    subdivide {id} 1
+    skin {id} {92*s} {rig}
+    limb {id}.whip 16 0,{330*s},{43*s},{31*s} 0,{392*s},{42*s},{18*s} 0,{468*s},{40*s},{10*s} 0,{570*s},{36*s},{6*T*s} 0,{720*s},{38*s},{4.6*T*s} 0,{849*s},{58*s},{3.8*T*s} 0,{1000*s},{95*s},0 :{id}_edge
+    skin {id}.whip {118*s} Tail Wrist Fluke
+    limb {id}.barb 9 0,{443*s},{44*s},{5*s} 0,{476*s},{55*s},{4*s} 0,{535*s},{58*s},0 :{id}_pale
+    bind {id}.barb Tail
+  }
+  // Independent radial chains share the mantle. The two sucker rows use the local bend angle.
+  if kind=='octopus' {
+    let ex=101*g, ey=-91, ez=328, er=32, angle=49
+    joint Head Root 0 0 {280*s}
+    joint Mantle Head 0 {39*s} {356*s}
+    mat {id}_edge 9c4622 0 .38
+    mat {id}_cups f3bb90 0 .43
+    limb {id} 28 0,0,{132*s},{58*g*s} 0,0,{208*s},{146*g*s},{143*g*s} 0,{-16*s},{286*s},{141*g*s},{114*g*s} 0,{-11*s},{337*s},{131*g*s},{109*g*s} 0,{34*s},{393*s},{116*g*s},{114*g*s} 0,{86*s},{476*s},{154*g*s},{145*g*s} 0,{113*s},{553*s},{136*g*s},{121*g*s} 0,{117*s},{614*s},{80*g*s},{72*g*s} 0,{117*s},{625*s},{44*g*s} 0,{117*s},{632*s},0 :{id}_skin
+    skin {id} {80*s} Head Mantle
+    for side,x in [['l',-1],['r',1]] {
+      sphere {id}.brow.{side} {61*s} 16 10 @{83*x*g*s},{-68*s},{329*s} :{id}_skin
+      bind {id}.brow.{side} Head
+      lathe {id}.iris.{side} 24 0,0 1,.25 .92,.77 .68,.945 .34,1 0,1 @{x*ex*s},{ey*s},{ez*s} ^90,0,{x*angle} :{id}_gold
+      scale {id}.iris.{side} {er*1.08*s} {er*s} {er*s}
+      bind {id}.iris.{side} Head
+      for j in 0..4 {
+        let phi=x*(22.5+45*j), dx=sind(phi), dy=-cosd(phi), arm=side+j, path="", rig="Head", last=0, lift=[26,0,18,9][j]
+        let points=[[68,226,71],[130,182,64],[184,118,52],[250,71,44],[333,41,38],[409,45,31],[468,83,25],[489,136,19],[473,181,15],[435,197,12],[404,177,9],[406,147,6],[426,140,3],[434,151,0]]
+        if j==0 {
+          let points=[[68,226,71],[130,182,64],[184,118,52],[235,72,44],[320,40,38],[401,36,32],[477,54,26],[510,115,21],[524,166,16],[514,203,13],[493,221,10],[470,218,7],[459,199,4],[466,186,0]]
+        }
+        if j==2 {
+          let points=[[68,226,71],[130,182,64],[184,118,52],[239,77,44],[307,63,38],[356,95,31],[376,146,26],[410,191,21],[469,208,16],[502,196,12],[515,168,9],[509,148,6],[490,139,3],[477,147,0]]
+        }
+        if j==3 {
+          let points=[[68,226,71],[130,182,64],[184,118,52],[235,90,44],[310,77,38],[363,61,31],[425,39,25],[478,36,19],[518,58,15],[536,95,12],[530,128,9],[512,140,6],[495,134,3],[491,118,0]]
+        }
+        for i,row in enumerate(points) {
+          let d=row[0]*(.9883+.088*(T-1)*i), z=row[1]+5.52+lift*smoothstep(1,6,i)+sin(i*.78)*j*6, w=row[2]
+          let off=x*(22+8*j)*sin(i*.59)*smoothstep(0,4,i), X=(d*dx-off*dy)*s, Y=(d*dy+off*dx)*s
+          let path=path+" "+X+","+Y+","+(z*s)+","+(w*s*F)
+          if i==1 or i==3 or i==5 or i==8 or i==11 {
+            let parent='Head' if i==1 else 'Arm'+arm+last
+            joint Arm{arm}{i} {parent} {X} {Y} {z*s}
+            let last=i, rig=rig+" Arm"+arm+i
+          }
+          if i>=2 and i<=11 {
+            let tilt=atan2(points[i+1][1]-points[i-1][1],points[i+1][0]-points[i-1][0])*57.29578
+            for col in [-1,1] {
+              let b=w*.414*s*F, dp=w*F*s*.78, tang=col*dp*.49, rad=dp*sind(tilt)
+              lathe {id}.cup.{arm}.{i}.{col+1} {round(9*q)} 0,-1 .74,-.5 1,.63 .75,1 .53,.79 0,.32 @{X+dx*rad-dy*tang},{Y+dy*rad+dx*tang},{z*s-dp*cosd(tilt)} ^{180-tilt},0,{phi} :{id}_cups
+              scale {id}.cup.{arm}.{i}.{col+1} {b} {b} {b}
+            }
+          }
+        }
+        limb {id}.arm.{arm} {round(16*q)} {path} :{id}_skin
+        skin {id}.arm.{arm} {68*s} {rig}
+        skin {id}.cup.{arm}.* {68*s} {rig}
+      }
+    }
+  }
+  if kind!='octopus' and kind!='ray' {
+    joint Head Root 0 {230*s} {z*s}
+    if kind=='shark' {
+      joint Jaw Head 0 {171*s} {(z-23)*s}
+    }
+    joint Loin Head 0 {425*s} {z*s}
+    joint Tail Loin 0 {605*s} {z*s}
+    joint Wrist Tail 0 {743*s} {z*s}
+    joint Fluke Wrist 0 {851*s} {z*s}
+    // Foils use successive closed elliptical sections across the span.
+    for tag,axis,rows in [['body',2,rings]]+fins+extras {
+      for side,x in ([['l',-1],['r',1]] if axis==1 else [['',1]]) {
+        let name=id if tag=='body' else id+".fin."+tag+side
+        let count=2*round((18 if axis==2 else 8)*q), v="", f=""
+        for i,row in enumerate(rows) {
+          let strip="", faces=""
+          for j in 0..count {
+            let a=6.2831853*j/count, c=cos(a), d=sin(a)
+            if axis==2 {
+              let X=-row[1]*c*g, Y=row[0], Z=z+mix(row[2],row[3],.5+.5*d)
+            } else {
+              let M=T if tag=='caudal' else (1+(F-1)*smoothstep(0,3,i)), u=mix(row[1],row[2],.5+.5*d)
+              let X=(-1 if tag=='anal' else 1)*c*row[3]*g, Y=u, Z=z+row[0]*M
+              if axis==1 {
+                let X=x*row[0]*(T if tag=='flukes' else (1+(F-1)*smoothstep(0,3,i))), Z=z+row[4]+-x*c*row[3]
+              }
+            }
+            if tag=='jaw' {
+              let Z=Z-J*31*clamp((171-Y)/118,0,1)
+            }
+            let Y=Y+(A-1)*120*sin(3.141592*clamp((Y-330)/670,0,1))
+            let strip=strip+" "+X+","+Y+","+Z
+            let b=i*count, m=b+j, n=b+(j+1)%count
+            if i>0 {
+              let faces=faces+" "+(m-count)+","+(n-count)+","+m+" "+m+","+(n-count)+","+n
+            }
+            if j>0 and j<count-1 {
+              if i==0 {
+                let faces=faces+" 0,"+(j+1)+","+j
+              }
+              if i==len(rows)-1 {
+                let faces=faces+" "+b+","+m+","+n
+              }
+            }
+          }
+          let v=v+strip, f=f+faces
+        }
+        mesh {name} {v} / {f} :{id}_skin
+        if q>.73 {
+          subdivide {name} 1
+        }
+        scale {name} {s} {s} {s}
+        if tag=='wing' {
+          joint Fin{side} Head {x*60*s} {280*s} {(z-42)*s}
+          bind {name} Fin{side}
+        } else {
+          if tag=='jaw' {
+            bind {name} Jaw
+          } else {
+            if kind=='whale' and tag=='dorsal' {
+              bind {name} Tail
+            } else {
+              if kind=='fish' and axis==0 and tag!='caudal' {
+                skin {name} {132*s} Loin Tail
+              } else {
+                skin {name} {88*s} Head Loin Tail Wrist Fluke
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  for side,x in [['l',-1],['r',1]] {
+    lathe {id}.lid.{side} 22 0,-1 1.15,-.48 1.33,.03 1.21,.37 1,.54 .87,.47 0,.23 @{x*ex*s},{ey*s},{ez*s} ^90,0,{angle*x} :{id}_edge
+    scale {id}.lid.{side} {er*s*1.19} {er*s} {er*s}
+    sphere {id}.eye.{side} {er*s} 22 12 @{ex*x*s},{ey*s},{ez*s} :{id}_eye
+    if kind=='octopus' {
+      scale {id}.eye.{side} .87 .34 .31
+      at {id}.eye.{side} {(ex+er*.708)*x*s} {(ey-er*.629)*s} {ez*s}
+      rotate {id}.eye.{side} 90 0 {x*angle}
+    }
+    sphere {id}.glint.{side} {.137*er*s} 8 5 @{(ex+.74*er)*x*s},{(ey-.49*er)*s},{(ez+.426*er)*s} :{id}_light
+  }
+  if kind=='shark' {
+    // Palate recessed between paired tooth arcades.
+    limb {id}.throat 16 0,{66*s},{(z-15-11*J)*s},{9*g*s},{9*s} 0,{102*s},{(z-16-8*J)*s},{34*g*s},{15*s} 0,{144*s},{(z-19)*s},{53*g*s},{17*s} 0,{178*s},{(z-19)*s},{56*g*s},{22*s} :{id}_dark
+    bind {id}.throat Head
+    for side,x in [['l',-1],['r',1]] {
+      for i in 0..5 {
+        let y=187+14*i, w=74+i*1.29, t=32-i*1.65
+        limb {id}.gill.{side}{i} 8 {(w-9)*x*g*s},{(y+1)*s},{(z-t)*s},0 {(w-2)*x*g*s},{(y+5)*s},{(z-15)*s},{2*s} {w*x*g*s},{(y+6)*s},{z*s},{2.5*s} {(w-1.4)*x*g*s},{(y+4)*s},{(z+17)*s},{1.9*s} {(w-11)*x*g*s},{(y-2)*s},{(z+t+8)*s},0 :{id}_dark
+      }
+      for j in 0..2 {
+        let arch='roof' if j==0 else 'lower'
+        let dz=1-j*2, back=(15+24*J)*j
+        limb {id}.{arch}.gum{side} 9 0,{57*s},{(z-10-back)*s},{3*s} {24*x*g*s},{67*s},{(z-11-back*.91)*s},{4*s} {41*x*g*s},{92*s},{(z-12-back*.7)*s},{4.6*s} {53*x*g*s},{126*s},{(z-17-back*.39)*s},{4.3*s} {53*x*g*s},{156*s},{(z-22-back*.15)*s},{3*s} :{id}_lip
+        for i in 0..9 {
+          let t=(i+.5)/11, xx=(50*sin(1.49*t)+3*t)*x*g, y=57+96*(1-cos(t*1.52)), Z=z-9-j*(15+J*24)*((171-y)/114)-t*t*11, dz=(2*j-1)*(12-t*4)
+          let w=4.75-t
+          mesh {id}.{arch}.{side}{i} {-w},-2,0 {w},-2,0 {w},2,0 {-w},2,0 1,2,15 0,0,-3 / 0,1,4 1,2,4 2,3,4 3,0,4 1,0,5 2,1,5 3,2,5 0,3,5 @{xx*s},{y*s},{Z*s} ^{180*(1-j)},0,{x*76*t} :{id}_pale
+          scale {id}.{arch}.{side}{i} {s} {s} {abs(dz)*s/15}
+        }
+      }
+    }
+    for side,x in [['l',-1],['r',1]] {
+      sphere {id}.naris.{side} {3*s} 10 6 @{x*35*g*s},{46*s},{(z-3)*s} ^-20,0,{x*53} :{id}_dark
+      scale {id}.naris.{side} 1.8 1 .76
+    }
+    bind {id}.naris.* Head
+    bind {id}.gill.* Head
+    bind {id}.roof.* Head
+    bind {id}.lower.* Jaw
+  }
+  if kind=='dolphin' {
+    for side,x in [['l',-1],['r',1]] {
+      limb {id}.smile.{side} 8 0,{1.3*s},{(z-14)*s},{1.3*s} {14*x*g*s},{6*s},{(z-15)*s},{1.5*s} {20*x*g*s},{45*s},{(z-16)*s},{1.3*s} {30*x*g*s},{78*s},{(z-17)*s},{1.5*s} {41*x*g*s},{103*s},{(z-14)*s},{1.8*s} {48*x*g*s},{130*s},{(z-10)*s},0 :{id}_dark
+    }
+    bind {id}.smile.* Head
+    sphere {id}.blow {8*s} 18 8 @0,{187*s},{(z+56)*s} ^7,0,0 :{id}_dark
+    scale {id}.blow 1.34 .54 .32
+    bind {id}.blow Head
+  }
+  if kind=='whale' {
+    for side,x in [['l',-1],['r',1]] {
+      limb {id}.lip.{side} 8 0,{1*s},{(z+8)*s},{1*s} {40*x*g*s},{17*s},{(z+3)*s},{2*s} {64*x*g*s},{75*s},{(z-1)*s},{2*s} {73*x*g*s},{119*s},{(z-7)*s},{2*s} {80*x*g*s},{174*s},{(z-13)*s},{2*s} {85*x*g*s},{232*s},{(z-18)*s},{2*s} {88*x*g*s},{278*s},{(z-14)*s},0 :{id}_dark
+      for i,row in enumerate([[7,18,20],[8,44,24],[10,79,29],[12,112,35],[13,149,40],[25,13,15],[40,28,15],[47,41,15],[52,59,17],[56,78,15],[61,99,15],[66,130,15],[69,150,15],[73,184,16]]) {
+        let b=4.4+1.4*sin(i*1.35)
+        sphere {id}.knob.{side}{i} {s*b} 10 6 @{x*row[0]*s*g},{row[1]*s},{(z+row[2]-2)*s} :{id}_edge
+      }
+    }
+    for side,x in [['l',-1],['r',1]] {
+      for i,row in enumerate([[8,16,20,3.7],[10,21,19,2.1],[24,15,16,3.2],[38,28,16,4.6],[40,35,16,2.9],[45,42,16,3.1],[53,59,17,2.9],[11,78,29,3.7],[14,83,28,2.4],[10,110,36,2.6]]) {
+        let d=row[3]*s
+        lathe {id}.shell.{side}{i} 9 0,-1 1.26,-.4 1,.54 .72,1 .43,.98 .38,.4 0,.17 @{row[0]*x*s*g},{row[1]*s},{(z+row[2])*s} ^8,{x*row[0]},0 :{id}_pale
+        scale {id}.shell.{side}{i} {d} {d} {d}
+      }
+      sphere {id}.nostril.{side} {5*s} 14 8 @{x*8*s},{232*s},{(z+63)*s} ^18,0,{x*19} :{id}_dark
+      scale {id}.nostril.{side} .8 2.3 .6
+    }
+    bind {id}.shell.* Head
+    bind {id}.nostril.* Head
+    bind {id}.lip.* Head
+    bind {id}.knob.* Head
+  }
+  if kind=='fish' {
+    for side,x in [['l',-1],['r',1]] {
+      lathe {id}.iris.{side} 30 0,.26 1,.55 .88,.71 .75,.76 .74,.7 0,.43 @{ex*x*s},{ey*s},{ez*s} ^90,0,{angle*x} :{id}_gold
+      scale {id}.iris.{side} {er*s} {er*s} {er*s}
+      bind {id}.iris.{side} Head
+      limb {id}.smile.{side} 10 0,{2.99*s},{(z-13)*s},{3.17*s} {10*x*g*s},{2.8*s},{(z-14)*s},{3*s} {23*x*g*s},{10*s},{(z-15)*s},{3*s} {39*x*g*s},{29*s},{(z-19)*s},{3*s} {56*x*g*s},{72*s},{(z-21)*s},0 :{id}_dark
+      limb {id}.seam.{side} 8 {63*x*g*s},{196*s},{(z+132)*s},0 {96*x*g*s},{247*s},{(z+65)*s},{3*s} {100*x*g*s},{265*s},{z*s},{3*s} {87*x*g*s},{241*s},{(z-81)*s},{2*s} {58*x*g*s},{175*s},{(z-120)*s},0 :{id}_edge
+    }
+    bind {id}.smile.* Head
+    bind {id}.seam.* Head
+  }
+  bind {id}.lid.* Head
+  bind {id}.eye.* Head
+  bind {id}.glint.* Head
+}
+def fishcoat(id,h=2,kind=shark,main='#485b70',second='#243343',belly='#e6e6db',dark='#161b22',res=1024) {
+  let s=h/1000, res=clamp(res,512,2048)
+  if kind=='ray' {
+    unwrap {id},{id}.brow.* {res} 3
+    shader {id},{id}.brow.* res={res} u=p/{s} k=fbm(u*.06) a=noise(u*.75) spots=cells(u*.046) d=spots.z-.056*k dots=smoothstep(.204,.15,d)*smoothstep(64,124,u.y) white=on({id})*smoothstep(.13,-.43,n.z) ax=abs(u.x) mouth=smoothstep(3.4,1,abs(u.y-72-.011*ax*ax))*smoothstep(45,30,ax) gills=smoothstep(.58,.92,cos((u.y-.005*ax*ax)*.49))*smoothstep(98,107,u.y)*smoothstep(166,155,u.y)*smoothstep(15,32,ax)*smoothstep(78,58,ax) cut=max(mouth,gills)*white base=mix({second},{main},.46+.5*k) color=mix(mix(base,{belly},.88*dots),{belly},white)*(.96+.07*a+.084*k-.77*cut) rough=.34+.085*a height={s}*(.08*a+.23*dots-.44*cut)
+  }
+  if kind=='octopus' {
+    if main=='#485b70' {
+      let main='#bf4f23'
+    }
+    if second=='#243343' {
+      let second='#60202a'
+    }
+    unwrap {id},{id}.brow.*,{id}.arm.* {res} 3
+    shader {id},{id}.brow.*,{id}.arm.* res={res} u=p/{s} m=fbm(u*.036) a=noise(u*.31) spots=cells(u*.057) fleck=smoothstep(.29,.09,spots.z)*spots.y wash=smoothstep(-.33,.44,m+.29*a) tone=mix({second},{main},.21+.98*wash) fade=smoothstep(-.17,-.91,n.z+.31*m) color=mix(tone,{belly},.63*fade+.58*fleck)*(1+.19*a) rough=.38+.14*a height={s}*(.5*a+1.88*fleck+.8*m)
+  }
+  if kind=='fish' {
+    if main=='#485b70' {
+      let main='#ff7213'
+    }
+    if second=='#243343' {
+      let second='#c52a0c'
+    }
+    let res=min(res*2,2048)
+    unwrap {id},{id}.fin.* {res} 3
+    shader {id},{id}.fin.* res={res} u=p/{s} y=u.y z=u.z-246 a=noise(u*.26) k=fbm(u*.036) body=on({id}) line1=abs(y-234-.21*z-.0013*z*z)-34 line2=abs(y-503+.17*z+49*exp(-z*z*.00016))-55 line3=abs(y-748+.0014*z*z)-29 bar=min(line1,min(line2,line3))+5*k scales=cells(u*vec3(.036,.102,.113)) rim=smoothstep(.10,.01,scales.x) glow1=smoothstep(-.8,.77,n.z) pigment=mix({second},{main},.36+.6*glow1+.05*k) rings=mix(mix(pigment,{dark},smoothstep(18,10,bar)),{belly}*1.1,smoothstep(3,-3,bar)) fan=on({id}.fin.wingl)+on({id}.fin.wingr) caud=on({id}.fin.caudal) back=on({id}.fin.dorsal) rays=cos(atan(z+22*fan,y-774*caud-238*fan-364*(1-fan-caud))*mix(82,54,caud)) tip=max(abs(w.z-.5)*2,w.y) border=mix(tip,max(abs(w.z-.5)*1.68,w.y),fan) trim=mix(mix({main},{dark},smoothstep(.81,.88,border)),{belly},smoothstep(.951,.989,border)) color=mix(trim*(.86+.137*rays),rings*(1.02-.095*rim+.1*scales.y),body)*(.98+.047*a) rough=.38+.04*a height={s}*mix(.62*rays,.13*a-.31*rim,body)
+  }
+  if kind=='whale' {
+    shader {id},{id}.fin.wing* res={res} u=p/{s} y=u.y a=noise(u*.47) k=fbm(u*.049) lines=cos(atan(u.x,127-u.z)*42) grooves=smoothstep(.42,.97,lines)*smoothstep(520,329,y)*smoothstep(.1,-.45,n.z)*on({id}) white=max((on({id}.fin.wingl)+on({id}.fin.wingr))*smoothstep(81,139,abs(u.x)+24*k),smoothstep(-.23,-.66,n.z+.53*k)) base=mix({second},{main},.43+.48*k) color=mix(base,{belly},white)*(.91+.11*a+.245*k-.32*grooves) rough=.44+.14*a height={s}*(.25*a-1.27*grooves)
+  }
+  if kind=='shark' {
+    shader {id},{id}.fin.* res={res} u=p/{s} k=fbm(u*.059) a=noise(u*1.2) low=max(on({id}.fin.jaw),smoothstep(-.24,-.35,n.z+.25*k)*max(on({id}),.45)) tone=mix({main},{second},.7*n.z+.17*k) color=mix(tone,{belly},low)*(.98+.123*k+.058*a-.135*smoothstep(.51,.71,noise(u*.22))) height={s}*(.085*a+.12*k) rough=.39+.08*a
+  }
+  if kind=='dolphin' {
+    shader {id},{id}.fin.* res={res} u=p/{s} a=noise(u*.9) t=fbm(u*.027) y=u.y z=u.z flank=smoothstep(11,-8,z-93+.024*y+39*smoothstep(115,30,y)+26*sin(y*.009-1)-4*t) cape=smoothstep(-8,15,z-141+17*sin(.009*y)+t*5) mask1=smoothstep(1,.23,length(vec2((y-169)/81,(z-91+.3*(y-169))/19))) base=mix({main}*(1.48+.24*smoothstep(16,0,abs(z-113+15*sin(y*.009-1)))),{second}*1.44,cape+.048*t) color=mix(mix(base,{belly},on({id})*flank),{dark},mask1*.88)*(1+.045*a+.093*t) height={s}*.044*a rough=.316+.059*a
+  }
+}
+// Axial travel and phase lag. Cetaceans beat vertically.
+def fishwalk(id,h=2,kind=shark) {
+  clip Swim {3.8 if kind=='whale' else 1.6} loop
+  clip Idle 4.4 loop
+  clip Attack 1.6 loop
+  if kind=='ray' {
+    swing Swim Head 3,0,0 0,0,{.026*h}
+    swing Idle Head 1,2,3
+    swing Swim Tail,Wrist,Fluke 3,0,8 lag=.13
+    swing Idle Tail,Wrist,Fluke 3,0,5 lag=.16
+    swing Attack Tail,Wrist,Fluke 13,0,9 lag=.13
+    track Attack Head 0,0,0,0 .39,-22,0,0 .88,6,8,0,0,{-.15*h},{.19*h} 1.6,0,0,0
+    for side,x in [['l',-1],['r',1]] {
+      swing Swim Fin{side},Tip{side} 0,{x*21},0 lag=.17 grow=1.17
+      swing Idle Fin{side},Tip{side} 0,{x*10},0 lag=.17
+      swing Attack Fin{side},Tip{side} 0,{x*24},0 lag=.16 cycles=2
+    }
+  }
+  if kind=='octopus' {
+    swing Swim Head 7,2,4 0,0,{h*.054}
+    swing Swim Mantle -11,0,0 phase=.12
+    swing Idle Head 2,2,4 0,0,{h*.012}
+    swing Idle Mantle 4,0,0
+    track Attack Head 0,0,0,0 .4,-14,0,0,0,{h*.072},{h*.033} .72,17,0,0,0,{-h*.19},{h*.105} 1.6,0,0,0
+    for side,x in [['l',-1],['r',1]] {
+      for j in 0..4 {
+        let a=side+j, phi=x*(22.5+45*j), dx=cosd(phi), dy=sind(phi)
+        for c,power in [['Swim',8],['Idle',3],['Attack',12]] {
+          swing {c} Arm{a}1,Arm{a}3,Arm{a}5,Arm{a}8,Arm{a}11 {power*dx},{power*dy},{x*2} lag=.11 phase={j*.105} grow=1.07
+        }
+      }
+    }
+  }
+  if kind!='octopus' and kind!='ray' {
+    if kind=='dolphin' or kind=='whale' {
+      swing Swim Head -4,2,.6
+    } else {
+      swing Swim Head 0,1.3,-4
+    }
+    if kind=='dolphin' or kind=='whale' {
+      swing Swim Loin,Tail,Wrist,Fluke 7,0,0 phase=.42 lag=.126 grow=1.49
+    } else {
+      swing Swim Loin,Tail,Wrist,Fluke 0,0,9 phase=.42 lag=.126 grow=1.49
+    }
+    swing Idle Head 1,2,2.5 0,0,{h*.011}
+    if kind=='dolphin' or kind=='whale' {
+      swing Idle Loin,Tail,Wrist,Fluke 3,0,0 lag=.14 grow=1.36
+    } else {
+      swing Idle Loin,Tail,Wrist,Fluke 0,0,3 lag=.14 grow=1.36
+    }
+    if kind=='dolphin' or kind=='whale' {
+      swing Attack Tail,Wrist,Fluke 11,0,0 cycles=2 lag=.17
+    } else {
+      swing Attack Tail,Wrist,Fluke 0,0,13 cycles=2 lag=.17
+    }
+    track Attack Head 0,0,0,0 .38,-15,0,3,0,{.05*h},0 .72,-4,0,-4,0,{-.235*h},{.12*h} 1.02,6,0,0,0,{-.2*h},{.1*h} 1.6,0,0,0
+    if kind=='shark' {
+      track Attack Jaw 0,0,0,0 .4,16,0,0 .56,21,0,0 .73,-2,0,0 1.6,0,0,0
+    }
+    for side,x in [['l',-1],['r',1]] {
+      swing Swim Fin{side} 0,{5*x},0 phase=.2
+      swing Idle Fin{side} 0,{7*x},0 phase=.26
+      swing Attack Fin{side} 0,{15*x},0
+    }
+  }
+}

@@ -2,6 +2,7 @@
 //! A stroke records rest-space offsets once. Rebuilding a stack never resamples
 //! the original world-space brush or subtracts from already displaced geometry.
 use super::*;
+use rayon::prelude::*;
 
 #[derive(Clone, Debug)]
 pub(super) struct Stack {
@@ -83,6 +84,23 @@ struct Evaluation {
 }
 
 impl Stack {
+    pub(super) fn has(&self, layer: &str) -> bool {
+        self.layers.iter().any(|l| l.name == layer)
+    }
+    fn new(s: &Scene, host: &str) -> Res<Self> {
+        let m = source(s, host)?.mesh.clone();
+        Ok(Self {
+            last: Arc::downgrade(&m),
+            base: m,
+            weights: skin(s, host)?.map(Arc::from),
+            original: s.rig.save_surface_binding(host),
+            masks: (s.rig)
+                .corrective_masks(host, &s.get(host)?.draw(s))
+                .map(Arc::from),
+            skin_stamp: skin_stamp(s, host)?,
+            layers: vec![],
+        })
+    }
     pub(super) fn cost(&self) -> (usize, usize, usize) {
         (
             self.layers.len(),
@@ -292,6 +310,61 @@ impl Stack {
     }
 }
 
+impl Stack {
+    /// Leave the coarse shape and move everything finer into its maps.
+    fn bake(&self, s: &mut Scene, name: &str, size: u32, shade: f32) -> Res<()> {
+        let high = self.evaluate(None)?.mesh;
+        let low = self.evaluate(Some(0))?;
+        let fine = high.indices.len() / 3;
+        let coarse = low.mesh.indices.len() / 3;
+        if fine == coarse {
+            return Err(
+                "nothing finer than the base to bake. Sculpt on a layer with level=1..3".into(),
+            );
+        }
+        publish(s, name, low.mesh, low.weights, None, low.masks.as_deref())?;
+        let mut canvas = coat::canvas::Canvas::open(s, name, Some(size as usize))?;
+        let high = Draw {
+            mesh: Arc::new(high),
+            ..canvas.items[0].1.clone()
+        };
+        let high = std::slice::from_ref(&high);
+        let tree = crate::rays::Tree::new(high)?;
+        let (lo, hi) = canvas.bounds();
+        let reach = 0.25 * (hi - lo).max_element();
+        let near = |p: Vec3, n: Vec3| {
+            // The closest of the two ways, a fold must not catch the far side.
+            let out = tree.cast(high, p, n, reach);
+            let inward = tree.cast(high, p, -n, reach);
+            match (out, inward) {
+                (Some(a), Some(b)) if a.distance < b.distance => Some((a.distance, a.normal)),
+                (_, Some(b)) => Some((-b.distance, b.normal)),
+                (Some(a), None) => Some((a.distance, a.normal)),
+                _ => None,
+            }
+        };
+        let most = canvas
+            .spots
+            .par_iter()
+            .step_by(16)
+            .filter_map(|t| near(t.p, t.n))
+            .map(|h| h.0.abs())
+            .reduce(|| 1e-9, f32::max);
+        canvas.paint(|_, t| {
+            let Some((h, n)) = near(t.p, t.n) else { return };
+            let n = if n.dot(t.n) < 0. { -n } else { n };
+            t.bump = (n + t.bump - t.n).normalize_or(t.n);
+            let tone = (h / most).clamp(-1., 1.);
+            t.color *= 1. + shade * tone * if tone < 0. { 0.8 } else { 0.3 };
+        })?;
+        let told = canvas.store(s, "sculpt")?;
+        say(format!(
+            "sculptbake {name}: {fine} triangles now {coarse}, {told}"
+        ));
+        Ok(())
+    }
+}
+
 enum Transforms {
     Uniform { mat: Mat4, inv: Mat4, inv_t: Mat4 },
     PerVertex(Vec<(Mat4, Mat4, Mat4)>),
@@ -352,6 +425,73 @@ fn pose_transforms(
     Ok(Transforms::PerVertex(cached))
 }
 
+/// Where a brush meets a vertex: the closest place of the stroke.
+#[derive(Clone, Copy)]
+struct Touch {
+    at: Vec3,
+    normal: Vec3,
+    radius: f32,
+}
+/// A round curve through the points of a stroke.
+fn curve(path: &[Vec3]) -> Vec<Vec3> {
+    let last = path.len() - 1;
+    let mut out = vec![];
+    for i in 0..last {
+        let p = |k: isize| path[(i as isize + k).clamp(0, last as isize) as usize];
+        let (a, b, c, d) = (p(-1), p(0), p(1), p(2));
+        for k in 0..8 {
+            let t = k as f32 / 8.;
+            let e = (2. * a - 5. * b + 4. * c - d) * t * t;
+            let f = (3. * b - a - 3. * c + d) * t * t * t;
+            out.push(0.5 * (2. * b + (c - a) * t + e + f));
+        }
+    }
+    out.push(path[last]);
+    out
+}
+struct Track(Vec<(Touch, f32)>);
+impl Track {
+    fn new(out: Vec<(Vec3, Vec3)>, radius: f32, taper: f32) -> Self {
+        let mut run = 0.;
+        let far: Vec<f32> = (0..out.len())
+            .map(|i| {
+                run += if i > 0 {
+                    out[i].0.distance(out[i - 1].0)
+                } else {
+                    0.
+                };
+                run
+            })
+            .collect();
+        let thin = |x: f32| {
+            let e = (2. * x / run.max(1e-9) - 1.).abs();
+            radius * (1. - taper * 0.85 * e * e)
+        };
+        let one = out.len() == 1;
+        let touch = |((at, normal), x): ((Vec3, Vec3), f32)| {
+            let radius = if one { radius } else { thin(x) };
+            (Touch { at, normal, radius }, x)
+        };
+        Self(out.into_iter().zip(far).map(touch).collect())
+    }
+    fn touch(&self, p: Vec3) -> Touch {
+        let mut best = (f32::INFINITY, self.0[0].0);
+        for w in self.0.windows(2) {
+            let (a, b) = (w[0].0, w[1].0);
+            let e = b.at - a.at;
+            let t = ((p - a.at).dot(e) / e.length_squared().max(1e-20)).clamp(0., 1.);
+            let at = a.at + e * t;
+            let d = at.distance_squared(p);
+            if d < best.0 {
+                let normal = a.normal.lerp(b.normal, t).normalize_or(a.normal);
+                let radius = a.radius + (b.radius - a.radius) * t;
+                best = (d, Touch { at, normal, radius });
+            }
+        }
+        best.1
+    }
+}
+
 fn stroke(
     s: &Scene,
     st: &State,
@@ -371,15 +511,19 @@ fn stroke(
     if layer.amount == 0. {
         return Err("enable the sculpt layer before painting".into());
     }
-    let center = xyz(center)?;
+    let path = center.split('/').map(xyz).collect::<Res<Vec<_>>>()?;
+    if path.len() > 64 {
+        return Err("a stroke follows 1..64 points x,y,z/x,y,z/..".into());
+    }
     let radius = length(radius)?;
     let strength = range(strength, -1., 1.)?;
     if *kind == "smooth" && strength < 0. {
         return Err("smooth strength must be non-negative".into());
     }
-    let opts = Options::new(rest, &["dir", "mask", "mirror", "pose"])?;
+    let opts = Options::new(rest, &["dir", "mask", "mirror", "pose", "taper"])?;
     let axis = opts.axis("mirror")?;
     let direction = opts.get("dir").map(xyz).transpose()?;
+    let taper = opts.get("taper").map_or(Ok(0.), |t| range(t, 0., 1.))?;
     if *kind == "grab" && direction.is_none() {
         return Err("grab needs dir=x,y,z in meters".into());
     }
@@ -410,15 +554,25 @@ fn stroke(
     }
     check_positions(&display)?;
     let masks = st.zones(&opts.list("mask")?, host, &display)?;
-    let normal = if matches!(*kind, "grab" | "inflate" | "smooth") {
-        Vec3::Z
-    } else if let Some(dir) = direction {
-        unit(dir, "brush direction")?
-    } else {
-        project::nearest_linear(&display, center)?
-            .anchor
-            .normal(&display)?
-    };
+    let path_start = path[0];
+    let path = curve(&path);
+    let single = path.len() == 1;
+    let follows = matches!(*kind, "grab" | "inflate" | "smooth");
+    let side = direction.map(|d| unit(d, "brush direction")).transpose()?;
+    // A path lies on the surface even when its points are a little off.
+    let path = path
+        .par_iter()
+        .map(|&p| {
+            let normal = if follows { Some(Vec3::Z) } else { side };
+            if let (true, Some(n)) = (single, normal) {
+                return Ok((p, n));
+            }
+            let hit = project::nearest_linear(&display, p)?;
+            let n = normal.map_or_else(|| hit.anchor.normal(&display), Ok)?;
+            Ok((if single { p } else { hit.point }, n))
+        })
+        .collect::<Res<Vec<_>>>()?;
+    let track = Track::new(path, radius, taper);
     let display_normals = if matches!(*kind, "inflate" | "crease") {
         let mut sums = vec![Vec3::ZERO; display.positions.len()];
         for &t in display.indices.as_chunks::<3>().0 {
@@ -448,11 +602,10 @@ fn stroke(
         Some((_, n)) => v - n * (2. * v.dot(n)),
         None => v,
     };
-    let mirrored_center = reflect_point(center, mirror_plane);
-    let mirrored_normal = reflect_vec(normal, mirror_plane);
     let mirrored_dir = direction.map(|d| reflect_vec(d, mirror_plane));
-    let eval_stamp = |p: Vec3, c: Vec3, plane: Vec3, dir: Option<Vec3>, n: Vec3, i: usize| {
-        let delta = p - c;
+    let eval_stamp = |p: Vec3, touch: Touch, dir: Option<Vec3>, n: Vec3, i: usize| {
+        let (plane, radius) = (touch.normal, touch.radius);
+        let delta = p - touch.at;
         let r = delta.length() / radius;
         if r >= 1. {
             return None;
@@ -480,16 +633,25 @@ fn stroke(
         };
         Some((w, movement))
     };
-    let r2 = radius * radius;
     let mut changes = Vec::new();
     for i in 0..display.positions.len() {
         if frame.index[i] != i {
             continue;
         }
         let p = Vec3::from(display.positions[i]);
-        let hit1 = p.distance_squared(center) < r2;
-        let hit2 = mirror_plane.is_some() && p.distance_squared(mirrored_center) < r2;
-        if !hit1 && !hit2 {
+        let near = |t: &Touch| p.distance_squared(t.at) < t.radius * t.radius;
+        let touch = track.touch(p);
+        let other = mirror_plane.map(|_| {
+            let t = track.touch(reflect_point(p, mirror_plane));
+            Touch {
+                at: reflect_point(t.at, mirror_plane),
+                normal: reflect_vec(t.normal, mirror_plane),
+                ..t
+            }
+        });
+        let touch = Some(touch).filter(near);
+        let other = other.filter(near);
+        if touch.is_none() && other.is_none() {
             continue;
         }
         let influence = mask_attenuation(&masks, p);
@@ -501,16 +663,8 @@ fn stroke(
         } else {
             Vec3::Z
         };
-        let s1 = if hit1 {
-            eval_stamp(p, center, normal, direction, n, i)
-        } else {
-            None
-        };
-        let s2 = if hit2 {
-            eval_stamp(p, mirrored_center, mirrored_normal, mirrored_dir, n, i)
-        } else {
-            None
-        };
+        let s1 = touch.and_then(|t| eval_stamp(p, t, direction, n, i));
+        let s2 = other.and_then(|t| eval_stamp(p, t, mirrored_dir, n, i));
         let combined = match (s1, s2) {
             (Some((w1, m1)), Some((w2, m2))) => {
                 let sum_w = w1 + w2;
@@ -541,7 +695,16 @@ fn stroke(
         changes.push((i, frame.basis[i].transpose() * rest));
     }
     if changes.is_empty() {
-        return Err("brush missed all unmasked vertices or produced no displacement".into());
+        let away = project::nearest_linear(&display, path_start)?;
+        return Err(if away.distance > radius {
+            let p = away.point;
+            format!(
+                "brush missed, the surface is {:.3} m away at {:.3},{:.3},{:.3}",
+                away.distance, p.x, p.y, p.z
+            )
+        } else {
+            "brush missed all unmasked vertices or produced no displacement. Use a larger radius or a finer layer level".into()
+        });
     }
     Ok((changes, eval))
 }
@@ -574,6 +737,31 @@ impl State {
             s.get(host)?.tris()
         ))
     }
+    fn restart(&mut self, s: &Scene, host: &str, layer: &str) -> Res<()> {
+        let Some(old) = self.sculpts.get(host) else {
+            return Ok(());
+        };
+        let now = Arc::downgrade(&source(s, host)?.mesh);
+        if old.last.ptr_eq(&now) || self.nodes.contains_key(host) {
+            return Ok(());
+        }
+        let mut stack = Stack::new(s, host)?;
+        stack.layers = (old.layers.iter())
+            .filter(|l| l.name != layer)
+            .map(|l| Layer {
+                name: l.name.clone(),
+                level: l.level,
+                amount: 1.,
+                strokes: 0,
+                offsets: Arc::default(),
+            })
+            .collect();
+        self.sculpts.insert(host.to_owned(), stack);
+        say(format!(
+            "{host} changed since it was sculpted, its layers start over on the new shape"
+        ));
+        Ok(())
+    }
     pub(super) fn sculpt_edit(
         &mut self,
         s: &mut Scene,
@@ -582,34 +770,35 @@ impl State {
         op: &str,
     ) -> Res<()> {
         let mut stroke_eval: Option<(usize, Evaluation)> = None;
+        // A part cut or remade since keeps its shape. Its layers start over.
+        match (op, args) {
+            ("sculptlayer", [host, ..]) => self.restart(s, host, name)?,
+            ("sculptstroke", _) => {
+                if let Some(host) = self.layer(name).ok().map(|l| l.0.to_owned()) {
+                    self.restart(s, &host, "")?;
+                }
+            }
+            _ => {}
+        }
         let host = match (op, args) {
             ("sculptlayer", [host, opts @ ..]) if opts.len() <= 1 => {
+                // Layers of a part that was deleted or replaced make room.
+                if let Ok((old, _)) = self.layer(name) {
+                    let old = old.to_string();
+                    if self.sculpts[&old].check(s, &old).is_err() {
+                        self.sculpts.remove(&old);
+                    }
+                }
                 if self.layer(name).is_ok() {
                     return Err("sculpt layer already exists".into());
                 }
                 let level = opts.first().map_or(Ok(0), |x| {
                     count(x.strip_prefix("level=").unwrap_or(x), 0, 3)
                 })?;
-                let m = source(s, host)?.mesh.clone();
                 s.independent(host)?;
-                if let Some(stack) = self.sculpts.get(*host) {
-                    stack.check(s, host)?;
-                } else {
-                    self.sculpts.insert(
-                        host.to_string(),
-                        Stack {
-                            base: m.clone(),
-                            weights: skin(s, host)?.map(Arc::from),
-                            original: s.rig.save_surface_binding(host),
-                            masks: s
-                                .rig
-                                .corrective_masks(host, &s.get(host)?.draw(s))
-                                .map(Arc::from),
-                            skin_stamp: skin_stamp(s, host)?,
-                            last: Arc::downgrade(&m),
-                            layers: vec![],
-                        },
-                    );
+                if !self.sculpts.contains_key(*host) {
+                    let stack = Stack::new(s, host)?;
+                    self.sculpts.insert(host.to_string(), stack);
                 }
                 let stack = self.sculpts.get_mut(*host).unwrap();
                 if stack.base.indices.len() / 3 * 4usize.pow(level as u32) > MAX_SURFACE
@@ -633,6 +822,18 @@ impl State {
                 // Baking a procedural output also releases its generator.
                 self.nodes.remove(name);
                 return Ok(());
+            }
+            ("sculptbake", opts) => {
+                let o = Options::new(opts, &["size", "shade"])?;
+                let size = o.get("size").map_or(Ok(1024), |x| count(x, 64, 4096))? as u32;
+                let shade = o.get("shade").map_or(Ok(0.3), |x| range(x, 0., 1.))?;
+                let stack = self
+                    .sculpts
+                    .remove(name)
+                    .ok_or("object has no sculpt layers")?;
+                stack.check(s, name)?;
+                self.nodes.remove(name);
+                return stack.bake(s, name, size, shade);
             }
             ("sculptbase", [dims]) => {
                 if self.nodes.contains_key(name) {

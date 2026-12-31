@@ -1,0 +1,548 @@
+// Use last, after the body, outfit and hair, with the same measurements.
+// The block is measured in head breadths, depths and chin-to-crown heights.
+// Each row describes z, x-radius, y-radius, shaping, optional x and y drift.
+// A closed profile can come back on itself for a rolled edge or a dished top.
+def hatblock(part, rows, n, fabric='felt', form=0, loop=0, crease=57) {
+  let verts='', faces='', m=len(rows)
+  for i in 0..m {
+    let row=rows[i], level=row[0], rx=row[1], ry=row[2], k=row[3] if len(row)>3 else 0
+    let cx=row[4] if len(row)>4 else 0, dy=row[5] if len(row)>5 else 0
+    for j in 0..n {
+      let a=6.283185307*j/n, u=sin(a), v=-cos(a), x=rx*u, y=ry*v, z=level
+      if form==1 {
+        // Brims rise from the sweatband. Keep the turned lip parallel to the edge.
+        if styleNo==1 { let z=z+k*(.053*u*u+.08*v-.03*u) }
+        if styleNo==2 { let z=z+k*(.068*sin(3*a-.8)+.044*u+.025*cos(5*a)+.042*v), x=x*(1+.046*k*sin(a*3)), y=y*(1+.03*k*cos(a*4)) }
+        if styleNo==7 { let z=z+k*(.045*sin(a*3+.9)+.035*u-.07+.032*v) }
+        if styleNo==8 { let z=z+k*(.074*u*u+.036*v) }
+        if styleNo==11 { let z=z+k*(.247*u**4+.076*v-.026), x=x*(1-.1*k*u**6) }
+        if styleNo==12 {
+          let turn=(.5-.5*cos(3*a))**.57
+          let z=z+k*(.045+.34*turn), x=x*(1-.405*k*turn), y=y*(1-.405*k*turn)
+        }
+      }
+      if form==2 {
+        // Pinched teardrop block with finger dents in the front corners.
+        let dent=max(0,1-((v+.77)*4.7)**2)
+        let x=x*(1-k*(.17*dent-.082*v)), y=y*(1-k*.133*dent), z=z-k*(.052*v+.02*u*u)
+      }
+      if form==3 {
+        // These sections face forward. The face sits in a recessed inner lip.
+        let roll=smoothstep(.16,.4,level)
+        let x=rx*u*(1+.13*v*v+.064*v*roll), z=k+ry*v, y=-level-roll*(.098*v+.078*v*v)
+        let f=smoothstep(.62,-.15,z)
+        let y=y-.066*roll*(1-v*v)+f*.038*sin(7*a+level*8), x=x*(1+.074*f*cos(8*a-level*9))
+        let z=z+f*(.047*cos(a*6-level*4)-.025*u)
+      }
+      if form==5 {
+        let mid=n/2, s=j if j<mid else n-1-j, t=s/(mid-1), inset=0 if j<mid else .067
+        let ang=k+(6.283185307-2*k)*t
+        let x=(rx-inset)*sin(ang), y=-(ry-inset)*cos(ang)
+        let z=z-.042*cos(ang)*smoothstep(.21,.096,z)-.054*smoothstep(.41,.64,z)*cos(ang)
+      }
+      if form==7 { let z=z+.042*u+.034*sin(3*a+level*13)+.072*v }
+      if form==8 { let z=z+.043*smoothstep(.92,.645,level)*(-v-.25*cos(4*a)) }
+      if form==4 {
+        let y=y-.551, z=z-.286*x*x+.072*(y+.53)
+      }
+      if form==9 { let z=z-.035*v*smoothstep(1.056,.68,level) }
+      if form==10 {
+        let y=y-.146*k*max(0,-v)**4, z=z+k*(.038*v-.038*u*u)
+      }
+      if form==11 {
+        let f=smoothstep(.77,1.093,z)
+        let x=x*(1+.034*f*sin(8*a+level*12)), y=y*(1+.034*f*sin(8*a+level*12)), z=z-.052*v*(1-f)+.018*f*sin(5*a+2)
+      }
+      if form==12 {
+        let f=.014*sin(13*a+11*i)+.006*sin(8*a-4*i)
+        let x=x+.117+u*f, y=y+.164+v*f, z=z+.014*cos(7*a+i*4)
+      }
+      if form==17 {
+        // Rings face forward from the nape to the convex faceplate.
+        let x=rx*u*(1+.16*v*v)*hh/hw, y=-level*hh/hdp
+        let z=.483+ry*v*(1+.16*u*u)
+        if k==0 {
+          let floor=seat+.024+.103*styl*smoothstep(.27,-.53,level)
+          let z=.5*(z+floor+sqrt((z-floor)**2+.0015))
+        }
+      }
+      if form==16 {
+        let wave=cos(16*a-.93*level+.45*sin(3*a))+.28*sin(9*a+1.4*level)
+        let puff=smoothstep(1.015,1.365,level), roll=.036*cos(7*a+level*2)+.02*sin(4*a)
+        let x=x*(1+k*(wave*.079+puff*roll))-.063*puff, y=y*(1+k*(wave*.078+puff*roll))+.076*puff
+        let z=z+puff*k*(.045*u+.028*sin(6*a+2)+.029*cos(3*a))
+      }
+      if form==15 {
+        let rise=.184*smoothstep(-.35,-.74,v)-.187*smoothstep(.16,.65,v)+.048*u**8
+        let z=z+k*rise, y=y-k*.048*max(0,-v)**6
+      }
+      if form==14 {
+        let z=z-k*(.102*v+.036*u*u), y=y-k*.051
+        let x=x*(1+.045*k*v)
+      }
+      if form==13 {
+        let peak=k*(1-abs(sin(4*a)))**.79
+        let z=z+.24*peak, x=x*(1+.1*peak), y=y*(1+.1*peak)
+      }
+      if form==6 {
+        let f=smoothstep(.81,1.02,z)*smoothstep(1.57,1.13,z)
+        let z=z+f*(.038*u+.014*sin(4*a+level*5)), x=x*(1+f*.064*sin(6*a+level*4)), y=y*(1+.049*f*sin(5*a-level*6))
+      }
+      let verts=verts+' '+((x+cx)*hw)+','+(cy+(y+dy)*hdp)+','+(B+z*hh)
+      let p=i*n+j, q=i*n+((j+1)%n), b=((i+1)%m)*n+j, c=((i+1)%m)*n+((j+1)%n)
+      if i<m-1 or loop==1 { let faces=faces+' '+p+','+q+','+b+' '+b+','+q+','+c }
+      if form==5 and i==0 and j<n/2-1 {
+        let t=(m-1)*n, r=n-1-j, s=r-1
+        let faces=faces+' '+p+','+r+','+q+' '+q+','+r+','+s+' '+(t+p)+','+(t+q)+','+(t+r)+' '+(t+q)+','+(t+s)+','+(t+r)
+      }
+      if form!=5 and i==0 and loop==0 and j>0 and j<n-1 {
+        let t=(m-1)*n
+        let faces=faces+' 0,'+q+','+p+' '+t+','+(t+j)+','+(t+j+1)
+      }
+    }
+  }
+  mesh {id}.hat{part} {verts} / {faces} :{id}_ht{fabric}
+  shade {id}.hat{part} {crease}
+}
+// A ribbon folded over itself and caught by a narrow keeper.
+def hatbow(rx,z,w) {
+  for side in [-1,1] {
+    let r=(side+1)/2
+    sheet {id}.hat.bow{r} {.019*hh} {rx*hw},{cy},{B+hh*(z-.024)}/{(rx+.019)*hw},{cy},{B+hh*z}/{rx*hw},{cy},{B+hh*(z+.025)} {(rx+.036)*hw},{cy+side*.108*w*hdp},{B+(z-.057*w)*hh}/{(rx+.009)*hw},{cy+side*.099*w*hdp},{B+z*hh}/{(rx+.036)*hw},{cy+side*.108*w*hdp},{B+(z+.057*w)*hh} {rx*hw},{cy+side*.188*w*hdp},{B+(z-.068*w)*hh}/{(rx+.032)*hw},{cy+side*.174*w*hdp},{B+z*hh}/{rx*hw},{cy+side*.188*w*hdp},{B+(z+.068*w)*hh} :{id}_htband
+  }
+  box {id}.hat.keeper {.077*hw} {.078*hdp} {.102*hh} {.015*hh} 2 @{(rx+.024)*hw},{cy},{B+z*hh} :{id}_htband
+}
+def hatstar(part,x,y,z,r) {
+  let vertices='', fs=''
+  for j in 0..10 {
+    let a=6.283185307*j/10, radius=r if j%2==0 else .428*r
+    let vertices=vertices+' '+(x*hw+radius*hh*sin(a))+','+(cy+y*hdp)+','+(B+(z+radius*cos(a))*hh)
+    let fs=fs+' '+j+',10,'+((j+1)%10)+' '+j+','+((j+1)%10)+',11'
+  }
+  mesh {id}.hat.{part} {vertices} {x*hw},{cy+y*hdp-.323*r*hh},{B+z*hh} {x*hw},{cy+y*hdp+.2*r*hh},{B+z*hh} / {fs} :{id}_htgold
+}
+def millinery(id,h,heads,build,sex,age,color,styleNo,ribbon) {
+  let H=clamp(h,.5,2.5), hd=clamp(heads,3,8.5), hh=H/hd, B=H-hh, cy=.02*hh
+  let sex=1 if sex=='f' else (0 if sex=='m' else sex)
+  let sx=mix(.5,sex,clamp((age-8)/12,0,1)), styl=clamp((7.5-hd)/4,0,1), burly=clamp((build-.95)/.5,0,1)*(1-.65*sx)
+  let hw=hh*mix(.69,.83,styl)*mix(1.02,.98,sx)*(1+.05*burly), hdp=hh*mix(.82,.88,styl)*(1+.02*burly)
+  // Give the same selection a match when no hair is present. Both tools go away.
+  let line=.616
+  box {id}.hair.hatpin {.008*hh} {.008*hh} {.008*hh} @0,0,{B}
+  box {id}.hat.cut {2.4*hh} {2.4*hh} {1.4*hh} @0,0,{B+(line+.7)*hh}
+  tuck {id}.hair.* in={id}.hat.cut cut=on
+  delete {id}.hair.top* {id}.hair.sw* {id}.hair.cr* {id}.hair.fg* {id}.hair.bang* {id}.hair.bk* {id}.hair.pull* {id}.hair.hl* {id}.hair.buncore* {id}.hair.coil*
+  if styleNo==5 or styleNo==3 or styleNo==15 or styleNo==17 {
+    // Gather the back hair inside the close-fitting nape.
+    delete {id}.hair.shell* {id}.hair.lk* {id}.hair.vol* {id}.hair.np* {id}.hair.cape* {id}.hair.tip* {id}.hair.pt* {id}.hair.cap* {id}.hair.cloud*
+  }
+  if styleNo==5 or styleNo==15 or styleNo==17 { delete {id}.hair.bg* {id}.hair.fr* {id}.hair.sb* }
+  delete {id}.hair.hatpin {id}.hat.cut
+  let hw=hw*1.15, hdp=hdp*1.15
+  mat {id}_htfelt {color} 0 .8
+  mat {id}_htband {ribbon} 0 .57
+  mat {id}_htgold #dfa85b .68 .31
+  mat {id}_htcream #ffe5b6 0 .71
+  if styleNo>=13 {
+    mat {id}_htpatent #12151c .18 .22
+    mat {id}_htcord #e7b956 .4 .39
+  }
+  if styleNo==13 { paradecap() }
+  if styleNo==14 { servicecap() }
+  if styleNo==15 { patrol() }
+  if styleNo==16 { toque() }
+  if styleNo==17 { orbital() }
+  if styleNo==1 {
+    hatblock('',[[.628,.407,.407],[.629,.502,.502],[.662,.552,.55],[.704,.572,.56],[.817,.556,.543],[.903,.548,.53,.21],[1.043,.514,.498,1],[1.082,.485,.47,1],[1.09,.44,.43,1],[1.062,.372,.346,.8],[1.035,.292,.268,.4],[1.025,.188,.176]],32,'felt',2)
+    hatblock('.brim',[[.674,.51,.51],[.678,.643,.62,.17],[.689,.829,.769,.96],[.695,.842,.78,1],[.709,.843,.779,1],[.714,.828,.765,.97],[.703,.642,.62,.17],[.702,.51,.51]],36,'felt',1,1)
+    hatblock('.band',[[.706,.567,.553],[.712,.581,.568],[.813,.566,.554],[.821,.551,.54]],32,'band')
+    hatbow(.572,.765,.81)
+  }
+  if styleNo==2 {
+    // A crumpled cone: drifts left at the root, crooks to the right at the tip.
+    hatblock('',[[.624,.44,.44],[.636,.527,.53],[.676,.572,.569],[.807,.564,.551],[.862,.542,.53],[.931,.485,.487,0,-.01,.01],[.973,.501,.475,0,-.039,.026],[1.002,.458,.45,0,-.038,.035],[1.12,.391,.392,0,-.061,.058],[1.22,.368,.33,0,-.079,.076],[1.266,.317,.311,0,-.065,.093],[1.42,.253,.235,0,.007,.121],[1.532,.22,.184,0,.093,.146],[1.594,.19,.135,0,.213,.158],[1.622,.163,.096,0,.333,.164],[1.592,.12,.061,0,.473,.168],[1.527,.045,.028,0,.594,.163],[1.489,.009,.008,0,.624,.16]],28,'felt',6)
+    hatblock('.brim',[[.659,.52,.52],[.665,.733,.664,.38],[.665,.978,.858,.93],[.705,.99,.869,.95],[.697,.731,.667,.38],[.692,.52,.52]],40,'felt',1,1)
+    hatblock('.welt',[[.665,.978,.858,.93],[.678,1.012,.887,1],[.696,1.012,.887,1],[.705,.99,.869,.95]],40,'gold',1,1)
+    hatblock('.band',[[.702,.571,.561],[.716,.586,.58],[.748,.577,.569],[.781,.583,.571],[.823,.575,.566],[.837,.552,.54]],30,'band')
+    hatblock('.cord',[[.805,.564,.552],[.812,.581,.571],[.824,.58,.57],[.829,.563,.551]],30,'gold')
+    mat {id}_htstone #42a9ad .32 .17
+    hatstar('clasp',0,-.583,.777,.103)
+    sphere {id}.hat.gem {.05*hh} 10 6 @0,{cy-.606*hdp},{B+.777*hh} :{id}_htstone
+    tube {id}.hat.chain {.006*hh} 5 {.62*hw},{cy+.16*hdp},{B+1.512*hh} {.628*hw},{cy+.16*hdp},{B+1.368*hh} :{id}_htgold
+    hatstar('spark',.628,.16,1.315,.07)
+  }
+  if styleNo==3 {
+    // Face opening, rolled seam and deep crown, drawn front to back.
+    hatblock('',[[.12,.27,.32,.412],[.281,.388,.404,.402],[.391,.428,.431,.397],[.446,.449,.447,.398],[.453,.477,.476,.403],[.43,.514,.503,.408],[.353,.553,.531,.443],[.246,.597,.584,.452],[.12,.629,.606,.451],[-.033,.63,.617,.46],[-.141,.63,.612,.466],[-.258,.61,.609,.481],[-.369,.578,.587,.5],[-.484,.509,.523,.533],[-.548,.406,.443,.577],[-.606,.298,.344,.61],[-.65,.195,.239,.641],[-.698,.092,.132,.673],[-.736,.028,.045,.705]],36,'felt',3)
+    hatblock('.binding',[[.434,.441,.44,.398],[.459,.45,.447,.398],[.466,.469,.467,.402],[.449,.494,.489,.406],[.43,.483,.48,.4]],36,'band',3,1)
+    hatblock('.fold',[[.34,.538,.517,.439],[.343,.574,.552,.439],[.318,.585,.561,.439],[.284,.572,.543,.449]],36,'felt',3,1)
+    hatblock('.mantle',[[-.221,.442,.395],[-.208,.566,.469],[-.161,.632,.492],[-.114,.608,.488],[-.078,.552,.485],[-.043,.581,.488],[.027,.493,.403],[.08,.4,.34]],30,'felt',7)
+    sphere {id}.hat.clasp {.061*hh} 12 7 @0,{cy-.505*hdp},{B-.136*hh} :{id}_htgold
+    sphere {id}.hat.clasp.stone {.039*hh} 10 5 @0,{cy-.548*hdp},{B-.136*hh} :{id}_htfelt
+  }
+  if styleNo==4 {
+    // Six-panel baseball cap with curved peak and stitched seams.
+    hatblock('',[[.612,.435,.432],[.619,.546,.538],[.642,.572,.561],[.723,.575,.564],[.816,.549,.55],[.902,.483,.487],[.977,.392,.393],[1.035,.269,.276],[1.067,.137,.135],[1.075,.035,.034]],36,'felt',9)
+    hatblock('.band',[[.616,.542,.54],[.621,.574,.565],[.64,.579,.57],[.649,.567,.555]],36,'felt',9)
+    hatblock('.brim',[[.644,.43,.268],[.644,.509,.319],[.653,.53,.329],[.675,.53,.329],[.681,.507,.317],[.682,.415,.254],[.682,.21,.12],[.682,.061,.038]],36,'band',4)
+    hatblock('.stitch',[[.68,.478,.296],[.684,.478,.296],[.684,.466,.287],[.68,.466,.287]],36,'cream',4,1)
+    sphere {id}.hat.button {.055*hh} 12 6 @0,{cy},{B+1.074*hh} :{id}_htband
+    scale {id}.hat.button 1 1 .52
+    for j in 0..6 {
+      let a=6.283185307*j/6
+      sphere {id}.hat.eyelet{j} {.018*hh} 8 4 @{.39*hw*sin(a)},{cy-.391*hdp*cos(a)},{B+(.975+.008*cos(a))*hh} :{id}_htband
+    }
+  }
+  if styleNo==5 {
+    // An open bascinet. A severe brow, flared cheek plates and a central comb.
+    mat {id}_htsteel {color} .69 .31
+    // Flared neck guard with turned cheek edges. The row goes out and back
+    // around the nape instead of spanning the face.
+    hatblock('',[[.092,.589,.559,1.08],[.106,.604,.574,1.08],[.168,.595,.558,.917],[.256,.571,.548,.81],[.38,.567,.549,.858],[.49,.577,.561,.926],[.609,.57,.567,.81],[.663,.541,.533,.744]],40,'steel',5)
+    hatblock('.binding',[[.084,.594,.568,1.08],[.091,.619,.586,1.08],[.117,.615,.584,1.036],[.128,.599,.571,1.011]],40,'gold',5)
+    hatblock('.peak',[[.605,.51,.53],[.614,.579,.587],[.632,.6,.602],[.669,.606,.601],[.726,.582,.573],[.817,.535,.526],[.919,.45,.446],[.999,.33,.33],[1.057,.191,.2],[1.081,.05,.068]],32,'steel',8)
+    hatblock('.brow',[[.617,.565,.565],[.62,.612,.618],[.662,.616,.616],[.673,.597,.599]],32,'gold',8,1)
+    tube {id}.hat.comb {.027*hh} 8 smooth 0,{cy-.59*hdp},{B+.688*hh} 0,{cy-.544*hdp},{B+.817*hh} 0,{cy-.34*hdp},{B+1.003*hh} 0,{cy-.125*hdp},{B+1.078*hh} 0,{cy+.099*hdp},{B+1.084*hh} 0,{cy+.297*hdp},{B+1.019*hh} 0,{cy+.46*hdp},{B+.92*hh} 0,{cy+.566*hdp},{B+.746*hh} 0,{cy+.6*hdp},{B+.61*hh} :{id}_htgold
+    mat {id}_htsilk #922735 0 .46
+    cylinder {id}.hat.finial {.051*hh} {.147*hh} 12 @0,{cy+.065*hdp},{B+1.121*hh} ^-17,0,0 :{id}_htgold
+    for k in 0..3 {
+      let dx=(k-1)*.069*hw, lift=.053*(1-abs(k-1))
+      limb {id}.hat.crest{k} 7 0,{cy+.074*hdp},{B+1.164*hh},{.033*hh} {dx},{cy+.139*hdp},{B+(1.283+lift)*hh},{.061*hh} {dx*1.37},{cy+.325*hdp},{B+(1.352+lift)*hh},{.079*hh} {dx*1.28},{cy+.548*hdp},{B+(1.308+lift)*hh},{.066*hh} {dx*1.57},{cy+.682*hdp},{B+(1.161+lift)*hh},{.037*hh} {dx*1.6},{cy+.729*hdp},{B+(1.04+lift)*hh},0 :{id}_htsilk
+    }
+    for i in 0..2 {
+      let side=i*2-1
+      for j in 0..3 {
+        let a=1.083+.183*j
+        sphere {id}.hat.rivet{i}_{j} {.016*hh} 8 4 @{side*.571*hw*sin(a)},{cy-.548*hdp*cos(a)},{B+.248*hh} :{id}_htgold
+      }
+      cylinder {id}.hat.hinge{i} {.068*hh} {.035*hh} 14 @{side*.581*hw},{cy},{B+.579*hh} ^0,90,0 :{id}_htgold
+      cylinder {id}.hat.hub{i} {.038*hh} {.045*hh} 10 @{side*.584*hw},{cy},{B+.579*hh} ^0,90,0 :{id}_htband
+    }
+  }
+  if styleNo==6 {
+    // A velvet cap sits inside eight chased gold points. Alternate pearls
+    // and garnets, then put a second stone in each standing leaf.
+    mat {id}_htroyal {color} .73 .255
+    mat {id}_htruby #ae2337 .43 .165
+    hatblock('.velvet',[[.633,.432,.432],[.637,.521,.514],[.723,.58,.57],[.815,.562,.556],[.883,.542,.529],[.965,.443,.448],[1.027,.303,.291],[1.054,.149,.139],[1.066,.043,.043]],32,'band')
+    hatblock('',[[.669,.588,.582],[.778,.596,.584],[.837,.604,.592,.92],[.844,.603,.591,1],[.847,.574,.559,1],[.732,.534,.531]],64,'royal',13,1,44)
+    hatblock('.rim',[[.635,.534,.522],[.645,.591,.582],[.663,.609,.603],[.681,.602,.596],[.691,.572,.568]],40,'royal')
+    hatblock('.band',[[.777,.588,.574],[.784,.607,.598],[.803,.609,.6],[.811,.586,.581]],40,'royal',0,1)
+    for j in 0..16 {
+      let a=6.283185307*j/16, stone='ruby' if j%2==0 else 'cream', r=.043 if j%2==0 else .024
+      sphere {id}.hat.stone{j} {r*hh} 7 4 @{.594*hw*sin(a)},{cy-.583*hdp*cos(a)},{B+.733*hh} :{id}_ht{stone}
+      if j%2==0 {
+        sphere {id}.hat.tip{j} {.036*hh} 8 4 @{.651*hw*sin(a)},{cy-.639*hdp*cos(a)},{B+1.084*hh} :{id}_htroyal
+        sphere {id}.hat.seed{j} {.024*hh} 6 3 @{.621*hw*sin(a)},{cy-.612*hdp*cos(a)},{B+.914*hh} :{id}_htcream
+      }
+    }
+    sphere {id}.hat.orb {.054*hh} 10 5 @0,{cy},{B+1.073*hh} :{id}_htroyal
+  }
+  if styleNo==7 {
+    // Flat blocked straw and a broad floppy brim with a contrasting binding.
+    hatblock('',[[.635,.421,.414],[.644,.537,.529],[.677,.574,.569],[.756,.571,.562],[.862,.543,.537],[.951,.501,.489],[1.017,.453,.432],[1.044,.397,.387],[1.05,.341,.332],[1.056,.168,.162]],36)
+    hatblock('.brim',[[.652,.531,.525],[.663,.635,.613,.043],[.682,.841,.76,.365],[.688,1.073,.952,.84],[.692,1.118,.99,.965],[.726,1.118,.99,.965],[.722,1.069,.951,.84],[.711,.84,.757,.365],[.699,.642,.616,.043],[.698,.53,.518]],48,'felt',1,1)
+    hatblock('.welt',[[.692,1.118,.99,.965],[.697,1.142,1.01,1],[.715,1.143,1.011,1],[.726,1.118,.99,.965]],48,'band',1,1)
+    hatblock('.band',[[.697,.566,.558],[.708,.585,.581],[.744,.583,.576],[.783,.577,.569],[.813,.568,.564],[.821,.547,.537]],36,'band')
+    mat {id}_htpollen #d18a28 0 .48
+    for j in 0..8 {
+      let a=6.283185307*j/8
+      sphere {id}.hat.daisy{j} {.048*hh} 8 5 @{.483*hw+.043*hh*cos(a)},{cy-.331*hdp+.06*hh*cos(a)},{B+(.781+.077*sin(a))*hh} :{id}_htcream
+    }
+    sphere {id}.hat.disc {.055*hh} 10 5 @{.505*hw},{cy-.351*hdp},{B+.78*hh} :{id}_htpollen
+  }
+  if styleNo==8 {
+    hatblock('',[[.624,.431,.422],[.64,.541,.531],[.686,.574,.564],[.797,.569,.556],[1.016,.553,.549],[1.237,.567,.56],[1.375,.597,.579],[1.398,.604,.586],[1.422,.588,.571],[1.428,.557,.542],[1.425,.506,.491]],36)
+    hatblock('.brim',[[.653,.525,.511],[.65,.64,.612,.33],[.644,.778,.729,1],[.654,.799,.744,1],[.677,.797,.745,1],[.682,.772,.722,.95],[.679,.64,.617,.33],[.68,.54,.531]],36,'felt',1,1)
+    hatblock('.band',[[.678,.568,.559],[.686,.588,.58],[.709,.583,.575],[.813,.579,.571],[.823,.576,.566],[.83,.555,.545]],32,'band')
+    hatbow(.581,.755,1)
+    hatblock('.cord',[[.801,.571,.563],[.805,.584,.576],[.816,.583,.574],[.819,.571,.563]],32,'gold',0,1)
+  }
+  if styleNo==9 {
+    hatblock('',[[.59,.45,.43],[.601,.531,.528],[.636,.574,.566],[.751,.56,.552],[.818,.558,.54],[.9,.526,.51,0,.011,.013],[.973,.471,.461,0,.021,.044],[1.036,.398,.38,0,.052,.07],[1.092,.284,.268,0,.084,.109],[1.115,.184,.171,0,.104,.144],[1.119,.058,.059,0,.113,.162]],40,'felt',11)
+    hatblock('.band',[[.583,.485,.48],[.593,.562,.558],[.606,.584,.579],[.642,.596,.581],[.764,.589,.575],[.792,.572,.567],[.797,.55,.546],[.788,.54,.53]],48,'felt',11,1)
+    hatblock('.pom',[[1.062,.071,.077],[1.104,.133,.128],[1.159,.174,.162],[1.234,.183,.174],[1.307,.149,.141],[1.352,.087,.084],[1.364,.029,.027]],24,'cream',12,0,79)
+    box {id}.hat.tag {.168*hw} {.033*hdp} {.103*hh} {.009*hh} 2 @0,{cy-.584*hdp},{B+.661*hh} :{id}_htband
+    tube {id}.hat.alps {.006*hh} 6 {-.061*hw},{cy-.605*hdp},{B+.641*hh} {-.016*hw},{cy-.605*hdp},{B+.688*hh} {.021*hw},{cy-.605*hdp},{B+.65*hh} {.038*hw},{cy-.605*hdp},{B+.671*hh} {.063*hw},{cy-.605*hdp},{B+.64*hh} :{id}_htcream
+  }
+  if styleNo==10 {
+    // Rolled injection-moulded edge, stiffening ribs and temple slots.
+    mat {id}_htshell {color} .04 .29
+    hatblock('',[[.63,.476,.462],[.647,.556,.544],[.696,.583,.576],[.75,.584,.569],[.86,.531,.519],[.96,.446,.431],[1.028,.336,.323],[1.074,.188,.194],[1.084,.049,.047]],36,'shell')
+    hatblock('.brim',[[.624,.49,.486],[.62,.595,.604,.16],[.622,.664,.666,.94],[.638,.677,.677,1],[.656,.675,.673,.99],[.666,.633,.62,.6],[.668,.551,.54,.08]],40,'shell',10,1)
+    hatblock('.seat',[[.607,.489,.482],[.611,.553,.551],[.623,.565,.56],[.636,.562,.556]],32,'band')
+    hatblock('.band',[[.648,.566,.563],[.655,.598,.591],[.686,.6,.594],[.714,.598,.593],[.728,.571,.557]],36,'shell')
+    for i in 0..3 {
+      let s=i-1, x=s*.228*hw, w=(.076 if i==1 else .029)*hw, k=1-.115*abs(s), d=abs(s)*.047
+      sheet {id}.hat.rib{i} {.056*hh} {x-w*.58},{cy-k*.533*hdp},{B+.795*hh}/{x+w*.58},{cy-k*.533*hdp},{B+.795*hh} {x-w},{cy-k*.416*hdp},{B+(.982-d)*hh}/{x+w},{cy-k*.416*hdp},{B+(.982-d)*hh} {x-w},{cy-k*.201*hdp},{B+(1.083-d)*hh}/{x+w},{cy-k*.201*hdp},{B+(1.083-d)*hh} {x-w},{cy+k*.179*hdp},{B+(1.092-d)*hh}/{x+w},{cy+k*.179*hdp},{B+(1.092-d)*hh} {x-w*.97},{cy+k*.424*hdp},{B+(.983-d)*hh}/{x+w*.97},{cy+k*.424*hdp},{B+(.983-d)*hh} {x-w*.55},{cy+k*.547*hdp},{B+.775*hh}/{x+w*.55},{cy+k*.547*hdp},{B+.775*hh} :{id}_htshell
+    }
+    for i in 0..2 {
+      let s=i*2-1
+      box {id}.hat.mount{i} {.066*hw} {.234*hdp} {.096*hh} {.012*hh} 1 @{s*.577*hw},{cy},{B+.723*hh} :{id}_htshell
+      box {id}.hat.slot{i} {.025*hw} {.16*hdp} {.032*hh} {.006*hh} 1 @{s*.602*hw},{cy},{B+.723*hh} :{id}_htband
+    }
+  }
+  if styleNo==11 {
+    hatblock('',[[.623,.436,.43],[.632,.526,.515],[.68,.571,.564],[.776,.563,.552],[.862,.552,.54,.09],[1.024,.498,.498,.55],[1.115,.45,.454,.91],[1.15,.412,.41,1],[1.154,.376,.383,1],[1.132,.309,.332,.85],[1.066,.225,.285,.7],[1.044,.116,.164,.44]],32,'felt',2)
+    hatblock('.brim',[[.656,.51,.51],[.643,.743,.673,.145],[.639,.932,.807,.52],[.648,1.01,.866,.82],[.694,1.017,.87,.86],[.673,.928,.802,.5],[.674,.742,.678,.142],[.689,.53,.53]],40,'felt',1,1)
+    hatblock('.welt',[[.648,1.01,.866,.82],[.663,1.034,.883,1],[.69,1.038,.883,1],[.694,1.017,.87,.86]],40,'band',1,1)
+    hatblock('.band',[[.696,.56,.551],[.704,.581,.574],[.763,.578,.567],[.769,.558,.548]],32,'band')
+    for j in 0..12 {
+      let a=6.283185307*j/12
+      sphere {id}.hat.concho{j} {.021*hh} 8 4 @{.578*hw*sin(a)},{cy-.571*hdp*cos(a)},{B+.736*hh} :{id}_htgold
+    }
+    hatstar('badge',0,-.587,.738,.063)
+  }
+  if styleNo==12 {
+    hatblock('',[[.615,.423,.42],[.619,.531,.528],[.679,.57,.568],[.79,.576,.557],[.893,.544,.524],[.97,.478,.46],[1.039,.369,.351],[1.086,.235,.231],[1.107,.079,.073]],30)
+    hatblock('.band',[[.621,.516,.509],[.637,.566,.556],[.667,.577,.572],[.72,.586,.579],[.749,.561,.546]],30,'band')
+    // Three cocked edges, the foremost corner carried out over the eyes.
+    hatblock('.brim',[[.672,.536,.54],[.659,.665,.666,.08],[.658,.813,.794,.35],[.665,.955,.925,.87],[.696,.935,.907,.865],[.69,.792,.765,.35],[.689,.661,.644,.08],[.702,.526,.509]],48,'felt',1,1)
+    hatblock('.welt',[[.665,.955,.925,.87],[.667,.969,.939,.917],[.676,.991,.962,1],[.702,.989,.96,1],[.699,.954,.925,.918],[.696,.935,.907,.865]],48,'gold',1,1)
+    sheet {id}.hat.plume {.014*hh} {.495*hw},{cy-.255*hdp},{B+.852*hh}/{.49*hw},{cy-.25*hdp},{B+.85*hh}/{.492*hw},{cy-.242*hdp},{B+.842*hh} {.634*hw},{cy-.211*hdp},{B+1.17*hh}/{.691*hw},{cy-.121*hdp},{B+1.123*hh}/{.652*hw},{cy-.032*hdp},{B+1.05*hh} {.83*hw},{cy+.001*hdp},{B+1.392*hh}/{.87*hw},{cy+.077*hdp},{B+1.313*hh}/{.838*hw},{cy+.132*hdp},{B+1.202*hh} {.966*hw},{cy+.25*hdp},{B+1.416*hh}/{.982*hw},{cy+.29*hdp},{B+1.349*hh}/{.964*hw},{cy+.296*hdp},{B+1.268*hh} {1.027*hw},{cy+.452*hdp},{B+1.249*hh}/{1.032*hw},{cy+.452*hdp},{B+1.243*hh}/{1.029*hw},{cy+.443*hdp},{B+1.231*hh} :{id}_htband
+    tube {id}.hat.quill {.009*hh} 6 smooth {.51*hw},{cy-.264*hdp},{B+.88*hh} {.708*hw},{cy-.127*hdp},{B+1.133*hh} {.886*hw},{cy+.073*hdp},{B+1.32*hh} {.992*hw},{cy+.29*hdp},{B+1.356*hh} {1.03*hw},{cy+.447*hdp},{B+1.25*hh} :{id}_htgold
+    for j in 0..3 {
+      let a=6.283185307*(j+.5)/3
+      sphere {id}.hat.stud{j} {.047*hh} 10 6 @{.641*hw*sin(a)},{cy-.626*hdp*cos(a)},{B+.921*hh} :{id}_htgold
+    }
+  }
+  // Surfaces
+  if styleNo==6 {
+    shader {id}.hat,{id}.hat.rim,{id}.hat.band res=512 t=noise(p*474) color=color*(.933+.128*t) rough=.235+.084*t metal=.79 height=.000066*t
+  }
+  if styleNo==7 {
+    shader {id}.hat,{id}.hat.brim res=1024 u=p.x/{hw} v=(p.y-{cy})/{hdp} a=atan(u,v) r=length(vec2(u,v)) m=(p.z-{B})/{hh} t=sin(370*(r*.87+.60*m)+1.7*sin(117*a)) b=sin(a*234+3.5*r) f=smoothstep(.47,.87,t) color=color*(.96+.09*b-.14*f+.106*noise(p*{330/hh})) rough=.74 height=.00022*b-.00049*f
+  }
+  if styleNo==5 {
+    shader {id}.hat,{id}.hat.peak res=512 s=noise(p*230) color=color*(.94+.095*s) rough=.28+.14*s metal=.7
+  }
+  if styleNo==3 {
+    shader {id}.hat,{id}.hat.fold,{id}.hat.mantle res=512 f=fabric(p*1.3) color=color*(.94+.11*noise(p*220)+.18*(f.x-1)) rough=.83 height=f.y*.44
+  }
+  if styleNo==4 {
+    shader {id}.hat,{id}.hat.band res=512 a=atan(p.x/{hw},({cy}-p.y)/{hdp}) t=abs(cos(3*a)) seam=smoothstep(.028,.06,t)*(1-smoothstep(.06,.095,t))*step(0.,sin(p.z*{440/hh})) f=fabric(p*1.68) color=mix(color*(.87+.13*smoothstep(.0,.035,t)+.14*(f.x-1)),#b99c78,.75*seam) height=f.y*.32-.00058*(1.-smoothstep(.0,.075,t)) rough=.78
+  }
+  if styleNo==9 {
+    shader {id}.hat,{id}.hat.band res=512 a=atan(p.x/{hw},({cy}-p.y)/{hdp}) r=cos(76*a) w=sin(p.z*{523/hh}+abs(fract(12.096*a)-.5)*7) t=smoothstep(.55,.88,r) color=color*(.929+.041*w+.049*r-.205*t+.073*noise(p*575)) height=.00027*w-.00062*t rough=.92
+    shader {id}.hat.pom res=256 t=fbm(p*{78/hh}) color=color*(.86+.23*t) height=.001*t rough=.96
+  }
+  if styleNo==10 {
+    shader {id}.hat,{id}.hat.brim,{id}.hat.rib* res=512 z=noise(p*375) color=color*(.972+.043*z) rough=.25+.112*z height=.00004*z
+  }
+  if styleNo==1 or styleNo==2 or styleNo==8 or styleNo==11 or styleNo==12 {
+    shader {id}.hat,{id}.hat.brim res=512 f=fabric(p*1.5) color=color*(.95+.09*noise(p*380)+.16*(f.x-1)) rough=.84 height=f.y*.31
+  }
+}
+def fedorahat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#735442') {
+  millinery(id,h,heads,build,sex,age,color,1,'#312527')
+}
+def wizardhat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#383365') {
+  millinery(id,h,heads,build,sex,age,color,2,'#822e45')
+}
+def hoodhat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#25453e') {
+  millinery(id,h,heads,build,sex,age,color,3,'#a4783e')
+}
+def caphat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#243954') {
+  millinery(id,h,heads,build,sex,age,color,4,'#9c3137')
+}
+def helmethat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#9cabb8') {
+  millinery(id,h,heads,build,sex,age,color,5,'#333a43')
+}
+def crownhat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#e8b052') {
+  millinery(id,h,heads,build,sex,age,color,6,'#852035')
+}
+def strawhat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#dfb768') {
+  millinery(id,h,heads,build,sex,age,color,7,'#b24239')
+}
+def tophat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#252332') {
+  millinery(id,h,heads,build,sex,age,color,8,'#722039')
+}
+def beaniehat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#b84932') {
+  millinery(id,h,heads,build,sex,age,color,9,'#723629')
+}
+def hardhat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#f5a921') {
+  millinery(id,h,heads,build,sex,age,color,10,'#393c43')
+}
+def cowboyhat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#b68653') {
+  millinery(id,h,heads,build,sex,age,color,11,'#522c1c')
+}
+def piratehat(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, color='#342a2a') {
+  millinery(id,h,heads,build,sex,age,color,12,'#8f2935')
+}
+
+// A shaped chin stay, fitted in chin-to-crown units at each jaw station.
+// Front edge is narrower than rear above the jaw. Below it the taper reverses.
+def chinstay(fabric) {
+  let path='', wide=hw/(hh*.811)
+  for z,y,base,feminine,slope in [[.66,-.115,.441,0,.1],[.573,-.115,.342,0,.32],[.495,-.12,.321,.012,.38],[.39,-.125,.326,.009,.32],[.29,-.14,.309,.005,.38],[.20,-.17,.275,.018,.42],[.14,-.20,.244,.044,.36],[.09,-.236,.204,.043,.32],[.058,-.259,.165,.032,0],[.031,-.28,.125,.026,-.21],[.004,-.285,.086,.012,-.31],[-.011,-.285,.051,.006,0],[-.017,-.285,0,0,0]] {
+    let x=(base-feminine*sx)*wide+.012*styl*smoothstep(.37,.2,z)*smoothstep(.0,.058,z), dy=.023, dx=dy*slope, yy=y*hdp/(.943*hh)
+    let path=path+' '+((x-dx)*hh)+','+(cy+(yy-dy)*hh)+','+(B+z*hh)+'/'+((x+dx)*hh)+','+(cy+(yy+dy)*hh)+','+(B+z*hh)
+  }
+  sheet {id}.hat.stay {.022*hh} {path} :{id}_ht{fabric}
+  mirror {id}.hat.stay x
+}
+def officerpeak() {
+  hatblock('.peak',[[.625,.43,.195],[.637,.508,.246],[.651,.518,.258],[.673,.51,.25],[.678,.475,.21]],26,'patent',4)
+  hatblock('.edge',[[.665,.489,.228],[.679,.489,.228],[.68,.472,.212],[.67,.472,.212]],26,'cord',4,1)
+  cylinder {id}.hat.pin {.053*hh} {.056*hh} 12 @{.563*hw},{cy-.143*hdp},{B+.692*hh} ^0,90,-11 :{id}_htgold
+  mirror {id}.hat.pin x
+}
+def insignia(z,y,r) {
+  let verts='', fs=''
+  for j in 0..32 {
+    let a=6.283185307*j/32, radius=r if j%2==0 else .68*r
+    let verts=verts+' '+(radius*hh*sin(a))+','+(cy+y*hdp)+','+(B+(z+radius*cos(a))*hh)
+    let fs=fs+' '+j+',32,'+((j+1)%32)+' '+j+','+((j+1)%32)+',33'
+  }
+  mesh {id}.hat.sun {verts} 0,{cy+y*hdp-.47*r*hh},{B+z*hh} 0,{cy+y*hdp+.25*r*hh},{B+z*hh} / {fs} :{id}_htgold
+  cylinder {id}.hat.roundel {.499*r*hh} {.31*r*hh} 18 @0,{cy+y*hdp-.31*r*hh},{B+z*hh} ^90,0,0 :{id}_htband
+  hatstar('star',0,y-.47*r*hh/hdp,z,r*.46)
+}
+def shakohat(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,color='#182747',plume=1) {
+  millinery(id,h,heads,build,sex,age,color,13,'#af2331')
+}
+def paradecap() {
+  hatblock('',[[.619,.545,.541],[.643,.574,.56],[.777,.58,.565],[1.467,.633,.597],[1.504,.625,.591]],32)
+  hatblock('.top',[[1.472,.62,.59],[1.48,.652,.617],[1.504,.651,.616],[1.521,.63,.597]],32,'patent')
+  hatblock('.lace',[[1.37,.63,.595],[1.383,.643,.606],[1.455,.65,.61],[1.47,.632,.598]],32,'cord')
+  hatblock('.welt',[[1.334,.636,.601],[1.35,.637,.602]],32,'gold')
+  hatblock('.band',[[.619,.559,.539],[.631,.582,.571],[.746,.587,.577],[.76,.571,.559]],32,'patent')
+  hatblock('.braid',[[.735,.59,.58],[.756,.591,.581],[.764,.587,.576]],32,'cord')
+  officerpeak()
+  chinstay('patent')
+  insignia(1.152,-.594,.187)
+  for i in 0..2 {
+    let line=''
+    for j in -10..11 {
+      let a=j*.119, z=.825+.057*i+.371*(j/10)**2
+      let line=line+' '+((.603+.04*(z-.825))*sin(a)*hw)+','+(cy-(.587+.043*(z-.825))*cos(a)*hdp)+','+(B+z*hh)
+    }
+    tube {id}.hat.cord{i} {.014*hh} 6 {line} :{id}_htcord
+  }
+  sphere {id}.hat.rosette {.054*hh} 10 5 @{.578*hw},{cy-.229*hdp},{B+1.226*hh} :{id}_htgold
+  mirror {id}.hat.rosette x
+  if plume==1 {
+    mat {id}_htivory #f9f4e7 0 .77
+    cylinder {id}.hat.ferrule {.064*hh} {.182*hh} 12 @0,{cy-.55*hdp},{B+1.521*hh} ^-6,0,0 :{id}_htgold
+    for j in 0..9 {
+      let a=2.4*j, dx=sin(a)*.18, dy=cos(a)*.139, z=2.33-.042*j
+      limb {id}.hat.plume{j} 6 0,{cy-.544*hdp},{B+1.57*hh},{.031*hh} {dx*.44*hh},{cy+(-.499+dy*.46)*hdp},{B+1.758*hh},{.061*hh} {dx*hh},{cy+(-.425+dy)*hdp},{B+(z-.12)*hh},{.074*hh} {dx*1.21*hh},{cy+(-.295+dy)*hdp},{B+(z-.024)*hh},{.033*hh} {dx*1.34*hh},{cy+(-.152+dy)*hdp},{B+z*hh},0 :{id}_htivory
+    }
+  }
+  shader {id}.hat res=512 f=fabric(p*1.4) color=color*(.98+.06*noise(p*314)+.17*(f.x-1)) rough=.81 height=f.y*.42
+}
+
+def peakedhat(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,color='#f3ecdf') {
+  millinery(id,h,heads,build,sex,age,color,14,'#17233a')
+}
+def servicecap() {
+  hatblock('',[[.675,.547,.532],[.76,.562,.54,.05],[.837,.586,.556,.21],[.928,.669,.632,.74],[.967,.703,.664,.99],[1.006,.708,.669,1],[1.028,.693,.654,1],[1.051,.641,.605,.98],[1.062,.451,.424,.74],[1.065,.226,.215,.36],[1.063,.057,.059,.1]],36,'felt',14)
+  hatblock('.band',[[.612,.538,.535],[.623,.569,.558],[.659,.578,.562],[.784,.58,.561],[.799,.568,.55]],32,'band')
+  hatblock('.binding',[[.77,.585,.571],[.785,.588,.576],[.799,.585,.573]],32,'band')
+  hatblock('.welt',[[.608,.563,.553],[.621,.581,.57],[.645,.58,.569]],32,'patent')
+  hatblock('.piping',[[.98,.712,.673,1],[.996,.714,.675,1]],36,'band',14)
+  officerpeak()
+  for i in 0..2 {
+    let line=''
+    for j in -12..13 {
+      let t=j*.113
+      let line=line+' '+(.588*sin(t)*hw)+','+(cy-.574*cos(t)*hdp)+','+(B+(.673+.026*i+.023*sin(t)**2)*hh)
+    }
+    tube {id}.hat.braid{i} {.015*hh} 6 {line} :{id}_htcord
+  }
+  cylinder {id}.hat.mount {.082*hh} {.049*hh} 16 @0,{cy-.602*hdp},{B+.883*hh} ^80,0,0 :{id}_htband
+  insignia(.883,-.636,.116)
+  for i in 0..3 {
+    let x=.121+.044*i, y=-.568+.013*i, z=.824+.013*i
+    limb {id}.hat.laurel{i} 6 {(x-.039)*hw},{cy+(y-.013)*hdp},{B+(z-.005)*hh},0 {x*hw},{cy+y*hdp},{B+z*hh},{.017*hh} {(x+.036)*hw},{cy+(y+.011)*hdp},{B+(z+.036)*hh},0 :{id}_htgold
+  }
+  mirror {id}.hat.laurel* x
+  shader {id}.hat res=512 f=fabric(p*1.45) color=color*(.978+.045*noise(p*230)+.16*(f.x-1)) rough=.82 height=.42*f.y
+}
+
+def combathat(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,color='#687052') {
+  millinery(id,h,heads,build,sex,age,color,15,'#36362e')
+}
+def patrol() {
+  mat {id}_htweb #595343 .05 .71
+  mat {id}_htclip #262620 .18 .45
+  hatblock('',[[.669,.396,.393,.56],[.495,.527,.507,1],[.491,.54,.534,1],[.51,.614,.58,1],[.586,.619,.588,.88],[.691,.608,.585,.58],[.784,.592,.563,.28],[.886,.538,.521,.04],[.988,.432,.422],[1.064,.314,.303],[1.108,.176,.173],[1.122,.061,.06]],32,'felt',15)
+  hatblock('.edge',[[.478,.565,.549,1],[.483,.624,.591,1],[.523,.63,.594,.98],[.545,.616,.584,.95],[.528,.562,.531,.98]],32,'band',15,1)
+  chinstay('web')
+  let rail=''
+  for j in -4..6 {
+    let t=j*.113, x=.618*cos(t), y=.586*sin(t), z=.626-.18*smoothstep(.12,.58,y)
+    let rail=rail+' '+(x*hw)+','+(cy+y*hdp)+','+(B+(z-.047)*hh)+'/'+(x*hw)+','+(cy+y*hdp)+','+(B+(z+.047)*hh)
+  }
+  sheet {id}.hat.rail {.047*hh} {rail} :{id}_htweb
+  for j in -3..4 {
+    let t=j*.119
+    box {id}.hat.rail.slot{j+3} {.026*hh} {.039*hh} {.055*hh} {.007*hh} 1 @{.649*cos(t)*hw},{cy+.609*sin(t)*hdp},{B+.629*hh} ^0,0,{t*51} :{id}_htclip
+  }
+  cylinder {id}.hat.rail.stud {.034*hh} {.057*hh} 10 @{.575*hw},{cy-.247*hdp},{B+.638*hh} ^0,90,-24 :{id}_htclip
+  sheet {id}.hat.link {.02*hh} {.369*hw},{cy-.151*hh},{B+.295*hh}/{.383*hw},{cy-.107*hh},{B+.281*hh} {.463*hw},{cy-.041*hh},{B+.344*hh}/{.461*hw},{cy-.001*hh},{B+.315*hh} {.486*hw},{cy+.094*hh},{B+.45*hh}/{.476*hw},{cy+.127*hh},{B+.418*hh} {.521*hw},{cy+.164*hh},{B+.57*hh}/{.512*hw},{cy+.206*hh},{B+.54*hh} :{id}_htweb
+  mirror {id}.hat.rail*,{id}.hat.link x
+  box {id}.hat.nape {.33*hh} {.051*hh} {.119*hh} {.014*hh} 1 @0,{cy+.572*hdp},{B+.533*hh} ^8,0,0 :{id}_htweb
+  for i in 0..3 {
+    box {id}.hat.nape.loop{i} {.038*hh} {.032*hh} {.104*hh} {.007*hh} 1 @{(i-1)*.103*hh},{cy+.602*hdp},{B+.535*hh} ^8,0,0 :{id}_htband
+  }
+  box {id}.hat.socket {.208*hh} {.059*hh} {.195*hh} {.021*hh} 2 @0,{cy-.59*hdp},{B+.781*hh} ^-20,0,0 :{id}_htweb
+  box {id}.hat.mount {.134*hh} {.041*hh} {.112*hh} {.012*hh} 1 @0,{cy-.626*hdp},{B+.772*hh} ^-20,0,0 :{id}_htclip
+  box {id}.hat.port {.078*hh} {.018*hh} {.049*hh} {.005*hh} 1 @0,{cy-.647*hdp},{B+.774*hh} ^-20,0,0 :{id}_htweb
+  shader {id}.hat res=512 a=atan(p.x/{hw},({cy}-p.y)/{hdp}) s=noise(p*{6/hh}) t=noise(p*{14/hh}) f=fabric(p*1.6) edge=smoothstep(.064,.008,abs(cos(a*3))) tone=mix(color,#403e2b,.67*smoothstep(.018,.092,s)) color=mix(tone,#b0a076,.52*smoothstep(.195,.245,t))*(.96+.12*(f.x-1)-.32*edge) height=.37*f.y-.00096*edge rough=.81
+}
+
+def chefhat(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,color='#fffaf1') {
+  millinery(id,h,heads,build,sex,age,color,16,'#e7dfd1')
+}
+def toque() {
+  // Gathered cotton above a doubled, starched band.
+  hatblock('',[[.84,.511,.506,.21],[.9,.552,.531,.51],[1.026,.595,.575,.92],[1.119,.648,.635,1],[1.211,.766,.715,1],[1.325,.795,.742,1],[1.439,.755,.706,.93],[1.514,.656,.634,.85],[1.555,.508,.507,.77],[1.564,.346,.336,.69],[1.542,.179,.172,.42],[1.497,.055,.053,.17]],80,'felt',16,0,83)
+  hatblock('.band',[[.635,.492,.484],[.641,.536,.525],[.659,.545,.531],[.838,.56,.548],[.906,.604,.584],[.923,.596,.576]],40,'felt')
+  hatblock('.hem',[[.655,.548,.534],[.67,.549,.535]],40,'band')
+  hatblock('.fold',[[.885,.61,.589],[.897,.615,.596],[.915,.611,.592],[.926,.59,.574]],40,'felt')
+  sheet {id}.hat.tab {.022*hh} {-.169*hw},{cy+.507*hdp},{B+.656*hh}/{-.159*hw},{cy+.558*hdp},{B+.882*hh} 0,{cy+.539*hdp},{B+.656*hh}/0,{cy+.582*hdp},{B+.882*hh} {.11*hw},{cy+.527*hdp},{B+.656*hh}/{.123*hw},{cy+.571*hdp},{B+.882*hh} :{id}_htfelt
+  for i in 0..2 {
+    sphere {id}.hat.snap{i} {.027*hh} 10 5 @{.052*hw},{cy+(.553+.021*i)*hdp},{B+(.714+.099*i)*hh} :{id}_htband
+    scale {id}.hat.snap{i} 1 .55 1
+  }
+  // Keep the apron and toque within six texture sets. The pleats are modeled.
+  mat {id}_htfelt {color} 0 .89
+}
+
+def spacehat(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,color='#e6e3d9',visor='down') {
+  millinery(id,h,heads,build,sex,age,color,17,'#243246')
+}
+def orbital() {
+  let bw=build*(1+.05*clamp((age-38)/32,0,1)), W=B*bw, seat=-.033*B/hh
+  mat {id}_htshell {color} .11 .33
+  mat {id}_htalloy #8694a0 .76 .25
+  mat {id}_htorange #e25626 .17 .39
+  mat {id}_htvisor #e5a138 .84 .15
+  // Sized to dock with the pressure suit collar, even for a short body.
+  let base=.09*W/hh, foot=max(.29,min(.54,base))
+  hatblock('.dock',[[seat-.005,foot*hh/hw,foot*hh/hdp],[seat+.045,(foot+.032)*hh/hw,(foot+.032)*hh/hdp],[.086,.51*hh/hw,.51*hh/hdp]],32,'band')
+  hatblock('',[[-.703,.09,.09],[-.676,.213,.214],[-.595,.369,.371],[-.487,.487,.501],[-.348,.579,.602],[-.157,.65,.675],[.028,.669,.699],[.178,.657,.679],[.305,.622,.633],[.41,.575,.573],[.461,.54,.538],[.448,.498,.496],[.399,.492,.487],[.286,.478,.471],[.14,.477,.46],[0,.445,.437],[-.121,.382,.376],[-.186,.295,.286],[-.205,.149,.142]],36,'shell',17,0,53)
+  hatblock('.bezel',[[.394,.529,.517],[.432,.56,.556],[.478,.556,.548],[.5,.526,.514],[.498,.493,.479],[.46,.48,.465],[.411,.485,.474]],36,'band',17,1,55)
+  hatblock('.gilt',[[.482,.55,.545],[.494,.551,.54],[.502,.53,.518],[.497,.513,.507]],36,'alloy',17,1)
+  hatblock('.glass',[[.48,.515,.503,1],[.519,.52,.508,1],[.589,.471,.46,1],[.657,.407,.4,1],[.706,.337,.33,1],[.749,.245,.236,1],[.779,.141,.137,1],[.791,.041,.04,1]],36,'visor',17,0,68)
+  hatblock('.visorlip',[[.48,.511,.498,1],[.498,.527,.516,1],[.527,.522,.509,1],[.53,.507,.498,1]],36,'patent',17,1)
+  sheet {id}.hat.arm {.04*hh} {.687*hh},{cy},{B+.401*hh}/{.687*hh},{cy},{B+.565*hh} {.679*hh},{cy-.196*hh},{B+.409*hh}/{.679*hh},{cy-.196*hh},{B+.557*hh} {.604*hh},{cy-.384*hh},{B+.429*hh}/{.604*hh},{cy-.384*hh},{B+.537*hh} {.525*hh},{cy-.518*hh},{B+.437*hh}/{.525*hh},{cy-.518*hh},{B+.529*hh} :{id}_htalloy
+  hatblock('.lining',[[.066,.461,.454],[.265,.484,.479],[.397,.496,.487],[.448,.493,.481],[.427,.472,.458],[.306,.449,.448],[.056,.427,.415]],32,'band',17,1)
+  if visor=='up' {
+    for section in ['glass','visorlip','arm'] {
+      origin {id}.hat.{section} 0 {cy} {B+.483*hh}
+      rotate {id}.hat.{section} -72 0 0
+    }
+  }
+  mirror {id}.hat.arm x
+  for i,x,r,b,material in [[1,.636,.231,.116,'band'],[2,.692,.202,.047,'alloy'],[3,.719,.181,.049,'shell'],[4,.745,.126,.023,'orange'],[5,.759,.088,.023,'band']] {
+    cylinder {id}.hat.pivot{i} {r*hh} {b*hh} 24 @{x*hh},{cy},{B+.49*hh} ^0,90,0 :{id}_ht{material}
+  }
+  mirror {id}.hat.pivot* x
+  box {id}.hat.air {.494*hh} {.116*hh} {.225*hh} {.041*hh} 2 @0,{cy+.667*hh},{B+.448*hh} :{id}_htshell
+  for j in 0..3 {
+    box {id}.hat.air.slot{j} {.337*hh} {.026*hh} {.025*hh} {.008*hh} 1 @0,{cy+.723*hh},{B+(.396+j*.051)*hh} :{id}_htband
+  }
+  shader {id}.hat.glass res=512 z=(p.z-{B})/{hh} x=p.x/{hh} horizon=smoothstep(.415,.48,z+.26*x*x) edge=smoothstep(.19,.56,abs(x)) color=mix(mix(#854317,#d18b32,horizon),#763716,.39*edge) metal=.81 rough=.15
+}

@@ -7,7 +7,7 @@
 Check the digest in PowerShell before extracting. Stop if the files do not match.
 
 ```powershell
-$zip = 'JoltCAD-1.3.0-windows-x86_64.zip'
+$zip = 'JoltCAD-1.4.0-windows-x86_64.zip'
 $expected = (Get-Content "$zip.sha256").Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $expected) { throw 'Checksum mismatch' }
 Expand-Archive -LiteralPath $zip -DestinationPath JoltCAD-install
@@ -25,7 +25,7 @@ Choose **Apple silicon** for an Apple chip or **Intel** for an Intel processor i
 
 ```sh
 set -e
-archive=JoltCAD-1.3.0-macos-arm64.zip
+archive=JoltCAD-1.4.0-macos-arm64.zip
 shasum -a 256 -c "$archive.sha256"
 mkdir JoltCAD-install
 ditto -x -k "$archive" JoltCAD-install
@@ -45,7 +45,7 @@ Place the archive and its matching `.sha256` file together. From that folder, se
 
 ```sh
 set -e
-archive=JoltCAD-1.3.0-linux-x86_64.tar.gz
+archive=JoltCAD-1.4.0-linux-x86_64.tar.gz
 sha256sum --check "$archive.sha256"
 mkdir JoltCAD-install
 tar -xzf "$archive" -C JoltCAD-install
@@ -88,7 +88,7 @@ The executable is `target/release/joltcad`. The `./joltcad` launcher builds it o
 
 A normal release build includes GPU support, the offline reference renderer, sculpt layers and embedded example artwork. Packaged downloads use the `distribution` profile with whole-program optimization. They read the same artwork from the installed assets directory. Keep the bundle intact. For a smaller CPU-only program, run `cargo build --locked --release --no-default-features`. Add back individual features with `--features gpu,reference,sculpt,embedded-art`. Run `joltcad capabilities` before replaying a document in a reduced build. Omitted commands require a compatible build.
 
-Set `JOLTCAD_GPU=off` to force the CPU path, `JOLTCAD_TEXTURE_MIB` to a decoded texture budget from 1 to 96, or `JOLTCAD_HISTORY_MIB` to an estimated checkpoint budget from 0 to 48. Lowering a limit can make a large scene fail to open. It never edits the source to fit. `RAYON_NUM_THREADS` controls the thread pool. [Session behavior](sessions.md) explains timing and cache settings.
+Set `JOLTCAD_GPU=off` to force the CPU path, `JOLTCAD_TEXTURE_MIB` to a decoded texture budget from 1 to 256, or `JOLTCAD_HISTORY_MIB` to an estimated checkpoint budget from 0 to 48. Lowering a limit can make a large scene fail to open. It never edits the source to fit. `RAYON_NUM_THREADS` controls the thread pool. [Session behavior](sessions.md) explains timing and cache settings.
 
 Python is optional for normal modeling. The CLI can start [designflow](designflow.md), [precision](precision.md), [interchange](interchange.md) or [evaluation](evaluation.md) from its own installed files. Use `JOLTCAD_PYTHON` to point to an isolated Python 3.11+ interpreter with the dependencies for that worker. Run `joltcad WORKER --help` for its inputs. These explicit local subcommands are unavailable to a scene journal.
 

@@ -14,7 +14,7 @@ pub(crate) fn repack_finish(
     size: u32,
     padding: u32,
 ) -> Result<()> {
-    for slot in 0..6 {
+    for slot in 0..7 {
         if !items
             .iter()
             .any(|(_, d)| d.mat.finish.as_ref().is_some_and(|f| active(f, slot)))
@@ -75,7 +75,8 @@ pub(crate) fn repack_finish(
                     2 => &mut copy.brush,
                     3 => &mut copy.polish,
                     4 => &mut copy.coat_normal,
-                    _ => &mut copy.coat_map,
+                    5 => &mut copy.coat_map,
+                    _ => &mut copy.cutout,
                 };
                 *dest = Some(page.clone());
                 Arc::new(copy)

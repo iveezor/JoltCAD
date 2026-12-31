@@ -216,6 +216,14 @@ fn ramp(a: f32, b: f32, x: f32) -> f32 {
 /// Product photography: a large key, a broad fill, a strip light behind and a
 /// pale sweep. Lights stay fixed relative to the camera.
 pub(in crate::view) fn studio(eye: Vec3) -> Light {
+    boxes(eye, false)
+}
+/// Even, bright light for small pictures, with the glow of a white table from
+/// below. Metal finds something bright to mirror, and shade keeps its color.
+pub(in crate::view) fn soft(eye: Vec3) -> Light {
+    boxes(eye, true)
+}
+fn boxes(eye: Vec3, soft: bool) -> Light {
     let front = vec3(eye.x, eye.y, 0.).normalize_or(-Vec3::Y);
     let left = Vec3::Z.cross(front) * -1.;
     let panel = |toward: Vec3, wide: f32, tall: f32| {
@@ -227,6 +235,12 @@ pub(in crate::view) fn studio(eye: Vec3) -> Light {
     let fill = panel(front * 0.55 - left * 1.0 + Vec3::Z * 0.42, 0.75, 0.65);
     let rim = panel(-front * 1.0 - left * 0.55 + Vec3::Z * 0.75, 0.22, 0.75);
     let top = panel(Vec3::Z + front * 0.05, 0.55, 0.35);
+    // Key, fill, rim, top, then the room below and above.
+    let power = if soft {
+        [7., 2.6, 12., 2.5, 2.2, 1.4]
+    } else {
+        [10., 1.3, 12., 2.5, 0.10, 0.34]
+    };
     let glow = move |(n, x, y, wide, tall): (Vec3, Vec3, Vec3, f32, f32), d: Vec3| {
         let c = d.dot(n);
         if c <= 0. {
@@ -236,13 +250,18 @@ pub(in crate::view) fn studio(eye: Vec3) -> Light {
         ramp(1.06, 0.94, u.abs()) * ramp(1.06, 0.94, v.abs()) * (1. - 0.25 * (u * u + v * v) * 0.5)
     };
     let mut dome = Dome::paint((1024, 512), |d| {
-        let room = Vec3::splat(0.10).lerp(Vec3::splat(0.34), ramp(-0.3, 0.9, d.z));
-        room + vec3(1., 0.965, 0.92) * (10. * glow(key, d))
-            + vec3(0.86, 0.93, 1.) * (1.3 * glow(fill, d))
-            + vec3(0.95, 0.98, 1.) * (12. * glow(rim, d))
-            + Vec3::splat(2.5 * glow(top, d))
+        let mut room = power[4] + (power[5] - power[4]) * ramp(-0.3, 0.9, d.z);
+        if soft {
+            // Darker behind and to one side, so that flat metal has a gradient.
+            room *= 0.7 + 0.3 * d.dot((front + left * 0.8).normalize());
+        }
+        Vec3::splat(room)
+            + vec3(1., 0.965, 0.92) * (power[0] * glow(key, d))
+            + vec3(0.86, 0.93, 1.) * (power[1] * glow(fill, d))
+            + vec3(0.95, 0.98, 1.) * (power[2] * glow(rim, d))
+            + Vec3::splat(power[3] * glow(top, d))
     });
-    let gain = 1.3 / dome.level();
+    let gain = if soft { 1.55 } else { 1.3 } / dome.level();
     dome.scale(gain);
     Light {
         dome: Some(dome),

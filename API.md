@@ -1,4 +1,4 @@
-# JoltCAD 1.3.0 · AI modeling API
+# JoltCAD 1.4.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -6,11 +6,13 @@ This document is self-contained. Give a new agent the first section for a quick 
 
 Use `joltcad capabilities` to inspect the installed build without opening a document. In a confirmed MCP session send `capabilities`, then `capabilities fillet` or `capabilities topology 0`. The versioned JSON reports limits, fallback behavior and group examples. `help design` lists the extended modeling signatures and `help COMMAND` retrieves one. Optional Python workers run from the CLI only.
 
+**Pick the tool by the job.** `body` builds a finished animal or person, `tree rock terrain grass plant scatter` nature, `building` a house to walk into, `detail` and `gear` hardware and machine parts. `coat`, `shader` and `print` finish surfaces, `autorig` then `moves` animate, `budget S N` meets a triangle limit as the last step, and `ship` writes the files for an engine. [From idea to game asset](#from-idea-to-game-asset) shows how they fit together.
+
 **Choose the art style first.** Begin a new build with `style realistic`, `semi`, `cartoon`, `lowpoly`, `voxel`, `pixel` or `psx`, taken from the user's words. The reply is the recipe and triangle budget for that look. Block the shapes, give every part a surface with `dress S oak|brick|steel|...`, run `stylecheck` and apply its fixes, then judge a finished picture with `"preview":"photo"`. See [Route a build by art style](#route-a-build-by-art-style) and [Finished pictures and films](#finished-pictures-and-films).
 
 JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. For a new build, send `start BATCH`. Otherwise send `workspace` alone first. If either reports `project=ask`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
 
-After all edits, previews and final checks for the entire request, call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
+After all edits, previews and final checks for the entire request, end the last batch with `;done` or call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
 
 ```json
 {"code":"mat clay C45A33 .1 .34;box tile 1 .65 .08 .02 :clay;array tile 4 1.06 0 0;require 800","preview":[32,25]}
@@ -38,37 +40,38 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 
 JoltCAD is engineered from the ground up as a deterministic, fail-closed modeling engine for AI agents. Every feature eliminates a failure mode common when LLMs drive Blender via `bpy` Python scripts:
 
-| Dimension | JoltCAD 1.3.0 | Blender via `bpy` scripting |
+| Dimension | JoltCAD 1.4.0 | Blender via `bpy` scripting |
 |---|---|---|
-| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **426 commands** across **23 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
+| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **476 commands** across **33 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
 | **Atomicity & safety** | Every batch stages on copy-on-write tables and **rolls back completely** on any error or failed `require` gate. Optimistic `rev=` locking, idempotent `op_id`/`receipt`, `trial`/`accept TOKEN`, and cooperative `deadline_ms`/cancellation are built in. | Partial Python failures leave mutated scenes half-applied with no transactional rollback, no optimistic revision guard, and no native staging token or structured repair diagnostic. |
-| **Footprint & speed** | Single stripped native Rust binary (**~11.5 MiB** Linux distribution build with external art), headless with zero display server or 300+ MB runtime. Instant **~1 ms** cold open; **12.8× faster** median warm edit-save-GLB on 12 matched scripted designs (**2.10 ms vs 26.86 ms**); ~140× faster cold build on the Switch pilot (9.16 ms vs 1,292 ms). | Heavy desktop installation (~300+ MB) with ~1.3 s cold startup per background process and higher warm edit-export latency; requires managing subprocesses or custom resident sockets. |
+| **Footprint & speed** | Single stripped native Rust binary (**~21 MiB** Linux distribution build with external art), headless with zero display server or 300+ MB runtime. Instant **~1 ms** cold open; **12.8× faster** median warm edit-save-GLB on 12 matched scripted designs (**2.10 ms vs 26.86 ms**); ~140× faster cold build on the Switch pilot (9.16 ms vs 1,292 ms). | Heavy desktop installation (~300+ MB) with ~1.3 s cold startup per background process and higher warm edit-export latency; requires managing subprocesses or custom resident sockets. |
 | **Command compactness** | Declarative commands and procedural recipes keep prompts small (**29 vs 200 tokens** on the 20-plank fixture; **26 vs 4,245 tokens** with `kit`/`fx` recipes; 24 lights in 1 batched call vs 24). | Boilerplate-heavy `bpy`/`bmesh` scripts consume significantly more context tokens per edit and multiply retry cost on syntax or context errors. |
 | **Fail-closed verification** | Quantitative checks run *inside* the edit batch and reject defects before commit: `require`, `studio_check`, `glb_check`, `export_cost`, `diagnose`, `intersections`, `uvcheck`, `seamcheck`, `tangentcheck`, `pbrcheck`, `projectioncheck`, `texrepair`, `partclear`, `sweepjoint`, `panelgap`, `joinreport`, `bodydeviation`, `lightleak`, `cabinfit`, `strain`, `strainsweep`, `drift`, `loopcheck`, `ikcheck`, `deformcheck`, `skincheck`, `wheelcheck`, `organcontact`, `fxcheck`, `fxexposure`, `lockview`, `viewdiff`, `probeview`, `examine`. | Agents must write ad-hoc Python audit scripts or rely on repeated visual renders and blind trial-and-error to detect non-manifold cuts, stretched UVs, clipping highlights, or bad loop velocities. |
+| **Triangle limits** | `budget S N` brings a whole model to at most N triangles in one command, down to a few hundred. Parts that touch share one skin, small parts move into the picture below them, and spokes, chains and fur become see-through cards. Each attempt is scored against the original and the closest one is kept ([a whole model inside a limit](#a-whole-model-inside-a-limit)). | The Decimate modifier works per object by ratio. Vanishing parts, baking lost detail and building cards are separate manual steps or scripts. |
 | **Spatial ground truth** | Plain-text, git-diffable `.forge` command journal with exact meter coordinates (or physical `mm`/`cm`/`in` via `units`/`sized`) and stable names. Instant copy-on-write `undo`/`redo` (~3 ms p95 on 268k+ tri assets). Exact queries (`inspect`, `bounds`, `list`, `pointread`, `pickview`, `probeview`) eliminate spatial guessing: **6/6** correct edits (558 ms median) with coordinates vs **3/6** (1,721 ms) with preview images alone in the local vision-model trial. | Binary `.blend` state hides exact coordinates unless queried via custom Python; spatial hallucination from viewport images alone causes repeated positioning retries. |
 | **Game & Roblox delivery** | Turnkey per-mesh 20,000-triangle sealed partitioning (`studio_check`/`studio`), single-joint rigid & playback GLB batching (`deliver` with `edit`, `playback`, `joint`, `gpu` instancing + `snorm16` quantization + `meshopt` compression + DDS mips), MikkTSpace tangents, multi-channel & cavity bakes (`multibake`, `cavity`, `layerbake`), native Roblox FX & offline `JoltCAD.lua` plugin, and target-profile bundles for Roblox, Unity, Unreal, Godot and WebGL (`interchange game`). | Requires manual mesh splitting, custom Python export scripts, third-party add-ons, and manual Roblox/engine prep; no built-in per-mesh 20k sealed splitter or Roblox EditableMesh/FX bridge. |
 | **Full 3D + CAD pipeline** | Primitives, polycage topology & selective `fillet`, live CSG, 3D NURBS/Bezier curves/ornaments/arrays, SDF `fleshblend`/sculpt/retopo/groom organics, Class-A `bodypatch` panels & mechanisms, multi-UDIM UVs/paint/projection, layered optical PBR, IK/FK/secondary/wheel/corrective rigs, motion LODs, GPU compute, art style recipes with one-command surfaces, a GPU path tracer with studio and daylight setups (`photo`, `film`), a seeded CPU HDR reference path tracer, plus optional CLI workers for OpenCASCADE B-rep CAD (`precision`), parametric dependency graphs (`designflow`), lossless round-trips (`interchange`), and blind review (`evaluation`). | Broad general-purpose DCC (Geometry Nodes, arbitrary Cycles/EEVEE shader node graphs, compositor, Grease Pencil, VSE), but lacks native B-rep STEP CAD, fail-closed batch contracts, or built-in Roblox delivery. |
 
 **Honest scope & Blender interoperability.** JoltCAD does not embed arbitrary Blender Cycles/EEVEE shader node graphs, Geometry Nodes, Grease Pencil, or video compositing. `photo` and `film` render finished pictures without Blender. When external lookdev, compositing, shaped smoke, hair or artist hand-finishing is needed, `export` outputs standards-compliant glTF 2.0 GLBs (with `KHR_materials_*` extensions, skins, clips, tangents and panels) and `joltcad interchange bridge` / `merge` / `validate` provides bidirectional `.blend` round-trips with explicit loss and conflict reports. See [GLB and Blender handoff](#glb-and-blender-handoff) and [Portable interchange](#portable-interchange).
 
-### Complete 23-group tool map
+### Complete 33-group tool map
 
-Read [Complete JoltCAD 1.3.0 tool reference](#complete-joltcad-130-tool-reference) for **every single one of the 426 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
+Read [Complete JoltCAD 1.4.0 tool reference](#complete-joltcad-140-tool-reference) for **every single one of the 476 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
 
 | # | Capability group | Commands | Scope & representative tools | Deep-dive guide |
 |---:|---|---:|---|---|
-| 1 | `geometry` | 14 | Primitives, profiles, sweeps, lofts, extruded Inter text & indexed meshes (`box`, `extrude`, `lathe`, `sweep`, `taper`, `loft`, `leaf`, `text`, `mesh`) | [Geometry](#geometry-reference) |
+| 1 | `geometry` | 16 | Primitives, profiles, sweeps, lofts, smooth limbs and curved sheets, extruded Inter text & indexed meshes (`box`, `extrude`, `lathe`, `sweep`, `taper`, `loft`, `limb`, `sheet`, `leaf`, `text`, `mesh`) | [Geometry](#geometry-reference) |
 | 2 | `optimization` | 4 | Subdivision, Catmull–Clark smoothing & budget decimation (`subdivide`, `catmull`, `decimate`, `character`) | [Optimization](#surface-refinement-and-triangle-budgets) |
 | 3 | `animation` | 21 | Skeletons, rigid/smooth skinning, weight pins, clips, key reduction, drift/strain checks & clip matching (`joint`, `bind`, `skin`, `clip`, `track`, `reduce`, `drift`, `strain`, `match`, `joinclip`, `pack`) | [Rig & motion](#skeletons-skinning-and-animation-packs) |
-| 4 | `scene-fx` | 16 | Solid/Classic/Studio lighting, wall panels, flipbooks, holograms, particles, point lights, beams, waves, presets & FX focus (`lighting`, `panel`, `hologram`, `particles`, `light`, `beam`, `wave`, `fx`, `fxcheck`, `fxfocus`, `fxedit`) | [Effects](#lighting-signs-and-effects) |
-| 5 | `document` | 81 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](#joltcad-130--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) |
+| 4 | `scene-fx` | 15 | Solid/Classic/Studio lighting, wall panels, flipbooks, holograms, particles, point lights, beams, waves, presets & FX focus (`lighting`, `panel`, `hologram`, `particles`, `light`, `beam`, `wave`, `fx`, `fxcheck`, `fxfocus`, `fxedit`) | [Effects](#lighting-signs-and-effects) |
+| 5 | `document` | 81 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](#joltcad-140--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) |
 | 6 | `topology` | 43 | Persistent polygon cages, semantic `pick` predicates, face/edge/vertex tools, selective `fillet`, live `cutlive` booleans, weighted normals, `subsurf`, open `membrane` sheets & staged repair (`polycage`, `cage`, `pick`, `face_edit`, `edge_edit`, `vertex_edit`, `fillet`, `cutlive`, `slot`, `diagnose`, `repair`) | [Topology](#editable-topology-and-live-modifiers) |
 | 7 | `texturing` | 26 | Physical `tilemap`/`stripmap`, UV stretch/density gates, seam/island editors, UDIM packing, multi-channel projection `multibake`, signed `cavity`, 3D `stroke` painting, registered AI `texrepair` & `texkit` suites | [Texturing](#physical-texture-authoring-and-review) |
-| 8 | `kinematics` | 41 | Control/deform rigs, local `jointframe`, limits, mirroring/templates, 2-bone & spline IK, aim/copy/twist constraints, damped `secondary` physics, `retarget`, `geoskin`/weight brushes, dual-quat/corrective `skinbake`, procedural `wheel` roll, `strainsweep` & `loopcheck` | [Kinematics](#motion-authoring-and-checks) |
+| 8 | `kinematics` | 43 | Control/deform rigs, local `jointframe`, limits, mirroring/templates, 2-bone & spline IK, aim/copy/twist constraints, damped `secondary` physics, `retarget`, `geoskin`/weight brushes, dual-quat/corrective `skinbake`, procedural `wheel` roll, `strainsweep` & `loopcheck` | [Kinematics](#motion-authoring-and-checks) |
 | 9 | `profiles` | 2 | Pre-export cost breakdowns (`export_cost`) and multi-profile GLB delivery (`deliver`: `edit`, `playback`, `joint`, `gpu` instancing/quantization/meshopt/DDS) | [Delivery profiles](#compact-glb-delivery-and-cost-estimates) |
 | 10 | `paths` | 32 | 3D NURBS/Bezier/arc curves, sections, `skinloft`, `railform` sweeps, `inlaywire`, hierarchical `patharray`, `cagewarp` lattices/bends/shrinks, `bladegrind`, `runecut`, `quillwing`, `gemcut`, `gripwrap` & adaptive `pathlod`/`pathdetail` | [Paths & ornament](#editable-paths-surfaces-and-ornament) |
 | 11 | `organics` | 34 | Linked `landmark`/`bodyring`/`muscle` anatomy, SDF `fleshblend`, local `dynpatch`, `retopostrip`/`wrapskin`, `plating` scales, `groom` hair/fur/fins, `webspar`/`wingweb` membranes & `eyelid`/`organlink`/`skinbridge`/`organcontact` | [Organics](#organic-surfaces-and-assemblies) |
-| 12 | `sculpt` | 6 | Non-destructive tangent-space sculpt layers & brushes (`sculptlayer`, `sculptstroke`, `sculptset`, `sculptbase`, `sculptfreeze`, `sculptinfo`; requires `sculpt` feature) | [Organics](#organic-surfaces-and-assemblies) |
+| 12 | `sculpt` | 7 | Non-destructive tangent-space sculpt layers & brushes (`sculptlayer`, `sculptstroke`, `sculptset`, `sculptbase`, `sculptfreeze`, `sculptbake`, `sculptinfo`; requires `sculpt` feature) | [Organics](#organic-surfaces-and-assemblies) |
 | 13 | `assemblies` | 63 | Physical `units`/`allowance`/`sized`, `datum`/`hardpoint` frames, constrained `mechanism`/`gearlink`/`sweepjoint`/`partclear`, locked `photoguide` calibration, Class-A `bodypatch`/`panelfit`/`panelgap`/`flange`/`cutwindow`/`windowfit` & `bodymap`/`bodysheet`/`lightleak`/`cabinfit` | [Assemblies](#physical-assemblies-and-body-surfaces) |
 | 14 | `light-fx` | 10 | Host/socket/surface/bone `fxbind`, seeded branching `fxpulse`, separated core/spill/bloom `fxglow`, `fxlens`, `fxexposure` clipping audit & per-target `fxmap`/`fxreport` | [Attached FX](#attached-effects-glow-and-delivery) |
 | 15 | `inspection` | 17 | Repeatable `lookdev` lighting booths, `lockview` cameras/crops/cuts/overrides, `viewdiff`, pixel/surface `pickview`/`markview`/`pinview`/`measureview`, diagnostic heat-map `probeview`, `timecheck` & multi-pass `examine` | [Inspection](#locked-inspection-views-and-visual-feedback) |
@@ -78,16 +81,26 @@ Read [Complete JoltCAD 1.3.0 tool reference](#complete-joltcad-130-tool-referenc
 | 19 | `compute` | 1 | Multi-pass CPU vs hardware GPU compute benchmarking and channel-parity audit (`gpucheck`) | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) |
 | 20 | `offline` | 1 | Progressive seeded CPU HDR path tracer with edge-aware denoising, `.pfm` linear output & bounded scattering (`reference`; requires `reference` feature) | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) |
 | 21 | `style` | 2 | Art style routing with a recipe and budgets, plus a check that names the misses (`style`, `stylecheck`) | [Styles](#route-a-build-by-art-style) |
-| 22 | `dress` | 1 | 27 complete surfaces with metric texture coordinates in one command (`dress`) | [Styles](#route-a-build-by-art-style) |
-| 23 | `photo` | 2 | Path traced pictures and camera moves on the GPU with automatic framing and light (`photo`, `film`) | [Pictures and films](#finished-pictures-and-films) |
+| 22 | `dress` | 1 | 28 complete surfaces with metric texture coordinates in one command (`dress`) | [Styles](#route-a-build-by-art-style) |
+| 23 | `photo` | 3 | Path traced pictures, transparent icons and camera moves on the GPU with automatic framing and light (`photo`, `icon`, `film`) | [Pictures and films](#finished-pictures-and-films) |
+| 24 | `intake` | 4 | GLB, FBX and OBJ files from elsewhere, rebuilt as clean light meshes with baked detail, and cuts through existing shapes (`import`, `remesh`, `carve`, `shells`) | [Game assets](#from-idea-to-game-asset) |
+| 25 | `autorig` | 4 | Automatic skeletons, skinning and foot-locked clips for people, four-legged animals and birds, hands that hold and reach (`autorig`, `moves`, `hold`, `reach`) | [Game assets](#from-idea-to-game-asset) |
+| 26 | `coat` | 7 | Surfaces by formula, printed SVG artwork, painted looks with edge wear and dirt, carved patterns, shaded facets, textures from an image generator (`shader`, `print`, `coat`, `etch`, `facets`, `viewkit`, `viewpaint`) | [Game assets](#from-idea-to-game-asset) |
+| 27 | `nature` | 14 | Trees, rocks, ground, planting and fallen leaves with triangle budgets, fur, feathers, hair and embroidered hems (`tree`, `rock`, `terrain`, `ground`, `plant`, `grass`, `litter`, `scatter`, `settle`, `drop`, `mist`, `fur`, `hair`, `hem`) | [Game assets](#from-idea-to-game-asset) |
+| 28 | `critic` | 3 | Floating, flickering, buried or lopsided parts found and located (`mistakes`), clothes that the body pokes through (`tuck`), round things whose corners show (`refine`) | [Game assets](#from-idea-to-game-asset) |
+| 29 | `ship` | 1 | Atlas, detail levels, convex collision and FBX or GLB for Unity, Unreal, Godot, Roblox and web (`ship`) | [Game assets](#from-idea-to-game-asset) |
+| 30 | `details` | 1 | Finished hardware, building parts, props, gear and creature parts (`detail`) | [Details](#surface-hardware-and-controls) |
+| 31 | `script` | 7 | Loops, names, formulas, conditions, commands of your own and random numbers in a batch (`let`, `for`, `if`, `def`, `seed`), finished animals and people (`body`) and houses to walk into (`building`) | [Scripts](#scripts-in-a-batch) |
+| 32 | `budget` | 2 | A whole model inside a triangle limit that is always met, from PS1 to high poly, with baked pictures and see-through cards (`budget`, `card`) | [Triangle limits](#a-whole-model-inside-a-limit) |
+| 33 | `gears` | 1 | Wheels with spokes and tread, roller chains, sprockets, cassettes and brake discs for any machine (`gear`) | [Game assets](#wheels-chains-and-sprockets) |
 
-**Total: 23 groups · 425 signatures · 426 unique commands** (plus 4 offline CLI Python workers: [designflow](#designflow--parametric-recipes-and-protected-revisions), [precision](#optional-precision-cad), [interchange](#portable-interchange), [evaluation](#offline-comparison-and-blind-review); the [Studio MCP agent](#send-a-preview-directly-to-studio); and the offline [Studio plugin](#joltcad-for-roblox-studio)).
+**Total: 33 groups · 477 signatures · 476 unique commands** (plus 4 offline CLI Python workers: [designflow](#designflow--parametric-recipes-and-protected-revisions), [precision](#optional-precision-cad), [interchange](#portable-interchange), [evaluation](#offline-comparison-and-blind-review); the [Studio MCP agent](#send-a-preview-directly-to-studio); and the offline [Studio plugin](#joltcad-for-roblox-studio)).
 
 ### First result in one call
 
 For an early proportion check, send `{"code":"start box seat 1 .6 .1;bevel seat .02","preview":"quick"}`. The 320 × 256 draft uses interactive shading at [32,22] with fewer shadow samples. Use the full preview for final appearance. The session remembers one committed preview up to 1 MiB. Changing the scene or preview parameters forces a new render. Trials and reference comparisons always render separately. Repeated checks reuse topology validation while still applying the requested triangle budget.
 
-A fresh build can use `{"code":"start kit arch portal palette=dusk;fx glow gate 0 0 0;lighting studio 18","preview":[18,12,0,1.5]}`. The server checks for a blank document under the write lock and appends `require`. This works with any ordinary edit batch. It cannot replace a document or run standalone operations. If the user confirms an existing project, drop `start` and include `require` in your normal revision-checked edit.
+A fresh build can use `{"code":"start kit arch portal palette=dusk;fx glow gate 0 0 0;lighting studio 18","preview":[18,12,0,1.5]}`. The server checks under the write lock that the document is blank, or that you confirmed it earlier, and appends `require`. This works with any ordinary edit batch. It cannot replace a document or run standalone operations. If the user confirms an existing project, drop `start` and include `require` in your normal revision-checked edit.
 
 The hall recipe is described under Modular game environments. For the other three kits use `kit ID tower|portal|bridge [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB]`. Options use literal `key=value` tokens in any order. Tower takes `tiers=2` (1–4). Its foot has radius 2.5 m with a floor at 0.6 m and tiers 2.4 m tall. Portal takes `radius=1.5` (1–5 m) and faces −Y. Its opening spans twice the radius with an apex 2 m plus radius above the base. Bridge takes `spans=2` (1–6). Its deck runs along X at height zero with length 5 m per span and width 2.6 m. Piers descend 2.4 m. Scale 0.05–100, rotate around Z and translate, in that order. Default origin and yaw are zero. The default palette is dawn. Use a new ID of up to 32 characters. The kit adds named `ID.*` parts, links and five materials. An occupied part or material prefix aborts the batch. Edit generated parts with ordinary commands and inspect actual IDs with `list ID.`.
 
@@ -106,8 +119,8 @@ Ask `capabilities` for the current build's groups, target fallbacks and workload
 Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
 
 ```text
-text id width height depth WORDS_WITH_SPACES (Inter, XY, extrusion Z)
-mesh id x,y,z,u,v ... / i,j,k ... (closed, zero based)
+text id width height depth WORDS... [curve=6] (Inter, XY, extrusion Z, curve=2 for small letters in games)
+mesh id x,y,z[,u,v] ... / i,j,k ... (closed, zero based)
 leaf id length width fold arc [steps=16]
 sweep id radiusX radiusY twistDegrees sides x,y,z x,y,z ...
 box id x y z [bevel=0 [segments=3]]
@@ -115,14 +128,16 @@ cylinder id radius depth [sides=32]
 cone id bottom_radius top_radius depth [sides=32]
 sphere id radius [sides=32 [rings=16]]
 torus id major_radius minor_radius [sides=48 [tube_sides=12]]
-extrude id depth x,y x,y x,y ...
-lathe id sides radius,z radius,z ... (ascending z)
-tube id radius sides x,y,z x,y,z ...
+extrude id depth [smooth] x,y x,y x,y ...
+lathe id sides [smooth] radius,z radius,z ... (outline from the bottom up, flats and hollow walls allowed)
+tube id radius sides [smooth] x,y,z x,y,z ... (last point = first point closes a ring)
 taper id z,w,d[,x,y] z,w,d[,x,y] ... (ascending z)
-loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)
+loft id [smooth] z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings. smooth, here and in extrude, lathe and tube: one curve through a few points, a point twice stays a corner: car body, hull, helmet, vase, window, rim)
+limb id sides x,y,z,r[,high] x,y,z,r[,high] ... [up=x,y,z|from=x,y,z] (smooth through all points and radii, round ends, r=0 is a tip: body, leg, neck, tail, horn, branch, bottle. r,high = half width across and half height)
+sheet id thickness row row ... (row = x,y,z/x,y,z/.., same count, smooth both ways, a point twice is a hard corner: wing, cloth, awning, sail, ear, car panel)
 subdivide id [levels=1 [crease=180]]
 catmull id [levels=1 [crease=180]]
-decimate id target [polish=1]
+decimate S target|50% [polish=1]
 character id [target=20000 [polish=1]]
 joint id parent|- x y z (first root at 0 0 0)
 bind id|prefix* joint
@@ -137,7 +152,7 @@ track clip joint t,rx,ry,rz[,dx,dy,dz] ...
 unkey clip joint second
 reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]
 drift clip candidate [fps=48 [max_mm]]
-strain clip second [max_percent]
+strain clip [second [max_percent]]
 match source cut target|@pack [fade=.2 [fps=30]]
 joinclip new source cut target|@pack [fade=.2 [fps=30]]
 pack name clip...
@@ -167,16 +182,16 @@ pbrcheck S [strict]
 subsurface material weight radius_m [RRGGBB=FFFFFF]
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|mossTeal|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
-camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]
+camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV] | camera id auto|PART[*] [view=hero lens=60 size=1600x1200 pad=.07 ev=0]
 cameras [id]
 bake low high size cageMeters [padding=4] (project tangent normals to low UVs)
 maps mat normal.png rough.png metal.png (use - to omit a channel)
 wear mat seed size amount (seeded brushed wear on plain material)
 paint id mat
 uv id u v [du dv] (relative)
-bevel id radius [segments=3] (convex solids, 1..16)
+bevel id|prefix* radius [segments=3] (convex solids, 1..16)
 deform id bend|twist degrees (along local Z)
-shade id angle_degrees (0 flat)
+shade id|prefix* angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
@@ -195,11 +210,11 @@ region name id x|y|z min|max|level [seedX,seedY,seedZ]
 region_info [name]
 offset region dx dy dz
 unregion name
-mirror src dst x|y|z
+mirror src dst x|y|z | S x|y|z (every part of S, copies are NAME.m)
 array src total dx dy dz (incl src, copies src.1, src.2, ...)
 radial src total [arc=360] (world Z, incl src)
-boolean target union|difference|intersect tool (consumes tool)
-delete id
+boolean target union|difference|intersect tool ... (consumes the tools, takes lists: holes.*)
+delete id ...
 list [prefix] [offset]
 inspect id
 bounds [id|prefix*]
@@ -221,20 +236,20 @@ rest
 glb_check [panels=SECONDS|panels=off] [target=glb|studio|frames|trace|static] [fx=S] [offset=N]
 studio_check [limit=20000]
 Session commands (alone)
-workspace
+workspace [look subject ..] (MCP: realistic vehicle, semi person clip. The manual comes cut to that job)
 project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
 trace camera NEW.png samples seed [lightRadius=.1]
 lod selector NEW_FOLDER targetTris ... (static GLBs)
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
-start batch... (MCP only, blank project + automatic require)
+start batch... (MCP only, blank or confirmed project + automatic require)
 trial batch... (preview edits without saving)
 accept token (MCP only, save last draft on its original revision)
-resume token batch... (MCP only, finish the batch that failed with this token)
+resume token #N command ... (MCP only, correct single commands of the batch that failed with this token, #+ adds one)
 source [offset]
 changes [@token] [offset [limit=32]]
 receipt OP_ID
-export name.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240]
+export name.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240] [images=png|jpeg]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
 frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
@@ -260,17 +275,17 @@ For world-scale projects use the file as a shared source and send compact edits 
 
 ### MCP
 
-Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or script interpreter. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
+Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or access to other programs. [Scripts](#scripts-in-a-batch) in a batch only unfold into commands. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"joltcad","arguments":{"code":"stats;list"}}}
 ```
 
-**Task lifetime.** The first ordinary tool call opens a task for this connection and file. Pauses, failed edits and retries keep it open. End it with `{"code":"done"}` or `{"code":"cancel"}` alone. These MCP controls are idempotent and cannot be batched or combined with other arguments. They return `rev=HEX task=done` or `rev=HEX task=cancel` using the last session revision, without reading the file, editing it or changing undo history. Neither interrupts a running computation. Disconnecting ends only that client's task. Discovery, ping, workspace and project selection do not begin a task. Before the first document load the revision field on a finish reply is `none`.
+**Task lifetime.** The first ordinary tool call opens a task for this connection and file. Pauses, failed edits and retries keep it open. End it with `done` or `cancel`, alone or as the last command of a batch. These MCP controls are idempotent and cannot be combined with `replace`. They return `rev=HEX task=done` or `rev=HEX task=cancel` using the last session revision, without reading the file, editing it or changing undo history. Neither interrupts a running computation. Disconnecting ends only that client's task. Discovery, ping, workspace and project selection do not begin a task. Before the first document load the revision field on a finish reply is `none`.
 
 | Argument | Type and effect |
 |---|---|
-| `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
+| `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch, or [several steps](#discover-commands-recover-edits-and-measure-latency) of edits and file outputs that may end in `done`. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
 | `op_id` | Optional retry ID for this operation. Use `receipt ID` to recover a result. |
@@ -300,12 +315,12 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad shots IN.forge NEW_FOLDER fps width height KEY KEY ...` | Render a camera sequence using saved playback and lighting. See Camera sequences. |
 | `./joltcad render IN.forge NEW.png CAMERA_ID` | Render a new PNG from a saved `camera` ID. |
 | `./joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` | Output a new PNG from an orbit angle or the saved `viewpoint`. Defaults 1280 × 960, 32°, 25°, time zero. |
-| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
+| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240] [images=png\|jpeg]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
 | `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. Studio mode or attached effects add Effects.json and the native effects importer. |
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
 | `./joltcad designflow\|precision\|interchange\|evaluation [args...]` | Launch one of the four optional offline Python 3.11+ CLI workers (parametric recipes, OpenCASCADE B-rep CAD, portable interchange, or paired evaluation). |
-| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.3.0`). |
+| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.4.0`). |
 | `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Find the active file
@@ -333,23 +348,23 @@ Commands use lowercase verbs. Names use 1–64 ASCII letters, digits, underscore
 
 A geometry command creates a sealed local mesh with position, normal, UV and triangle indices. The scene stores an independent translation, rotation, scale and material name per object. The default matrix is identity. A point maps to world space as `T · Rz · Ry · Rx · S · p` using column vectors. Positive rotations follow the right-hand rule. All rotations use degrees. Scale precedes rotation. Scale and rotation act about the local origin. Positions are limited to ±1,000,000 per axis. Rounding becomes visible far from the origin. Use realistic dimensions near zero.
 
-Scene limit is 32,768 objects, 2,000,000 displayed triangles including copies, 512 materials including default and 96 MiB of unique decoded texture bytes across named materials (one byte per roughness or metalness pixel, three for color or normals). Input documents hold at most 4 MiB and 65,536 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. An ordinary copy detaches when edited. Explicit links follow their source mesh. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. The marker occupies its own line. For sources without a trailing newline, a second reserved line `// forge:no-eol` lets undo restore the exact text and revision. Read-only scenes reject edits. On Unix, new scene files default to owner-only access and edits preserve existing mode bits subject to the process umask. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
+Scene limit is 32,768 objects, 2,000,000 displayed triangles including copies, 512 materials including default and 256 MiB of unique decoded texture bytes across named materials (one byte per roughness or metalness pixel, three for color or normals). When painting needs more, the largest generated pictures are halved and the reply says so. Input documents hold at most 4 MiB and 65,536 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. An ordinary copy detaches when edited. Explicit links follow their source mesh. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. The marker occupies its own line. For sources without a trailing newline, a second reserved line `// forge:no-eol` lets undo restore the exact text and revision. Read-only scenes reject edits. On Unix, new scene files default to owner-only access and edits preserve existing mode bits subject to the process umask. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
 
 The document is the authority. Cooperative writers use a sibling `.forge.lock` advisory lock, compare source again before commit and sync the staged file before renaming it. A busy writer returns a retryable error. Ordinary text editors can race this protocol. Use one writer when possible. The revision is a noncryptographic FNV-1a fingerprint of the source bytes. It is neither an authorization token nor a version counter. Reverting text can restore an older revision. Keep external images immutable and version filenames because the revision excludes their contents. Changing an image in place requires reloading the session and refreshing the viewer. Use a trusted working directory, especially for imported programs and textures.
 
 ## Previewing a change
 
-Prefix any ordinary batch with `trial` to evaluate it against the open document. Include before and after queries in the same call. The answer gives the **unchanged** revision, trial stats and query results. An optional `preview` shows the draft. This leaves scene state, saved text, undo history and playback untouched. Trial is a session prefix. It cannot wrap `replace`, file outputs or other session commands.
+Prefix any ordinary batch with `trial` to evaluate it against the open document. Include before and after queries in the same call. The answer gives the **unchanged** revision, trial stats and query results. An optional `preview` shows the draft. This leaves scene state, saved text, undo history and playback untouched. Trial is a session prefix. It cannot wrap `replace`, file outputs or other session commands. The word counts wherever it stands in the batch.
 
 ```json
 {"code":"trial bounds bay;reshape bay box 2.4 .2 3;bounds bay;links bay;require","preview":[32,25]}
 ```
 
-On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. `resume TOKEN` is different: it continues a batch that [failed partway](#discover-commands-recover-edits-and-measure-latency). Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
+On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. `resume TOKEN` is different: it corrects a batch that [failed](#discover-commands-recover-edits-and-measure-latency). Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
 
 ## Edits
 
-In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`. `*` alone means all objects. Empty matches fail. Matching is literal, case-sensitive and sorted by ID. Every other object argument requires one exact name.
+In the table, `S` is an exact object ID or a pattern: `leg*`, `*.leg`, `arm*.bolt`. `*` alone means all objects, and commas join several, as in `leg*,arm,*.bolt`. Empty matches fail. Matching is literal, case-sensitive and sorted by ID. Every other object argument requires one exact name.
 
 | Syntax | Operation and constraints |
 |---|---|
@@ -360,11 +375,11 @@ In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`
 | `origin id x y z` | Relocate the pivot to world coordinates without moving visible vertices. Bakes the inverse-transformed offset into local positions. Each result coordinate must stay within ±1,000,000. A pivot edit that collapses or reverses a triangle fails atomically. UVs and normals stay fixed. A later reshape builds around this new origin. |
 | `reshape id shape args...` | Replace one mesh using the generator's arguments after its ID. Preserve object name, transform and material. Discard old UV edits, shading edits, pivot offsets inside the mesh and boolean cuts. No suffixes. |
 | `copy src dst [@x,y,z] [^rx,ry,rz] [:mat]` | Snapshot the source. Share geometry until changed. Optional suffixes replace individual fields. Scale always carries over. |
-| `mirror src dst axis` | Reflect the entire posed object across the world plane perpendicular to x, y or z through zero. Keep the source. Implemented with a reflected translation, conjugated rotation and one negative scale factor. |
+| `mirror src dst axis`, `mirror S axis` | Reflect the entire posed object across the world plane perpendicular to x, y or z through zero. Keep the source. Implemented with a reflected translation, conjugated rotation and one negative scale factor. Without `dst`, every part of `S` gets a copy named `NAME.m`. |
 | `array src total dx dy dz` | Create total−1 copies in world space at source + i × step for i=1…total−1. Names are src.1, src.2, etc. Total 2–32,768. Duplicate names or exceeded limits roll back the batch. |
 | `radial src total [arc=360]` | Same naming and count. Rotate position and orientation about world Z by i × arc / total degrees. Upper endpoint excluded. Negative arcs reverse direction. Offset the source from the axis first. |
-| `boolean target mode tool` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Consume tool on success. Target retains transform, name and material. See details below. |
-| `delete S` | Remove matched objects and panels attached to them. Materials and world-space effects remain defined. |
+| `boolean target mode tool ...` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Several tools and patterns such as `holes.*` work one after the other. Consume the tools on success. Target retains transform, name and material. See details below. |
+| `delete S ...` | Remove matched objects and panels attached to them. Copies linked to a deleted source keep their shape and are named in the reply. Materials and world-space effects remain defined. |
 
 ### Procedural assemblies
 
@@ -373,7 +388,7 @@ Use `pattern src dest LAYOUT` for one independent part or `pattern kit.* dest LA
 | Layout | Placement |
 |---|---|
 | `line total dx dy dz` | Add the nonzero step times the placement index to each source position. |
-| `grid nx ny dx dy` | Repeat on X then Y, with X changing fastest. Each repeated axis needs a nonzero step. |
+| `grid nx ny dx dy [dz]` | Repeat on X then Y, with X changing fastest. Each repeated axis needs a nonzero step. With `dz` the rows climb, so `grid 4 3 .5 0 .4` fills a wall. |
 | `ring total [arc=360 [cx,cy,cz]]` | Rotate positions and orientations around Z through the chosen center, default origin. Step is arc divided by total, so the endpoint is excluded. Nonzero arc within ±360°. |
 | `path total x,y,z ...` | Trace offsets from an implicit 0,0,0 through 1–512 points. Equally space by total path length and include the end. Keep orientation. Adjacent points must be more than 0.000001 m apart. |
 
@@ -473,7 +488,7 @@ Pass exactly one of these as the entire code string. For file and folder outputs
 | `studio folder [limit [clip\|@pack]]` | Write a Studio bundle. Default 20,000 triangles per mesh. |
 | `uvkit S folder [size [padding]]` | Write a UV kit using the current UVs. Defaults 1,024 pixels, 4 pixels of padding. |
 | `frames clip folder [fps [width height [az el]]]` | Write a PNG sequence. Use fx:SECONDS as the clip to sample timed effects. Defaults 24 fps, 640 × 640, 32°, 18°. |
-| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
+| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240] [images=png\|jpeg]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
 | `undo` | Requires current rev. Remove the last server-appended batch. A retained checkpoint can restore it directly. Older entries replay the prefix. A hand-written source with no marker has nothing to undo. |
 | `redo` | Requires current rev and the same live session. A new saved edit or external reload discards redo history. |
 | `clear` | Requires current rev. Permanently empty the document, including its undo history. Default material returns. |
@@ -498,11 +513,450 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 | Armatures, weight groups, IK and actions | `joint`, `bind`, `skin`, `geoskin`, `weightedit`, `weightbrush`, `clip`, `key`, `track`, `iksolve`, `splineik`, `secondary`, `wheel`, `retarget`, `pack` and `play`. Solvers write editable keys. Rerun them when their inputs change. |
 | Hair, fur, scales and soft anatomy | `landmark`, `bodyring`, `muscle`, `fleshblend` (SDF), `plating`, `groom`, `wingweb`, `eyelid` and `skinbridge` keep controls linked and validate contact/strain automatically. |
 | NURBS, curves, lattices and hard-surface panels | `curve3d`, `section3d`, `skinloft`, `railform`, `inlaywire`, `patharray`, `cagewarp`, `bodypatch`, `panelfit`, `panelgap`, `mechanism`, `sweepjoint` and `photoguide`. |
-| Lookdev, rendering and inspection passes | `lookdev`, `lockview`, `viewdiff`, `probeview`, `pickview`, `examine`, `trace`, `photo`/`film` (GPU path tracer), `reference` (progressive HDR CPU path tracer) and `gpucheck`. |
+| Lookdev, rendering and inspection passes | `lookdev`, `lockview`, `viewdiff`, `probeview`, `pickview`, `examine`, `trace`, `photo`/`icon`/`film` (GPU path tracer), `reference` (progressive HDR CPU path tracer) and `gpucheck`. |
 | Exact B-rep CAD, STEP and 3MF | Optional `joltcad precision` worker (CadQuery / OpenCASCADE B-rep solids, SciPy sketch constraint solver, STEP, SVG drawings, 3MF). |
 | Round-trip editing and target packaging | `export`, `studio`, `deliver` (`edit`/`playback`/`joint`/`gpu`) and `joltcad interchange` (`import`, `validate`, `bridge`, `merge`, `pack`, `game`). |
 
 The same design reasoning carries over. Blender Python, modifiers, training data and material nodes do not automatically transfer, though `joltcad interchange bridge` / `merge` supports controlled parameter and mesh round-trips. No model training or external AI service is bundled with JoltCAD.
+
+## From idea to game asset
+
+Whole-job commands for assets that end up in a game. Each replaces a chain of smaller steps, takes plain options, and writes ordinary meshes, textures, skeletons and clips that every other command can edit further.
+
+| Job | Commands |
+| --- | --- |
+| Use a model from elsewhere | [`import`, `remesh`, `shells`](#models-from-elsewhere) |
+| Trees, rocks, ground | [`tree`, `rock`, `terrain`, `plant`, `grass`, `litter`, `scatter`, `drop`](#nature) |
+| A whole map with streets and houses | [`terrain`, `building`, `scatter along=`, `settle`, `ship engine=roblox`](#whole-maps) |
+| Any surface you can describe | [`shader`](#surfaces-by-formula) |
+| Posters, screens, labels, side art | [`print`](#printed-artwork) |
+| Animals and people to start from | [`body`](#animals-and-people) |
+| Fur, wool, feathers, manes, plumes | [`fur`, `hair`](#fur-feathers-and-hair) |
+| Wear, relief, ready looks | [`coat`, `etch`](#finished-surfaces) |
+| Textures painted by an image generator | [`viewkit`, `viewpaint`](#ai-painted-textures) |
+| Carved detail on a light mesh | [`sculptstroke` along a path, `sculptbake`](#sculpted-detail) |
+| Skeleton and animation | [`autorig`, `moves`](#skeleton-and-animation) |
+| Review | [`mistakes`, `refine`, `tuck` and the review previews](#review) |
+| Files for an engine | [`ship`](#ship-to-an-engine) |
+
+```text
+start style cartoon;terrain land hills size=16 path=-8,0/0,1/8,0:1.4;tree oak oak height=5;rock stone boulder size=1.2;scatter oak,stone wood on=land count=14 gap=2 path=-8,0/0,1/8,0:3;grass turf on=land count=1500
+ship Wood engine=godot
+```
+
+### Models from elsewhere
+
+```text
+import dog dog.glb height=.9
+remesh dog 6000 name=pup texture=1024
+```
+
+`import id FILE.glb|FILE.fbx|FILE.obj` reads a file beside the document and stands it on the ground. `height=` or `size=` sets its size in metres and `turn=` its direction. `join=off` keeps the parts of the file apart, `place=keep` its position. Embedded and adjacent textures come along, reduced to `texture=`. A file from an image-to-3D generator is the typical case: one dense surface with holes and loose bits. Skeletons and clips are not taken over, and the reply says so. Use `autorig` for a new one.
+
+`remesh id triangles` makes a clean light mesh from any surface or group: closed, with evenly flowing faces, unwrapped, with color, normals, roughness and metalness baked from the original. Fine parts get more triangles than flat ones unless `even=1`. `symmetry=auto` mirrors what is nearly mirrored. `solid=` decides whether open sheets get a thickness, `blend=m` melts parts into each other, and `detail=` sets the grid it reads the form with. `focus=head*,hair/hand*:3` gives the places around these parts a grid three times finer and more of the triangles, so a face and fingers stay crisp on a light body. A place can also be `x,y,z,radius`, several are separated by `/`, and with `symmetry=x` the other side comes along. `name=` keeps the original beside the result. `shells` lists the separate pieces of a mesh with their size and holes.
+
+### Nature
+
+`tree ID oak|birch|pine|palm|willow|cherry|cypress|bush|dead` grows a trunk, branches and leaves as one mesh with one texture. `height=` sets the trunk height and `tris=` the triangle budget. Palms grow curved ringed trunks, coconuts and arching fronds with separate leaflets. Use at least 700 triangles for a palm. The default low-poly palm uses up to 1500. `form=` picks the look: `leafy` for realistic and painted scenes, with cards cut to the outline of real twigs and leaves, `puffy` rounded crowns, `facet` low poly and `voxel` blocks. By default it follows the [art style](#route-a-build-by-art-style). `season=`, `leaves=`, `spread=` and `tint=` vary it, `seed=` makes another one. In winter, pine boughs collect uneven caps of snow and bare trees carry thin ridges on their thicker branches. This works with `facet`, `puffy` and `leafy` and keeps the tree in one mesh.
+
+`bend=0..1` makes trunk and branches crooked, `roots=0..1` swells the foot into buttresses, and `moss=.5` or `moss=.5:8f9c78` hangs tufts of long and short strands below the branches as `ID.moss`, within the triangle budget. A `cypress` is the tree of the swamp: a high bare trunk on broad roots, flat tiers of leaves and moss.
+
+`rock ID boulder|slab|cliff|pillar|pebbles|crystal` breaks a body along planes, carves ledges, cracks and hollows into it and bakes the finer relief into a normal map. The low poly style keeps the plain broken faces, and `look=strata` or another look paints them. `size=` takes metres or `x,y,z`, `look=` any `coat` surface, `sharp=` runs from river stone to fresh break.
+
+`terrain ID hills|mountains|dunes|island|canyon|plain` makes ground with a matching painted texture. `path=x,y/x,y:width` levels and paints a way, `flat=x,y,radius` a building site, `water=z` adds a water surface. `detail=` sets the cells along the long side. Dunes have a long windward slope, a shorter slip face and ripples in the normal map. Low detail broadens the crests. In the low poly style every face has one color, and `detail` starts at 40.
+
+`pond=x,y,radius[,depth]` cuts an irregular basin after paths and flats, darkens the bank and adds shallow and deep water in `ID.water`. The center is local to the terrain. Leave room around it for the bank. Radius is at least 1/48 of the long side. Depth defaults to 21% of the radius and can run from .001 m to the radius. The grid gets at least eight cells per radius. On sand the ground water keeps a ring of grass around the pond. A pond replaces the sea on an island. Choose either `pond=` or `water=`.
+
+`mist ID` makes things of air from a few soft see-through cards. `kind=ground` lays long banks over water or grass, `size=x,y,z` says how wide and how high they lie. `kind=smoke` and `kind=steam` rise from `at=` to the height `size=m` and drift with `wind=x,y`. `kind=glow` is the halo around a lamp. `thick=` sets how much they hide.
+
+```text
+mist fog size=11,7,.5 at=0,0,.1;mist stack kind=smoke size=2.4 at=0,0,3;mist lamp kind=glow size=.6 tint=ffb45a at=1,-1,1.4
+```
+
+`base=METRES` puts the ground on a solid block of soil and stone, ready as a diorama. `base=METRES:rock` hangs a rock below it, for a floating island. `edge=round` cuts the land to a disc, `edge=natural` to an uneven outline with bays and points. Land and block are one closed piece: ledges step out of its walls, soil with stones shows under the turf, and grass, sand or snow lies wherever it is flat enough. Canyons, mountains and islands are carved this way without a block too. `theme=desert` has banded layers of sandstone, the others gray rock. In the low poly, voxel, pixel and psx styles the block is a part of its own, `ID.base`. Water gets sides where the block is cut.
+
+```text
+terrain camp plain size=10 height=.4 base=.8 edge=natural
+terrain isle hills size=12 height=1.5 base=6:rock edge=round @0,0,8
+```
+
+`plant ID reeds|cattails|fern|grass|agave|lily|flowers|mushroom` makes one mesh per plant, sharing a texture across kinds. Separate kinds with commas to alternate them. `size=` scales the plant in metres (diameter for a lily pad). Use `at=x,y,z` to place one, `radius=` for a patch, or `on=SURFACE count=N` to spread them over a mesh. With both `at=` and `on=` the ground sets the height. `gap=` sets the minimum spacing. The command reports how many fit. `shore=on` follows the waterline, and lilies float on the water. Both find the ground that has some by themselves when `on=` is left out.
+
+```text
+terrain land dunes size=15 height=2 detail=50 pond=.6,-1.7,2.8 base=1 edge=natural
+tree palm palm height=4 @-2,-1,0
+drop palm on=land
+plant bank cattails,reeds,fern,agave,flowers shore=on count=40 gap=.24
+plant pads lily count=12 gap=.4
+```
+
+`grass ID on=SURFACE` plants tufts of cut-out blades as one mesh. `flowers=0..1` mixes blossoms in. `scatter SRC,SRC2 NAME on=SURFACE count=N` places linked copies that share their mesh, on the slope and height you allow, with `gap=` between them, away from `clear=` parts and `path=`. A source not used before becomes the first copy, so nothing is left lying at the origin. `keep=on` leaves it. `drop S on=SURFACE` sets existing parts down on the ground.
+
+`litter ID on=SURFACE kind=leaves near=oak,wall*` covers ground with fallen `leaves`, `petals`, `needles`, `straw`, `scraps` or `chips` as one mesh. They lie in drifts against and under the `near=` parts and thin out in the open. Low poly crowns are made of many faces of one size in neighboring colors, from red to gold in autumn. `heap=` is how strongly they gather. `tree .. fruit=C0392B,18` hangs fruit in a crown, and `terrain .. slope=12` tilts the land by that many degrees up to the back, so that a hillside climbs behind the scene.
+
+### Whole maps
+
+From 60 metres on, `terrain` lays its ground out in tiles. The picture stays at about one centimetre per pixel at any size, paths and shores run smooth, and gentle slopes have no bumps to trip over. Keep the length under about 250 metres.
+
+```text
+style realistic
+terrain land dunes size=200 height=9 pond=0,14,16 path=-95,-60/-40,-36/0,-24/45,-30/95,-8:6 theme=desert
+building a adobe
+building b adobe size=9.5,7 floors=2 tint=e3c49c
+building t tower cover=clay at=-40,58 on=land
+scatter a.*,b.* homes on=land count=14 along=-95,-60/-40,-36/0,-24/45,-30/95,-8:6 gap=4
+tree palm palm height=8
+rock stone boulder size=1.6
+scatter palm trees on=land count=60 gap=3 at=0,14 radius=36
+scatter stone stones on=land count=80 gap=2
+```
+
+`building ID KIND` makes a finished house to walk into: `cottage`, `timber`, `brick`, `adobe`, `villa`, `cabin`, `shop`, `barn` or `tower`, with real openings in the walls, floors, stairs, windows, lamps and a roof. `size=w,d`, `floors=`, `roof=gable|hip|flat`, `cover=`, `wall=`, `tint=`, `trim=`, `accent=`, `door=`, `window=`, `chimney=`, `porch=` and `pitch=` change it. The front looks along -Y, the parts are `ID.*` and the door leaf is `ID.leaf`. `open=on` swings it into the room. Windows and lamps are light versions, `fine=1` gives full ones for a house seen from close up. With `at=x,y on=LAND` the house stands on the ground and the ground is made level under it.
+
+`scatter` keeps off water, the road of the ground, houses, trunks and its own copies. `clear=off` turns that off. `along=x,y/x,y:width` lines both sides of a way, `side=left` or `side=right` one of them, `set=` metres back from its edge. Houses face the way, keep their size and stand level: the ground is cut and filled under them. `level=on|off` decides that for other things. `face=x,y` turns copies to a place. `settle S on=LAND at=x,y turn=30` puts a whole group down as one thing in the same way, such as a stall or a statue on its base.
+
+For Roblox send `ship Town engine=roblox`. See [maps for Roblox](#a-map-for-roblox).
+
+### Wheels, chains and sprockets
+
+`gear` makes the moving parts that take the longest by hand. The axle runs along X, the front is -Y.
+
+```text
+gear front wheel at=0,-.6,.37 r=.37 width=.055 tread=gravel spokes=28
+gear rear wheel at=0,.43,.37 r=.37 width=.055 tread=gravel spokes=28 hub=.065
+gear ring sprocket at=-.045,0,.3 teeth=32 bore=.07
+gear cog sprocket at=-.045,.43,.37 teeth=17
+gear c chain wheels=0,.3,32/.43,.37,17 x=-.045
+gear brake disc at=.03,-.6,.37 r=.09
+```
+
+The chain runs around the sprockets in the order given and takes whole links. A tensioner that pushes from outside has `-1` after its teeth. Motorcycle chains use `pitch=.015875`. `cassette cogs=51,45,39,33,28,24,21,18` stacks sprockets toward -X. Each part is separate, so one joint for each axle turns the wheel: `bind front.* AxleFront`. Finish with `budget * 5000` when the machine has a [triangle limit](#a-whole-model-inside-a-limit).
+
+### Finished surfaces
+
+`coat S LOOK` gives selected parts one shared, fully painted texture set that knows the form: paint chips at outer edges, dirt collects in seams and runs down from ledges and bolts, the foot of a thing is dirtier than its top, moss and snow lie on top.
+
+```text
+coat hull* worn-paint tint=C8642A wear=.6
+coat step moss=.5 side=top radius=.6 at=0,0,.3
+coat blade keep grime=.4
+```
+
+There are 35 looks: `worn-paint`, `clean-paint`, `enamel` (glossy under a clear coat), `rusty-metal`, `battle-steel`, `dark-iron`, `bronze`, `gold`, `planks`, `fine-wood`, `veneer` (varnished, both halves of a face mirror each other), `old-wood`, `painted-wood`, `bark`, `raw-rock`, `strata` (banded sandstone), `mossy-stone`, `old-stone`, `snowy-rock`, `brickwork`, `marble`, `concrete`, `plaster`, `terracotta`, `ceramic` (glazed), `sand`, `soil`, `verdigris` (old copper), `leather`, `hide`, `skin`, `cloth`, `parchment` (old paper), `plastic`, `rubber`, and `keep`, which adds wear to what is there. Wood grain, bark and brushed metal run along each part, also along bent ones. `scale=` widens or tightens the pattern. `coat looks` lists them. `wear`, `chips`, `rust`, `grime`, `dust`, `moss`, `snow`, `drips` and `fade` run from 0 to 1. Values that you leave out come from the look. `keep` starts from wear .5, grime .4 and fade .3. Clear parts such as glass stay as they are when they are selected with others. Parts share one picture, and near the texture limit it is made smaller instead of failing. `under=recipe:RRGGBB` picks what shows through the chips, `rim=` how far wear reaches from an edge. Paint goes at corners and edges first and stays on the faces. For painted metal `coat S worn-paint tint=` does the paint, the steel below and the use in one command. `keep` on rough materials without `under=` rubs the edges pale, as on stone, wood and cloth.
+
+Six or more parts of the same shape, such as shingles, planks and wall stones, each get a slightly different shade and hue the first time they are coated. `vary=0..1` sets how far they differ and also works on any other selection, `vary=0` keeps them alike. `moss=.4:8DB04A` picks the color of the moss and `dust=.3:C9A878` that of the dust.
+
+`carve S KIND` goes further than a normal map: it fuses the selected parts into one closed skin, cuts the pattern into the real shape and bakes the rest, so the outline of a cliff, a trunk or an elephant is no longer smooth. `bark` and `roots` run along limbs, `strata` steps out in ledges, `rock` breaks into blocks, `stone` wears down, `hide` wrinkles, `folds` hang like cloth, and `height=FORMULA` takes a formula from 0 to 1 in the grammar of `shader`. `depth=` and `size=` are metres and follow the size of the thing when left out. `name=` names the result, which replaces the parts. Paint it afterwards. In the low poly style it keeps flat facets and bakes nothing, so `carve cliff strata depth=.3 size=.7 tris=2000` followed by `coat cliff strata scale=1.6` gives layered cliffs.
+```text
+limb trunk .5,.42,.36,.3 0,0,0/.05,0,1/-.05,.05,2/.1,0,3;limb bough .22,.15,.08 0,0,2.2/.7,.1,2.9/1.3,.1,3.1
+carve trunk,bough bark name=tree tris=9000;coat tree bark moss=.4
+```
+`etch S KIND` cuts relief into the texture set of a part: patterns over the whole skin (`scales`, `feathers`, `pebbles`, `hammered`, `studs`, `pores`, `scratches`, `wrinkles`, `cracks`, `veins`, `splits`, `fur`, `bark`, `rock`, `weave`, `plates`, `bands` for belly plates, `panels`, `patches` for the fields of a giraffe or dry mud, `rosettes` for a leopard, `stripes` for a zebra or tiger), or a line along `path=` or around `ring=z:1.2` (`groove`, `ridge`, `crease`, `seam`, `stitches`, `rivets`, `scar`, `weld`). `size`, `depth` and `gap` are metres. `size=.4:.1` makes `patches`, `rosettes`, `pebbles` and `scales` large on the trunk and small on thin limbs. `stripes` run across the trunk and every limb and join at the shoulders, `size=` is one dark and one pale stripe together and `gap=` the pale one. `flow=` is the direction that scales, feathers and fur point. `fur` paints strands: each tuft takes the color at its root, so markings end in hair instead of a clean line. `glow=` lights the marks, for runes and lava cracks. `vary=0..1` gives every scale, feather, pebble or plate a color of its own. `panels` lays out plates of uneven sizes with thin seams and screws in the corners of the larger ones, for hulls, armor and machines. The silhouette and triangle count stay the same.
+
+`facets S` is the finish for low poly: every flat face gets its own shade, a little warmer on top and darker toward the ground (`ground=`). Textured, clear and glowing parts are left alone.
+
+`coat`, `etch` and `shader` take the same area options: `at=x,y,z/..` with `radius=`, `side=top|bottom|front|back|left|right`, `height=z0,z1`, `color=RRGGBB` for parts of that color, `off=x,y,z,r` for a place to leave out (several with `/`), and `mirror=x`.
+
+### Surfaces by formula
+
+`shader S name=formula ..` works out the color, gloss and relief of every texel, like a fragment shader or a Blender node graph, and stores the result in ordinary PBR maps. The grammar is GLSL.
+
+```text
+box wall 1.6 .2 1.2 .01 2 @0,0,.6
+shader wall t=brick(uv,.22,.08) m=smoothstep(.004,.011,t.x) f=fbm(p*40) color=mix(#8d8a82,ramp(t.y,#7e3b28,#a5553a,#8d4530)*(1+.25*f),m) rough=.9 height=.006*m+.0012*f*m
+```
+
+A command holds as many steps as you like, on one line or several, and later steps use earlier ones. `f(x)=..` makes a function. These names set the result:
+
+| Output | Meaning |
+|---|---|
+| `color` | What you see, `#RRGGBB` or `vec3` 0 to 1. |
+| `rough`, `metal` | 0 to 1. |
+| `height` | Relief in metres. It becomes a normal map. The reply names the lowest and highest value and warns when it is too steep. |
+| `glow` | Emitted color. |
+| `mask` | 0 to 1, where the command acts at all. |
+
+Outputs you leave out stay as they are, so several shaders, `coat keep`, `etch` and `print` lie on top of each other.
+
+| Input | Meaning |
+|---|---|
+| `p`, `q` | Place in the world in metres, and 0 to 1 across the selection. |
+| `o`, `w` | Place from the middle of each part, turned with it, and the same as 0 to 1. |
+| `uv` | Metres across and up on the side a texel faces. |
+| `n`, `flow` | Outward direction, and the direction along the surface set with `flow=`. |
+| `cavity`, `edge` | 0 to 1 in seams and hollows, and on outer edges. |
+| `id` | A random number for each part. |
+| `grain` | Place in metres with `z` along the part, also when it is bent or a grown limb. For wood, bark and brushed metal. |
+| `side` | The outward direction in the frame of `grain`, so boards lie square on every face of a turned part. |
+| `line`, `along` | Distance to and way along `path=x,y,z/..` or `ring=z:HEIGHT`. |
+| `color`, `rough`, `metal`, `glow` | The present surface. |
+
+Next to the usual GLSL functions there are `noise`, `fbm`, `ridge`, `cells` (distance to the border, random number, distance to the center), `hash`, `brick`, `tiles`, `warp`, `stretch`, `rot`, `seg`, `box`, `ramp`, `hsv`, `hue`, `sat`, `gray`, `on(PARTS)`, real stuff such as `oak(p)`, `leather(p)`, `fabric(p)`, `steel(p)` or any other plain `dress` recipe, and four masks of use at the right size for the thing: `wear(k)`, `chips(k)`, `scratches(k)` and `cracks(k)` with `k` from 0 to 1. The stuff functions give three numbers: `x` the tone around 1, `y` the height in metres and `z` the roughness, so `w=oak(p) color=#6b4426*w.x height=w.y rough=w.z` is a finished wood that you can go on to paint, stripe or stain. All patterns are solid, so they need no UVs and run across parts without a seam. `help shader` explains each and brings 8 surfaces to adapt: mushroom cap, mossy bricks, lava, scaly skin, tiger stripes, racing stripes, hull plates and striped canvas. For wood, metal, leather, stone and cloth `coat` is richer and one word.
+
+A pattern that is written once for a seed is the same on every run. `lowpoly` takes `coat`, `shader` and `print` in a softer, painted form, for old stone, wood and labels. `voxel`, `pixel` and `psx` refuse them, as they do not use such maps.
+
+### Printed artwork
+
+`print S OPTIONS DRAWING` lays layered artwork on a surface. The drawing is SVG, written in the command or taken from a `FILE.svg` or `FILE.png` beside the document.
+
+```text
+box sign .9 .04 .5 .01 2 @0,0,1
+print sign from=front wear=.3 fade=.2 <svg viewBox='0 0 180 100'><rect width='180' height='100' fill='#14304f'/><rect x='5' y='5' width='170' height='90' fill='none' stroke='#f3d9a0' stroke-width='3'/><text x='90' y='54' text-anchor='middle' font-size='36' font-weight='900' fill='#f3d9a0'>HARBOR</text><text x='90' y='78' text-anchor='middle' font-size='13' letter-spacing='3' fill='#e4672f'>FISH AND SALT</text></svg>
+```
+
+- **Place.** The drawing fills the widest side, or the sides in `from=front,left`. `at=x,y,z size=w,h` puts it anywhere as a decal, `turn=` turns it, `curve=z` wraps a can or pipe. Parts in front keep it off, as with a real print.
+- **Age.** `wear=` chips and scuffs it, `fade=` lets the sun take the colors, `relief=` presses it in, `rough=` and `metal=` make foil or enamel.
+- **Light.** `glow=` turns it into a screen, neon or a lit marquee. Thin lines also light the surface beside them, `halo=0..1` sets how much.
+- **Fit.** The reply says how much of the drawing falls beside the part or lies under another one.
+- **Text.** Set in Inter with any `font-weight`, `font-stretch='condensed'`, italics, outlines, `letter-spacing` and `textLength`. `font-family='serif'` and the finer `'display'` suit books, shop signs, old labels and engraved plates. `font-family='pixel'` is a 5 by 7 dot font for screens. Text that runs over the border is named in the reply.
+- **Sprites.** `<pixels x= y= width= rows='..A..|.ABA.' A='#f00' B='#fff'/>` draws pixel art from rows of letters.
+- **Ornament.** `<scroll x= y= width= height= fill=/>` is a vine with spirals, leaves and flowers for friezes, locks and frames, `<key ../>` a Greek key, `<rosette cx= cy= r= petals=8 fill=/>` a flower in a circle and `<compass cx= cy= r= fill= light=/>` the rose of a chart. With `relief=.001 metal=1` they become inlay or carving, with a negative relief an engraving.
+- **Runes.** A negative relief together with `glow=` cuts the drawing in and lights it from within: brightest along the bottom of each stroke, dim at its walls, and the light wells up in the dark cracks of bark or stone around it (`relief=-.012 glow=5 halo=.7`).
+- **Rough edges.** `ragged='3'` on a shape or a `<g>` lets its outline wander by about three units of the drawing, with wide bays and small ones along them. A coast, torn paper, peeling plaster or a rust stain then needs only a few points. The push depends on the place alone, so two countries that share a border still meet.
+- **By hand.** `ink=0..1` redraws the picture with a pen: lines wander, washes pool and the paper shows, for maps, charts and old books. `oil=0..1` lays it on in thick strokes of a brush, for paintings.
+- **SVG.** Gradients, clips, masks, patterns, dashes, blur and shadow filters work. Linked pictures are never loaded.
+
+Where nothing is drawn the surface stays. A drawing on a picture shared with a large model gets a picture of its own when it would have too few pixels, `own=on|off` decides it. `help print` has side art, a game screen, a warning label, hazard stripes and a gauge to adapt.
+
+### Animals and people
+
+`body ID KIND` builds a finished creature in natural proportions: one closed skin with muscles under it, eyes in their sockets with lids, nose, claws or hooves, and a painted coat with short hair where the animal has it. It faces −Y and stands on z = 0. A mantis, beetle, ant or spider is built of shell plates and a bird or griffin is covered in rows of feathers. These, the reptiles, the fish and the small animals come with their joints and the clips `Walk` or `Swim`, `Idle` and `Attack`, or `Fly` for what has feathers.
+
+```text
+style realistic
+body cat tiger h=.95 at=-1.2,0,0
+body rex wolf h=.8 at=1.2,0,0
+autorig rex,rex.* quadruped
+```
+
+| Kind | Skin | Options beside `h`, `build`, `tris`, `skin`, `at` |
+| --- | --- | --- |
+| `tiger` `lion` `leopard` `panther` `housecat` `wolf` `fox` `dog` | `beast` | `len neck leg muzzle ear tail mane=0..2 jaw=0..1 ear_drop=1 tail_curl=1`, colors `main second pale dark` |
+| `horse` `deer` `cow` `pig` `sheep` `goat` `elephant` `giraffe` `zebra` `rhino` | `hoof` | `len neck leg muzzle ear tail mane=0..2 horns=0..2 jaw=0..1 spots=1 hair`, colors `main second pale dark` |
+| `bear` | `bear` | `hump muzzle neck ear panda`, colors `main tip dark muzzle_col` |
+| `dragon` | `scale` | `legs neck tail span fold horn snout jaw`, colors `main belly membrane accent` |
+| `human` | `plain` | `heads sex=m\|f age face smile gaze hands=grip handle wear hair beard hat`, colors `tone lip brow suit gloves main second trim` |
+| `tortoise` `raptor` `crocodile` `lizard` | `reptile` | `neck leg tail jaw sea variant=iguana\|gecko\|komodo scales rig`, colors `main second belly shell seam` |
+| `shark` `dolphin` `whale` `fish` `octopus` `ray` | `fish` | `len tail fin jaw rig`, colors `main second belly dark` |
+| `rabbit` `frog` `monkey` `penguin` `rat` `snake` | `small` | `ear tail leg rig`, colors `main second belly dark` |
+| `eagle` `owl` `crow` `parrot` `griffin` | `bird` | `span fold=0..1 neck leg tail crest beak face=eagle\|owl rig`, colors `main second tip beak feet` |
+| `mantis` `beetle` `ant` `spider` | `chitin` | `legs claws wings horns eyes shine rig`, colors `main second joint` |
+
+These options change the shape or the paint further. Numbers are 1 when left out, unless a value is given here:
+
+| Option | For | What it does |
+| --- | --- | --- |
+| `len` `neck` `leg` `tail` `ear` | most animals | Length of the trunk, neck, legs, tail or ears |
+| `muzzle` `snout` `beak` | mammals, dragon, birds | Length of the face |
+| `jaw=0..1` | all with a mouth | Opens it |
+| `span` `fold=0..1` `wings` | birds, dragon, insects | Wing span, how far the wings are closed, size of insect wings |
+| `horn` `horns` `claws` `legs` | dragon and reptiles, hoofed animals and insects | Size. `legs=2` on a dragon makes a wyvern |
+| `fin` `sea=1` | fish, tortoise | Size of the fins, flippers instead of feet |
+| `face=oval` `smile=.28` `gaze=0` `gazeV=0` | human | Shape of the face, mouth, where the eyes look to the side and up |
+| `tone` `lip` `brow` | human | Colors of skin, lips and brows |
+| `pale` `dark` `belly` `feet` | animals | Colors of the light parts, dark marks, belly and feet |
+| `membrane` `accent` `shell` `seam` | dragon, reptiles | Colors of wing skin, horns and spikes, shell plates and the lines between them |
+| `scales` `shine` | reptiles, insects | Strength of the scales, gloss of the shell |
+| `res` | all | Side of the texture in pixels |
+
+Everyday names bring their own options: `cat kitten lioness puma jaguar shepherd retriever husky pony unicorn stag elk doe fawn calf bull highland piglet lamb grizzly blackbear polarbear panda wyvern turtle seaturtle dinosaur trex alligator iguana gecko komodo hawk falcon raven snowyowl gryphon bunny toad chimp mouse cobra greatwhite humpback clownfish manta man woman`. Whatever you write yourself still counts, as in `body f husky h=.5`.
+
+`eye=RRGGBB` colors the eyes of any of them. `help body` lists every option with its value when left out.
+
+`h` is the height at the shoulder for animals, the full height for people and small animals, and the length for fish and whales. A stag stands nearly twice that with its antlers. `mane=0..2` makes a mane or the ruff of a stag longer and denser, `hair=RRGGBB` colors the mane of a horse. The other numbers stretch a feature, and most are 1 for the animal of the table: `lion mane=0` is a lioness, `dog ear_drop=1` a retriever and `dog tail_curl=1` a husky, `horse h=1.1 leg=.85 build=1.2` a pony, `horse horns=1` a unicorn, `deer horns=0` a doe, `deer h=.6 horns=0 spots=1` a fawn, `cow horns=2` has the wide horns of a longhorn and `cow mane=2` the long coat of highland cattle. `bear` is a grizzly, `bear h=.92 build=.9 hump=.12 main=1a1818 tip=262322 dark=100f0f muzzle_col=7b5a3c` a black bear, `bear h=1.22 hump=.1 muzzle=1.18 neck=1.35 ear=.72 main=ebe4d6 tip=f5f2ea dark=d7cebc muzzle_col=e8e1d2` a polar bear, `bear h=.8 build=1.14 muzzle=.68 neck=.82 panda=1` a panda. `dragon jaw=.5` roars with its wings spread, `dragon fold=.82 jaw=0` rests with folded wings, and `dragon legs=2` is a wyvern that walks on its wings. `skin=off` leaves the skin plain for a `shader` of your own. People stand with their arms a little out. `heads=5` is a stylized figure, `heads=3.5` a chibi. The body is `ID` and the rest `ID.eye.l`, `ID.nose`, `ID.claw.*`, so `fur ID coat`, `coat ID.claw.*` and `autorig ID,ID.*` work at once.
+
+A person is dressed and groomed in the same command:
+
+```text
+body hero human heads=6 sex=m wear=tunic main=2f6b4a second=3a2a20 hair=braid:8a4a22
+body boss human build=1.2 sex=m wear=trench hair=slick:2a1a10 beard=moustache hat=fedora:2b2b30
+autorig hero,hero.* human
+moves Idle,Walk
+```
+
+| Option | Styles |
+| --- | --- |
+| `wear` | `trench suit robe armor casual dress tunic overalls uniform tactical apron space`, colors `main second trim`. `uniform` takes `front=frogs\|single\|double`, `apron` takes `vest=1` |
+| `hair` | `buzz short slick curly bob long ponytail bun braid spiky` |
+| `beard` | `stubble short full moustache wizard` |
+| `hat` | `fedora wizard hood cap helmet crown straw top beanie hard cowboy pirate shako peaked combat chef space`. `shako` takes `plume=0`, `space` takes `visor=up` |
+
+`hair`, `beard` and `hat` take a color as `STYLE:RRGGBB`. A beard and the brows follow the color of the hair. Everyday words work too, such as `wear=hoodie`, `wear=knight`, `wear=police`, `wear=blacksmith` or `wear=astronaut hat=astronaut`. Garments are parts of their own, `hero.coat`, `hero.belt`, `hero.boot`, so any of them can be changed, painted or deleted. Skin that no pose shows is left out. Without `wear=` a person has a fitted shirt and shorts (`suit=` colors them), as a base for clothes from `sheet` and `limb` parts.
+
+`gloves=RRGGBB` puts on thin gloves with seams. `hands=grip` closes both hands round a handle of `handle=` meters radius (.018), ready for [`hold`](#skeleton-and-animation).
+
+An insect, a reptile, a bird, a fish or a small animal needs no `autorig` and no `moves`: `body bug mantis;export bug.glb` holds the clips already, and `swing` or `track` adds to them. `at=` or `rig=off` builds it as a still figure for a scene, without joints.
+
+Send `body` again with the same ID and other options and the new body takes the place of the old one, with its joints. Parts of your own that hung on those joints are named in the reply.
+
+The recipe unfolds into ordinary commands when it is sent. The saved file has only those, and every part of them can be changed.
+
+### Fur, feathers and hair
+
+`fur S NAME` grows a coat of cut-out cards over a finished body. It takes its colors from the surface under it, so markings are painted first with `shader`.
+
+```text
+sphere body .4 32 20 @0,0,.45
+shader body s=smoothstep(.45,.55,fract(p.y*5+.18*fbm(p*6))) color=mix(#2a1a12,#d9792b,s) rough=.8
+fur body coat length=.05
+```
+
+`kind=fur|wool|spikes|feathers`. `length=` is metres, `lift=` runs from lying flat to standing up, `flow=` is the way it runs, to the tail by default. Hair is shorter where the body is thin, on legs, ears and muzzle, unless `even=on`. Eyes, lids, nose, claws, hooves, teeth and beak of the body stay free by themselves when their names say so, `clear=PARTS` chooses others and `clear=off` none. Leave `width=`, `vary=` and `tris=` alone at first, wide or uneven locks look like leaves. `side=top`, `height=` and `at=` with `radius=` limit it to a crest or a patch. `tip=` colors the ends. Fur and spikes paint hair on the skin below unless `ground=off`. For a short coat, a horse or a cow, `etch S fur` alone is enough and adds no triangles.
+
+For birds use `fur body,head,wing* plumage kind=feathers length=.06 flow=down clear=eye*,beak tris=8000`. Each vane follows the skin in overlapping staggered rows. The texture adds a shaft, barbs and a pale edge. Paint the bird first. `vary=` controls color and length variation, `width=` the full card width and `lift=` the tip lift. Upright birds default to downward flow. Names containing head or chest get shorter feathers, wing or tail longer ones. Use `even=on` for one base size. Tight budgets increase the size for coverage. Feathers keep the original paint underneath by default.
+
+`hair ID root=..` places locks from one point or along a line: `kind=hair` for manes, tails and beards, `feather` for one feather, `plume` for a bunch, `brush` for a helmet crest. `fall=` is the direction and `length=` the length, one for all or one for each root point. `droop=` lets it hang, `on=BODY` lays it on the skin.
+
+Give the coat, the mane and the tail to `autorig` with the body. Each tuft then follows its root, whole. `help fur` lists ready commands.
+
+### AI-painted textures
+
+```text
+viewkit dragon* Views
+viewpaint dragon* Painted.png views=6 relief=.4
+```
+
+`viewkit S NEW_FOLDER` writes one sheet with all sides of the model, and a prompt for an image generator. Paint over the sheet, save it beside the document and lay it on with `viewpaint`. Sides that no view shows are filled from their surroundings. `view=AZ,EL` lays on a single concept picture instead. `relief=` reads depth from the painting, `even=on` matches the brightness of the views.
+
+### Sculpted detail
+
+`sculptstroke` takes a path of points and `taper=`, so one command draws a brow, a vein or a fold. Work on a fine `sculptlayer`, then `sculptbake object` turns the fine levels into normal and shade maps on the light base mesh. See [sculpt layers](#sculpt-layers).
+
+### Skeleton and animation
+
+```text
+autorig fox* quadruped
+moves Walk,Run,Idle speed=1.2
+```
+
+`autorig S` finds legs, arms, head, tail and wings of a standing figure, places the joints and binds all parts with weights measured through the body, so that a leg never pulls on its neighbour. A long coat or a skirt over the legs is no obstacle, and it follows them. Under the clothes of `body` it still knows the figure, so any outfit gets exact joints. `auto` picks between `human`, `quadruped` and `bird`. A human in a T or A pose works best. `stiff=` keeps hard parts such as eyes and armor in one piece. `names=r15` uses Roblox joint names. If a joint lands wrong, repeat the command with `joint=Name:x,y,z`.
+
+`moves all` or a list of `Idle`, `Walk`, `Run`, `Attack`, `Hit`, `Jump`, `Cheer`, `Death`, `Fly` adds clips made for the proportions of this body. Feet stay put while they touch the ground, and loops close. A body on thick legs, such as an elephant, walks slower and lifts its feet less. Look at a clip with `"preview":"clip:Walk"`, which puts eight moments into one picture, and check bends with `strain CLIP`.
+
+`hold BODY r|l PARTS` puts a tool, a weapon or a stick into a closed hand and binds it there. Build the thing anywhere, upright. The command finds the opening of the fist, takes the part called `grip`, `handle`, `hilt`, `shaft` or `stick`, or else the thin round piece, points the far end past the thumb and turns blades and axe heads away from the wrist.
+
+```text
+body guard human sex=m wear=armor hands=grip handle=.014
+cylinder sword.grip .014 .12 @1,0,1;box sword.guard .2 .03 .025 .008 2 @1,0,1.07;box sword.blade .045 .008 .75 .002 1 @1,0,1.45
+hold guard r sword.*
+autorig guard,guard.* human;moves Idle,Attack
+```
+
+`grip=PART` names what the hand closes round, as for a bucket or a pistol, `at=0..1` how far along it, `turn=` spins the thing in the hand and `flip=on` lets it point backward. It works before `autorig` and after it.
+
+`reach r|l|both x,y,z|PART` keeps a hand at a place through the clips `Idle`, `Walk` and `Run`, or the ones of `clip=`. The arm bends to fit and the place moves with the chest, `with=world` leaves it where it is. `point=` is the direction in which the held thing points, `elbow=down|out|up|back` where the elbow goes. A part as the goal takes the hand along with whatever carries that part, so a second hand finds the front of a rifle:
+
+```text
+body scout human sex=f wear=casual hands=grip handle=.016
+box gun.stock .04 .26 .11 .012 2 @2,.2,1;box gun.fore .045 .3 .05 .012 2 @2,-.28,1.02;box gun.body .042 .34 .08 .008 2 @2,-.05,1.03;cylinder gun.grip .017 .11 @2,.05,.95 ^-20,0,0
+hold scout r gun.* grip=gun.grip
+autorig scout,scout.* human;moves Idle,Walk
+reach r -.12,-.2,1.22 point=0,-.35,1 elbow=out
+reach l gun.fore point=0,-1,0
+```
+
+Send it after `moves`, and `swing Idle LowerArm_R,Hand_R 8,0,0 cycles=4` on top for a beat, a hammer or a wave.
+
+### Review
+
+`mistakes` lists what is probably wrong, worst first: floating parts, small gaps, surfaces that flicker because they share a plane, parts buried in others, clothes that the body pokes through, nearly symmetric pairs that do not match, uneven spacing, faces turned inside out and textures at different scales. The first look at a build runs it by itself.
+
+`hem S` trims the open edges of cloth in one line: a cape, coat, sleeve, sail, flag, awning or rug. The band folds over the edge, lies on the folds, turns the corners and follows the rig of the cloth. The narrow ones are `braid`, `plain` and a twisted `cord`, the broad ones carry `stars`, `diamonds`, `zigzag`, `waves`, `greek`, `leaves` or `dots` worked in thread between two borders. `tint=` is the color of the thread, `under=` the ground of the pattern, a darker shade of the cloth without it. `edges=bottom|top|sides` picks some of the edges.
+
+```text
+hem cape,coat style=stars width=.03 tint=E6B85A
+hem sleeve* style=braid edges=bottom
+```
+
+`refine S` rounds what should be round. It finds the rings, arches, wires and outlines whose corners show, starts with the worst and leaves real corners, bevels and miters as they are. It adds up to 60% more triangles, `tris=N` sets another limit and `tol=` the distance from the true curve.
+
+`tuck PARTS in=COVERS` draws a body, a shirt or a lining in until none of it shows through the robe, hood or boot over it, and leaves the rest of its shape alone. `gap=` is the distance it keeps, a few millimetres are enough. `cut=on` instead takes away the faces nobody can see from any side, so nothing comes through when the figure moves, and the triangles go where they show.
+
+```text
+tuck torso,sleeve in=robe,cape
+```
+
+| `preview` | Shows |
+| --- | --- |
+| `photo` | Front, back and two close-ups of the busiest places, path traced |
+| `near:PART,PART` | Path traced close-ups of up to six parts |
+| `marks` | The scene with numbered mistakes and a close-up of each |
+| `changed` | Before and after, cropped to what the batch touched |
+| `ref:PICTURE.png` | Your model beside a reference from the same side, with outline and color differences measured. `ref:PICTURE.png:35,20` fixes the side |
+| `clip:Walk` | Eight moments of an animation, the upper row from the side, the lower one from the front. `clip:Idle,Walk,Run:60,10` shows several, with the direction to look from |
+| `final` | Front, back, side and three close-ups, path traced, and the open mistakes as text |
+
+A good round is `photo`, a list of the five things that look cheapest, one batch that fixes them all, then `near:` on the parts that carry the picture.
+
+### Ship to an engine
+
+`ship NEW_FOLDER` turns a scene into files that an engine takes in without further work. Send it alone.
+
+```text
+ship Crate engine=unity
+ship Hero hero* engine=unreal lods=1,.5,.2 clip=@base
+ship Village engine=any atlas=2048 pivot=base
+```
+
+Leaves, grass and other cutouts keep a material of their own named `NAME_cutout`, to be drawn from both sides with alpha clipping. Trees collide at the trunk and not at the crown.
+
+It joins parts, gives them one shared picture set, makes coarser copies for the distance and convex shapes for physics, names everything the way the engine expects and writes a `README.txt` with the import steps. The scene does not change.
+
+| `engine=` | Files |
+| --- | --- |
+| `any` | GLB and FBX, `_LOD1` and `_LOD2` files, a `_collision` file, separate PNGs |
+| `unity` | One FBX with `_LOD0`, `_LOD1`, .. inside, a `_collision` FBX, PNGs with metalness and smoothness in one picture |
+| `unreal` | FBX with `UCX_` shapes, `_LOD1` and `_LOD2` files, one `orm` picture, normals turned for DirectX |
+| `godot` | One GLB with `-convcolonly` and `-colonly` nodes. Godot makes its own detail levels |
+| `roblox` | One GLB with meshes under 20,000 triangles and pictures of 1,024 pixels. A scene with ground or many copies becomes [a map](#a-map-for-roblox). For native lights and effects use [`studio`](#roblox-studio-delivery) |
+| `web` | GLB with small pictures and detail levels |
+
+| Option | Meaning |
+| --- | --- |
+| `S` | Parts to ship, everything by default |
+| `name=` | Name of files, mesh and material. The folder name by default |
+| `format=glb\|fbx\|both` | Overrides the choice of the engine |
+| `atlas=1024` | Size of the shared pictures, or `keep` for the materials as they are. Plain colors become swatches in one tiny picture. Parts with tiling or much larger pictures keep their own |
+| `lods=3` | Number of detail levels, or shares such as `1,.5,.2` |
+| `collision=auto` | `hull` for several convex shapes that leave doorways open, `box`, `mesh` or `none`. `auto` takes hulls, and a light mesh for ground |
+| `hulls=12` | Most convex shapes per mesh |
+| `merge=off` | One mesh per part. Joined by default, except heavy copies, which share one mesh |
+| `limit=` | Most triangles per mesh |
+| `pivot=base` | Moves the origin to the middle of the footprint |
+| `clip=` | One clip or `@pack` instead of all |
+
+Rigged parts stay bound at every detail level. Effects such as particles are left out.
+
+`export NEW.fbx` writes a single FBX with embedded pictures, skeleton and clips, `export NEW.glb` the same as GLB. FBX files are binary 7.4 in centimetres.
+
+#### A map for Roblox
+
+With `engine=roblox` a scene that has ground or many linked copies is shipped as a place to play in, not as one asset. `map=on` or `map=off` decides it by hand.
+
+```text
+ship Town engine=roblox
+ship Town engine=roblox spawn=12,-30
+```
+
+| File | What it holds |
+| --- | --- |
+| `Town.glb` | Every house, tree and rock once, and the ground in pieces of about 56 metres with pictures of 2,048 pixels |
+| `Town.rbxmx` | A builder with the place of every copy |
+| `README.txt` | The three steps below |
+
+1. In Studio choose File, Import 3D and `Town.glb`. Leave Merge Meshes off. The unit does not matter.
+2. Right-click Workspace, Insert from File, `Town.rbxmx`.
+3. Enter `require(workspace.TownMap)()` in the command bar.
+
+The builder places all copies as Models that can be moved by hand and adds what a game needs:
+
+- Collision from plain blocks inside the walls. Doorways and rooms are open, windows are closed. Rocks collide as their hull, trees at the trunk, grass and bushes not at all.
+- A floor of wedges about five centimetres below the ground, in the material that suits its color, so footsteps sound right. The ground that is seen is laid onto it.
+- An invisible spawn on the road near the middle, or at `spawn=x,y`, and invisible walls around the ground.
+- Roblox water in ponds and seas, to swim in.
+- A light in every lamp, and doors that swing open for players who come near.
+
+One undo takes it back. After a new export, repeat the three steps: the old map moves to ServerStorage as `Town_Previous`, the meshes stay there as `Town_Kit`. The place's own lighting is not changed. The builder names other spawns and a leftover baseplate. Turn both off by hand if they are in the way.
 
 ## Route a build by art style
 
@@ -519,7 +973,7 @@ Name the look before the first shape. JoltCAD answers with the working order, tr
 | `realistic` | photoreal, lifelike, cinematic, archviz | 60,000 / 80,000 / 1,500,000 | Rounded edges, full color, roughness, metal and normal maps, filmic picture |
 | `semi` | stylized, hand painted, Fortnite, Overwatch | 15,000 / 25,000 / 500,000 | Pushed proportions, broader and richer paint, softer relief |
 | `cartoon` | toon, anime, Pixar, chibi, cute | 8,000 / 15,000 / 250,000 | Few soft masses, fat bevels, at most 8 flat colors |
-| `lowpoly` | flat shaded, faceted, papercraft | 800 / 1,500 / 60,000 | Hard facets, one flat color for each part, no textures |
+| `lowpoly` | flat shaded, faceted, papercraft | 800 / 1,500 / 60,000 | Hard facets, one flat color for each part, painted stone, wood and labels where age or print matters |
 | `voxel` | Minecraft, blocky, LEGO, studs | 3,000 / 3,000 / 250,000 | Boxes on one grid, no bevels or free rotation |
 | `pixel` | pixelated, 8bit, 16bit, HD-2D | 1,200 / 1,500 / 80,000 | 16 texels for each metre, 16 color ramps, outlined low resolution picture |
 | `psx` | PS1, PlayStation, N64, retro 3D, 90s | 300 / 700 / 6,000 | 48 texels for each metre, dithered tiles, 320 × 240 picture in 15 bit color |
@@ -537,7 +991,11 @@ dress floor cobble texels=32
 
 `dress S RECIPE` writes the material and the texture coordinates together. One recipe drives color, roughness, metalness and relief from a single height field, so mortar is recessed, rougher and paler in the same place. Texture size follows real metres on every part. Wood grain follows the longer side, and bricks, tiles and roof courses stay level on a turned or sloping part.
 
-Recipes are planks, oak, bark, brick, blocks, cobble, concrete, plaster, tiles, roof, marble, granite, steel, iron, rust, paint, copper, leather, fabric, rubber, plastic, asphalt, dirt, sand, grass, snow and scales. `dress recipes` lists each with its tile width and default color.
+Some looks come from light alone and need no picture or texture coordinates: `dress S glass`, and frosted, liquid, water, ice, gem, lens, velvet, satin, wax, porcelain, lacquer, car-paint, chrome, silver, gold, brass and foil. They take `tint=RRGGBB`, `rough=` and `name=`.
+
+`dress S feather` and `dress S foliage` lay a quill with barbs or a leaf with veins along the longest side of each part, from `tint=` to `tip=`. Made for `leaf` parts: brows, face discs, crests, wing tips and plants. All parts of one command share one picture.
+
+Recipes are planks, oak, bark, brick, blocks, cobble, concrete, plaster, tiles, roof, marble, granite, rock, steel, iron, rust, paint, copper, leather, fabric, rubber, plastic, asphalt, dirt, sand, grass, snow and scales. `dress recipes` lists each with its tile width and default color.
 
 | Option | Meaning |
 | --- | --- |
@@ -555,7 +1013,7 @@ Equal settings share one material and one set of maps. Finish the shape first, b
 
 ### Find what breaks the look
 
-`stylecheck [S]` measures the parts and returns the misses that matter, largest first, with names and a command for each.
+`stylecheck [S]` measures the parts and returns the misses that matter, largest first, with names and a command for each. When a fifth of the surface is dark brown or dark blue enough to swallow its grain and ornament, it names those parts and lighter tones for them. It also names the largest bare face on each side with its width and a place for the first part. Parts from `detail` count as finished.
 
 ```json
 {"fix":["flat untextured surface: table leg1 leg2. dress S recipe","razor-sharp edges: crate. bevel ID radius 3, or rebuild the box with a radius"],"match":47.0,"next":"apply the first fixes, then stylecheck","style":"realistic"}
@@ -571,18 +1029,22 @@ Equal settings share one material and one set of maps. Finish the shape first, b
 photo auto Hero.png
 photo Front Hero.png quality=final size=1920x1080 fstop=2.8 focus=face
 film orbit Turntable.mp4 4 fps=24 size=1280x720
+icon sword* Sword.png outline=8
+icon each Icons size=256
 film Wide,Middle,Close Reveal.mp4 6 clip=walk sky=day shutter=.5
 photo Harbor Dawn.png sky=day fog=200
 ```
 
-Send either command alone. Files go beside the document and existing names are refused. While working, ask for `"preview":"photo"` or `"preview":"photo:CAMERA:quality=draft:sky=day"` in the same call as an edit. Previews are 960 × 720 unless `size=` says otherwise and are limited to 2 megapixels.
+The working pictures `preview=photo` and `near:` of realistic scenes use `plain`, so colors chosen there hold in an engine. Send each command alone. Files go beside the document and existing names are refused. While working, ask for `"preview":"photo"` or `"preview":"photo:CAMERA:quality=draft:sky=day"` in the same call as an edit. Previews are 960 × 720 unless `size=` says otherwise and are limited to 2 megapixels.
 
 | Option | Meaning |
 | --- | --- |
-| camera | A saved camera, or `auto` to frame the whole scene. Wide ground may run out of the picture |
+| camera | A saved camera, `auto` to frame the whole scene, or a part such as `chest*` to frame it where it stands. Wide ground may run out of the picture |
+| `view=` `lens=60` `pad=.07` | Direction, lens in millimetres and free edge of an automatic camera. `view` takes `hero`, `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, `low` or `AZIMUTH,ELEVATION` |
+| `bg=scene` | `none` for a transparent PNG, `RRGGBB` for one color, `CENTER:EDGE` for a round gradient |
 | `quality=good` | `draft` 32 samples, `good` 128, `final` 512, `max` up to 4,096. Bounces are 4, 6, 8 and 12 |
-| `sky=auto` | `studio` softboxes, `day` sun and sky at the `lighting studio CLOCK` hour, `FILE.hdr` panorama beside the document, or `scene` for your own lights only. `auto` picks `day` once a clock is set, otherwise `studio` |
-| `look=auto` | Follows the [art style](#route-a-build-by-art-style). `film` filmic, `neutral` keeps flat colors true, `soft`, `flat`, `toon` stepped light with ink lines, `pixel` and `psx` low resolution |
+| `sky=auto` | `studio` softboxes, `soft` bright light from all around, `day` sun and sky at the `lighting studio CLOCK` hour, `FILE.hdr` panorama beside the document, or `scene` for your own lights only. `auto` picks `day` once a clock is set, otherwise `studio` |
+| `look=auto` | Follows the [art style](#route-a-build-by-art-style). `film` filmic, `plain` the same without extra contrast, as most programs show a model, `neutral` keeps flat colors true, `soft`, `flat`, `toon` stepped light with ink lines, `pixel` and `psx` low resolution |
 | `size=WxH` | 16 to 4,096 on each side, up to 8 megapixels. A camera keeps its own size by default |
 | `fstop=0` `focus=` | Lens blur. Focus on a part or a distance in metres, otherwise on the camera target |
 | `floor=auto` | A studio sweep or ground under the scene. `off`, `on` or `RRGGBB` |
@@ -600,9 +1062,46 @@ Send either command alone. Files go beside the document and existing names are r
 
 `film` takes the same options plus `fps=24`, for up to 3,600 frames. It moves smoothly through the named cameras, or circles the scene with `orbit`. A name ending in `.mp4` writes H.264 video through [ffmpeg](https://ffmpeg.org/), which must be installed. Any other name makes a folder of frames numbered from `0000.png`.
 
+### Icons and single objects
+
+`icon` renders parts of a scene alone on a clear background, turned to a three-quarter view and framed to fill the picture. Use it for inventories, shops, buttons and store art. The scene stays as it is, so every item of a game can live in one document.
+
+```text
+icon sword* Sword.png                            one picture
+icon sword*,shield,potion* Icons                 a folder with sword.png, shield.png and potion.png
+icon each Icons size=256 fit=same                one picture for every group of names
+icon each Sheet.png size=256                     all of them on one sheet
+icon sword* Sword.png roll=-35 outline=8 glow=24:FFD040
+icon chest* Chest.png shadow=on clip=open time=.8
+icon coin* Coin.png look=pixel size=64
+```
+
+`each` groups parts by the text before the first `.`, `_` or `-`, so `chest_lid` and `chest_body` become one icon. It skips the ground they stand on. Bones, clips, holograms, beams and particles that belong to a part come with it.
+
+| Option | Meaning |
+| --- | --- |
+| `size=512` | One number for a square, or `WxH` |
+| `view=hero` | Any view from the table above, or the name of a saved camera |
+| `outline=PX` | A solid edge like a sticker, white unless a color follows: `outline=8:201040` |
+| `glow=PX` | Light that fades out around the subject, `glow=24:FFD040` |
+| `shadow=off` | `on` or a strength from 0 to 1. A soft contact shadow under the subject, stored in the transparency |
+| `roll=0` | Tilts the picture in degrees. Swords and wands often look best at 30 to 45 |
+| `pad=.06` | Free edge as a share of the picture. Outline and glow get their own room on top |
+| `fit=each` | `same` uses one distance for the whole set, so a ring stays smaller than a shield |
+
+Everything `photo` offers also works here, such as `quality`, `look`, `ev`, `clip` and `bg`. Icons start with `sky=soft`, an 85 mm lens and 128 samples. Clear pixels next to the subject carry its color, so game engines show no dark seam when they scale the picture. `photo` and `film` accept `bg=none` as well. A clear film needs a folder of frames, since MP4 has no transparency.
+
+Check an icon inside the conversation with `"preview":"icon:sword*:outline=8"`. Several subjects share one sheet, such as `"preview":"icon:each"`.
+
+Icons of one set are prepared and compressed side by side while the graphics card traces one after another. On the machine below, 64 icons took 2.4 s at 512 × 512 and 1.2 s at 256 × 256 with 128 samples and denoising, including program start. On a processor without a usable card, `shadow` is left out.
+
+In the desktop window **F12** saves the current view as a finished picture beside the document. **Shift+F12** does the same with a clear background.
+
 ### How the work is shared
 
 The graphics card traces rays with its ray tracing units through Vulkan or DirectX 12. Macs and cards without those units use a compute shader and a tree built on the processor. The processor poses the next film frame, packs geometry, layers particles and beams, maps color and compresses images while the card keeps tracing. Without a usable card the same scene and light go through the [offline integrator](#choose-a-preview-a-reference-render-or-a-lower-detail-model) on the processor. That path is far slower and leaves out `fstop`, `fog` and `shutter`.
+
+A graphics driver can stop work that takes it too long. JoltCAD checks that every step really ran. If one did not, `device=auto` renders the picture on the processor and `device=gpu` reports an error. Camera and multi-view previews use the quick renderer when there is no graphics card or when sampling one view would take it more than ten seconds.
 
 Tests compare all three paths on opaque, coated and glowing scenes. Average difference in linear light is below 0.4%.
 
@@ -631,11 +1130,11 @@ The tracer spends its rays where they help. A tree over all lights finds the lam
 
 ## Discover commands, recover edits and measure latency
 
-Use the [project handshake](#joltcad-130--ai-modeling-api) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
+Use the [project handshake](#joltcad-140--ai-modeling-api) before editing. A resident MCP connection keeps the current document and its recent checkpoints in memory. Use a fresh document for a separate design. The tool remains usable with only a `code` argument.
 
 ### Ask the running build
 
-The first `workspace` reply in a connection includes `manual`, every signature in every group in one block (~25 KB). Read it once; do not page through `capabilities GROUP` afterward just to discover command names, since that repeats the same text one page at a time and costs a round trip per page.
+The first `workspace` reply in a connection includes `manual`, every signature in every group with a craft guide, the common style guides and worked examples in one block (~40 KB). Say what you are about to make and it comes cut to that job, about 40% shorter: `workspace realistic vehicle`, `workspace semi person clip`, `workspace cartoon land animal`. The first word is the look (`realistic semi cartoon lowpoly voxel pixel psx`), the others are the subjects (`person animal land vehicle machine weapon prop building room clip`, or everyday words for them such as `tiger` or `car`). What is left out is named at the end. Words it does not know change nothing. `style NAME` does not repeat a guide that the manual held. Read it once and build from it; do not page through `capabilities GROUP` afterward just to discover command names, since that repeats the same text one page at a time and costs a round trip per page.
 
 ```text
 capabilities fillet
@@ -649,15 +1148,67 @@ Use a group name to page through up to 16 signatures per request. Follow the ret
 
 ### Recover from a failed batch without resending it
 
-A batch is atomic: if command 9 of 12 is wrong, nothing from that call is saved, including commands 1 through 8. Resending all 12 to fix one line wastes most of the reply. Instead:
+A batch is atomic. If command 2 of 7 is wrong, nothing is saved. The server keeps the whole batch, reads on past the mistake and lists every other mistake that does not follow from an earlier one, up to eight:
 
 ```text
-fillet case .002 bogus=1
-command 4 (fillet case .002 bogus=1): unknown option 'bogus'
-resume=181d681aee3c598d (3 of the earlier commands already worked). Resend only the fixed command and everything after it: resume 181d681aee3c598d FIXED_COMMANDS...
+start box a 1 1 1;box b 1 1;fillet a .1 bogus=1;box c 1 1 1;move c 0 0 2;box d 1 1
+command 2 (box b 1 1): usage: box id x y z [bevel=0 [segments=3]]
+command 3 (fillet a .1 bogus=1): unknown option 'bogus'
+command 6 (box d 1 1): usage: box id x y z [bevel=0 [segments=3]]
+earlier: #1 box a 1 1 1
+resume=181d681aee3c598d (nothing saved yet, the other commands are kept). Send only corrections by number: ...
 ```
 
-Send `resume TOKEN` followed by the corrected command and every command after it (the ones not yet tried). The server replays the commands that already succeeded and applies the new ones as a single atomic batch. A token is valid only for the exact current revision and is replaced by the next failure; an edit from elsewhere or an unrelated call invalidates it, and the original full batch still works as a fallback.
+`earlier` lists the commands that made or changed the parts in question, so nobody has to count. Send the corrections and nothing else:
+
+```text
+resume 181d681aee3c598d #2 box b 1 1 1;#3 fillet a .1;#6 box d 1 1 1
+```
+
+Commands after a number replace that command, so `#2 box b 1 1 1;move b 2 0 0` puts two in its place. `#3` with nothing after it drops the command. The corrected batch runs as one atomic edit. If something is still wrong, the reply has new numbers and a new token. Without a number, the text replaces the failed command and everything after it. A token holds for one revision. The last four failed batches stay correctable, and `#+ COMMAND` adds one to the end. An edit from elsewhere invalidates it, and sending the whole batch again always works. Batches begun with `start` or `trial` keep that meaning.
+
+A corrected batch goes on from the last good state before the first change, so painting that took seconds is not done again. The result is the one a batch without the mistake would have had. A batch that read a picture from a file starts over, since the file may have changed.
+
+#### Repairs
+
+Some mistakes have one sensible answer. MCP batches apply it and name it in the reply after `mended:`. The saved file holds the commands that ran. When five or more surfaces or parts went as asked, one line counts them, so the lines that remain are worth reading.
+
+| Mistake | Repair |
+| --- | --- |
+| Another edit on a part with live cuts or fillets | `cage_apply` or `cage_release` first |
+| `bind` to the root joint | A new child joint `ROOT_body` at the origin |
+| `delete` of a part that copies follow | `unlink` for the copies, they keep their shape |
+| `decimate` below what seams allow | `budget` at the same limit |
+| `scatter` where nothing fits | A smaller `gap=` and a steeper `slope=` |
+| `fillet` or `bevel` wider than the part allows | 90% of the reported safe radius |
+| `bevel` on a part that is not convex | `fillet` with the same radius |
+| Baking or painting before `unwrap` | `unwrap` at the requested size |
+| `paint` with a recipe name such as `iron` | `dress` with that recipe |
+| `stripmap` on uneven sections | `tilemap` at the same scale |
+| Cutter faces that touch the part | The cutter grows by 0.15 to 0.55% |
+| `loft` rings out of order | Sorted by height |
+| `dress` or a cut on a linked copy | `unlink` first |
+| `array` or `radial` with one copy | Skipped |
+| `delete` of parts that are not there | The rest is deleted |
+| `preview` as a command | Skipped, it is a field beside `code` |
+| `check ID` | `check` of the whole scene |
+| A pond wider than its hollow | The largest radius that fits |
+| `reshape` of a linked copy | Its source takes the shape, all copies follow |
+| Part names with spaces between them for `coat`, `dress`, `etch`, `facets` or `mat` | One list with commas |
+| Several places in one `ring=` | One line for each |
+| `tube`, `limb` or `lathe` points joined with `/` | Points with spaces |
+
+A query that finds nothing, such as `bounds` of a missing part, reports that in place and does not undo the edits beside it. `require`, every `...check` and `strict` still do.
+
+### Several steps in one request
+
+Edits, files and the end of the task may share one MCP request:
+
+```json
+{"code":"start style cartoon;box crate .6 .6 .6;dress crate planks;stylecheck;icon crate Crate.png;studio Parts;done","preview":"photo"}
+```
+
+Steps run in order. The preview shows the scene after the last edit. If a step fails, the ones before it stay done and the reply lists what has not run. `op_id` and `replace` need a single step.
 
 ### Review a small change
 
@@ -706,34 +1257,90 @@ A cached undo or draft acceptance checks the content of sibling PNGs read by the
 
 The history keeps at most 16 entries in each direction with an estimated 48 MiB shared budget for retained scenes. Set `JOLTCAD_HISTORY_MIB=0` to force replay, or lower the budget to 1–48. It is an estimate for checkpoints, not a process memory limit. The session may retain a committed PNG and an exact trial PNG up to 1 MiB each. Changing the trial body, camera, time or revision prevents inappropriate reuse. Image-reading trials and external review references bypass trial reuse.
 
-## Complete JoltCAD 1.3.0 tool reference
+## Scripts in a batch
 
-This chapter documents **every single tool** shipped in JoltCAD 1.3.0: all **426 scene and session commands** (425 signatures across **23 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
+A batch can hold loops, names, formulas, conditions, commands of your own and random numbers. The script unfolds into plain commands before anything runs, so the saved `.forge` file has no script in it, opens in any version and replays the same.
+
+```text
+start style realistic
+mat stone 8a8378 0 .9
+let rows=6, n=9
+def block(x,z,w=.38) {
+  box b.{x:.2f}.{z:.2f} {w} .2 .14 .015 @{x},{rnd(.008)},{z} ^0,0,{rnd(1.5)} :stone
+}
+for r in 0..rows {
+  for i in 0..n { block(i*.4 + .2*(r%2), .07+r*.15, rnd(.34,.39)) }
+}
+```
+
+54 stones, none of them alike, from 330 characters.
+
+### Names and formulas
+
+- `let r=.4, tones=[oak,walnut]` names values. `r=.4` alone does the same, `r+=.1` changes one.
+- `{...}` anywhere in a command writes the value of a formula: `cylinder post.{i} {r/2} {h} @{cosd(a)*2},0,{h/2}`. `{a,b,c}` writes `a,b,c`. `{i:02}` pads with zeros and `{x:.2f}` sets the digits. Other numbers have up to five.
+- Operators are `+ - * / // % **`, `== != < > <= >=`, `and or not`, `in`, `a if test else b` and `test ? a : b`.
+- Functions are `sin cos tan asin acos atan atan2` in radians, `sind cosd` in degrees, `sqrt abs min max floor ceil round int sign fract mod pow exp log hypot deg rad`, `mix(a,b,t) clamp(x,a,b) step smoothstep noise(x,y,z)`, `len sum range enumerate zip str`, `append(L,x)` for a list with one more item, and `pi`, `tau`.
+- A list is `[1,2,3]` or `[oak,walnut]` and may go over several lines. `L[i]` starts again past the end, so `tones[i]` always has an answer. `[1,2]+[3,4]` adds item by item.
+- A name nobody set is a word inside a list, a function or a call, as in `pick(rusty-metal,worn-paint)`. In a formula of its own it is a mistake. Quotes make a word of anything: `'a b'`. Values go into words with braces, in quotes or without: `let P=f"tail{i}", Q=arm.{i:02}.l`.
+
+### Blocks
+
+- `for i in 0..12 { ... }` counts from 0 to 11. `0..=12` includes the end, `0..2 step .25` and `range(0,2,.25)` set the step, `for i 12 { ... }` is the short form.
+- `for m in [oak,ash] { ... }`, `for a,b in [[1,oak],[2,ash]] { ... }`, `for i,m in enumerate(tones) { ... }` or just `for i,m in [oak,ash]`. A list may hold patterns of parts: `for s in [rope.*,cap*]`.
+- `if test { ... } else if other { ... } else { ... }`. `break` and `continue` work in loops.
+- `def leg(x,y,h=.7) { ... }` makes a command of your own. Call it as `leg(.4,.3)` or `leg .4 .3 h=.8`. Values that it sets stay inside. A def may call itself, up to 40 deep. A def with the name of a command, such as `def box(id,w) { ... }`, uses that command inside.
+- Names and defs stay for later calls in the same connection. They are gone after a restart. The parts are not.
+
+### Creatures
+
+`body rex tiger h=.95` runs one of the recipes on board, which are written in this language. See [Animals and people](#animals-and-people). `building hut cottage size=7,6` does the same for houses, see [whole maps](#whole-maps).
+
+### Random numbers
+
+`rnd()` lies in 0 to 1, `rnd(a)` in -a to a, `rnd(a,b)` in a to b. `randint(a,b)` includes both ends. `pick(a,b,c)` or `pick(L)` takes one, `shuffle(L)` mixes a list. The numbers depend on `seed N` and on the place of the command in the batch, so a corrected batch keeps the shapes you saw.
+
+### Mistakes
+
+A block with its body is one command and has one number. A mistake names that number, the round of the loop and the finished command. What fails in every round is told once:
+
+```text
+command 3 at i=0 (bevil c.0 .01): unknown command bevil, use help (and 3 more like it)
+command 5 called by #6 (cylinder leg.1 .05 -1 @1,0,.5): expected a positive length, got -1
+```
+
+[Resume](#discover-commands-recover-edits-and-measure-latency) with the whole block: `resume TOKEN #3 for i in 0..4 { ... };#5 def leg(x) { ... }`.
+
+A batch unfolds to at most 20,000 commands and 2 MiB. Files that are written, `photo`, `export` and the like stay outside of blocks. Style sheets in a `print` drawing keep their braces.
+
+## Complete JoltCAD 1.4.0 tool reference
+
+This chapter documents **every single tool** in JoltCAD: all **476 scene and session commands** (477 signatures across **33 capability groups**), all **CLI subcommands**, all **MCP arguments and preview modes**, all **4 optional offline Python CLI workers**, and the **Roblox Studio bridges**. Every group includes its exact signatures, typical AI batch pattern, and the concrete advantages over driving Blender with `bpy` Python scripts.
 
 ### Conventions, limits and build features
 
 - **Coordinate system & units.** Right-handed **Z up**, front toward **−Y**, **meters** for lengths (or physical `mm`/`cm`/`in` in unit-aware `assemblies` commands), **XYZ degrees** for rotations (`T · Rz · Ry · Rx · S · p`), full dimensions except where a parameter says `radius`.
 - **Syntax.** Lowercase verbs, whitespace-separated tokens, `;` or newline between statements, `//` line comments. `[arg=default]` marks an optional argument. `a|b` selects one literal option. `S` selects an exact object ID, trailing-star prefix (`leg*`), or `*`. Creation commands and `copy`/`link` accept optional trailing suffixes `@x,y,z ^rx,ry,rz :material`.
 - **Atomicity.** Every batch runs on staged copy-on-write tables. Any syntax error, geometric failure, budget overflow, or failed `require`/strict check rolls back the entire batch and leaves the `.forge` file untouched.
-- **Engine limits** (queryable live via `capabilities`): `4 MiB` `.forge` source (`65,536` commands), `64 KiB` single MCP `code` payload, `32,768` objects, `2,000,000` displayed triangles, `512` materials, `96 MiB` decoded textures (`JOLTCAD_TEXTURE_MIB`), `48 MiB` undo checkpoint budget (`JOLTCAD_HISTORY_MIB`), `32 KiB` query reply text, `20,000` default Studio triangles per mesh, `1,048,576` draft preview pixels.
+- **Engine limits** (queryable live via `capabilities`): `4 MiB` `.forge` source (`65,536` commands), `64 KiB` single MCP `code` payload, `32,768` objects, `2,000,000` displayed triangles, `512` materials, `256 MiB` decoded textures (`JOLTCAD_TEXTURE_MIB`), `48 MiB` undo checkpoint budget (`JOLTCAD_HISTORY_MIB`), `32 KiB` query reply text, `20,000` default Studio triangles per mesh, `1,048,576` draft preview pixels.
 - **Compile-time features** (`compiled` in `capabilities` JSON): `gpu` (Vulkan/DX12/Metal hardware visibility, shadow, draft & compute passes; falls back to CPU), `reference` (progressive HDR CPU path tracer `reference`; falls back to `trace`), `sculpt` (non-destructive tangent-space `sculpt*` layers; falls back to cage edits/`dynpatch`), `embedded-art` (embedded Mossbell textures; distribution builds load them from the adjacent `assets/mossbell` folder).
 
 #### Master capability group index
 
 | # | Group ID | Signatures | Verbs | Feature gate | Deep-dive guide | Smoke test |
 |---:|---|---:|---:|---|---|---|
-| 1 | `geometry` | 14 | 14 | Core | [Geometry](#geometry-reference) | `box sample 2 1 .2 .025;require` |
+| 1 | `geometry` | 16 | 16 | Core | [Geometry](#geometry-reference) | `box sample 2 1 .2 .025;require` |
 | 2 | `optimization` | 4 | 4 | Core | [Optimization](#surface-refinement-and-triangle-budgets) | `box sample 1 1 1;catmull sample 1;require` |
 | 3 | `animation` | 21 | 21 | Core | [Rig & motion](#skeletons-skinning-and-animation-packs) | `joint base - 0 0 0;clip nod 1;track nod base 0,0,0,0 1,5,0,0;keys nod base` |
-| 4 | `scene-fx` | 16 | 16 | Core | [Effects](#lighting-signs-and-effects) | `lighting studio 14;fx aura gate 0 0 0;effects` |
-| 5 | `document` | 77 | 80 | Core | [Contract](#joltcad-130--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) | `box sample 1 1 1;move sample .1 0 0;check` / `undo` / `redo` / `changes` |
+| 4 | `scene-fx` | 16 | 15 | Core | [Effects](#lighting-signs-and-effects) | `lighting studio 14;fx aura gate 0 0 0;effects` |
+| 5 | `document` | 78 | 81 | Core | [Contract](#joltcad-140--ai-modeling-api) · [Sessions](#discover-commands-recover-edits-and-measure-latency) | `box sample 1 1 1;move sample .1 0 0;check` / `undo` / `redo` / `changes` |
 | 6 | `topology` | 43 | 43 | Core | [Topology](#editable-topology-and-live-modifiers) | `box plate 2 1 .2;cage plate;pick plate rim edge z:max;picked plate rim` |
 | 7 | `texturing` | 26 | 26 | Core | [Texturing](#physical-texture-authoring-and-review) | `box plate 2 1 .2;unwrap plate 128;uvcheck plate size=128` |
-| 8 | `kinematics` | 41 | 41 | Core | [Kinematics](#motion-authoring-and-checks) | `joint base - 0 0 0;jointaxes base` |
+| 8 | `kinematics` | 43 | 43 | Core | [Kinematics](#motion-authoring-and-checks) | `joint base - 0 0 0;jointaxes base` |
 | 9 | `profiles` | 2 | 2 | Core | [Delivery profiles](#compact-glb-delivery-and-cost-estimates) | `box panel 2 1 .1;export_cost playback` |
 | 10 | `paths` | 32 | 32 | Core | [Paths & ornament](#editable-paths-surfaces-and-ornament) | `curve3d guide line 0,0,0 1,0,0;curveinfo guide` |
 | 11 | `organics` | 34 | 34 | Core | [Organics](#organic-surfaces-and-assemblies) | `landmark hip - 0,0,1;anatomycheck hip` |
-| 12 | `sculpt` | 6 | 6 | `sculpt` | [Organics](#organic-surfaces-and-assemblies) | `sphere head 1 16 8;sculptlayer brow head;sculptinfo brow` |
+| 12 | `sculpt` | 7 | 7 | `sculpt` | [Organics](#organic-surfaces-and-assemblies) | `sphere head 1 16 8;sculptlayer brow head;sculptinfo brow` |
 | 13 | `assemblies` | 63 | 63 | Core | [Assemblies](#physical-assemblies-and-body-surfaces) | `units mm;allowance gap 2mm .1mm;unitvalue $gap m` |
 | 14 | `light-fx` | 10 | 10 | Core | [Attached FX](#attached-effects-glow-and-delivery) | `fxlens 1 on;fxreport glb` |
 | 15 | `inspection` | 17 | 17 | Core | [Inspection](#locked-inspection-views-and-visual-feedback) | `lookdev paint strip;viewlooks paint` |
@@ -744,11 +1351,21 @@ This chapter documents **every single tool** shipped in JoltCAD 1.3.0: all **426
 | 20 | `offline` | 1 | 1 | `reference` | [Rendering & LOD](#choose-a-preview-a-reference-render-or-a-lower-detail-model) | `sphere ball .5 12 8;camera c 0 -3 1 0 0 0 45 36 48 36` / `reference c proof 1 17` |
 | 21 | `style` | 2 | 2 | Core | [Styles](#route-a-build-by-art-style) | `style realistic;box crate .6 .4 .4 .01 3;dress crate planks size=64;stylecheck` |
 | 22 | `dress` | 2 | 1 | Core | [Styles](#route-a-build-by-art-style) | `box crate .6 .4 .4 .01 3;dress crate planks size=64;dress recipes` |
-| 23 | `photo` | 2 | 2 | `gpu` or `reference` | [Pictures and films](#finished-pictures-and-films) | `box p 1 1 1;camera c 0 -3 1 0 0 0 45 36 64 48` / `photo c proof.png samples=2 size=64x48` |
+| 23 | `photo` | 3 | 3 | `gpu` or `reference` | [Pictures and films](#finished-pictures-and-films) | `box p 1 1 1;camera c 0 -3 1 0 0 0 45 36 64 48` / `photo c proof.png samples=2 size=64x48` |
+| 24 | `intake` | 4 | 4 | Core | [Game assets](#from-idea-to-game-asset) | `box body .4 .3 .3;box head .25 .25 .25 @0,-.2,.2;remesh * 800 name=pet texture=128;shells pet` |
+| 25 | `autorig` | 4 | 4 | Core | [Game assets](#from-idea-to-game-asset) | `box body .3 .7 .3 @0,0,.6; … ;autorig * quadruped` |
+| 26 | `coat` | 9 | 7 | Core | [Game assets](#from-idea-to-game-asset) | `box a .4 .4 .4;coat a worn-paint res=128;etch a rivets ring=z:.1 width=.03 res=128;coat looks` |
+| 27 | `nature` | 14 | 14 | Core | [Game assets](#from-idea-to-game-asset) | `terrain land hills size=8 detail=24 res=128;tree oak oak height=2 tris=300;drop oak on=land` |
+| 28 | `critic` | 3 | 3 | Core | [Game assets](#from-idea-to-game-asset) | `box a 1 1 1 @0,0,.5;box b .4 .4 .4 @0,0,1.25;mistakes` |
+| 29 | `ship` | 1 | 1 | Core | [Game assets](#from-idea-to-game-asset) | `box crate 1 1 1;box lid 1 1 .1 @0,0,.6` / `ship Crate engine=unity` |
+| 30 | `details` | 1 | 1 | Core | [Surface hardware and controls](#surface-hardware-and-controls) | `box wall .4 .1 .4;detail k knob at=0,-.05,0;require` |
+| 31 | `script` | 7 | 7 | Core | [Scripts](#scripts-in-a-batch) | `let n=3;for i in 0..n { box p.{i} .3 .1 {1+rnd(.05)} @{i*.32},0,.5 }` |
+| 32 | `budget` | 2 | 2 | Core | [Triangle limits](#a-whole-model-inside-a-limit) | `sphere a .3 32 16;box b .1 .1 .1 @.3,0,0;budget * 200;sphere c .1 8 6 @1,0,0;card c` |
+| 33 | `gears` | 1 | 1 | Core | [Game assets](#wheels-chains-and-sprockets) | `gear w wheel r=.3 spokes=24;gear c chain wheels=0,.3,32/.4,.35,16` |
 
 ---
 
-### Group 1 · `geometry` (14 commands)
+### Group 1 · `geometry` (16 commands)
 
 Creates closed, outward-wound, UV-mapped solids directly from parametric specifications. Deep-dive: [Geometry reference](#geometry-reference).
 
@@ -760,8 +1377,8 @@ mat oak 8B5A2B 0 .62 oak;box top 1.6 .8 .05 .01 :oak @0,0,.75;lathe leg 24 .03,0
 
 | Verb | Exact signature | What it does & AI notes |
 |---|---|---|
-| `text` | `text id width height depth WORDS_WITH_SPACES (Inter, XY, extrusion Z)` | Extrudes fitted Inter-Medium lettering as a sealed solid in XY along Z; supports boolean cutting and signage. |
-| `mesh` | `mesh id x,y,z,u,v ... / i,j,k ... (closed, zero based)` | Builds a closed indexed triangle mesh with explicit UV coordinates; validated for manifoldness and non-degeneracy. |
+| `text` | `text id width height depth WORDS... [curve=6] (Inter, XY, extrusion Z, curve=2 for small letters in games)` | Extrudes fitted Inter-Medium lettering as a sealed solid in XY along Z; supports boolean cutting and signage. `curve` is the number of steps for each bend, so 2 makes signs with far fewer triangles. |
+| `mesh` | `mesh id x,y,z[,u,v] ... / i,j,k ... (closed, zero based)` | Builds a closed indexed triangle mesh with explicit UV coordinates; validated for manifoldness and non-degeneracy. |
 | `leaf` | `leaf id length width fold arc [steps=16]` | Generates a thin closed organic blade/leaf with lengthwise arc and transverse V-fold; ideal for foliage and petals. |
 | `sweep` | `sweep id radiusX radiusY twistDegrees sides x,y,z x,y,z ...` | Sweeps a closed elliptical cross-section along a 3D polyline with progressive axial twist; great for conduits and cables. |
 | `box` | `box id x y z [bevel=0 [segments=3]]` | Creates an axis-aligned box with full dimensions `x y z` and optional built-in edge bevel (`bevel`, `segments`). |
@@ -769,11 +1386,13 @@ mat oak 8B5A2B 0 .62 oak;box top 1.6 .8 .05 .01 :oak @0,0,.75;lathe leg 24 .03,0
 | `cone` | `cone id bottom_radius top_radius depth [sides=32]` | Creates a cone or frustum along Z; set `top_radius` to `0` for a sharp apex. |
 | `sphere` | `sphere id radius [sides=32 [rings=16]]` | Creates a UV sphere of given `radius` with configurable longitude `sides` and latitude `rings`. |
 | `torus` | `torus id major_radius minor_radius [sides=48 [tube_sides=12]]` | Creates a sealed torus in XY around the Z axis. |
-| `extrude` | `extrude id depth x,y x,y x,y ...` | Triangulates a simple 2D polygon (concave supported) and extrudes it along Z by `depth`. |
-| `lathe` | `lathe id sides radius,z radius,z ... (ascending z)` | Revolves a 2D profile (`radius,z` with ascending `z`) around local Z into a sealed solid of revolution. |
-| `tube` | `tube id radius sides x,y,z x,y,z ...` | Sweeps a circular cross-section along a 3D polyline with sealed end caps. |
+| `extrude` | `extrude id depth [smooth] x,y x,y x,y ...` | Triangulates a simple 2D polygon (concave supported) and extrudes it along Z by `depth`. `smooth` rounds the outline into one curve. |
+| `lathe` | `lathe id sides [smooth] radius,z radius,z ... (outline from the bottom up, flats and hollow walls allowed)` | Revolves an outline of `radius,z` points around local Z into a sealed solid. List it from the bottom up the outside, then down the inside for cups and rings. Flat steps and undercuts are fine as long as the outline does not cross itself. |
+| `tube` | `tube id radius sides [smooth] x,y,z x,y,z ... (last point = first point closes a ring)` | Sweeps a circular cross-section along a 3D polyline with sealed end caps. A path that ends where it starts becomes a ring without caps, for rims, rails and gunwales. |
+| `limb` | `limb id sides x,y,z,r[,high] x,y,z,r[,high] ... [up=x,y,z\|from=x,y,z]` | One smooth body through every point and radius, with round ends. `r,high` are half the width across and half the height. Radius 0 at an end makes a tip. The way to build bodies, legs, necks, tails, horns, roots and handles. For flat ones such as straps, petals and locks of hair, `up=` is the direction the high side faces all along, and `from=` a place it faces away from, like the middle of the head. |
+| `sheet` | `sheet id thickness row row ...` | A curved solid skin through rows `x,y,z/x,y,z/...` of points. A row with fewer points is filled up along its way. A point given twice is a hard corner, a row that stays in one point makes a fan. For wings, cloth, awnings, ears and body panels. |
 | `taper` | `taper id z,w,d[,x,y] z,w,d[,x,y] ... (ascending z)` | Lofts rectangular stations (`z`, width `w`, depth `d`, optional center offset `x,y`) into tapered columns/pillars/housings. |
-| `loft` | `loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)` | Connects matched simple 2D rings (including concave profiles) across ascending Z levels into a sealed loft. |
+| `loft` | `loft id [smooth] z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)` | Connects matched simple 2D rings (including concave profiles) across ascending Z levels into a sealed loft. `smooth` curves the body around the rings and from one to the next. |
 
 ---
 
@@ -791,7 +1410,7 @@ box hero .6 .4 .8;catmull hero 2 45;character hero 12000 1;require 15000
 |---|---|---|
 | `subdivide` | `subdivide id [levels=1 [crease=180]]` | Subdivides triangles uniformly (1–4× per level) while holding sharp edges above `crease` degrees; checks budget early. |
 | `catmull` | `catmull id [levels=1 [crease=180]]` | Applies Catmull–Clark smoothing with optional crease-angle preservation; ideal for stylized silhouettes. |
-| `decimate` | `decimate id target [polish=1]` | Quadric-error simplifies a mesh down to `target` triangles while preserving silhouette and optional normal/edge polish. |
+| `decimate` | `decimate S target\|50% [polish=1]` | Quadric-error simplifies a mesh down to `target` triangles, several parts to that many together, or to a share of what they have, while preserving silhouette and optional normal/edge polish. |
 | `character` | `character id [target=20000 [polish=1]]` | Game-character budget simplifier tuned for articulated assets and Roblox's 20,000-triangle per-mesh cap. |
 
 ---
@@ -809,7 +1428,7 @@ joint root - 0 0 0;joint spine root 0 0 .9;bind torso spine;clip idle 2 loop;tra
 | Verb | Exact signature | What it does & AI notes |
 |---|---|---|
 | `joint` | `joint id parent\|- x y z (first root at 0 0 0)` | Defines a skeleton joint at world rest position `(x,y,z)` under `parent` (or `-` for root). |
-| `bind` | `bind id\|prefix* joint` | Rigidly binds matched meshes to one joint (100% weight). |
+| `bind` | `bind id\|prefix* joint` | Rigidly binds matched meshes to one joint (100% weight). Takes a list such as `door,bolt*`. |
 | `skin` | `skin id\|prefix* radius [joint...]` | Computes smooth distance-falloff skin weights (up to 4 influences/vertex) across all or listed joints. |
 | `unbind` | `unbind id\|prefix*` | Removes rig bindings from matched objects while keeping their rest geometry. |
 | `weights` | `weights region` | Queries the exact joint weight distribution across vertices in a named `region`. |
@@ -821,18 +1440,18 @@ joint root - 0 0 0;joint spine root 0 0 .9;bind torso spine;clip idle 2 loop;tra
 | `unkey` | `unkey clip joint second` | Deletes the keyframe on `joint` at `second` in `clip`. |
 | `reduce` | `reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]` | Creates a key-reduced copy `new` of `clip` within angular/linear error tolerances while preserving protected times and markers. |
 | `drift` | `drift clip candidate [fps=48 [max_mm]]` | Measures worst world-space vertex displacement (mm) between `clip` and `candidate`; fails batch if `max_mm` is exceeded. |
-| `strain` | `strain clip second [max_percent]` | Measures maximum skin edge stretch/compression percentage at `second`; aborts batch if over `max_percent`. |
+| `strain` | `strain clip [second [max_percent]]` | Measures maximum skin edge stretch and compression. Without `second` it sweeps the whole clip and names the worst moment. Aborts the batch if over `max_percent`. |
 | `match` | `match source cut target\|@pack [fade=.2 [fps=30]]` | Searches `target` clip or `@pack` for the lowest-error pose/velocity transition time from `source` at `cut`. |
 | `joinclip` | `joinclip new source cut target\|@pack [fade=.2 [fps=30]]` | Bakes a smooth blended transition from `source` (at `cut`) into the best-matched point of `target`/`@pack` as clip `new`. |
 | `pack` | `pack name clip...` | Groups named clips into an ordered animation pack (`@name`) for `export`, `studio`, `match` and `joinclip`. |
 | `rig` | `rig [joint]` | Inspects the full joint hierarchy or one joint's parent, rest pivot and bound objects. |
 | `clips` | `clips` | Lists all defined animation clips, durations, loop modes and key totals. |
 | `packs` | `packs` | Lists all defined animation packs and their ordered clip lists. |
-| `keys` | `keys clip [joint]` | Dumps keyframe times and poses for `clip` (all joints or a specific `joint`). |
+| `keys` | `keys clip [joint]` | Dumps keyframe times and poses for `clip` (all joints or a specific `joint`). Long clips answer with one line per joint first. |
 
 ---
 
-### Group 4 · `scene-fx` (16 commands)
+### Group 4 · `scene-fx` (15 commands / 16 signatures)
 
 Scene lighting presets, wall signs/flipbooks, floating holograms, particles, point lights, beams, waves, layered FX kits, and visual-focus measurement. Deep-dive: [Lighting, signs and effects](#lighting-signs-and-effects).
 
@@ -865,7 +1484,7 @@ lighting studio 18 2.2;fx portal gate 0 0 0 1 FF7929;light lamp 0 -.6 2.2 FFAA55
 
 ### Group 5 · `document` (81 commands / 78 signatures)
 
-Core transforms, materials/PBR maps, procedural kits/mascots, linked instances, sockets, planar loops/regions, CSG booleans, UV/trim/paintmap tools, queries, quality gates, session controls, and exporters. Deep-dive: [Contract](#joltcad-130--ai-modeling-api), [Sessions](#discover-commands-recover-edits-and-measure-latency), [Atlas](#uv-atlases-and-ai-texture-painting), [Mapcraft](#modular-game-environments), [Mascot](#original-mascot-characters), [Paintcraft](#paint-a-unique-prop-or-reuse-a-wall-texture), [PBR](#review-a-surface-under-changing-light), [Studio](#roblox-studio-delivery), [View](#viewport-and-image-inspection), [Exchange](#glb-and-blender-handoff).
+Core transforms, materials/PBR maps, procedural kits/mascots, linked instances, sockets, planar loops/regions, CSG booleans, UV/trim/paintmap tools, queries, quality gates, session controls, and exporters. Deep-dive: [Contract](#joltcad-140--ai-modeling-api), [Sessions](#discover-commands-recover-edits-and-measure-latency), [Atlas](#uv-atlases-and-ai-texture-painting), [Mapcraft](#modular-game-environments), [Mascot](#original-mascot-characters), [Paintcraft](#paint-a-unique-prop-or-reuse-a-wall-texture), [PBR](#review-a-surface-under-changing-light), [Studio](#roblox-studio-delivery), [View](#viewport-and-image-inspection), [Exchange](#glb-and-blender-handoff).
 
 **Why JoltCAD beats Blender here:** Every scene query (`inspect`, `bounds`, `list`, `materials`, `check`, `require`, `studio_check`, `glb_check`, `changes`), transactional workflow (`start`, `trial`, `accept`, `undo`, `redo`, `receipt`), and delivery (`export`, `studio`, `uvkit`, `frames`, `shots`, `lod`, `trace`) speaks the exact same grammar with zero Python boilerplate, deterministic revision hashes, and atomic rollback on failure.
 
@@ -878,18 +1497,18 @@ start kit hall hall theme=play wear=2;mascot bell look=eerie @0,-2,0;studio_chec
 | `pbr` | `pbr material\|@S rough.png\|- metal.png\|- normal.png\|-` | Attaches scalar roughness/metalness and +Y tangent normal PNGs to a named material or every material used by `@S`. |
 | `pbrcheck` | `pbrcheck S [strict]` | Audits roughness/metalness/normal channel coverage, range and format on `S`; `strict` fails on warnings. |
 | `subsurface` | `subsurface material weight radius_m [RRGGBB=FFFFFF]` | Enables translucent subsurface scattering weight (`0–1`), radius (m) and tint for material preview and offline trace. |
-| `mat` | `mat name RRGGBB [metal=0 [rough=.48 [oak\|linen\|brushed\|checker\|mossTeal\|file.png]]]` | Creates or updates a named PBR material (sRGB hex converted to linear RGB, built-in procedural/Mossbell or sibling PNG). |
+| `mat` | `mat name RRGGBB [metal=0 [rough=.48 [oak\|linen\|brushed\|checker\|mossTeal\|file.png]]]` | Creates or updates a named PBR material (sRGB hex converted to linear RGB, built-in procedural or sibling PNG). A PNG with transparency becomes a cutout. |
 | `at`, `move`, `rotate`, `scale` | `at\|move\|rotate\|scale id x y z (absolute except move)` | Sets world origin (`at`), adds world delta (`move`), sets absolute XYZ Euler degrees (`rotate`), or sets local scale (`scale`; supports `prefix*`). |
-| `camera` | `camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]` | Saves a calibrated perspective camera (`id`) for `render`, `trace`, `reference`, `lockview`, `draft:` and `review:`. |
+| `camera` | `camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV] \| camera id auto\|PART[*] [view=hero lens=60 size=1600x1200 pad=.07 ev=0]` | Saves a calibrated perspective camera (`id`), or one that fits itself to the scene or to parts, for `render`, `trace`, `reference`, `lockview`, `draft:` and `review:`. |
 | `cameras` | `cameras [id]` | Lists all saved cameras or prints full parameters for camera `id`. |
 | `bake` | `bake low high size cageMeters [padding=4] (project tangent normals to low UVs)` | Projects high-poly surface normals onto `low`'s active UVs within `cageMeters` and attaches the baked normal map. |
 | `maps` | `maps mat normal.png rough.png metal.png (use - to omit a channel)` | Assigns normal, roughness and metalness PNG maps to `mat` in `normal rough metal` order (`-` clears/omits). |
 | `wear` | `wear mat seed size amount (seeded brushed wear on plain material)` | Synthesizes deterministic procedural edge/surface brushed wear textures on a plain material. |
 | `paint` | `paint id mat` | Assigns existing material `mat` to `id` (or `prefix*` selector). |
 | `uv` | `uv id u v [du dv] (relative)` | Compounds a relative UV scale `(u,v)` and optional offset `(du,dv)` onto `id`'s active UVs. |
-| `bevel` | `bevel id radius [segments=3] (convex solids, 1..16)` | Fast chamfer/rounding on all edges of a convex solid; reports exact `limit_m` on failure (use `fillet` for selective/concave cages). |
+| `bevel` | `bevel id\|prefix* radius [segments=3] (convex solids, 1..16)` | Fast chamfer/rounding on all edges of a convex solid; reports exact `limit_m` on failure (use `fillet` for selective/concave cages). |
 | `deform` | `deform id bend\|twist degrees (along local Z)` | Applies smooth bend or twist deformation along local Z while keeping the mesh closed. |
-| `shade` | `shade id angle_degrees (0 flat)` | Recomputes angle-weighted split normals (`0` = flat faceted, up to `180` = fully smooth). |
+| `shade` | `shade id\|prefix* angle_degrees (0 flat)` | Recomputes angle-weighted split normals (`0` = flat faceted, up to `180` = fully smooth). |
 | `reshape` | `reshape id shape args...` | Regenerates `id`'s mesh from a `geometry` verb while preserving its name, transform and material. |
 | `copy` | `copy src dst [@x,y,z] [^rx,ry,rz] [:mat]` | Snapshots `src` as independent object `dst` (shares mesh until edited; optional transform/material overrides). |
 | `link` | `link src dst [@x,y,z] [^rx,ry,rz] [:mat]` | Creates a live instance `dst` sharing `src`'s mesh, UVs, shading and sockets with independent transform/material/rig binding. |
@@ -908,11 +1527,11 @@ start kit hall hall theme=play wear=2;mascot bell look=eerie @0,-2,0;studio_chec
 | `region_info` | `region_info [name]` | Lists all named regions or prints object, vertex count and bounds for `name`. |
 | `offset` | `offset region dx dy dz` | Translates vertices in `region` in local coordinates while preserving UVs, normals and skin weights. |
 | `unregion` | `unregion name` | Deletes a named region (required before incompatible topology edits). |
-| `mirror` | `mirror src dst x\|y\|z` | Creates a reflected copy `dst` across the world plane through zero perpendicular to `x`, `y` or `z`. |
+| `mirror` | `mirror src dst x\|y\|z \| S x\|y\|z` | Reflects across the world plane through zero perpendicular to `x`, `y` or `z`. With only an axis every part of `S` gets a mirrored copy named `NAME.m`. |
 | `array` | `array src total dx dy dz (incl src, copies src.1, src.2, ...)` | Creates `total-1` linear copies (`src.1`..`src.N`) stepped by `(dx,dy,dz)` in world space. |
 | `radial` | `radial src total [arc=360] (world Z, incl src)` | Creates `total-1` radially orbited copies around world Z across `arc` degrees. |
-| `boolean` | `boolean target union\|difference\|intersect tool (consumes tool)` | Exact double-precision solid CSG (`boolmesh`, ≤20k tris/operand); consumes `tool` on success (use `cutlive` for non-destructive cuts). |
-| `delete` | `delete id` | Deletes matched object(s) (`id`, `prefix*`, `*`) and panels attached to them. |
+| `boolean` | `boolean target union\|difference\|intersect tool ...` | Exact double-precision solid CSG (`boolmesh`, ≤20k tris/operand); consumes `tool` on success (use `cutlive` for non-destructive cuts). |
+| `delete` | `delete S ...` | Deletes parts and the panels attached to them. Takes lists such as `a b,c*`. Linked copies of a deleted source keep their shape. |
 | `list` | `list [prefix] [offset]` | Returns up to 32 lexicographically sorted object IDs matching `prefix` from `offset`. |
 | `inspect` | `inspect id` | Returns exact material, triangle count, world origin, XYZ Euler rotation, scale and tight world bounds for `id`. |
 | `bounds` | `bounds [id\|prefix*]` | Computes exact world-space AABB `min`, `max` and `size` across the scene or selector. |
@@ -933,20 +1552,20 @@ start kit hall hall theme=play wear=2;mascot bell look=eerie @0,-2,0;studio_chec
 | `rest` | `rest` | Returns the scene rig to its rest/bind pose. |
 | `glb_check` | `glb_check [panels=SECONDS\|panels=off] [target=glb\|studio\|frames\|trace\|static] [fx=S] [offset=N]` | Preflight inventory reporting exactly what each effect and clip keeps, freezes, approximates or omits for `target`. |
 | `studio_check` | `studio_check [limit=20000]` | Plans per-mesh Roblox Studio sealed cuts (`≤limit` tris/mesh, ≤2,048 studs/axis) without writing files. |
-| `workspace` | `workspace` | Standalone session query returning `rev`, active `scene` path, `launcher`, `version`, `project` (`blank`/`ask`/`confirmed`), `routing` and summary. |
+| `workspace` | `workspace [look subject ..] (MCP: realistic vehicle, semi person clip. The manual comes cut to that job)` | Standalone session query returning `rev`, active `scene` path, `launcher`, `version`, `project` (`blank`/`ask`/`confirmed`), `routing` and summary. |
 | `project` | `project continue\|new (MCP only, continue needs rev)` | Standalone MCP handshake confirming edits on an existing scene (`project continue` + `rev`) or opening a fresh blank project (`project new`). |
 | `build` | `build NEW.forge SOURCE.jolt` | Standalone call validating a sibling command file (up to 4 MiB / 65,536 cmds) with `require` and atomically creating `NEW.forge`. |
 | `trace` | `trace camera NEW.png samples seed [lightRadius=.1]` | Standalone seeded CPU path-traced still PNG from saved `camera` with soft shadows, reflections and indirect light. |
 | `lod` | `lod selector NEW_FOLDER targetTris ... (static GLBs)` | Standalone generator writing static decimated LOD GLBs for each triangle budget in `targetTris ...` into `NEW_FOLDER`. |
 | `shots` | `shots folder fps width height t,az,el,zoom[,panX,panY] ...` | Standalone renderer capturing a multi-keyframe timed camera animation sequence as PNGs into `folder`. |
-| `start` | `start batch... (MCP only, blank project + automatic require)` | MCP prefix verifying the open project is blank under write lock and auto-appending `require` to the batch. |
+| `start` | `start batch... (MCP only, blank or confirmed project + automatic require)` | MCP prefix verifying the open project is blank or confirmed under write lock and auto-appending `require` to the batch. |
 | `trial` | `trial batch... (preview edits without saving)` | Session prefix evaluating a batch (with queries/previews) without mutating disk; MCP returns a single-use `accept TOKEN`. |
 | `accept` | `accept token (MCP only, save last draft on its original revision)` | Standalone MCP commit revalidating and saving the last `trial` draft in one undo step without resending commands. |
-| `resume` | `resume token batch... (MCP only, finish the batch that failed with this token)` | Finishes a batch that failed partway. Replays the commands that worked, then the fixed command and the rest, as one atomic edit on the same revision. A batch begun with `start` keeps its automatic `require`. |
+| `resume` | `resume token #N command ... (MCP only, correct single commands of the batch that failed with this token, #+ adds one)` | Corrects a failed batch without resending it. `#14 CMD;CMD;#31 CMD` replaces commands by number, `#40` alone drops one, `#+ CMD` adds one to the end. The rest is taken from the failed batch and all of it runs as one atomic edit on the same revision. A batch begun with `start` keeps its automatic `require`. |
 | `source` | `source [offset]` | Standalone query paging up to 24 non-comment journal statements (≤32 KiB) from statement `offset`. |
 | `changes` | `changes [@token] [offset [limit=32]]` | Standalone query listing added/removed/re-meshed/transformed/resurfaced IDs vs previous revision or trial `@token`. |
 | `receipt` | `receipt OP_ID` | Standalone query recovering the committed/error status and revision of a prior `op_id` call (including across restarts for saved batches). |
-| `export` | `export name.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Standalone binary glTF 2.0 export (meshes, PBR/extensions, MikkTSpace tangents, skins, animations and panel snapshots). |
+| `export` | `export name.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240] [images=png\|jpeg]` | Standalone binary glTF 2.0 export (meshes, PBR/extensions, MikkTSpace tangents, skins, animations and panel snapshots). The reply reads the written file back: parts, triangles, materials, pictures, bones and clips. |
 | `studio` | `studio folder [limit=20000 [clip\|@pack]]` | Standalone Roblox Studio delivery folder: auto-split ≤`limit` sealed GLBs, per-clip exports, `TextureNNN.png`, `manifest.json`, `Effects.json`, `JoltCAD.lua` and `WeldStatic.luau`. |
 | `uvkit` | `uvkit S folder [size=1024 [padding=4]]` | Standalone export of aligned UV wireframe, island ID, ambient-shading and color painting templates for external/AI painting. |
 | `frames` | `frames clip\|fx:SECONDS folder [fps=24 [width height [az el]]]` | Standalone camera-stable PNG frame sequence renderer for a rig `clip` or timed effects (`fx:SECONDS`). |
@@ -1002,7 +1621,7 @@ mat copper CC6622 .6 .2;box panel 6 5 1;cylinder lamp 1.2 1 20 @0,0,.65;cutlive 
 | `crease` | `crease id edges weight` | Sets Catmull–Clark edge crease weight (`0–1`) on selected cage edges. |
 | `sharp` | `sharp id edges on\|off` | Marks or clears hard shading split edges on a cage. |
 | `bevel_weight` | `bevel_weight id edges weight` | Assigns per-edge fillet width multipliers (`edges=weighted` restricts `fillet` to weighted edges). |
-| `fillet` | `fillet id radius\|off [segments=3] [edges=angle:30] [measure=radius\|width] [profile=.5] [end=flat\|arc] [inner=flat\|arc] [outer=arc\|flat] [harden=on\|off] [slot=material]` | Non-destructive universal edge fillet/chamfer on extrusions, lofts, boolean rims and cages; reports exact `limit_m` on collapse. |
+| `fillet` | `fillet id\|prefix* radius\|off [segments=3] [edges=angle:30] [measure=radius\|width] [profile=.5] [end=flat\|arc] [inner=flat\|arc] [outer=arc\|flat] [harden=on\|off] [slot=material]` | Non-destructive universal edge fillet/chamfer on extrusions, lofts, boolean rims and cages; reports exact `limit_m` on collapse. |
 | `fillet_edit` | `fillet_edit id [segments=N] [radius=R\|width=W] [fillet options...]` | Updates individual parameters of an existing `fillet` modifier in place (`slot=-` restores inheritance). |
 | `fillet_info` | `fillet_info id` | Queries selected/concave edge counts, junctions and local collapse radius limit for `fillet`. |
 | `intersections` | `intersections id` | Scans display triangles for self-intersections and coplanar overlaps (returns up to 32 offending face pairs). |
@@ -1055,7 +1674,7 @@ box blade .08 .012 .8;tilemap blade 64;uvcheck blade size=1024 strict;unwrap bla
 
 ---
 
-### Group 8 · `kinematics` (41 commands)
+### Group 8 · `kinematics` (43 commands)
 
 Production rigging, local joint axes, control vs deform export separation, mirroring/templates, 2-bone & spline IK, aim/copy/twist constraints, damped secondary physics with collisions, anatomical retargeting, geodesic/brush/mirrored weight painting, dual-quaternion & corrective twist skinning with portable helper baking, procedural rolling wheels, full-clip strain sweeps, and velocity-continuous loop audits. Deep-dive: [Motion authoring and checks](#motion-authoring-and-checks).
 
@@ -1094,6 +1713,8 @@ joint root - 0 0 0;joint mount root .8 -1.5 .39;joint spin mount .8 -1.5 .39;cyl
 | `curvekey` | `curvekey clip joint start end ease\|in\|out\|hermite [out_tangent in_tangent] [fps=60]` | Resamples a track segment with cubic easing (`ease`/`in`/`out`) or explicit angular+linear `hermite` tangents. |
 | `retime` | `retime clip new start end duration_factor [arc=joint] [fps=60]` | Scales an interval's duration (shifting later keys & markers) with optional constant-speed `arc=joint` redistribution. |
 | `actionlayer` | `actionlayer base layer new add\|mix blend [joints=a,b] [fps=60]` | Combines two matching clips via additive deltas (`add`) or blended interpolation (`mix`), optionally per joint subset. |
+| `swing` | `swing clip joint[,joint..] rx,ry,rz [dx,dy,dz] [cycles=1] [phase=0] [lag=.1] [grow=1] [mirror=x\|x,.5] [stroke=.5]` | Adds one smooth swing to a chain of joints. Each joint follows `lag` of a cycle after the one before, `grow` scales its size, `mirror=x` moves the opposite joints too (`x,.5` half a cycle later) and `stroke` is the share of the cycle spent on the way down. |
+| `pulse` | `pulse clip joint[,joint..] rx,ry,rz [dx,dy,dz] at=s,s.. [dur=.2] [hold=0] [lag=0] [mirror=x]` | Adds a move out and back at each moment in `at`: blinks, glances, nods, ear flicks. A pulse may run over the end of a loop. |
 | `breathe` | `breathe clip joint cycles rx,ry,rz dx,dy,dz [fps=60]` | Superimposes integer-cycle sinusoidal breathing/idle rotation and translation onto `clip`. |
 | `geoskin` | `geoskin object radius joint=region... [barrier=region] [mask=region]` | Computes geodesic-distance smooth skin weights along mesh connectivity so touching limbs never bleed weights across `barrier`. |
 | `weightedit` | `weightedit object normalize\|prune min_weight\|smooth passes amount [mask=region] [barrier=region]` | Normalizes, prunes weak influences, or 1-ring smooths skin weights locally inside `mask` without crossing `barrier`. |
@@ -1191,7 +1812,7 @@ landmark hip - 0,0,0;landmark chest hip 0,0,1;bodyring r0 hip .32 .25;bodyring r
 | `bodyring` | `bodyring name landmark rx ry [roll=deg] [support=m]` | Defines an elliptical anatomical cross-section at `landmark` with optional `roll` and bend-support rings. |
 | `muscle` | `muscle id sides ring ring ... [volume=m3] [:mat]` | Sweeps 2–128 anatomical `bodyring` stations with optional enclosed `volume` target constraint. |
 | `anatomycheck` | `anatomycheck landmark\|ring` | Queries world coordinates, axes and radii of a landmark or cross-section. |
-| `fleshblend` | `fleshblend id cell smooth base +mass\|!sharp\|-socket\|~carve ... [zone=x,y,z,r] [protect=mask,...] [crease=60] [relax=1] [reproject=0] [budget=250000] [:mat]` | Signed-distance implicit surface union/cut (`+` smooth union, `!` sharp union, `-` hard cut, `~` smooth cut) with localized `zone`, protected masks, crease preservation and reprojection. |
+| `fleshblend` | `fleshblend id cell smooth base +mass\|!sharp\|-socket\|~carve ... [zone=x,y,z,r] [protect=mask,...] [crease=60] [relax=1] [reproject=0] [budget=250000] [:mat]` | Signed-distance implicit surface union/cut (`+` smooth union, `!` sharp union, `-` hard cut, `~` smooth cut) with localized `zone`, protected masks, crease preservation and reprojection. Up to 31 operands. |
 | `flowguide` | `flowguide name host path\|loop x,y,z x,y,z ...` | Snaps 2–256 barycentric surface guide points onto `host` that track proportion changes and subdivision. |
 | `guideinfo` | `guideinfo name [point]` | Queries barycentric triangle anchors and world coordinates of `flowguide` points. |
 | `patchmask` | `patchmask name host x,y,z radius [strength=1] [invert=off]` | Anchors a radial surface protection/exclusion mask used by `fleshblend`, `sculptstroke`, `plating` and `groom`. |
@@ -1224,7 +1845,7 @@ landmark hip - 0,0,0;landmark chest hip 0,0,1;bodyring r0 hip .32 .25;bodyring r
 
 ---
 
-### Group 12 · `sculpt` (6 commands · feature `sculpt`)
+### Group 12 · `sculpt` (7 commands · feature `sculpt`)
 
 Non-destructive multi-resolution tangent-space sculpt layers with 8 brush types, mask protection, plane mirroring, and posed-space sculpting. Deep-dive: [Organic surfaces and assemblies](#organic-surfaces-and-assemblies).
 
@@ -1237,10 +1858,11 @@ sphere head 1 16 8;patchmask eye head -1,0,0 .35;sculptlayer brow head 1;sculpts
 | Verb | Exact signature | What it does & AI notes |
 |---|---|---|
 | `sculptlayer` | `sculptlayer name object [level=0]` | Creates a named sparse sculpt layer on `object` at subdivision level `0–3` (up to 64 layers/object; preserves base). |
-| `sculptstroke` | `sculptstroke layer grab\|clay\|smooth\|flatten\|inflate\|crease\|scrape\|pinch x,y,z radius strength [dir=x,y,z] [mask=name,...] [mirror=x\|y\|z] [pose=clip,t]` | Records one deterministic brush stroke (`strength` −1..1) with optional `mask`, world plane `mirror`, or posed-frame `pose` editing. |
+| `sculptstroke` | `sculptstroke layer grab\|clay\|smooth\|flatten\|inflate\|crease\|scrape\|pinch x,y,z[/x,y,z/..] radius strength [dir=x,y,z] [mask=name,...] [mirror=x\|y\|z] [taper=0..1] [pose=clip,t]` | Records one deterministic brush stroke (`strength` −1..1), or a whole line along a path of points that thins out with `taper`, with optional `mask`, world plane `mirror`, or posed-frame `pose` editing. |
 | `sculptset` | `sculptset layer on\|off\|amount` | Enables (`on`=1), mutes (`off`), or scales (`0..2`) a sculpt layer and re-evaluates from the base (muting all restores exact base). |
 | `sculptbase` | `sculptbase object sx,sy,sz \| from shape` | Scales the underlying sculpt base or swaps in a matching-connectivity base mesh while transporting all layer details in tangent frames. |
 | `sculptfreeze` | `sculptfreeze object` | Bakes the active sculpt stack into ordinary static geometry and releases the layer stack. |
+| `sculptbake` | `sculptbake object [size=1024] [shade=.3]` | Turns the fine levels into normal and shade maps of the low-poly base, so carved detail costs no triangles. |
 | `sculptinfo` | `sculptinfo layer` | Reports displaced vertex count, level, active amount and base/displayed triangle counts for `layer`. |
 
 ---
@@ -1392,8 +2014,8 @@ mat glass DDF3FF 0 .045;finish glass transmission=.95 ior=1.52 thickness=.006 at
 
 | Verb | Exact signature | What it does & AI notes |
 |---|---|---|
-| `emission` | `emission material RRGGBB strength [map.png\|-] \| off` | Sets independent linear emission (`0–10,000` strength, optional sRGB mask PNG) exported via `KHR_materials_emissive_strength` and sampled by `reference`. |
-| `finish` | `finish material key=value ... \| off (anisotropy angle brush polish coat coat_rough coat_normal coat_map alpha cutoff opacity transmission ior thickness thickness_map attenuation distance scatter membrane sheen sheen_rough iridescence film_nm flakes grain triplanar)` | Updates optical surface parameters incrementally on `material` (`off` resets optical controls while retaining `emission`). |
+| `emission` | `emission material\|S RRGGBB strength [map.png\|-] \| off` | Sets independent linear emission (`0–10,000` strength, optional sRGB mask PNG) exported via `KHR_materials_emissive_strength` and sampled by `reference`. |
+| `finish` | `finish material\|S key=value ... \| off (anisotropy angle brush polish coat coat_rough coat_normal coat_map alpha cutout cutoff opacity transmission ior thickness thickness_map attenuation distance scatter membrane sheen sheen_rough iridescence film_nm flakes grain triplanar)` | Updates optical surface parameters incrementally on `material` (`off` resets them and keeps `emission`). `cutout=PNG` leaves holes for leaves, fences and lace. |
 | `finish_info` | `finish_info material` | Reports active optical factors, decoded map byte usage, Khronos extension exports and target delivery warnings. |
 
 ---
@@ -1496,26 +2118,214 @@ dress table oak;dress wall* brick wear=.6;dress hull paint tint=2F6B8A
 
 | Verb | Exact signature | What it does & AI notes |
 |---|---|---|
-| `dress` | `dress S recipe [tint=RRGGBB] [scale=1] [wear=.35] [relief=1] [seed=1] [size=1024] [texels=per_metre] [grain=auto\|u\|v] [name=material]` | Dresses the selected parts in the current style. Run it after the shape is final. |
-| `dress` | `dress recipes` | Lists the 27 recipes with tile width and default color. |
+| `dress` | `dress S recipe [tint=RRGGBB] [scale=1] [wear=.35] [relief=1] [seed=1] [size=1024] [texels=per_metre] [grain=auto\|u\|v] [name=material] \| glass\|water\|velvet\|wax\|chrome.. [tint=RRGGBB] [rough=] [name=] \| feather\|foliage [tint= tip=RRGGBB]` | Dresses the selected parts in the current style. Run it after the shape is final. The second form makes surfaces of light alone, without pictures: glass frosted liquid water ice gem lens velvet satin wax porcelain lacquer car-paint chrome silver gold brass foil. `feather` and `foliage` lay a quill with barbs or a leaf with veins along each part, all on one picture. |
+| `dress` | `dress recipes` | Lists the 28 recipes and the 18 looks of light alone. |
 
 ---
 
-### Group 23 · `photo` (2 commands · feature `gpu` or `reference`)
+### Group 23 · `photo` (3 commands · feature `gpu` or `reference`)
 
-Finished path traced pictures and camera moves. Deep-dive: [Finished pictures and films](#finished-pictures-and-films).
+Finished path traced pictures, transparent icons and camera moves. Deep-dive: [Finished pictures and films](#finished-pictures-and-films).
 
 **Why JoltCAD beats Blender here:** No export, light rig, camera or render settings are needed. On two measured scenes a picture took a fourth to a fifth of the time of Cycles with OptiX at the same samples and similar error, and the whole trip from project to PNG was 4 to 13 times faster.
 
 ```text
 photo auto Hero.png quality=final fstop=2.8
+icon each Icons size=256 outline=6
 film orbit Turntable.mp4 4 shutter=.5
 ```
 
 | Verb | Exact signature | What it does & AI notes |
 |---|---|---|
-| `photo` | `photo [camera\|auto] NEW.png [quality=good sky=auto look=auto size=WxH ...]` | Standalone. Writes one new PNG beside the document. `help photo` lists every option. |
+| `photo` | `photo [camera\|auto\|PART[*]] NEW.png [quality=good sky=auto look=auto size=WxH time=0 clip=NAME focus=part\|m fstop=0 ev=0 floor=auto bg=scene view=AZ,EL lens=60 pad=.07 fog=off\|METRES[:RRGGBB] shutter=0 samples=N noise=0 denoise=on bounces=N lamp=.1 scatter=single seed=1 hdr=off device=auto]` | Standalone. Writes one new PNG beside the document, and over MCP the reply shows it. `help photo` lists every option. |
+| `icon` | `icon PART[*][,PART..]\|each NEW.png\|NEW_FOLDER [size=512 view=hero bg=none outline=PX[:RRGGBB] glow=PX[:RRGGBB] shadow=off roll=0 pad=.06 lens=85 fit=each and any photo option]` | Standalone. Renders parts alone on a clear background, framed to fill the picture. A folder gets one PNG per subject, a `.png` name gets one picture or a sheet. |
 | `film` | `film camera[,camera...]\|orbit NEW.mp4\|NEW_FOLDER seconds [fps=24 and any photo option]` | Standalone. Writes a video or numbered frames of a camera glide or orbit, with clips and effects playing. `shutter=.5` adds motion blur. |
+
+---
+
+### Group 24 · `intake` (4 commands)
+
+Models from other programs, scans and image-to-3D generators. Deep-dive: [Models from elsewhere](#models-from-elsewhere).
+
+**Why JoltCAD beats Blender here:** Retopology, unwrapping and a high to low bake are one command with a triangle budget. The result is closed and keeps the look of the original.
+
+```text
+import dog dog.glb height=.9;remesh dog 6000 name=pup texture=1024
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `import` | `import id FILE.glb\|FILE.fbx\|FILE.obj [height=m\|size=m] [turn=deg] [at=x,y,z] [texture=1024] [join=off] [place=ground\|keep]` | Reads a file beside the document with its materials and textures and stands it on the ground. No skeletons or clips. |
+| `carve` | `carve id\|prefix* bark\|roots\|rock\|strata\|stone\|hide\|folds\|height=FORMULA [depth=m] [size=m] [tris=10000] [texture=2048] [seed=1] [name=id]` | Real relief in the shape: fuses the parts, cuts bark, ledges, cracks, wrinkles or folds into the skin, makes a light mesh and bakes the rest. |
+| `remesh` | `remesh id\|prefix* triangles [name=id] [texture=1024\|off] [blend=m] [symmetry=auto\|x\|off] [solid=auto\|on\|off] [detail=224] [even=0] [focus=PART*\|x,y,z,r:3]` | `focus=head*,hand*:3` keeps a face and fingers crisp on a light body. New closed mesh with evenly flowing faces, unwrapped, with color, normal, roughness and metal baked from the original. |
+| `shells` | `shells id\|prefix*` | Read-only. Separate pieces of a mesh with size, triangles and open edges. |
+
+---
+
+### Group 25 · `autorig` (4 commands)
+
+Skeletons and clips for people, four-legged animals and birds. Deep-dive: [Skeleton and animation](#skeleton-and-animation).
+
+**Why JoltCAD beats Blender here:** Finding joints, measuring weights through the body and animating with feet that stay on the ground take two commands. No marker placement or weight painting.
+
+```text
+autorig fox* quadruped;moves Walk,Idle;strain Walk
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `autorig` | `autorig id\|prefix* [auto\|human\|quadruped\|bird] [soft=.6] [stiff=auto\|on\|off] [names=plain\|r15] [detail=112] [joint=Name:x,y,z]` | Fits joints and binds the parts. Repeat with `joint=` to correct one. |
+| `moves` | `moves all\|Idle,Walk,Run,Attack,Hit,Jump,Cheer,Death,Fly [speed=1] [stride=1] [energy=1] [prefix=]` | Adds clips made for this body, with locked feet and closed loops. Needs `autorig`. See them with `"preview":"clip:Walk"`. |
+| `hold` | `hold BODY r\|l PARTS [grip=PART] [at=0..1] [turn=deg] [flip=on]` | Puts a tool, weapon or stick into a closed hand (`body ID human hands=grip`) and binds it to the hand joint, before or after `autorig`. |
+| `reach` | `reach r\|l\|both x,y,z\|PART [clip=Idle,Walk] [point=x,y,z] [elbow=down\|out\|up\|back] [with=chest\|world\|JOINT]` | Keeps a hand at a place through a clip: a wheel, a drum, the front of a rifle in the other hand. After `moves`. |
+
+---
+
+### Group 26 · `coat` (7 commands / 9 signatures)
+
+Painted looks and carved patterns that know the form, and textures from an image generator. Deep-dive: [Finished surfaces](#finished-surfaces).
+
+**Why JoltCAD beats Blender here:** Edge wear, dirt in seams and relief are one command on one shared texture set, instead of a node graph, an unwrap and four bakes.
+
+```text
+coat hull* worn-paint tint=C8642A wear=.6;etch hull rivets ring=z:.4 width=.02
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `coat` | `coat S worn-paint\|rusty-metal\|old-wood\|mossy-stone\|leather\|..\|keep [tint=RRGGBB] [under=recipe:RRGGBB] [wear= chips= rust= grime= dust=k[:RRGGBB] moss=k[:RRGGBB] snow= drips= fade= 0..1] [vary=0..1] [scale=1] [relief=1] [rim=m] [res=auto] [seed=1] [AREA]` | Whole look with wear on edges and dirt in seams. `keep` adds wear to the present material, `under=steel` names what shows where the paint is gone. Without `res` a large selection gets up to six pictures of equal sharpness. |
+| `coat` | `coat looks` | Lists the 35 looks. |
+| `etch` | `etch S scales\|feathers\|fur\|pebbles\|patches\|rosettes\|stripes\|pores\|wrinkles\|veins\|cracks\|scratches\|hammered\|studs\|bark\|rock\|weave\|plates\|bands\|panels [size=m\|BIG:SMALL] [depth=m] [gap=m] [flow=x\|y\|z\|down\|x,y,z] [tint=RRGGBB] [glow=RRGGBB] [shade=.5] [vary=0..1] [amount=1] [res=1024] [seed=1] [AREA]` | Relief over the skin without new triangles. `vary=` gives every scale its own color, `bands` makes belly plates. `patches`, `rosettes` and `stripes` are markings, and `size=.4:.1` makes them large on the trunk and small on thin limbs. |
+| `etch` | `etch S groove\|ridge\|crease\|seam\|stitches\|rivets\|scar\|weld path=x,y,z/x,y,z/..\|ring=z:1.2 [width=m] [depth=m] [gap=m] [mirror=x]` | Relief along a line or around the part. `AREA` is `at=x,y,z/.. radius=m off=x,y,z,r side=top\|bottom\|front\|back\|left\|right height=z0,z1 color=RRGGBB mirror=x`. |
+| `shader` | `shader S name=formula .. [res=1024] [seed=1] [AREA]` | Color, gloss, relief and glow of every texel by formula in GLSL grammar. Noise, cells, bricks, wood grain, seams and edges of the model included. `help shader` has 8 surfaces. |
+| `print` | `print S [from=front\|back\|left\|right\|top\|x,y,z] [at=x,y,z size=w[,h]] [curve=z] [turn=deg] [wear=0..1] [fade=0..1] [glow=0..50 halo=.4] [rough=] [metal=] [relief=m] [ink=0..1] [oil=0..1] [res=] <svg viewBox='0 0 W H'>..</svg> \| FILE.svg \| FILE.png` | Layered SVG artwork as a poster, label, screen or side art, worn, faded, glowing or embossed. `<scroll>`, `<key>`, `<rosette>` and `<compass>` are ready ornament. `ragged='3'` on a shape or `<g>` makes its outline a coast or a tear. `ink=` draws it by hand on paper, `oil=` in brush strokes. Glowing lines light the surface around them, `halo=0` stops that. Cut in with `relief=-.012 glow=5 halo=.7` they become runes whose light wells up in the cracks nearby. The reply says how much falls beside the part or lies under another one. `help print` has drawings to adapt. |
+| `facets` | `facets S [vary=.35] [hue=.35] [ground=.25] [seed=1]` | Low poly: every flat face gets its own shade, warmer on top and darker toward the ground. Leaves textured, clear and glowing parts alone. |
+| `viewpaint` | `viewpaint S PICTURE.png [views=6\|4 \| view=auto\|AZ,EL] [relief=0..1] [fill=on] [even=on] [res=1024] [AREA]` | Lays a painted `viewkit` sheet or one concept picture onto the model. |
+| `viewkit` | `viewkit S NEW_FOLDER [views=6\|4] [tile=512]` | Standalone. Sheet of all sides with a prompt for an image generator. |
+
+---
+
+### Group 27 · `nature` (14 commands)
+
+Trees, rocks, ground and planting with triangle budgets. Deep-dive: [Nature](#nature).
+
+**Why JoltCAD beats Blender here:** A forest takes one batch and about a second, stays inside its budget and ships as ordinary meshes. Blender needs add-ons or a Geometry Nodes graph, and then a bake.
+
+```text
+terrain land hills size=16 path=-8,0/8,0:1.4;tree oak oak height=5;scatter oak wood on=land count=12 gap=2 path=-8,0/8,0:3
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `tree` | `tree ID oak\|birch\|pine\|palm\|willow\|cherry\|cypress\|bush\|dead [height=m] [seed=1] [season=summer\|spring\|autumn\|winter] [leaves=0..2] [spread=1] [bend=0..1] [roots=0..1] [moss=0..1[:RRGGBB]] [form=leafy\|puffy\|facet\|voxel] [tint=RRGGBB] [fruit=RRGGBB[,18]] [tris=7000] [at=x,y,z]` | One mesh, one texture. Palms grow arching ribs and separate leaflets. Other leafy crowns use cutouts. The form follows the style unless given. `fruit=C0392B,18` hangs 18 apples in the crown as `ID.fruit`. |
+| `rock` | `rock ID boulder\|slab\|cliff\|pillar\|pebbles\|crystal [size=m\|x,y,z] [seed=1] [look=raw-rock\|mossy-stone\|snowy-rock\|..] [tint=RRGGBB] [sharp=.5] [tris=600] [res=auto] [at=x,y,z]` | Rests on the ground, carved with ledges and cracks, fine relief in the normal map. |
+| `terrain` | `terrain ID hills\|mountains\|dunes\|island\|canyon\|plain [size=40\|x,y] [height=m] [slope=deg] [seed=1] [detail=96] [path=x,y/x,y/..:width] [flat=x,y,radius/..] [water=z\|pond=x,y,r[,depth]] [theme=grass\|desert\|snow\|rock\|moss] [base=m\|m:rock] [edge=square\|round\|natural] [res=auto] [at=x,y,z]` | Ground with paths and flats. `slope=` tilts the land up to the back, a hillside for a village or a vineyard. A pond cuts a basin and adds `ID.water`. `base=` makes land and a soil block one carved piece for a diorama, or with `:rock` the hanging rock of a floating island. |
+| `plant` | `plant ID reeds\|cattails\|fern\|grass\|agave\|lily\|flowers\|mushroom[,..] [on=SURFACE] [shore=on] [count=1] [size=m] [gap=m] [at=x,y,z] [radius=m] [seed=1]` | Alternate comma-separated kinds on one shared texture. `shore=on` follows the bank and `lily` floats on the water. Both find the ground that has water without `on=`. |
+| `grass` | `grass ID on=SURFACE [count=2000] [height=.3] [flowers=0..1] [tint=RRGGBB] [at=x,y,z/..] [radius=m] [slope=35] [clear=ID,..] [seed=1]` | Tufts as one mesh, blades cut from a texture. `flowers=` mixes blossoms in. |
+| `fur` | `fur S NAME [kind=fur\|wool\|spikes\|feathers] [length=m] [width=m] [lift=0..1] [vary=0..1] [flow=x\|y\|down\|x,y,z] [tint=RRGGBB] [tip=RRGGBB] [curl=0..1] [tris=14000] [side=top] [height=z0,z1] [at=x,y,z/..] [radius=m] [clear=PARTS\|off] [even=on] [ground=on\|off] [res=1024] [seed=1]` | Follows the paint and rig. Pointed clumps in the colors below them, short on thin parts, with hair painted on the skin. Eyes, lids, nose, claws, hooves, teeth and beak stay free when named so. Overlapping feather rows on birds. |
+| `hair` | `hair ID root=x,y,z/x,y,z/.. [fall=x,y,z/..] [length=m/..] [kind=hair\|feather\|plume\|brush] [on=BODY] [width=m] [count=] [thick=m] [spread=0..1] [droop=0..2] [wave=0..1] [tint=RRGGBB] [tip=RRGGBB] [tris=3000] [seed=1]` | Mane, tail, beard, crest, plume or a single feather. |
+| `hem` | `hem S [width=m] [style=braid\|plain\|cord\|stars\|diamonds\|zigzag\|waves\|greek\|leaves\|dots] [tint=RRGGBB] [under=RRGGBB] [edges=all\|bottom\|top\|sides] [res=1024]` | Braid, cord or an embroidered band along the open edges of capes, coats, sleeves, sails, flags and rugs. It follows the folds and the rig of the cloth, which keeps its own surface. Each part gets `ID.hem`, a second `hem` replaces it. |
+| `scatter` | `scatter SRC\|prefix.*[,SRC2,..] NAME on=SURFACE count=N [scale=.8,1.2] [gap=m] [slope=35] [tilt=0..1] [sink=m] [at=x,y/..] [radius=m] [height=z0,z1] [path=x,y/x,y/..:width] [along=x,y/x,y/..:width] [side=both\|left\|right] [set=m] [face=path\|x,y] [clear=ID,..\|off] [level=on\|off] [keep=on] [seed=1]` | Linked copies on a surface that keep off water, the road, houses, trunks and each other. `along=` lines both sides of a way. Houses stand level, the ground is cut and filled under them, and face the way. A new source becomes the first copy unless `keep=on`. |
+| `settle` | `settle S [on=LAND] [at=x,y] [turn=deg] [level=on\|off] [sink=m]` | Puts a whole group down as one thing and makes the ground level under it. |
+| `litter` | `litter ID on=SURFACE [kind=leaves\|petals\|needles\|straw\|scraps\|chips] [near=PARTS] [count=1400] [size=m] [heap=.5] [tint=RRGGBB,..] [slope= clear= path= .. as scatter]` | Fallen leaves, petals, needles, straw, scraps or chips as one mesh. They gather in drifts against and under the `near=` parts and thin out in the open. |
+| `mist` | `mist ID [kind=ground\|smoke\|steam\|glow] [size=m\|x,y\|x,y,z] [thick=0..1] [tint=RRGGBB] [wind=x,y] [count=] [at=x,y,z] [seed=1]` | Soft see-through cards: banks of mist over water, a plume of smoke or steam, the halo of a lamp. They fade out before their edge, so no outline shows. |
+| `drop` | `drop S on=SURFACE [sink=m] [tilt=0..1]` | Puts existing parts down on a surface. |
+| `ground` | `ground S x,y ...` | Read-only heights of a surface at places seen from above, as `x,y,z` ready for `at=`. |
+
+---
+
+### Group 28 · `critic` (3 commands)
+
+A second pair of eyes. Deep-dive: [Review](#review).
+
+**Why JoltCAD beats Blender here:** The program measures what an agent overlooks in a picture and names the part, the distance and the direction.
+
+```text
+box a 1 1 1 @0,0,.5;box b .4 .4 .4 @0,0,1.25;mistakes
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `mistakes` | `mistakes [S] [top=10]` | Read-only. Floating, gaps, flicker, poking through cloth, buried, lopsided, uneven, inside out and texture scale. `"preview":"marks"` shows them. |
+| `tuck` | `tuck PARTS in=COVERS [gap=m] [cut=on]` | Draws what lies below in until none of it shows through its clothes, hood or cover. Moves only the vertices that come through and those around them. `cut=on` removes the faces that are hidden from everywhere and moves nothing, unless `gap=` is there too. |
+| `refine` | `refine S [tris=N] [tol=m] [angle=31]` | Rounds the rings, arches, wires and outlines whose corners show, worst first, and leaves real corners alone. Adds up to 60% more triangles, `tris=` sets the limit. |
+
+---
+
+### Group 29 · `ship` (1 command)
+
+Files that an engine takes in as they are. Deep-dive: [Ship to an engine](#ship-to-an-engine).
+
+**Why JoltCAD beats Blender here:** Atlas, joining, detail levels, convex collision, engine names, channel packing and FBX axes are one command. In Blender each is a script or an add-on of its own.
+
+```text
+ship Crate engine=unity
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `ship` | `ship NEW_FOLDER [S\|*] [engine=any\|unity\|unreal\|godot\|roblox\|web] [name=asset] [format=glb\|fbx\|both] [atlas=1024\|keep] [lods=3\|1,.5,.2] [collision=auto\|hull\|box\|mesh\|none] [hulls=12] [merge=on\|off] [limit=triangles per mesh] [pivot=keep\|base] [clip=NAME\|@pack] [map=auto\|on\|off] [spawn=x,y]` | Standalone. Keeps the scene unchanged and writes meshes, pictures and import notes. A map with `engine=roblox` stores each house, tree and rock once, with a `.rbxmx` that places every copy with collision, spawn, edge walls, water, lamps and doors. |
+
+---
+
+### Group 30 · `details` (1 command)
+
+`detail ID KIND at=x,y,z[/..] [w=m] [face=SIDE] [turn=deg] [on=S] [free=1] [lod=low] [OPTIONS] [:main,metal,dark,accent]` mounts hardware, glazing, moss, carvings and stocked furniture. Use `clutter theme=garage way=shelf` between two points or `strap on=S` through points in travel order. Copies share one object per finish. Use `detail kinds` for sizes and options. See [Surface hardware and controls](#surface-hardware-and-controls) for corner sets, rows, printed controls, machinery, free runs and wheel centers.
+
+---
+
+### Group 31 · `script` (7 commands)
+
+Loops, names, formulas, conditions, macros and random numbers. Deep-dive: [Scripts](#scripts-in-a-batch).
+
+**Why JoltCAD beats Blender here:** The same variety as a `bpy` script in a fraction of the text, with every mistake of the batch reported at once and corrected by number. The saved project holds plain commands.
+
+```text
+let tones=[oak,walnut];for i in 0..7 { box plank.{i} .14 {1.9+rnd(.04)} .03 .004 @{i*.145},0,0 ^0,0,{rnd(.4)} :{tones[i]} }
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `building` | `building ID cottage\|timber\|brick\|adobe\|villa\|cabin\|shop\|barn\|tower [size=w,d] [floors=N] [at=x,y] [turn=deg] [on=LAND] [roof=gable\|hip\|flat] [cover=thatch\|wood\|clay\|slate] [pitch=deg] [wall=plaster\|brick\|planks\|blocks\|..] [tint=RRGGBB] [trim=RRGGBB] [accent=RRGGBB] [door=plank\|panel\|arched\|shop] [window=cottage\|arched\|gothic] [open=on] [lit=1] [chimney=0\|1] [porch=0\|1] [h=storey m]` | A finished house to walk into: rooms, floors, stairs and real openings. The front looks along -Y, parts are `ID.*`, the door is `ID.leaf`. `on=` levels the land under it. |
+| `let` | `let NAME=VALUE[,NAME=VALUE ..] (then {NAME} or any formula {r*2+.1} in every later command, also in the next calls: box b.{i} {w} .2 {h/2}. {a,b,c} writes a,b,c and {i:02} {x:.2f} set the digits. Lists [oak,walnut], [[0,1],[2,3]] and L[i], past the end it starts again. sin cos sind cosd (degrees) atan2 sqrt abs min max floor round clamp mix smoothstep noise(x,y,z) len a if c else b, + - * / // % **)` | Names a value for all later commands and calls. |
+| `for` | `for NAME in 0..12 { COMMANDS } (counts 0 to 11. Also 0..=12, 0..2 step .25, range(a,b,s), [oak,walnut], a,b in [[1,oak],[2,ash]], i,x in enumerate(L), nested, break, continue. The block is one command)` | Repeats a block. Rounds may differ by formula, list or dice. |
+| `if` | `if TEST { COMMANDS } else { COMMANDS } (== != < > and or not in)` | Runs one of several blocks. |
+| `def` | `def NAME(a,b=.2) { COMMANDS } (your own command, call it as NAME(1,.3) or NAME 1 b=.3, it stays for later calls. def lift(x) = .1*sin(x) is a function for {lift(i)})` | A command of your own with defaults, or a function of your own. |
+| `body` | `body ID ant\|bear\|beetle\|cow\|crocodile\|crow\|deer\|dog\|dolphin\|dragon\|eagle\|elephant\|fish\|fox\|frog\|giraffe\|goat\|griffin\|horse\|housecat\|human\|leopard\|lion\|lizard\|mantis\|monkey\|octopus\|owl\|panther\|parrot\|penguin\|pig\|rabbit\|raptor\|rat\|ray\|rhino\|shark\|sheep\|snake\|spider\|tiger\|tortoise\|whale\|wolf\|zebra (or husky pony bull trex gecko wyvern hawk ..) [h=m] [skin=..] [at=x,y,z] [build= ..] (finished: one skin ID, parts ID.*, front -Y, feet on z=0. human takes heads=7.5 (5 is stylized) sex=m\|f age= hands=grip wear=trench\|suit\|robe\|armor\|casual\|dress\|tunic\|overalls\|uniform\|tactical\|apron\|space main=RRGGBB second= trim= hair=short:RRGGBB beard= hat=. help body lists all. Then autorig ID,ID.*, moves. Insects, reptiles, birds, sea and small animals bring joints and clips: Walk or Swim, Idle, Attack or Fly)` | A tiger, wolf, horse, cow, elephant, stag, bear, dragon, crocodile, shark, frog or person as one closed skin, an eagle, owl or griffin in rows of feathers, or an insect or spider of shell plates, with eyes, lids, nose, claws and a painted coat, ready for `autorig`. [Options of each](#animals-and-people). |
+| `seed` | `seed N (other dice: rnd() is 0..1, rnd(a) -a..a, rnd(a,b) a..b, randint(a,b), pick(a,b,c), shuffle(L). Same seed, same result)` | Sets the dice. |
+
+---
+
+### Group 32 · `budget` (2 commands)
+
+A model inside a limit of triangles. Deep-dive: [Triangle limits](#a-whole-model-inside-a-limit).
+
+**Why JoltCAD beats Blender here:** One command takes a finished model of any number of parts to the number asked for, with new texture coordinates, baked pictures and see-through cards. In Blender this is a decimate modifier for each part, a hand-made low model, an unwrap, cages and a bake.
+
+```text
+budget * 5000;require 5000
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `budget` | `budget S triangles [texture=1024\|off] [sheet=needed\|all] [cards=on\|off] [focus=PART*:3]` | At most this many triangles for the selection, always. Call it once, last. Names, joints and clips stay. The reply names what was left out. |
+| `card` | `card S [axis=auto\|x\|y\|z] [sides=1\|2] [texture=256] [name=ID]` | Replaces parts with one flat see-through picture of them. For spokes, fences, chains, grilles, leaves. |
+
+---
+
+### Group 33 · `gears` (1 command)
+
+Moving parts for a machine of your own. Deep-dive: [Wheels, chains and sprockets](#wheels-chains-and-sprockets).
+
+**Why JoltCAD beats Blender here:** The chain finds its own way around the sprockets and tensioners with whole links, and spokes are laced to the hub. In Blender each needs an add-on or an array on a hand-drawn curve.
+
+```text
+gear front wheel at=0,-.6,.37 r=.37 width=.055 tread=gravel spokes=28;gear c chain wheels=0,.3,32/.43,.37,17 x=-.045
+```
+
+| Verb | Exact signature | What it does & AI notes |
+|---|---|---|
+| `gear` | `gear ID wheel\|sprocket\|chain\|disc\|cassette [options] [lod=high\|mid\|low] [at=x,y,z] (axle along X, parts ID.*. wheel r=.35 width=.05 tread=slick\|gravel\|knobby\|street spokes=32 hub=.055 wire=.0011 tint=RRGGBB. chain wheels=y,z,teeth/y,z,teeth[,-1] x=0 pitch=.0127. sprocket teeth=32 pitch=.0127 thick=.003 bore=.05. disc r=.09 style=bicycle\|motor. cassette cogs=51,45,39 step=.0036)` | Parts in full detail with their materials. `budget` afterwards turns spokes and chains into flat pictures where that looks better. |
 
 ---
 
@@ -1530,7 +2340,7 @@ Every command runs from the single native executable (`./joltcad` on Linux/macOS
 | `joltcad mcp [SCENE.forge]` | Starts persistent local stdio MCP JSON-RPC 2.0 server. Follows the last focused viewport unless pinned to `SCENE.forge`. |
 | `joltcad run SCENE.forge [--rev HEX [--replace]] CODE` | Executes one atomic edit/query batch or standalone session command. Pass `-` for `CODE` to read up to 64 KiB from stdin. |
 | `joltcad build NEW.forge SOURCE.jolt` | Validates a local command file (or `-` stdin, up to 4 MiB / 65,536 commands) with `require` and atomically writes `NEW.forge`. |
-| `joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Writes a self-contained glTF 2.0 GLB (meshes, PBR/Khronos extensions, tangents, skins, clips, optional panel snapshots). Refuses existing targets. |
+| `joltcad export IN.forge NEW.glb\|NEW.fbx [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240] [images=png\|jpeg]` | Writes a self-contained FBX or glTF 2.0 GLB (meshes, PBR/Khronos extensions, tangents, skins, clips, optional panel snapshots). Refuses existing targets. |
 | `joltcad studio IN.forge NEW_FOLDER [limit=20000 [clip\|@pack]]` | Partitions meshes over `limit` into sealed pieces (≤2,048 studs/axis) and writes a complete Roblox Studio delivery folder (`Model.glb` or per-clip GLBs, `TextureNNN.png`, `manifest.json`, `Effects.json`, `JoltCAD.lua`, `WeldStatic.luau`, `Import.txt`). |
 | `joltcad uvkit IN.forge SELECTOR NEW_FOLDER [size=1024 [padding=4]]` | Writes aligned UV wireframe, island, shading and base templates for external/AI texture painting. |
 | `joltcad render IN.forge NEW.png CAMERA_ID` | Renders a new PNG using saved `camera` `CAMERA_ID`. |
@@ -1547,14 +2357,14 @@ Every command runs from the single native executable (`./joltcad` on Linux/macOS
 | `joltcad interchange [args...]` | Dispatches to the offline format import, Khronos/Blender validation, `.blend` bridge/merge, ZIP archive & game-delivery worker (`scripts/interchange.py`). |
 | `joltcad evaluation [args...]` | Dispatches to the offline paired JoltCAD-vs-Blender benchmark, gate & blind human-review worker (`benchmarks/comparison/evaluation.py`). |
 | `joltcad help [topic]` / `-h` / `--help` | Prints CLI usage, core grammar, one command signature, or workflow topic (`design`, `craft`, `game`, `motion`, `atlas`, `optimize`, `effects`, `camera`, `mossbell`, etc.). |
-| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.3.0`). |
+| `joltcad --version` / `-V` | Prints engine version (`joltcad 1.4.0`). |
 
 #### Environment variables
 
 | Variable | Effect |
 |---|---|
 | `JOLTCAD_GPU=off` | Forces CPU execution for visibility, shadows, drafts and compute passes. |
-| `JOLTCAD_TEXTURE_MIB=1..96` | Caps unique decoded texture cache budget in MiB (default `96`). |
+| `JOLTCAD_TEXTURE_MIB=1..256` | Caps unique decoded texture bytes in MiB (default `256`). |
 | `JOLTCAD_HISTORY_MIB=0..48` | Caps estimated copy-on-write undo checkpoint cache in MiB (`0` forces journal replay; default `48`). |
 | `JOLTCAD_TIMINGS=off` | Disables local rolling `JoltCAD/timings.jsonl` persistence (or set a custom `.jsonl` path). |
 | `JOLTCAD_NO_UPDATE=1` | Disables background update checks for fully offline desktop sessions. |
@@ -1574,29 +2384,37 @@ Launch `joltcad mcp [SCENE.forge]` over local stdio. Protocol: newline-delimited
 1. **Start blank or inspect existing:** Send `{"code":"start BATCH"}` for a guaranteed-blank build (auto-appends `require`), or `{"code":"workspace"}` first to inspect `project` (`blank`, `ask`, `confirmed`), `routing` (`active` or `pinned`) and `rev`.
 2. **Existing-project guard (`project=ask`):** Ask the user whether to continue the named file or start fresh. Only after their reply send `{"code":"project continue","rev":"HEX"}` or `{"code":"project new"}` alone.
 3. **Stage, inspect & commit:** Prefix risky edits with `trial ...` (returns `accept TOKEN` on unchanged `rev`), inspect `changes @TOKEN` or previews, then send `{"code":"accept TOKEN","rev":"HEX","op_id":"..."}` to commit atomically.
-4. **Close task once at end:** After all edits, previews and final checks for the entire user request, send `{"code":"done"}` alone (or `{"code":"cancel"}` if abandoning). Never send between intermediate steps.
+4. **Close task once at end:** After all edits, previews and final checks for the entire user request, end the last batch with `;done` or send `{"code":"done"}` (or `{"code":"cancel"}` if abandoning). Never send between intermediate steps.
 
 #### All 8 MCP tool arguments
 
 | Argument | Type | Effect & constraints |
 |---|---|---|
-| `code` | `string` (required, ≤65,536 B) | Semicolon/newline-separated batch or one standalone session operation. Empty string returns `stats`. |
+| `code` | `string` (required, ≤65,536 B) | Semicolon/newline-separated batch, optionally followed by file outputs and `done` as [further steps](#discover-commands-recover-edits-and-measure-latency), or one standalone session operation. Empty string returns `stats`. |
 | `rev` | `string` (16 lowercase hex) | Optimistic concurrency precondition checked against on-disk bytes before execution (required for `undo`, `redo`, `clear`, `replace`, `project continue`). |
 | `replace` | `boolean` (default `false`) | Recompiles `code` from an empty scene, discarding prior history on success (requires `rev` and ≥1 edit). |
 | `op_id` | `string` (1–64 safe ASCII) | Idempotent operation ID. Same `(op_id, request)` replays recorded outcome without duplicating writes; retryable pre-commit errors (`document busy`, `cancelled`, `deadline exceeded`, `active project changed`) allow clean retry. Recover after disconnect via `receipt OP_ID`. |
 | `deadline_ms` | `integer` (`1..3600000`) | Cooperative wall-clock timeout from frame arrival (including queue time). |
 | `metrics` | `boolean` (default `false`) | Appends `structuredContent.timings` (`elapsed_us`, `phases_us`, `cache`, `preview_hit`) with zero PII/content leakage. |
 | `client_ms` | `object` | Optional client-measured durations (`generation`, `transport`, `queue`, `return`, `user_to_send`, `0..86400000` ms) logged alongside server phases. |
-| `preview` | `string \| array \| object` | Appends one opaque PNG as a native MCP `image/png` block after staging and before commit (failed preview rolls back the batch). See all 11 modes below. |
+| `preview` | `string \| array \| object` | Appends one opaque PNG as a native MCP `image/png` block after staging and before commit (failed preview rolls back the batch). See all 18 modes below. |
 
 On error, MCP returns `isError: true` plus `structuredContent.diagnostic` containing structured `category`, `repair` hint, failing command index, feature, item, corner/edge, `limit_m`, unit and tolerance.
 
-#### All 11 MCP preview modes
+#### All 18 MCP preview modes
 
 | `preview` value | Resolution | What it renders & when to use it |
 |---|---|---|
 | `"quick"` | 320 × 256 | Fast interactive orbit at `[32°, 22°]` with fewer shadow samples. Best for early blockout & proportion checks. |
-| `"photo"` or `"photo:CAMERA[:option=value...]"` | 960 × 720, or `size=` up to 2 MP | Path traced picture with automatic framing, light and the look of the document's style. Use it to judge the finished result, for example `photo:auto:quality=draft:sky=day`. |
+| `"photo"` | 1240 × 1120 | Front, back and two close-ups of the busiest places in one path traced picture. The normal way to judge a build. |
+| `"near:PART[*][,PART..]"` | 620 × 560 for each part | Path traced close-ups of up to six parts, for a second look after a fix. |
+| `"photo:CAMERA[:option=value...]"` | 960 × 720, or `size=` up to 2 MP | One path traced picture with automatic framing, light and the look of the document's style, for example `photo:auto:quality=draft:sky=day`. |
+| `"icon:PART[*][,PART..][:option=value...]"` | 512 × 512, or 256 × 256 each for several | Parts alone on a plain background as a game icon. `icon:each` shows every group of names on one sheet. |
+| `"changed"` | 640 × 512 | Before and after, cropped to the parts the batch touched. |
+| `"marks"` | 640 × 440, plus close-ups | The scene with numbered mistakes and a close-up of each. |
+| `"ref:PICTURE.png[:AZ,EL]"` | 960 × 480 | The model beside a reference from the same side, with measured differences. |
+| `"clip:NAME[,NAME..][:AZ,EL]"` | 1560 wide, tiles shaped like the body | Eight moments of one clip, or six of each of up to six clips, in the same frame and with their times. From the side unless you give a direction. |
+| `"final"` | 1860 × 1120 | Front, back, side and three close-ups, path traced, and the open mistakes as text. |
 | `"model"` | 640 × 512 | 4-panel orthographic model sheet: top row = front & right silhouettes (no shadows/FX); bottom row = solid three-quarter & saved-lighting three-quarter. |
 | `"material"` | 640 × 512 | 4-panel PBR review sheet: Studio daylight, Studio dusk, roughness map and metalness map. |
 | `"view"` | 640 × 512 | Renders from the scene's saved `viewpoint` (eye-level interior/player perspective). |
@@ -1605,7 +2423,7 @@ On error, MCP returns `isError: true` plus `structuredContent.diagnostic` contai
 | `"inspect:LOCK:PASS"` or `"inspect:LOCK:PASS:FRAME"` | Lock size/crop | Renders any single `examine` pass (e.g. `trace`, `highlights`, `curvature`, `thickness`, `stretch`, `markup.MARK`) for locked view `LOCK`. |
 | `[az, el]` or `[az, el, seconds]` | 640 × 512 | Orbit view at azimuth `az°` (`0` = front −Y, `90` = +X), elevation `el°` (`90` = top +Z), at optional animation/FX time `seconds`. |
 | `[az, el, start, end]` | 640 × 512 | 2×2 timed contact sheet sampling 4 equally spaced instants from `start` through `end` (`0 ≤ start < end`), left-to-right, top-to-bottom. |
-| `{"eye":[x,y,z],"target":[x,y,z],"fov":55}` | 640 × 512 | Explicit one-off perspective camera without saving a camera to the `.forge` journal. |
+| `{"eye":[x,y,z],"target":[x,y,z],"fov":55}` | 960 × 768 | Path traced from a one-off perspective camera, without saving a camera to the `.forge` journal. |
 
 ---
 
@@ -1661,11 +2479,13 @@ cylinder id radius depth [sides=32]
 cone     id bottom_radius top_radius depth [sides=32]
 sphere   id radius [sides=32 [rings=16]]
 torus    id major_radius minor_radius [sides=48 [tube_sides=12]]
-extrude  id depth x,y x,y x,y ...
-lathe    id sides radius,z radius,z ...
-tube     id radius sides x,y,z x,y,z ...
+extrude  id depth [smooth] x,y x,y x,y ...
+lathe    id sides [smooth] radius,z radius,z ...
+tube     id radius sides [smooth] x,y,z x,y,z ...   (last point = first point closes a ring)
 taper    id z,width,depth[,x,y] z,width,depth[,x,y] ...
-loft     id z:x,y:x,y:x,y z:x,y:x,y:x,y ...
+loft     id [smooth] z:x,y:x,y:x,y z:x,y:x,y:x,y ...
+limb     id sides x,y,z,r[,high] x,y,z,r[,high] ...
+sheet    id thickness row row ...   (row = x,y,z/x,y,z/...)
 ```
 
 Lengths are positive unless a zero is explicitly allowed. Coordinates can be negative. Inputs are finite 32-bit floats with absolute value at most 1,000,000. Counts are integers. Every `sides` value is 3–512. Model near the origin with dimensions large enough to survive rounding. The builder rejects collapsed triangles, triangles facing against their average normal, and collapsed or flipped UV triangles.
@@ -1693,6 +2513,34 @@ loft taper 0:-1,-1:1,-1:1,1:-1,1 2:-.5,-.5:.5,-.5:.5,.5:-.5,.5 @4,3,0
 check
 ```
 
+### Smooth limbs and sheets
+
+`limb` runs one smooth body through every point and swells or narrows to every radius. Two numbers per point give half the width across the path and half the height. Ends are round, and radius 0 at an end makes a tip. Straight even stretches get no extra rows, bends get as many as the sides need. A bend that is tighter than its own thickness is narrowed there.
+
+`sheet` is a curved solid skin through rows of points. All rows have the same number of points. A point given twice in a row is a hard corner. A row whose points are all the same makes a fan, such as a wing that opens from its wrist.
+
+```text
+limb horn 10 0,0,0,.05 0,.06,.18,.035 0,.02,.34,0 :bone
+limb thigh 16 .1,0,.9,.1,.16 .16,-.04,.6,.08,.12 .16,.06,.3,.05
+mirror thigh x
+sheet awning .02 -1,0,2.2/0,0,2.3/1,0,2.2 -1,-.6,2/0,-.6,2.1/1,-.6,2 -1,-1.1,1.7/0,-1.1,1.8/1,-1.1,1.7
+```
+
+For a creature draw every part as a limb, add the other side with `mirror S x`, then melt all of it into one skin with `remesh b.* 12000 name=body blend=.05`. The result is ready for `etch`, `coat` and `autorig`.
+
+### Curves through a few points
+
+Write `smooth` before the points of `loft`, `extrude`, `lathe` or `tube`, and one curve runs through all of them. A point given twice stays a corner. The curve gets as many steps as it needs, and the surface is shaded smooth up to 40 degrees.
+
+```text
+lathe vase 32 smooth 0,0 .3,0 .3,0 .5,.4 .2,.9 .3,1.1 @-2,0,0
+extrude window .02 smooth -.6,0 .6,0 .7,.2 .5,.5 -.4,.52 -.62,.25 ^90,0,0
+tube rim .02 10 smooth .5,-1,.5 0,-1,.9 -.5,-1,.5 0,-1,.1 .5,-1,.5
+loft hood smooth 0:.7,0:.7,0:.68,.5:.4,.75:0,.8:-.4,.75:-.68,.5:-.7,0:-.7,0 1:.65,0:.65,0:.62,.45:.38,.7:0,.76:-.38,.7:-.62,.45:-.65,0:-.65,0 1.5:.45,0:.45,0:.42,.35:.25,.5:0,.55:-.25,.5:-.42,.35:-.45,0:-.45,0 @2,0,0 ^90,0,0
+```
+
+A smooth `loft` curves around its rings and from one ring to the next. Eight points per ring and four or five rings make the cabin of a car, a hull, a helmet or the head of a robot. `boolean` cuts windows into it. A smooth `lathe` that starts or ends on the axis meets it level, as a dome does. Give that point twice for a sharp tip. A circle needs eight points.
+
 ### How the shapes work
 
 | Command | Shape, constraints and shading | Triangles |
@@ -1702,11 +2550,13 @@ check
 | `cone` | Radius at −depth/2 followed by radius at +depth/2. Either can be zero for a tip. Both positive give a frustum. Smooth wall, flat cap at each nonzero end. | `2n − 2` with a tip, otherwise `4n − 4` |
 | `sphere` | UV sphere with n longitude intervals and 2–256 latitude intervals from south pole to north pole. Smooth radial normals. | `2n(rings − 1)` |
 | `torus` | Centerline radius R in XY and circular tube radius r. Require R > r > 0. Outer radius R + r, inner radius R − r. Tube sides 3–256. Smooth radial tube normals. | `2n × tube_sides` |
-| `extrude` | A single simple XY polygon, 3–512 points, either winding. Extends from −depth/2 to +depth/2. Concave outlines work. Omit the repeated closing point. Holes, touching edges, crossings and consecutive collinear points are invalid. Hard side edges and flat caps. | `4p − 4` |
-| `lathe` | Revolve 2–512 radius and height pairs around Z. Heights strictly increase. A zero radius is allowed only at an endpoint, with at least one positive radius in the profile. Ends close automatically. Smooth around each band, sharp at profile breaks. | `2n(p − 1) − nt + (2 − t)(n − 2)` for t tips |
+| `extrude` | A single simple XY polygon, 3–512 points, either winding. Extends from −depth/2 to +depth/2. Concave outlines work. Omit the repeated closing point. Corners on a straight side are dropped. Holes, touching edges, crossings and points that double back are invalid. Hard side edges and flat caps. | `4p − 4` |
+| `lathe` | Revolve 2–512 radius and height pairs around Z. List them along the surface from the bottom up. Flat steps and undercuts are allowed. For a hollow part go up the outside and down the inside, ending on the axis for a cup (`lathe cup 32 0,0 .4,0 .5,1 .45,1 .35,.05 0,.05`) or beside the start for an open ring. A zero radius is allowed only at an endpoint, with at least one positive radius in the profile. The outline may not cross itself. Ends close automatically. Smooth around each band, sharp at profile breaks. | `2n(p − 1) − nt + (2 − t)(n − 2)` for t tips |
 | `tube` | Sweep a circular section along 2–512 open polyline points. Flat caps, smooth sides. Each section lies normal to the bisector of adjacent unit tangents. The first and last sections follow their end segments. The first and last points must differ. The frame rotates minimally between successive tangents. | `2np − 4` |
 | `taper` | Connect 2–128 rectangular rings in strictly ascending Z. Supply positive full widths and depths and optionally each ring’s XY center (defaults to 0,0). Example `taper mast 0,.8,.8 2,.4,.4,.1,0 3,.35,.35`. Uses the same capped geometry, UVs and validation as a four-corner loft. | `8 × (rings − 1) + 4` |
-| `loft` | Connect 2–128 simple XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
+| `loft` | Connect 2–128 simple XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Corners may be straight and may bend the other way in the next section if no side passes through another. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
+| `limb` | Smooth curve through 2–257 points with a radius, or half width and half height, at each. The width lies level and across the path. Round caps reach past an end by its radius, radius 0 makes a tip. Rows are added only where the curve needs them. Too tight a bend is narrowed. | Depends on the curve, `2 × sides` per row |
+| `sheet` | Smooth surface through 2–256 rows of points with a thickness centered on it. Smooth front and back, flat rim. Creases sharper than smooth shading can show become hard edges. | Depends on the curve, 12 when flat |
 
 Here n is `sides` and p counts supplied points. Both `tube` and `lathe` require `n × p ≤ 65,536`. Revolved profiles start at +X and advance toward +Y. Choose multiples of four around full circles and even latitude counts to sample the principal extrema exactly.
 
@@ -1753,10 +2603,320 @@ Use the regular placement suffixes on each of these builders. All create closed 
 | `sweep ID rx ry twist sides x,y,z x,y,z ...` | Transport an elliptical section along an open polyline. The twist in degrees accumulates with distance. Use intermediate points around bends. |
 | `leaf ID length width fold arc [steps]` | Thin closed blade along Z. Positive fold raises the central ridge. Arc is the displacement along local Y. Steps range from 2 to 127, default 16. |
 | `deform ID bend⎮twist degrees` | Bend toward local X or twist about Z by up to ±360°. The lowest Z stays fixed. Subdivide first for smooth curvature. Repeated edits accumulate. |
-| `text ID width height depth STOCK_ROOM` | Centered XY lettering with extrusion along Z. Fit the bundled Inter outlines within both limits. Use underscores for spaces, up to 64 characters. Missing glyphs fail. For engraving, overlap a solid with this mesh and use `boolean solid difference ID`. |
+| `text ID width height depth STOCK ROOM [curve=6]` | Centered XY lettering with extrusion along Z. `curve=2` keeps small letters light for games. Fit the bundled Inter outlines within both limits. Up to 64 characters. Spaces and underscores both give a space. Missing glyphs fail. For engraving, overlap a solid with this mesh and use `boolean solid difference ID`. |
 | `kit NAME plaque⎮door⎮clock` | Front faces −Y. Use at, yaw, scale, palette and accent as for architecture. The clock accepts hour=1..12. |
 
 Replace both lines on a copy of the workshop scene with `reshape sign.title text .49 .073 .004 STOCK;reshape sign.subtitle text .49 .073 .004 ROOM;require`. The screws, arch and lettering pivots remain fixed.
+
+## Surface hardware and controls
+
+Use `detail` once per kind and finish. It finds the mounting face, builds the parts and joins all copies by material. A row of forty steel bolts costs one object.
+
+```text
+mat paint 547582 .23 .36
+box panel .48 .1 .34 .008 2 @0,0,.17 :paint
+detail screws screw corners=panel inset=.021
+detail meter gauge at=-.12,-.05,.23 value=.71 unit=PSI
+detail input keypad at=.105,-.05,.195
+detail trim knob at=-.16,-.05,.105/-.08,-.05,.105 n=3
+detail power cable at=-.14,.05,.22/.14,.05,.22 on=panel sag=.07
+detail cooling vent at=0,.05,.235 w=.098 on=panel
+require
+```
+
+### Placement
+
+```text
+detail ID KIND at=x,y,z[/x,y,z/..] [w=m] [face=front|back|left|right|top|bottom|x,y,z] [turn=deg] [on=S] [free=1] [seed=1] [lod=low] [OPTIONS] [:main,metal,dark,accent]
+detail ID KIND corners=S [face=front] [inset=m] ...
+detail ID cable|hose|pipe|rope at=start/end[/via/..] [w=m] [on=S] ...
+detail kinds
+```
+
+- Give approximate world points in meters. Each lands on the nearest triangle. `on=S` limits the search, useful after adding the first parts. A miss beyond two widths or 50 mm, whichever is larger, reports a suggested point. A wide base can extend down to meet a curved shell. Choose a locally flat mounting area when possible.
+- Up follows world Z, or +Y on a horizontal panel. `face=` selects the facing side and sets the outward direction. As in `print`, front is −Y and left is +X. `turn=` spins the whole part about its outward axis. An option named `angle` belongs to the mechanism.
+- A slash separates up to 512 positions. Give two points and `n=2..512` for an evenly spaced row including both ends. `corners=S` uses the four corners of the selection bounds in the face plane. The default inset is two widths. `corners=W,H at=x,y,z` places four around that point, W and H meters apart. Set `seed=` to vary fastener turns or `angle=` to fix them.
+- For cable and hose, give both endpoints first, then up to 32 free world points in travel order. Use `at=-.2,0,0/.2,0,0/0,-.18,.05` to pass through a guide. Only the ends snap. Sag is the additional drop in meters. It defaults to 18% of the distance between fitting tips for cable and 14% for hose. Separate the mounts by at least 2.1 widths, or six widths for two 90° elbows. Supply guides around intervening objects. The line follows its end normals and has no general obstacle routing.
+- `w` scales all dimensions together. Sizes below are in millimeters for reference. Enter meters, for example `w=.035`. Set `h` for an independent height where listed. `lod=low` simplifies profiles and omits secondary hardware. Flags take 0 or 1. `detail kinds` and `help detail` return the same compact list.
+
+#### Machinery and runs
+
+Use `free=1` with `at=` for exact coordinates, even in an empty scene. The default orientation is front. Omit `on=` and `corners=` in this mode. With no mount, main uses the default material unless you supply one. For a stand-alone engine, stack or mast, use `face=top` to stand it upright. Axles, propellers and barrels point along the face normal.
+
+Piston, spring, strut, pipe, chain, rope, ladder and railing take two endpoints. Each snaps independently within a quarter width, up to 50 mm. Otherwise it stays in place. Use `on=S` to require a match or `free=1` to skip both searches. A piston spans pin centers, a spring or strut spans seat faces, and a ladder spans the midpoints between its rails. Use `face=` to aim the pins, strut web or ladder front. Railing points are the first and last post feet. The posts stay vertical. Spacing is approximate so each flight divides evenly.
+
+For pipe and rope give both ends first, followed by guides in travel order. Pipe trims each corner to a tangent arc. The copper-like finish uses the accent slot. Leave 2.6 widths of straight pipe for the optional handwheel. Rope and chain hang toward −Z. Sag defaults to 13% of horizontal span. Explicit sag is split among spans and tapers to zero on vertical runs. Loops extend beyond the rope ends. Chain and track allow up to 512 links or shoes. Longer runs cost more triangles, especially chains and tracks.
+
+Wheel and track use exact axle centers by default. `w` is the tire diameter on a wheel and the shoe width on a track. Give the track two to 34 coplanar centers in any order and the common wheel radius `r`. Set `face=` perpendicular to the wheel plane. The track wraps the outer centers and leaves interior rollers inside the loop.
+
+```text
+detail ram piston at=0,0,.12/.68,0,.41 w=.085
+detail feed pipe at=0,.5,0/.82,.5,.5/0,.5,.5 valve=1 free=1
+detail bogies wheel style=roller at=0,1,.3/1.4,1,.3 n=3 w=.6 h=.25
+detail belt track at=0,1,.3/1.4,1,.3 w=.29 r=.3
+```
+
+### Parts
+
+| Kind | Default mm | Options and defaults |
+|---|---:|---|
+| screw | 12 | `style=cross/slot/hex/dome`, `angle`, `recess=1`, `finish=metal/dark` |
+| bolt | 13 | `style=hex/flange/socket`, `angle`, `nut=0`, `finish=metal/main` |
+| rivet | 9.5 | `style=blind/solid/flush`, `paint=0` |
+| washer-stack | 16 | `split=0`, `nut=0`, `angle`, `finish=metal/dark` |
+| knob | 28 | `style=skirted/drum/chickenhead`, `angle=35`, `ribs=16/12/0`, `cap=metal/dark` |
+| dial | 44 | `style=bevel/flat`, `angle=0`, `steps=10/12/24`, `arc=270/360`, `labels` |
+| button | 30 | `style=flush/projecting/guarded/estop`, `shape=round/square`, `lit=0`, `pressed=0` |
+| keypad | 72 × 86 | `h`, `rows=4` (2–6), `cols=3` (2–5), `lit=0`, `style=bezel/flush`, `labels` |
+| switch | 12 | `state=up/mid/down`, `style=bat/flat/paddle`, `guard=0`, `boot=0` |
+| lever | 32 × 140 | `h`, `angle=22` (−35 to 35), `style=ball/tbar/paddle`, `gate=slot/boot/bare` |
+| handle | 120 | `style=round/flat/recessed`, `grip=1`, `flange=0`, `d` for projection |
+| t-handle | 120 × 96 | `h`, `open=0`, `turn=0`, `lock=1`, `style=dish/surface` |
+| latch | 28 × 110 | `h`, `open=0`, `style=wire/blade/rubber`, `padlock=0` |
+| hinge | 60 × 75 | `h`, `knuckles=5/3/7`, `angle=0` (0–180), `style=butt/strap/weld` |
+| lock | 22 | `style=pin/tubular/quarterturn`, `turn=0`, `escutcheon=0`, `finish=metal/dark` |
+| vent | 150 × 150 | `h`, `slats=6` (3–12), `angle=42` (25–55), `dir=down/up`, `frame=flange/flush` |
+| grille | 160 × 80 | `h`, `style=slots/holes/mesh`, `count=7` (3–20), `shape=rect/round`, `frame=bezel/flush` |
+| fan | 120 | `blades=7/5/9`, `guard=wire/stamped/none`, `spin=0`, `shape=square/round` |
+| gauge | 68 | `value=.62` (0–1), `unit=BAR/PSI/TEMP`, `mount=panel/bottom`, `lit=0`, `labels` |
+| lamp | 146 | `lit=0`, `style=round/rect/beacon`, `hood=0`, `guard=0` |
+| port | 20 | `pins=4/3/7`, `flange=square/round`, `cap=0`, `style=gx16/bnc/usb` |
+| cable | 12 | `sag`, `boots=both/start/none/eye`, `style=smooth/ribbed/coiled`, `color=dark/accent` |
+| hose | 20 | `sag`, `elbow=0/45/90`, `armor=0`, `style=rubber/braided` |
+| clamp | 20 | `style=saddle/pclip/twin`, `liner=1`, `bolts=hex/screw`, `standoff=0` (up to half a width) |
+| buckle | 33 | `style=siderelease/roller/cam`, `strap=1`, `open=0`, `finish=dark/metal` |
+| foot | 50 × 44 | `h` (0.5–1.8 widths), `tilt=0`, `style=pad/bumper/boltdown`, `pad=dark/metal` |
+| caster | 75 | `swivel=0`, `brake=0`, `style=swivel/fixed/twin`, `mount=plate/stem` |
+| plug | 32 | `style=nema/eu/uk/iec`, `plugged=1`, `angle=straight/90`, `color=dark/accent` |
+| panel | 400 × 288 | `h`, `style=raised/inset/armor`, `insert=none/louver/label` |
+| hatch | 600 × 726 | `shape=rect/round`, `h` for rect, `handle=wheel/recessed`, `window=0`, `lit=0` |
+| piston | 80 | pin centers at least 3.5 widths apart |
+| spring | 90 | `coils=6` (3–12), `shock=0`, `cage=0` for three guide rods and collars |
+| shoe | 180 | Plate center, `profile=square/round`, `face` points along the post |
+| eyebolt | 60 | Washer center, `face` sets the shank direction |
+| strut | 100 | `profile=round/square/I`, `holes` for square and I (on for I) |
+| pipe | 60 | `style=steel/copper-like`, `valve=0` |
+| chain | 32 | `sag`, at least 2.5 widths between ends |
+| rope | 20 | `sag`, `style=rope/wire`, `loops=0`, `eyes=0` |
+| ladder | 450 | `spacing` (0.62 widths) |
+| railing | 50 | `h` (21 widths), `spacing` (23 widths) |
+| wheel | 650 | `h` tire width, `style=car/truck/tractor/cart/scooter/wagon/roller` |
+| track | 350 | `r` (0.92 widths) |
+| gear | 180 | `teeth=18` (8–40) |
+| exhaust | 120 × 516 | `h`, `style=slant/flap` |
+| propeller | 600 | `blades=3/4/5`, `style=ship/air` |
+| engine | 700 | `style=v/inline` |
+| thruster | 450 | `lit=1` |
+| antenna | 100 | `style=whip/dish/array` |
+| cannon | 180 × 1008 | `h` |
+| grab | 80 | `style=ring/eye/hook` |
+| window | 1000 | `h`, `style=cottage/shop/arched/gothic/round`, `lit=0`, `shutters=0` |
+| door | 1100 × 2200 | `h`, `style=plank/panel/arched/shop`, `window=0` (1 for shop), `lit=0` |
+| shingles | 3000 × 2160 | `h`, `style=wood/slate/clay/thatch`, `rows=7` (2–20), `cols=12` (3–24), `ridge=0`, `edge=0` |
+| stones | 900 | `h`, `style=quoin/arch/patch` |
+| beam | 160 | two ends |
+| chimney | 700 × 1610 | `h`, `style=brick/stone`, `pots=2` (1–3) |
+| awning | 2400 | `d` for projection (1116) |
+| sign | 850 | `style=board/shield/round` |
+| lantern | 270 | `style=wall/hanging/standing`, `lit=0` |
+| flowerbox | 900 | wall mount |
+| column | 650 × 3510 | `h`, `style=doric/ionic/broken` (broken defaults to 2.45 widths high) |
+| finial | 200 | `style=spire/ball/cross/crocket` |
+| fence | 120 × 1020 | two ends, `h`, `style=picket/rail/iron` |
+| stairs | 1200 | two landings, `style=stone/wood`, `steps` (2–48, automatic near 175 mm rise) |
+| ornament | 240 | `style=rosette/scroll/crest/lionhead/border` (two ends for border) |
+| barrel | 600 | top. Riveted hoops and a bung |
+| crate | 650 | top. Braced faces with iron corner straps |
+| sack | 420 | top. Gathered neck and knotted drawstring |
+| basket | 400 | top |
+| pot | 300 | top |
+| jar | 180 | top |
+| bottle | 92 | top |
+| candle | 70 | top, `lit=1`. Melted rim and wax pool |
+| fire | 750 | `style=hearth/campfire/torch/brazier/candle`, `n` (1–12), `logs` (0–6) |
+| logs | 800 | `rows=2` (1–4) |
+| bread | 390 | `style=braid/loaf/baguette/croissant/bun/pretzel`, `seeds` (on for braid, bun and pretzel) |
+| crag | 4000 | `h`, `d`, `facets` (8–48), `snow=0` (0–1) |
+| peak | 8000 | Same as crag, with a sharper summit |
+| cliff | 4000 | Same as crag, with matching ends along X |
+| icicles | 1200 | Edge midpoint, `h`, `count=15` (2–36) |
+| waterfall | 2000 | Lip midpoint, `style=water/frozen`, `h` drop, `d` downstream distance |
+| books | 290 | top, `style=stack/row`. Spines face −Y |
+| produce | 420 | top, `style=bread/apples/vegetables` |
+| bucket | 330 | top. Swing handle with a turned grip |
+| cushion | 460 | top. Button tuft and piped edge |
+| scroll | 350 | top |
+| skull | 155 | top |
+| bone | 300 | top |
+| moss | 460 | `h` across the mat, defaults to 0.65 widths |
+| porthole | 420 | `lit=0` |
+| dome | 950 | `h` projection, defaults to 0.51 widths |
+| lens | 72 | `h` projection |
+| mirror | 300 | `h` projection |
+| clutter | 1200 | `theme=garage/kitchen/study/lab/shop/tavern/kids/camp/office/medieval`, `way=shelf/hang/strew`, `fill=0.82` (0–1), `h` for hang, `d` for strew |
+| drawer | 660 | top. `theme=study`, `h`, `d` |
+| box | 480 | top. `theme=study`, `h`, `d` |
+| shelf | 1100 | top. `theme=study`, `h`, `d` |
+| cabinet | 980 | top. `theme=study`, `h`, `d` |
+| carving | 300 | `style=acanthus/scroll/rosette/sunburst/lyre/knot/glyph/dentil/egg`, `h`, `pediment=0` |
+| tassel | 40 | Top knot, `style=tassel/fringe`, `h` drop, `cap=0`. Give two ends for fringe |
+| cresting | 300 | Rail ends, `style=fleur/spear/scroll/ring`. Width sets the target bay spacing |
+| fleur | 110 | Foot of one fleur-de-lis |
+| bracket | 280 | Inside corner, `style=scroll/plain/gothic`. Arms extend right and down |
+| laces | 50 | Two ends along the tongue, from first eyelet pair to bow. Width spans the eyelets |
+| tool | 320 | Center, width sets length. `style=tongs/hammer/chisel/file/pliers/wrench/shears/saw/brush/scissors` |
+| spool | 40 | Base center. Turned wood with wound thread |
+| bolt-of-cloth | 140 | Base center. Upright fabric roll with an exposed selvage |
+| padding | 500 | Center of the upholstery, facing the viewer. `style=tufted/channels/quilted/plain`, `h`, `d` how far it bulges, `tufts` buttons or channels across, `piping=0`. Seats, sofas, diner booths, padded doors |
+| sewing | 440 | Base center. Treadle machine head with handwheel and spool |
+| strap | 46 | `style=strap/belt/cable`, `buckle=1`, `stitch=1` for leather |
+
+### Hearth, cliffs and rigging
+
+Stand a fire, woodpile or loaf on the contact point. For a single fire, `n` counts outer tongues. Two points and `n` still make a row. The flame and coals share an emissive gradient in accent. A lit candle uses the same gradient. A custom accent replaces it. Vary `seed` to change the curls, split ends and growth rings. The bread crust uses main and the seeds use accent.
+
+Crags, cliffs and peaks stand at their base center. Give width `w`, depth `d` and height `h` in meters. Use `free=1` and space cliffs one width apart along X to make a wall. Vary `seed` for neighboring sections. With `:rock,snow` the first material makes the stones in three shades and the second one the snow. Snow collects on upward faces in accent. Place icicles and waterfalls at the **top**, spanning X and falling toward −Z. The foot spreads toward −Y. Use `turn` to change heading. Leave room above the lip for the roll of water and beyond the foot for spray. A frozen fall hangs in steps, with icicles under the shelves. Choose `season=winter` on nearby pines for snow on the boughs.
+
+Fit a shoe two post widths across. For a wire between panels, use `rope style=wire eyes=1` or `cable boots=eye` to add a pair of eyebolts and ferrules automatically. Allow clearance for the eyes, which project about four line widths.
+
+```text
+detail ridge peak at=-2,1,0 w=4 d=3 h=5 snow=.62 seed=7 free=1
+detail wall cliff at=1,1,0 w=4 d=2 h=3 snow=.8 free=1
+detail ice waterfall style=frozen at=1,.5,3 w=1.3 h=3 d=1.2 free=1
+detail fringe icicles at=1,.45,2.8 w=2.8 count=23 h=.5 free=1
+require
+```
+
+### Creatures and gear
+
+For a surface attachment, give a point on the skin and use `on=S` to keep later pieces on the same body. For exact placement use `free=1`. Upright pieces default to `face=top`. All others face the viewer in free mode. Override the direction with `face=` and spin around it with `turn=`. Each piece has its own colors. The four override slots are main, metal, dark and accent.
+
+| Kind | Default mm | Origin and options |
+|---|---:|---|
+| eye | 25 | Globe center. `style=round/cat/goat/toon/robot/animal`, `lids=0` (1 closes), `look=0,0`, `mirror`. Main colors the lids, metal the whites, dark the pupil and accent the iris. |
+| horn | 76 | Root ring, growing outward. `style=curved/ram/antler/unicorn/bull`, `mirror`. |
+| claw | 16 | Root of one curved talon. |
+| claws | 82 | Center of the fan at the roots. `count=3` (3–5). |
+| hoof | 116 | Upright, sole below the fetlock. |
+| paw | 92 | Upright, sole under the central pad. |
+| foot | 100 | Upright, sole below the ankle. Choose `style=bare/bird` explicitly. Omitting the style keeps the 50 mm machine foot. |
+| tooth | 11 | Root, pointing outward. |
+| fangs | 68 | Midpoint between the roots. `upper=1` points down. |
+| teeth | 72 | Front of the gum arc. `upper=1`, `count=8` (6–12). |
+| beak | 64 | Jaw hinge. `style=hook/duck/songbird`, `open=0` (0–75 degrees). |
+| nose | 44 | Center against the muzzle. `style=dog/cat/human`. |
+| ear | 48 | Base of the inner cup. `style=pointed/round/human/long`, `mirror`. |
+| hand | 100 | Wrist, or shaft center for grip. `style=human/cartoon/robot/claw`, `pose=open/fist/grip/point`, `side=left/right`. |
+| fin | 240 | Base, growing outward. `style=dorsal/fluke`. |
+| wing | 780 | Shoulder, extending to local +X. `style=feather/bat`, `folded=0` (0–1), `mirror`. |
+| helmet | 245 | Upright, center of the brow rim. `style=knight/viking/roman/space`. |
+| crown | 220 | Upright, center of the lower rim. |
+| hat | 430 | Upright, brim center. `style=wizard/straw/top/cowboy/cap`. |
+| boot | 120 | Upright, sole below the ankle. `style=leather/armor/sneaker`. |
+| gauntlet | 100 | Wrist or shaft center, same poses and sides as hand. |
+| belt | 388 | Upright, waist center. Prong buckle faces −Y. `pouch=0`. |
+| pouch | 146 | Center of the back panel. Belt loops, piped flap and buckle. |
+| backpack | 380 | Center of the panel against the wearer. Use `face=back` on a forward-facing character. |
+| sword | 200 | Upright, grip center. `style=long/short/katana/sabre`. |
+| axe | 200 | Upright, grip center. Edge toward local +X. |
+| hammer | 200 | Upright, grip center. Striking faces along local X. |
+| spear | 200 | Upright, grip center between butt and point. |
+| staff | 200 | Upright, grip center. `style=gem/gnarled`. |
+| bow | 200 | Upright, grip center. String toward local +X. |
+| shield | 590 | Rear grip center. `style=round/kite/heater`. |
+| quiver | 150 | Upright, bottom center. |
+| potion | 87 | Upright, bottle base. |
+| scarf | 246 | Upright, center of the lower wrap. |
+| pauldron | 235 | Upright, shoulder below the dome. |
+| gem | 28 | Setting center. `style=round/emerald/heart/crystal`. |
+| key | 33 | Bow center with teeth below. |
+| coin | 32 | Center of the reverse face. |
+
+**Animal eyes.** Place the center of the opening on the skin with `on=head`. Omit `face` to follow the local normal. The folds use the host material unless you override main. Choose `pupil=round/slit/bar`. Metal colors the wet inner corner.
+
+**Pairs.** Start on the positive X side for outward ears, horns or wings. With two positions reflected across X = 0, those parts and eyes automatically mirror the second copy, including gaze and lid shape. Supply `mirror=0` for parallel gaze or `mirror=1` to flip a single piece or every second copy in any row. Each look component ranges from −1 to 1, positive right and up.
+
+**Grips.** Give a hand in grip pose and a weapon the same point. The upright shaft passes through the fist along world Z. For sword, axe, hammer, spear, staff and bow, set the weapon width to twice the hand width. The grip clears a cylinder 0.3 hand widths in diameter. For shield use 5.9 times the hand width. The default sizes match.
+
+```text
+mat jade 459273
+sphere face .27 @0,0,1.6 :jade
+detail gaze eye at=.105,-.25,1.61/-.105,-.25,1.61 n=2 on=face face=front w=.09 lids=.32 look=-.25,.1 :jade
+detail antlers horn style=antler at=.13,0,1.84/-.13,0,1.84 on=face w=.052
+detail fist hand pose=grip side=right at=.42,-.19,1 free=1
+detail blade sword at=.42,-.19,1 free=1
+require
+```
+
+### Sewing and ironwork
+
+A tassel hangs below its top knot. For a fringe or iron rail give the two ends along the edge. For a railing on a level surface use `face=top`. The single fleur and the bracket face out from a wall. Use `turn` to swing a bracket around its corner.
+
+Give laces the bottom and top center of the opening. Metal colors the eyelets and accent colors the cord. On tassels main, dark and accent color the threads and metal colors the collar and cap. Rows of spools and fabric bolts alternate main, accent and dark with metal for the wood or cardboard. Use the same color in all three textile slots for a matching set.
+
+```text
+detail hem tassel style=fringe at=-.2,0,1/.2,0,1 w=.045 h=.08 free
+detail trim cresting at=-.45,0,1.2/.45,0,1.2 w=.3 free
+detail tie laces at=0,0,.2/0,0,.36 w=.055 free
+detail cotton spool at=-.18,0,0/.18,0,0 n=6 free
+require
+```
+
+### Stocking a scene
+
+Give clutter two shelf ends, or one center and a width. Order the ends from left to right as seen by the customer. On a wall, `way=hang` fills a rectangle of width `w` and height `h`. On a table, `way=strew` uses `w` and depth `d`. A sparse set starts with one item at zero fill. At full density allow 12,000 triangles, or 4,000 with `lod=low`. Change `seed` to vary gaps, scale and lean. The open drawer, box, shelf and cabinet include stock in the same themes. Their mount is the bottom center.
+
+```text
+box counter 2 .65 .8 @0,0,.4
+detail wares clutter theme=shop at=-.88,0,.8/.88,0,.8 on=counter fill=1 seed=4
+detail trim carving style=egg at=-.96,-.325,.66/.96,-.325,.66 w=.19 h=.12 on=counter
+detail belt strap at=-.42,-.325,.09/-.19,-.325,.31/.32,-.325,.58 on=counter w=.046
+require
+```
+
+Center one carving on a panel, use two ends for a repeating band with `w` as the target repeat size, or use `pediment=1` for paired scrolls and a finial. For one material throughout give the same name in all four slots. For a strap give points **in travel order** on the host, including waypoints around bends. Place other garments first. The strap samples outward across its width to cross them. The cable style uses ferrules in place of a buckle.
+
+Moss follows the selected surface. Include adjoining stones in `on=` to grow over a joint. A patch near an edge curls down over the lip. Domes, mirrors and lenses face outward from their mount. Windows, portholes, shop doors, glazed hatches and lamps start dark. Add `lit=1` for a light behind the pane.
+
+### Buildings and props
+
+```text
+mat oak A86338
+box wall 6 .15 4 @0,.075,2
+detail sash window style=arched at=-1.5,0,2 shutters=1 lit=1 on=wall :oak
+detail entry door style=plank window=1 at=1,0,1.14 on=wall :oak
+detail brace beam at=-2.9,0,.2/-2.5,0,3.8 on=wall :oak
+detail inn sign at=2,0,3.3 on=wall :oak
+print inn.main from=left at=2,-.614,2.847 size=.55,.24 <svg viewBox='0 0 110 48'><path d='M15 35L40 9L54 24L70 6L98 35Z' fill='#ffdd99'/></svg>
+box floor 6 4 .1 @0,-2,-.05
+detail cask barrel at=-1,-1,0 on=floor seed=35
+detail jars jar at=0,-2,0/1,-2,0 n=4 on=floor
+require
+```
+
+**Walls.** Center windows and doors on the opening. They cover a wall without cutting it. The sill or step projects beyond the frame. Window height defaults to 1.32 widths, 0.78 for shop, 1.95 for gothic and 1 for round. Center a stone arch on the spring line at the base of the arch. Place a quoin on the vertical corner with its long face extending to local +X and the return behind the wall. Use `face=` to select that wall.
+
+**Roof.** Snap the middle of a shingle patch to a planar slope or specify its outward normal with `face=x,y,z`. Height runs uphill and the ridge follows the upper edge. Staggered courses overlap on a dark deck with closed edges. At the eaves the tiles project slightly past the rectangle. Low detail defaults to five rows and nine columns. With `ridge=1`, hollow caps overlap along the crest. Very dense layouts combine tiles into continuous courses to keep the patch below 3000 triangles.
+
+**Wall fittings.** Put the awning at the rear rail, the flowerbox at its back and the sign at the bracket. A sign hangs perpendicular to the wall. On a front wall, print on `ID.main` from left or right, 0.722 widths out and 0.533 down from the bracket (0.608 down for shield or round). Keep artwork inside a centered 0.64 × 0.28 width area.
+
+**Upright parts.** Chimneys, columns, finials, standing lanterns and all the props from barrel through bone default to `face=top`. A hanging lantern defaults to `face=bottom`. The point marks the contact surface. Use `turn=` for heading. On a slope override the facing direction to align the part with the local normal.
+
+**Spans.** Give exactly two points with `at=start/end`. A beam or border follows the first mounting face between the two snaps. Fence ends mark the centers of the end posts at ground level. Here `w` sizes the posts. Stairs take the bottom and top landing edges in either order with `w` across the treads. Fences and stairs snap to top faces and stay upright. Both landings must exist and have different heights.
+
+**Color and variation.** Frames, stonework, beams and reliefs take their main finish from the mount. Props, roof tiles, cloth, foliage and lamps have their own shared colors. Override finishes in the usual slot order. The metal slot can be a second wood, stone or cloth color. Lit glass uses an emissive backing. Lowpoly and cartoon use flat colors. A seed controls widths, chips, tilt or other details within a prototype. Rows repeat that prototype. Use separate calls with different seeds for distinct neighbors.
+
+### Grain, near misses and heights
+
+Kit parts start in flat colors, so a scene stays light and opens quickly. `coat * keep` gives them the grain of what they are made of (wood, stone, brick, slate or cloth) together with the wear and dirt of the whole model. Every board, tile and stone is cut from another place of the grain and has its own shade. Lowpoly and cartoon keep the flat colors.
+
+A position that misses the surface by up to 30% of the size of the model moves to the nearest point, and the reply names the distance. A height the kind cannot have becomes the nearest one it can. Farther misses are errors that name the nearest point. Barrels, columns, beams and other things that stand by themselves need no surface close by.
+
+### Legends and finishes
+
+A keypad reads 1–9, CLR, 0, ENT. A fourth column adds A–D. Use `rows=2 cols=2 labels=UP,DN,GO,OFF` for a small control pad. Supply one short label per key in reading order. For a gauge supply 11 labels. A dial takes one per step plus the final value on a 270° arc. The SVG artwork is printed once before placement, so all copies share its resolution.
+
+The command creates only the needed objects from `ID.main`, `ID.metal`, `ID.dark`, `ID.accent` and `ID.glass`. Move the set with `move ID.* 0 0 .01`. Paint, copy, link or mirror individual objects normally. The first mount supplies the main material or its average color for a picture. Other slots share bright steel, rubber, amber and clear glass. Give existing material names in order and leave gaps to keep defaults, for example `:enamel,,,red`. Lit parts and printed surfaces get their own finishes. Repainting a printed object replaces its legends too.
 
 ## Editable topology and live modifiers
 
@@ -1812,7 +2972,7 @@ picked id name [offset]
 unpick id name
 ```
 
-Use an explicit comma list of like IDs, `all`, a named set such as `@guard`, or one predicate from the table. Operations run left to right. `invert` complements the set in the current cage. Stored sets retain IDs. Each use checks that every ID remains present. Reselect if a cut or a local operation removes those IDs. For moving features, pass a predicate such as `rim:reveal` directly to the fillet to resolve it again on every evaluation.
+Use an explicit comma list of like IDs, a range such as `f0-11`, `all`, a named set such as `@guard`, or one predicate from the table. Operations run left to right. `invert` complements the set in the current cage. Stored sets retain IDs. Each use checks that every ID remains present. Reselect if a cut or a local operation removes those IDs. For moving features, pass a predicate such as `rim:reveal` directly to the fillet to resolve it again on every evaluation.
 
 | Domain | Predicates | Meaning |
 | --- | --- | --- |
@@ -2229,7 +3389,7 @@ require
 
 ### Implicit blends and cuts
 
-`fleshblend ID CELL SMOOTH BASE OPERAND ...` samples the signed distances of closed, consistently outward solids in operand order. Use `+mass` for smooth union, `!horn` for sharp union, `-socket` for a hard cut and `~carve` for a smooth cut. Cell size sets the world lattice spacing. The smoothing width may be zero. Set a cell smaller than the thinnest feature you need to keep.
+`fleshblend ID CELL SMOOTH BASE OPERAND ...` samples the signed distances of closed, consistently outward solids in operand order. Use `+mass` for smooth union, `!horn` for sharp union, `-socket` for a hard cut and `~carve` for a smooth cut. One command takes up to 31 operands. Cell size sets the world lattice spacing. The smoothing width may be zero. Set a cell smaller than the thinnest feature you need to keep.
 
 `zone=X,Y,Z,R` confines the smoothing width, tangential relaxation and optional local resampling. `protect=MASK,...` attenuates them at protected areas on any operand. The whole solid is contoured on a common grid. Changes outside a zone can still arise from discretizing the original inputs. `crease=60` preserves sharp shading transitions and freezes sharp vertices during cleanup. `relax=1` requests 0–5 tangential passes. With a zone, `reproject=1` through `3` evaluates the original signed fields again at movable points and corrects them toward the zero surface. `budget=N` caps output triangles.
 
@@ -2248,9 +3408,9 @@ require
 
 ### Sculpt layers
 
-`sculptlayer NAME OBJECT [LEVEL]` saves a base on the first layer. Level 0 uses the base vertices. Levels 1–3 split every triangle into four per step. The highest enabled layer with actual detail determines the displayed resolution. All copies of a geometric point move together across split normals and UVs.
+`sculptlayer NAME OBJECT [LEVEL]` saves a base on the first layer. Level 0 uses the base vertices. Levels 1–3 split every triangle into four per step. The highest enabled layer with actual detail determines the displayed resolution. All copies of a geometric point move together across split normals and UVs. If the object was cut or built again under the same name, the layer of that name starts over on the new shape and the reply says so.
 
-`sculptstroke LAYER BRUSH CENTER RADIUS STRENGTH` records one stroke with strength from −1 to 1. Negative values reverse the movement. Repeat the command along a stroke path. `mask=NAME,...` protects named areas on this object when the stroke is made. `mirror=x|y|z` reflects the center and direction through the chosen world coordinate plane. `pose=CLIP,SECONDS` uses the evaluated skin including dual quaternions and corrective regions, then applies the inverse point transform to store the movement in the rest surface. A singular frame or a collapsed or reversed face rejects the edit.
+`sculptstroke LAYER BRUSH CENTER RADIUS STRENGTH` records one stroke with strength from −1 to 1. Negative values reverse the movement. `x,y,z/x,y,z/..` as the center draws one stroke along a path, and `taper=0..1` thins it toward both ends. `mask=NAME,...` protects named areas on this object when the stroke is made. `mirror=x|y|z` reflects the center and direction through the chosen world coordinate plane. `pose=CLIP,SECONDS` uses the evaluated skin including dual quaternions and corrective regions, then applies the inverse point transform to store the movement in the rest surface. A singular frame or a collapsed or reversed face rejects the edit.
 
 | Brush | Movement |
 | --- | --- |
@@ -2286,6 +3446,8 @@ sculptinfo fine
 actionlayer turn turn delivery mix 1 fps=60
 require
 ```
+
+`sculptbake OBJECT [size=1024] [shade=.3]` ends the work: the fine levels become a normal map and a soft shade map on the low-poly base, and the stack is released. Unwrap first or let the command do it.
 
 ### Local topology and dense detail
 
@@ -2634,6 +3796,8 @@ Send `bodysheet NEW_FOLDER S az el [referenceS|- [range [size]]]` alone to write
 
 ## Modular game environments
 
+This chapter is about halls built from linked bays. For landscapes, villages and streets, and for shipping them to Roblox with collision and a spawn, see [whole maps](#whole-maps).
+
 **Build the route first.** Leave space to move, frame one destination and check its silhouette from player height. Repeat structural bays, then vary a few of them. Use a clue twice, once in a picture and once as a prop the player can find. Contrast warm, familiar shapes with a dark recess for an eerie scene.
 
 ### Enter Mossbell Station
@@ -2700,13 +3864,48 @@ require 20000
 
 Use `inspect suit` for the result and preview front and side views. `character` operates on one selected object. The default applies when you explicitly use this command. Creation, rigging and export do not silently decimate. For multiple body pieces, budget each by screen area and joint movement. Finish with `require` for a total-scene triangle limit or `studio_check` for the Studio per-part report. The native Studio exporter can partition dense geometry when keeping surface detail is more important than reducing draw calls.
 
+### A whole model inside a limit
+
+```text
+budget * 5000
+require 5000
+```
+
+`budget S N` brings the selection to at most N triangles, from 4 to 2,000,000. It never goes over. Model in full detail first, then call it once, last, on everything. Names, transforms, joints, skin weights and clips stay. Parts that move with a joint keep moving with it.
+
+Every part offers coarser versions of itself, measured by how much of the visible surface would be wrong. Round parts get evenly divided shapes. Small parts can move into the picture of the surface under them. Spokes, chains, grilles and railings can become flat see-through pictures. Leaves, fur and scales are thinned evenly and the rest grow. Parts that sit on or in each other, such as tire, rim and hub or a cab and its windows, can share one closed skin, and then the windows are painted on. Linked copies stay linked. The triangles then go where they are seen. A part that has no place left is named in the reply:
+
+```text
+* 21954 to 2998 triangles of 3000, 36 small parts moved into the picture under them, 1 grown into the part they lie on, 10 left out (d.claw.fl4, ..)
+```
+
+| Option | Meaning |
+|---|---|
+| `texture=1024` | Largest side of a baked picture. `128` with `style psx` for a PS1 look. `off` keeps plain materials and uses no pictures, card pictures too |
+| `sheet=needed` | Bakes a picture only where detail would be lost. `sheet=all` puts every part on one picture and the see-through cards on a second, which gives one image to repaint with an image generator and one material in the engine |
+| `cards=on` | `off` keeps geometry everywhere |
+| `focus=head*:4` | Counts errors on these parts four times |
+
+Usual limits:
+
+| Look | Triangles |
+|---|---|
+| PS1 | 300 to 800 for a prop, 500 to 1,500 for a vehicle |
+| Low poly, mobile | 1,500 to 5,000 |
+| Game ready | 8,000 to 20,000. Roblox takes 20,000 for each mesh |
+| Hero close-up | 50,000 and more |
+
+`card S` makes the flat picture by hand: `card wheel.spokes* sides=2`. Without `axis=` it looks along the thinnest direction.
+
+Below a few hundred triangles a model of many separate parts loses some of them. Say what matters with `focus=`. `decimate` reduces one part and keeps its texture coordinates, but its seams set a lower bound. MCP batches switch to `budget` when a `decimate` cannot reach its number.
+
 ### Commands
 
 | Command | Behavior |
 |---|---|
 | `subdivide id [levels=1 [crease=180]]` | Smooth the triangle mesh with 1–6 Loop subdivision steps. Each step multiplies triangle count by four. The input must fit the resulting scene limit of two million triangles. The crease threshold is a dihedral angle in degrees from 0 to 180. At 180 all edges smooth. Lower values protect edges sharper than the threshold. For instance, `subdivide housing 2 45` keeps square corners on a box. |
 | `catmull id [levels=1 [crease=180]]` | Catmull-Clark subdivision, 1–6 levels with the same crease angle and scene limits. Recovers eligible coplanar triangle pairs as quads and treats the remaining triangles as three-sided faces. The first level produces four to six times the source triangle count. Each additional level inside this command multiplies by four. Prefer one multilevel invocation to repeated calls, because the mesh stored between commands is triangulated. |
-| `decimate id target [polish=1]` | Reduce to an integer upper bound of 4–2,000,000 triangles. Each valid collapse removes two triangles, so odd budgets round down when reducing. If already under budget, retain the original mesh without changing its normals. |
+| `decimate S target\|50% [polish=1]` | Reduce a part to an integer upper bound of 4–2,000,000 triangles, several parts to that many together, or with `50%` each to that share of what it has. Leaves and other open cards are thinned card by card and the rest grow a little. Of several parts, one whose seams allow no less goes as far as it can and is named. Each valid collapse removes two triangles, so odd budgets round down when reducing. If already under budget, retain the original mesh without changing its normals. |
 | `character id [target=20000 [polish=1]]` | The same reduction with a per-object default budget. Use `character head 6000` for a smaller part. The operation does not invent a character, retopologize into quads or bind a skeleton. |
 
 Each operation replaces the named mesh only. Existing copies keep their original geometry. Object transform, material and texture image stay in place. Set polish to 0 to keep the exact normals on surviving vertices. Set it to 1 for an angle-weighted normal pass after reduction. This step blends 35% of the rebuilt smooth normal into the surviving one when they agree within 60°. It respects split normals, smooths across matching UV-seam normals and never moves a vertex.
@@ -3115,7 +4314,8 @@ Use `emission NAME RRGGBB STRENGTH [file.png|-]` for a luminous surface. Strengt
 | `anisotropy`, `angle`, `brush` | Strength 0–1 along the UV tangent, rotation in degrees. Brush RG encodes a signed direction and B scales strength. Finish the UVs first. |
 | `polish` | A grayscale map. White reduces the underlying roughness by 90%. The GLB packs the result into the roughness channel. |
 | `coat`, `coat_rough`, `coat_map`, `coat_normal` | Independent 0–1 coat strength and roughness, red-channel strength mask and tangent-space normal. Use the mask to cut through a glossy top layer at a chip. |
-| `alpha`, `opacity`, `cutoff` | Choose `opaque`, `blend` or `mask`. Opacity and mask threshold are scalars in 0–1. Setting opacity below one on an opaque surface selects blend unless the same command sets alpha explicitly. |
+| `alpha`, `opacity`, `cutoff` | Choose `opaque`, `blend` or `mask`. A number such as `alpha=.3` sets the opacity. Opacity and mask threshold are scalars in 0–1. Setting opacity below one on an opaque surface selects blend unless the same command sets alpha explicitly. |
+| `cutout` | A PNG beside the document whose transparent (or, without transparency, dark) areas become holes: leaves, fences, lace, hair cards. `cutoff=.5` sets the limit. `mat NAME RRGGBB 0 .8 leaf.png` with a transparent PNG does the same in one step. Exported as alpha mask, drawn from both sides. |
 | `transmission`, `ior`, `thickness`, `thickness_map` | Transmission 0–1, index 1–4, thickness 0–1,000 m. The green channel scales thickness. Use closed geometry and nonzero thickness for volume refraction. |
 | `attenuation`, `distance` | Remaining RGB light after travelling the given positive distance in metres. Use `FFFFFF` for a clear medium. |
 | `scatter`, `membrane` | Three comma-separated RGB mean free paths, each 0.000001–100 m, and backlighting strength 0–1. Use `subsurface NAME weight radius_m [RRGGBB]` to set scattering weight and fallback radius. |
@@ -3455,6 +4655,8 @@ deformcheck Sleeve Twist fps=240 error=.1
 | `curvekey CLIP JOINT START END hermite OUT IN [FPS=60]` | Supply tangents as `angularX,Y,Z/linearX,Y,Z` in degrees per second and meters per second. Angular tangents operate on the relative rotation vector. |
 | `retime CLIP NEW START END FACTOR [arc=JOINT] [fps=60]` | Scale the interval duration, preserve earlier motion and shift the following keys. Markers use the same time mapping. With `arc`, redistribute timing by distance traveled by the named joint. A 0.1% uniform-time contribution keeps the map monotone over holds. |
 | `actionlayer BASE LAYER NEW add|mix BLEND [joints=A,B] [fps=60]` | Combine matching-duration clips with the same loop mode. Add applies weighted local deltas. Mix interpolates toward the layer. A conflicting marker time fails. |
+| `swing CLIP JOINT[,JOINT..] RX,RY,RZ [DX,DY,DZ] [cycles=1] [phase=0] [lag=.1] [grow=1] [mirror=x] [stroke=.5]` | Add one smooth swing to a whole chain, each joint a little later than the one before, and to the joints on its other side. `mirror=x,.5` moves the other side half a cycle later, as in a walk. `stroke=.35` makes the way down quicker than the way back, as in a swim or a wing beat. |
+| `pulse CLIP JOINT[,JOINT..] RX,RY,RZ [DX,DY,DZ] at=S,S.. [dur=.2] [hold=0] [lag=0] [mirror=x]` | Add a move out and back at given seconds: a blink, a glance with `hold=.8`, an ear flick. |
 | `breathe CLIP JOINT CYCLES RX,RY,RZ DX,DY,DZ [FPS=60]` | Add a periodic sinusoidal local rotation and translation to the sampled pose. Use integer cycles with at least eight samples per cycle. |
 
 For a one-second stroke, `marker Fly plant .5;retime Fly Slow .5 1 2;reduce Slow Light;markers Light` keeps the plant at 0.5 s and doubles recovery time. Use `drift Slow Light 120` to inspect the reduction. Action operations and constraints write ordinary tracks, each with increasing time and finite poses. Generated clips are limited to 65,536 keys per clip and 1,048,576 keys across the rig. High sample counts can also exceed the joint-evaluation budget. Split long sequences or lower the sampling rate.
@@ -3570,6 +4772,7 @@ After 30 seconds, about one in five desktop windows shows a small **Star on GitH
 | Numpad 1, 3, 7 | Front, right and top in orthographic view. Hold Ctrl for the opposite side. |
 | Numpad 5 or P | Switch between perspective and orthographic projection |
 | V | Recall the saved viewpoint |
+| F12 | Render this view as a finished picture beside the document, `NAME-1.png` and so on. Hold Shift for a clear background. |
 | Tab | Hide or restore the controls |
 | Space | Pause or resume the rig, flipbooks and particles together in this window |
 | 1 | Solid · neutral clay to inspect shapes without paint or effects |
@@ -3661,6 +4864,8 @@ The viewport uses interpolated normals, two-sided shading, soft shadows and scre
 Navigation keeps the viewport dimensions within the pixel budget. A short pause restores the full shading sample count. Settled views of opaque geometry use 2 × 2 supersampling through 2,097,152 output pixels and one sample per pixel above that threshold. Very fine textures can alias and screen-space occlusion can miss hidden geometry. Preview cost grows with overlapping geometry, texture sampling and image area. No preview step changes mesh resolution or exported textures.
 
 ### Saved views
+
+`camera ID auto` or `camera ID PART[*]` places a camera for you, close enough to fill the picture with the scene or with those parts. Add `view=front`, `lens=85`, `size=1024x1024`, `pad=.1` or `ev=.5` as needed. Views are `hero`, `front`, `back`, `left`, `right`, `top`, `bottom`, `iso`, `low` or `AZIMUTH,ELEVATION`. The numbers are fixed when you send the command, so send it again after the subject grows.
 
 `camera ID ex ey ez tx ty tz lens sensor width height [EV]` stores a named Z-up perspective view. Eye and target are in world meters. Lens and horizontal sensor width are in millimeters. The horizontal field of view is twice atan(sensor / (2 × lens)). Set EV between −12 and 12. Use `cameras` to list IDs or `cameras ID` for JSON. The live viewport remains independently controllable.
 
@@ -3993,7 +5198,7 @@ The allowed ranges are 1–400 particles per second, 0.01–20 seconds of life, 
 
 - Each scene supports 128 named effects, including up to 16 lights, 32 beams and 16 waves. The sum of `ceil(rate × life)` across emitters may not exceed 2,048. Store up to 128 asset mappings independently.
 - Use regular nonsymlink files with lowercase `.png` extensions. Basenames allow letters, digits, dot, underscore and hyphen, up to 128 ASCII bytes, with no leading dot. Use static 8-bit PNGs up to 4,096 × 4,096 pixels and 32 MiB each. RGB, RGBA, grayscale, grayscale with alpha and indexed color are supported. Animated PNGs, GIFs and videos need conversion to a sprite sheet first.
-- The effect image budget is 96 MiB for original PNG bytes plus decoded RGBA, separate from mesh texture storage. Uses of the same basename share one image. The Studio package copies the original PNG bytes, including any embedded metadata. Keep images beside the scene for replay and undo.
+- The effect image budget is 256 MiB for original PNG bytes plus decoded RGBA, separate from mesh texture storage. Uses of the same basename share one image. The Studio package copies the original PNG bytes, including any embedded metadata. Keep images beside the scene for replay and undo.
 - Geometry queries cover the underlying meshes. Plain `export` includes mesh materials, skeletal animation and static panel snapshots. Use `glb_check` for an effects inventory. Send `studio Delivery` alone to include the effect data and original images. For a persistent Studio import, set image IDs accessible to the destination experience. The local preview can run without them. Check the Studio result before publishing.
 
 ### Check a visual cue
@@ -4418,6 +5623,7 @@ Place the optional clip or `@pack` before the options. Omit the selector to incl
 | Option | Meaning |
 |---|---|
 | `panels=0` | Snapshot panel artwork at a nonnegative time in seconds. Use `panels=off` to omit it. Check `glb_check` for effects that a GLB cannot play. |
+| `images=png` | Keep every picture lossless. Without it, a file with more than 12 million pixels of new maps stores its large opaque pictures as JPEG, which takes about a third of the room. `images=jpeg` does so for any file. |
 | `keep=Door,Glass*,Badge` | Exclude named nodes or trailing-star prefixes from grouping. Each selector must match an exported node. Up to 128 selectors. Vertex compaction remains independent. |
 | `cell=0.5` | Group by the center of each part's rest-pose world bounds, using half-meter cells here. Accepts 0.000001–1000000 m. Omit for one region. Cells are zero-origin integer XYZ coordinates in JoltCAD's Z-up space. Moving skins still need animated bounds in the player. |
 | `limit=20000` | Cap triangles per output mesh, from 1 to 2,000,000. The default is 2,000,000. Starts a new batch when necessary. An already oversized source fails with its name and count. Use `studio` for Studio partitioning. Repeated instances share the same per-mesh limit. |

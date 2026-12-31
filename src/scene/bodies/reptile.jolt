@@ -1,0 +1,615 @@
+// Keep kind and h the same in all three calls. Use sea=1 on the tortoise.
+// A tyrannosaur uses kind=raptor,build=1.45,neck=.79,leg=.88.
+// jaw=0..1 opens the jaws in the rest pose. The bite adds to this angle.
+// kind=lizard takes variant=iguana, gecko or komodo in reptile and reptilecoat.
+// The default triangle target includes accessories. Allow 12k or more.
+// Reptiles • standing height sets shell or hip clearance. One animal per rig.
+// reptile(Atlas); reptilecoat(Atlas); reptilewalk(Atlas)
+def reptile(id, h=.45, kind=tortoise, build=1, neck=1, leg=1, tail=1, jaw=0, horn=0, eye='#1a120a', tris=26000, sea=0, variant=iguana) {
+  let t=1 if kind=='tortoise' else 0, r=1 if kind=='raptor' else 0, c=1 if kind=='crocodile' else 0
+  let liz=1 if kind=='lizard' else 0, c=c+liz, ig=1 if liz and variant=='iguana' else 0, ge=1 if liz and variant=='gecko' else 0, ko=liz-ig-ge
+  let b=clamp(build,.74,1.55), l=clamp(leg,.75,1.25), nk=clamp(neck,.65,1.45), tl=clamp(tail,.48,1.6), water=t*clamp(sea,0,1)
+  let s=h/(1+.14*(l-1)-.47*water) if t else h, g=s*sqrt(b)
+  mat {id}_shell 92623a 0 .5
+  mat {id}_skin 987347 0 .7
+  mat {id}_bone b8996a 0 .47
+  mat {id}_dark 2d1b11 0 .53
+  mat {id}_eye {eye} 0 .063
+  mat {id}_crest 897448 0 .54
+  mat {id}_glint fffff8 0 .12
+  mat {id}_gum 743e36 0 .57
+  mat {id}_tongue b86661 0 .36
+  mat {id}_ivory e6d0a2 0 .34
+  joint Root - 0 0 0
+  if t {
+    let sw=.672*g, sl=(.925+.13*water)*s, sz=(.91-.44*water)*s, offset=(.09-.03*water+.14*(l-1))*s
+    joint Pelvis Root 0 0 {.34*sz+offset}
+    // Disk coordinates for shared sutures. First five fields close the midline,
+    // eight pleurals alternate with them, then a continuous 24-piece skirt.
+    let nodes=[[-0.20964,-0.7824],[-0.10573,-0.80307],[0.0,-0.81],[0.10573,-0.80307],[0.20964,-0.7824],[0.20043,-0.71327],[0.19121,-0.64413],[0.182,-0.575],[0.12133,-0.575],[0.06067,-0.575],[-0.0,-0.575],[-0.06067,-0.575],[-0.12133,-0.575],[-0.182,-0.575],[-0.19121,-0.64413],[-0.20043,-0.71327],[0.21567,-0.51833],[0.24933,-0.46167],[0.283,-0.405],[0.26,-0.33833],[0.237,-0.27167],[0.214,-0.205],[0.14267,-0.205],[0.07133,-0.205],[0.0,-0.205],[-0.07133,-0.205],[-0.14267,-0.205],[-0.214,-0.205],[-0.237,-0.27167],[-0.26,-0.33833],[-0.283,-0.405],[-0.24933,-0.46167],[-0.21567,-0.51833],[0.24533,-0.13667],[0.27667,-0.06833],[0.308,0.0],[0.27667,0.06833],[0.24533,0.13667],[0.214,0.205],[0.14267,0.205],[0.07133,0.205],[0.0,0.205],[-0.07133,0.205],[-0.14267,0.205],[-0.214,0.205],[-0.24533,0.13667],[-0.27667,0.06833],[-0.308,0.0],[-0.27667,-0.06833],[-0.24533,-0.13667],[-0.21567,0.51833],[-0.24933,0.46167],[-0.283,0.405],[-0.26,0.33833],[-0.237,0.27167],[0.237,0.27167],[0.26,0.33833],[0.283,0.405],[0.24933,0.46167],[0.21567,0.51833],[0.182,0.575],[0.12133,0.575],[0.06067,0.575],[0.0,0.575],[-0.06067,0.575],[-0.12133,0.575],[-0.182,0.575],[-0.20043,0.71327],[-0.19121,0.64413],[0.19121,0.64413],[0.20043,0.71327],[0.20964,0.7824],[0.10573,0.80307],[0.0,0.81],[-0.10573,0.80307],[-0.20964,0.7824],[0.30997,-0.74834],[0.405,-0.70148],[0.4931,-0.64262],[0.57276,-0.57276],[0.64262,-0.4931],[0.70148,-0.405],[0.56199,-0.405],[0.42249,-0.405],[-0.42249,-0.405],[-0.56199,-0.405],[-0.70148,-0.405],[-0.64262,-0.4931],[-0.57276,-0.57276],[-0.4931,-0.64262],[-0.405,-0.70148],[-0.30997,-0.74834],[0.74834,-0.30997],[0.7824,-0.20964],[0.80307,-0.10573],[0.81,-0.0],[0.64267,-0.0],[0.47533,-0.0],[-0.47533,-0.0],[-0.64267,-0.0],[-0.81,-0.0],[-0.80307,-0.10573],[-0.7824,-0.20964],[-0.74834,-0.30997],[0.56199,0.405],[0.42249,0.405],[0.80307,0.10573],[0.7824,0.20964],[0.74834,0.30997],[0.70148,0.405],[-0.70148,0.405],[-0.74834,0.30997],[-0.7824,0.20964],[-0.80307,0.10573],[-0.42249,0.405],[-0.56199,0.405],[0.64262,0.4931],[0.57276,0.57276],[0.4931,0.64262],[0.405,0.70148],[0.30997,0.74834],[-0.30997,0.74834],[-0.405,0.70148],[-0.4931,0.64262],[-0.57276,0.57276],[-0.64262,0.4931],[0.0,-0.905],[0.0,-1.0],[0.13053,-0.99144],[0.25882,-0.96593],[0.23423,-0.87416],[0.38268,-0.92388],[0.5,-0.86603],[0.4525,-0.78375],[0.60876,-0.79335],[0.70711,-0.70711],[0.63993,-0.63993],[0.79335,-0.60876],[0.86603,-0.5],[0.78375,-0.4525],[0.92388,-0.38268],[0.96593,-0.25882],[0.87416,-0.23423],[0.99144,-0.13053],[1.0,-0.0],[0.905,-0.0],[0.99144,0.13053],[0.96593,0.25882],[0.87416,0.23423],[0.92388,0.38268],[0.86603,0.5],[0.78375,0.4525],[0.79335,0.60876],[0.70711,0.70711],[0.63993,0.63993],[0.60876,0.79335],[0.5,0.86603],[0.4525,0.78375],[0.38268,0.92388],[0.25882,0.96593],[0.23423,0.87416],[0.13053,0.99144],[0.0,1.0],[0.0,0.905],[-0.13053,0.99144],[-0.25882,0.96593],[-0.23423,0.87416],[-0.38268,0.92388],[-0.5,0.86603],[-0.4525,0.78375],[-0.60876,0.79335],[-0.70711,0.70711],[-0.63993,0.63993],[-0.79335,0.60876],[-0.86603,0.5],[-0.78375,0.4525],[-0.92388,0.38268],[-0.96593,0.25882],[-0.87416,0.23423],[-0.99144,0.13053],[-1.0,0.0],[-0.905,0.0],[-0.99144,-0.13053],[-0.96593,-0.25882],[-0.87416,-0.23423],[-0.92388,-0.38268],[-0.86603,-0.5],[-0.78375,-0.4525],[-0.79335,-0.60876],[-0.70711,-0.70711],[-0.63993,-0.63993],[-0.60876,-0.79335],[-0.5,-0.86603],[-0.4525,-0.78375],[-0.38268,-0.92388],[-0.25882,-0.96593],[-0.23423,-0.87416],[-0.13053,-0.99144]]
+    let plates=[[-0.0,-0.67005,[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]],[-0.0,-0.39375,[13,12,11,10,9,8,7,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32]],[0.0,0.0,[27,26,25,24,23,22,21,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49]],[-0.0,0.39375,[50,51,52,53,54,44,43,42,41,40,39,38,55,56,57,58,59,60,61,62,63,64,65,66]],[-0.0,0.67005,[67,68,66,65,64,63,62,61,60,69,70,71,72,73,74,75]],[0.37605,-0.56487,[4,76,77,78,79,80,81,82,83,18,17,16,7,6,5]],[-0.37605,-0.56487,[15,14,13,32,31,30,84,85,86,87,88,89,90,91,0]],[0.48574,-0.20408,[81,92,93,94,95,96,97,35,34,33,21,20,19,18,83,82]],[-0.48574,-0.20408,[85,84,30,29,28,27,49,48,47,98,99,100,101,102,103,86]],[0.48574,0.20408,[104,105,57,56,55,38,37,36,35,97,96,95,106,107,108,109]],[-0.48574,0.20408,[110,111,112,113,100,99,98,47,46,45,44,54,53,52,114,115]],[0.37605,0.56487,[70,69,60,59,58,57,105,104,109,116,117,118,119,120,71]],[-0.37605,0.56487,[75,121,122,123,124,125,110,115,114,52,51,50,66,68,67]],[0.11737,-0.8915,[126,127,128,129,130,4,3,2]],[0.34411,-0.83075,[130,129,131,132,133,77,76,4]],[0.54739,-0.71338,[133,132,134,135,136,79,78,77]],[0.71338,-0.54739,[136,135,137,138,139,81,80,79]],[0.83075,-0.34411,[139,138,140,141,142,93,92,81]],[0.8915,-0.11737,[142,141,143,144,145,95,94,93]],[0.8915,0.11737,[145,144,146,147,148,107,106,95]],[0.83075,0.34411,[148,147,149,150,151,109,108,107]],[0.71338,0.54739,[151,150,152,153,154,117,116,109]],[0.54739,0.71338,[154,153,155,156,157,119,118,117]],[0.34411,0.83075,[157,156,158,159,160,71,120,119]],[0.11737,0.8915,[160,159,161,162,163,73,72,71]],[-0.11737,0.8915,[163,162,164,165,166,75,74,73]],[-0.34411,0.83075,[166,165,167,168,169,122,121,75]],[-0.54739,0.71338,[169,168,170,171,172,124,123,122]],[-0.71338,0.54739,[172,171,173,174,175,110,125,124]],[-0.83075,0.34411,[175,174,176,177,178,112,111,110]],[-0.8915,0.11737,[178,177,179,180,181,100,113,112]],[-0.8915,-0.11737,[181,180,182,183,184,102,101,100]],[-0.83075,-0.34411,[184,183,185,186,187,86,103,102]],[-0.71338,-0.54739,[187,186,188,189,190,88,87,86]],[-0.54739,-0.71338,[190,189,191,192,193,90,89,88]],[-0.34411,-0.83075,[193,192,194,195,196,0,91,90]],[-0.11737,-0.8915,[196,195,197,127,126,2,1,0]]]
+    let edgeids=[127,128,129,131,132,134,135,137,138,140,141,143,144,146,147,149,150,152,153,155,156,158,159,161,162,164,165,167,168,170,171,173,174,176,177,179,180,182,183,185,186,188,189,191,192,194,195,197]
+    let verts="", faces="", startidx=len(nodes), reduction=0
+    for tile in -1..38 {
+      let strip="", links=""
+      if tile<0 {
+        let seq=nodes, rings=[[1,0]], count=len(seq), mx=0, my=0
+      } else {
+        if tile==37 {
+          let seq=edgeids, rings=[[.99,-.041],[.82,-.095]], mx=0, my=0
+        } else {
+          let mx=plates[tile][0], my=plates[tile][1], seq=plates[tile][2]
+          let rings=[[.946,.009],[.862,.014],[.766,.014],[.696,.019],[.58,.018],[.49,.023],[.31,.024],[.16,.026]]
+          if tile>12 {
+            let rings=[[.91,.008],[.73,.013],[.51,.013],[.32,.017]]
+          }
+          let original=len(rings)
+          if tris<20000 {
+            let rings=[[.87,.008],[.53,.013]] if tile>12 else [[.933,.011],[.79,.015],[.661,.019],[.497,.021],[.274,.024]]
+          }
+          if tris<13500 {
+            let rings=[[.74,.011]] if tile>12 else [[.911,.014],[.673,.02],[.379,.024]]
+          }
+          let reduction=reduction+2*len(seq)*(original-len(rings))
+        }
+        let count=len(seq)
+      }
+      for j,ring in enumerate(rings) {
+        let base=startidx+j*count, stepv=ring[0], bump=ring[1]*(1-.4*water)
+        for i,ref in enumerate(seq) {
+          let a=ref
+          if tile>=0 {
+            let a=nodes[ref]
+          }
+          let u=mix(mx,a[0],stepv), v=mix(my,a[1],stepv), rad=sqrt(u*u+v*v), phi=atan2(u,-v)
+          let cr=sin(rad*1.55), cv=cos(rad*1.55), flare=smoothstep(.805,1,rad)
+          let scallop=(.5+.5*cos(phi*24))*(.009+.032*smoothstep(0,.96,v))
+          let arch=.112*smoothstep(.37,.94,-v)+.036*smoothstep(.55,1,v)+.026*flare*smoothstep(.31,.59,abs(u))*smoothstep(.29,.53,abs(v))
+          let dr=cr+.065*flare+flare*scallop+.75*cr*bump
+          let zz=.316+.658*cv+arch-.022*flare+bump*(.55+.48*cv)-.37*flare*scallop
+          if tile==37 {
+            let dr=[1.049+scallop,.83][j], zz=[.267+arch-.32*scallop,.256+.65*arch][j]
+          }
+          let strip=strip+" "+(dr*u/rad)+","+(dr*v/rad)+","+zz+","+u+","+v
+          if tile>=0 {
+            let ia=seq[i], ib=seq[i+1], ic=base+i, ie=base+(i+1)%count
+            if j>0 {
+              let ia=ic-count, ib=ie-count
+            }
+            if tile==37 {
+              let links=links+" "+ib+","+ia+","+ic+" "+ib+","+ic+","+ie
+            } else {
+              let links=links+" "+ia+","+ib+","+ic+" "+ic+","+ib+","+ie
+            }
+          }
+        }
+      }
+      if tile>=0 {
+        let startidx=startidx+len(rings)*count
+        for i in 0..count {
+          let ia=startidx-count+i, ib=startidx-count+(i+1)%count
+          if tile==37 {
+            let links=links+" "+ib+","+ia+","+startidx
+          } else {
+            let links=links+" "+ia+","+ib+","+startidx
+          }
+        }
+        let rad=max(.000001,sqrt(mx*mx+my*my)), dr=sin(rad*1.55)*1.019+.065*smoothstep(.805,1,rad)
+        let zz=.316+.658*cos(rad*1.55)+.112*smoothstep(.37,.94,-my)+.036*smoothstep(.55,1,my)+.026*smoothstep(.805,1,rad)*smoothstep(.31,.59,abs(mx))*smoothstep(.29,.53,abs(my))+(.026 if tile<13 else .001)
+        if tile==37 {
+          let zz=.25
+        }
+        let strip=strip+" "+(dr*mx/rad)+","+(dr*my/rad)+","+zz+","+mx+","+my, startidx=startidx+1
+      }
+      let verts=verts+strip, faces=faces+links
+    }
+    mesh {id}.shell {verts} / {faces} @0,0,{offset} :{id}_shell
+    scale {id}.shell {sw} {sl} {sz}
+    bind {id}.shell Pelvis
+    // The apron continues up both flanks. The fore and hind lobes fit
+    // between the legs and overlap the deep pectoral and pelvic skin.
+    let az=offset+.06*sz, deck=offset+.25*sz
+    let hull=""
+    for z,wid,ln in [[.032,.78,.91],[.056,.945,.99],[.099,1,1],[.146,.95,.935],[.17,.855,.84]] {
+      let ring=" "+(z*sz+offset)
+      for x,y in [[0,-.968],[.188,-.952],[.329,-.79],[.42,-.519],[.825,-.399],[.922,-.188],[.945,0],[.889,.27],[.714,.45],[.403,.515],[.344,.764],[.19,.884],[0,.85],[-.19,.884],[-.344,.764],[-.403,.515],[-.714,.45],[-.889,.27],[-.945,0],[-.922,-.188],[-.825,-.399],[-.42,-.519],[-.329,-.79],[-.188,-.952]] {
+        let ring=ring+":"+(x*sw*wid)+","+(y*sl*ln)
+      }
+      let hull=hull+ring
+    }
+    loft {id}.apron {hull} :{id}_bone
+    for side,x in [['l',-1],['r',1]] {
+      limb {id}.apron.{side} 12 {.435*x*g},{-.335*sl},{offset+.27*sz},{.125*g},{.17*sz} {.439*x*g},{-.194*sl},{offset+.221*sz},{.193*g},{.154*sz} {.445*x*g},0,{offset+.21*sz},{.21*g},{.161*sz} {.422*x*g},{.235*sl},{offset+.235*sz},{.189*g},{.153*sz} {.391*x*g},{.362*sl},{offset+.261*sz},{.121*g},{.157*sz} :{id}_bone
+    }
+    bind {id}.apron* Pelvis
+    let hy=-.92*sl-.431*nk*s, hz=offset+.408*sz, d=s*(1-.18*water)
+    let ey=hy-.074*d, ex=.119*d, ez=hz+.052*d, er=.034*d, angle=58
+    joint Neck Pelvis 0 {-.78*sl} {deck}
+    joint Head Neck 0 {hy+.095*d} {hz}
+    joint Jaw Head 0 {hy+.033*d} {hz-.042*d}
+    joint Chin Head 0 {hy-.175*d} {hz-.024*d}
+    limb {id}.raw.core 18 0,{-.946*sl},{deck+.028*sz},{.205*g},{.135*sz} 0,{-.72*sl},{deck+.017*sz},{.363*g},{.174*sz} 0,{-.28*sl},{deck},{.51*g},{.15*sz} 0,{.418*sl},{deck},{.49*g},{.159*sz} 0,{.80*sl},{deck},{.31*g},{.153*sz} 0,{.947*sl},{deck},{.124*g},{.092*sz} :{id}_skin
+    let path=""
+    for i in 0..16 {
+      let f=i/15, rr=(.171-.098*f+.029*f*f+.0115*cos(i*3.14159))*(1-.22*water)
+      let path=path+" 0,"+mix(-.768*sl,hy+.046*d,f)+","+(deck+.011*sz+(hz-deck-.021*sz)*f*f)+","+(rr*s)+","+(rr*d)
+    }
+    limb {id}.raw.throat 18 {path} :{id}_skin
+    limb {id}.raw.skull 20 0,{hy+.151*d},{hz-.024*d},{.086*d},{.091*d} 0,{hy+.051*d},{hz},{.147*d},{.133*d} 0,{hy-.028*d},{hz+.004*d},{.145*d},{.132*d} 0,{hy-.096*d},{hz+.009*d},{.115*d},{.097*d} 0,{hy-.154*d},{hz+.007*d},{.085*d},{.065*d} 0,{hy-.189*d},{hz-.006*d},{.051*d},{.043*d} :{id}_skin
+    limb {id}.raw.tail 12 0,{.797*sl},{deck},{.122*d} 0,{.966*sl},{deck-.013*s},{.061*d} 0,{.989*sl+.15*s*tl},{deck-.065*d},{.034*d} 0,{.99*sl+.196*s*tl},{deck-.117*d},0 :{id}_skin
+    joint Tail Pelvis 0 {.872*sl} {deck}
+    joint Tip Tail 0 {.99*sl+.16*s*tl} {deck-.085*d}
+    // A short, broad tomium over a rounded chin, with a medial hook.
+    limb {id}.bite.chin 12 0,{hy+.014*d},{hz-.06*d},{.109*d},{.067*d} 0,{hy-.086*d},{hz-.081*d},{.095*d},{.047*d} 0,{hy-.155*d},{hz-.078*d},{.064*d},{.03*d} 0,{hy-.18*d},{hz-.072*d},{.038*d},{.02*d} :{id}_bone
+    limb {id}.face.beak 14 0,{hy-.102*d},{hz-.013*d},{.099*d},{.062*d} 0,{hy-.162*d},{hz-.016*d},{.091*d},{.058*d} 0,{hy-.194*d},{hz-.023*d},{.068*d},{.045*d} 0,{hy-.208*d},{hz-.043*d},{.041*d},{.033*d} 0,{hy-.204*d},{hz-.087*d},0 :{id}_bone
+    for side,x in [['l',-1],['r',1]] {
+      limb {id}.face.line{side} 7 {.137*x*d},{hy-.023*d},{hz-.038*d},0 {.119*x*d},{hy-.079*d},{hz-.042*d},{.007*d} {.09*x*d},{hy-.136*d},{hz-.052*d},{.006*d} {.057*x*d},{hy-.181*d},{hz-.065*d},{.005*d} 0,{hy-.192*d},{hz-.074*d},{.004*d} :{id}_dark
+      sphere {id}.face.naris{side} {.009*d} 10 6 @{.037*x*d},{hy-(.196+.004*water)*d},{hz+(.026+.002*water)*d} :{id}_dark
+      limb {id}.raw.brow{side} 10 {.073*x*d},{hy-.128*d},{hz+.042*d},{.017*d} {.099*x*d},{hy-.073*d},{hz+.081*d},{.032*d} {.128*x*d},{hy+.015*d},{hz+.051*d},{.033*d} :{id}_skin
+      for j in 0..2 {
+        let f=1-j, px=.286*x*g, py=(-.633+1.245*j)*sl, pz=offset+.224*sz
+        let bx=(.595-.072*j)*x*g, by=(-.698+1.34*j)*sl, bz=(.217-.002*j-.099*water)*s+offset-.09*s+.03*water*s
+        let cx=(.538-.046*j)*x*g, cy=(-.968+1.725*j)*sl, cz=.072*s, foot=(.13+.001*j)*g
+        if water {
+          let bx=(.85-.164*j)*x*g, by=(-.72+1.443*j)*sl, bz=.115*s
+          let cx=(1.29-.446*j)*x*g, cy=(-.48+1.494*j)*sl, cz=.062*s
+        }
+        joint Arm{j}{side} Pelvis {px} {py} {pz}
+        joint Knee{j}{side} Arm{j}{side} {bx} {by} {bz}
+        joint Foot{j}{side} Knee{j}{side} {cx} {cy} {cz}
+        joint Toe{j}{side} Foot{j}{side} {cx} {cy-.126*s} {.036*s}
+        controller Pole{j}{side} Root {bx} {by} {bz-.011*(1-water)*s}
+        controller Plant{j}{side} Root {cx} {cy} {cz}
+        if water {
+          limb {id}.raw.fin{j}{side} 14 {px},{py},{pz},{.162*s},{.079*s} {bx},{by},{bz},{.194*s},{.084*s} {cx},{cy},{cz},{.165*s},{.053*s} {cx+.179*x*g},{cy+.179*s},{.055*s},{.1*s},{.036*s} {cx+.236*x*g},{cy+.344*s},{.056*s},0 up=0,0,1 :{id}_skin
+        } else {
+          limb {id}.raw.shoulder{j}{side} 16 {.59*px},{py},{pz},{.156*s} {px},{py},{pz},{.157*s} {.54*px+.46*bx},{py+.39*(by-py)},{.52*pz+.48*bz},{.119*s} {bx},{by},{bz},{.117*s} :{id}_skin
+          limb {id}.raw.arm{j}{side} 16 {bx},{by},{bz},{.106*s} {mix(bx,cx,.294)},{mix(by,cy,.29)},{mix(bz,cz,.27)},{.114*s} {mix(bx,cx,.66)},{mix(by,cy,.66)},{mix(bz,cz,.64)},{(.101+.007*j)*s} {cx},{cy},{cz+.047*s},{.093*s} :{id}_skin
+          limb {id}.raw.heel{j}{side} 16 {cx},{cy+.055*s},{.08*s},{.097*s},{.063*s} {cx},{cy},{.073*s},{foot},{.065*s} {cx},{cy-.081*s},{.069*s},{.92*foot},{.059*s} {cx},{cy-.132*s},{.053*s},{.68*foot},{.041*s} :{id}_skin
+          for i in 0..5 {
+            let a=(i-2)*.475+.25, tx=sin(a)*x, ty=-cos(a), w=(1-.11*abs(i-2))*s
+            limb {id}.claw.{j}{side}{i} 7 {cx+tx*.085*s},{cy+ty*.083*s-.032*s},{.055*s},{.026*w} {cx+tx*.117*s},{cy+ty*.121*s-.038*s},{.044*s},{.026*w} {cx+tx*.148*s},{cy+ty*.148*s-.039*s},{.024*s},{.016*w} {cx+tx*.163*s},{cy+ty*.163*s-.039*s},{.009*s},0 :{id}_bone
+          }
+          bind {id}.claw.{j}{side}* Foot{j}{side}
+        }
+      }
+    }
+    bind {id}.face.* Head
+    bind {id}.bite.* Jaw
+    let skinbudget=round(max(3400,tris-9810+reduction)), detail=205, radius=.069*s
+  }
+  if t==0 {
+    // The acetabulum stays at the same height as proportions change.
+    let mass=clamp((b-1)*2.32,0,1), unit=h/(1+.38*(l-1)+.195*(b-1)), z0=h-.19*b*unit
+    let d=unit*(1+.4*mass), g=unit*sqrt(b), s=unit
+    let ny=-.532*s, nz=z0+.061*s, hy=ny-.32*nk*s, hz=nz+(.225*nk-.068*mass)*s
+    let sn=.336*d, wd=.105*d, ht=.143*d
+    let ex=.095*d, er=.019*d, angle=63
+    let ty=.053*s, tz=z0+.012*s, span=1.684*s*tl
+    let rows=[[0,.117,.833,.246,-.233,.513,.143,-.048,.075]]
+    let skinbudget=round(max(3200,tris-6090)), detail=227, radius=.054*s
+    if r {
+      joint Pelvis Root 0 0 {z0}
+      joint Chest Pelvis 0 {-.265*s} {z0}
+      joint Sternum Chest 0 {-.415*s} {z0-.217*b*s}
+      joint Abdomen Pelvis 0 {-.134*s} {z0-.156*b*s}
+      joint Neck Chest 0 {ny} {nz}
+      joint Throat Neck 0 {hy+.122*s} {hz-.082*s}
+      joint Head Throat 0 {hy} {hz+.024*d}
+      limb {id}.raw.barrel 20 0,{.227*s},{z0},{.063*g},{.09*g} 0,{.084*s},{z0},{.137*g},{.165*s*b} 0,{-.062*s},{z0-.013*s},{.146*g},{.19*s*b} 0,{-.209*s},{z0-.032*s},{.131*g},{.153*s*b} 0,{-.392*s},{z0-.028*s},{.166*g},{.206*s*b} 0,{-.523*s},{z0-.007*s},{.136*g},{.157*s*b} 0,{-.583*s},{z0+.049*s},{.092*g},{.108*g} :{id}_skin
+      limb {id}.raw.neck 16 0,{-.459*s},{z0+.018*s},{.144*g} 0,{ny},{nz},{.128*s*b} 0,{ny-.075*s*nk},{nz+.07*s*nk},{.09*s*b} 0,{hy+.145*s*nk},{hz-.074*s},{.076*s*b} 0,{hy+.095*s*nk},{hz+.013*d},{.071*s*b} 0,{hy},{hz+.041*d},{.078*d} :{id}_skin
+      limb {id}.raw.brisket 14 0,{-.429*s},{z0-.096*s*b},{.103*g} 0,{ny-.055*s},{nz-.077*s*b},{.081*g} 0,{hy+.128*s},{hz-.076*s},{.055*d} 0,{hy+.013*d},{hz-.012*d},{.058*d} :{id}_skin
+      limb {id}.raw.sacrum 16 0,{-.48*s},{z0+.126*s*b},{.067*g},{.072*s*b} 0,{-.22*s},{z0+.121*s*b},{.08*g},{.061*s*b} 0,0,{z0+.119*s*b},{.112*g},{.071*s*b} 0,{.192*s},{z0+.068*s*b},{.078*g},{.075*s*b} :{id}_skin
+      let rows=[[.125*g,0,z0,.179*g,-.209*s,.495*h,.141*g,-.055*s,.069*s]]
+      for side,x in [['l',-1],['r',1]] {
+        let ax=(.134+.037*mass)*g*x, ay=(-.497-.014*mass)*s, az=z0-(.043+.04*mass)*s, f=(.923-.352*mass)*s
+        let bx=ax+.11*x*f, by=ay+.039*f, bz=az-.184*f
+        let cx=ax+.128*x*f, cy=ay-.109*f, cz=az-.251*f
+        joint Shoulder{side} Chest {ax} {ay} {az}
+        joint Elbow{side} Shoulder{side} {bx} {by} {bz}
+        joint Palm{side} Elbow{side} {cx} {cy} {cz}
+        joint Finger{side} Palm{side} {cx} {cy-.064*f} {cz-.099*f}
+        limb {id}.raw.scapula{side} 12 {.077*x*g},{-.268*s},{z0+.107*s},{.05*g} {ax},{ay},{az},{.072*g} {mix(ax,bx,.52)},{mix(ay,by,.52)},{mix(az,bz,.52)},{.052*f} {bx},{by},{bz},{.034*f} :{id}_skin
+        limb {id}.raw.ulna{side} 12 {bx},{by},{bz},{.033*f} {bx+.014*x*f},{by-.066*f},{bz-.027*f},{.042*f} {cx},{cy},{cz},{.023*f} {cx},{cy-.042*f},{cz-.052*f},{.033*f} :{id}_skin
+        let nf=2 if mass>.5 else 3
+        for i in 0..nf {
+          let a=i-(nf-1)/2, yy=cy+(.034*a-.099)*f, zz=cz-(.135-.017*abs(a))*f
+          limb {id}.hand.{side}{i} 7 {cx},{cy-.036*f},{cz-.042*f},{.019*f} {cx+.013*x*f},{yy},{zz+.041*f},{.016*f} {cx},{yy},{zz},{.013*f} :{id}_skin
+          limb {id}.claw.hand{side}{i} 7 {cx},{yy},{zz+.007*f},{.014*f} {cx-.015*x*f},{yy-.011*f},{zz-.022*f},{.011*f} {cx-.049*x*f},{yy-.006*f},{zz-.045*f},0 :{id}_dark
+        }
+        bind {id}.hand.{side}* Palm{side}
+        bind {id}.claw.hand{side}* Palm{side}
+      }
+    }
+    if c {
+      let s=h, g=s*sqrt(b), d=s, z0=.568*s, ny=-.818*s, nz=.577*s
+      let hy=ny-.528*nk*s, hz=.493*s, sn=1.397*s, wd=.406*g, ht=.281*s
+      let ex=.365*g, er=.065*s, angle=59, ty=1.04*s, tz=.53*s, span=3.88*s*tl
+      let skinbudget=round(max(3400,tris-7550)), detail=258, radius=.102*s
+      if liz {
+        let s=h/(1+.3*ig+.046*ko-.075*ge), g=s*sqrt(b), d=s, z0=.506*s, ny=-.72*s, nz=.566*s
+        let hy=ny-(.603+.199*ko-.146*ge)*nk*s, hz=(.657+.18*ig+.053*ko-.076*ge)*s, sn=(.733+.285*ko-.133*ge)*s, wd=(.351+.023*ko+.011*ge)*g, ht=(.308+.041*ig-.064*ge)*s
+        let ex=.917*wd, er=(.056+.04*ge)*s, angle=61, ty=.973*s, tz=.459*s, span=(3.68-.918*ge+.311*ig)*s*tl
+        let skinbudget=round(max(3100,tris-7130+1090*ko)), detail=252, radius=.086*s
+      }
+      joint Pelvis Root 0 {.876*s} {z0}
+      joint Chest Pelvis 0 0 {z0}
+      joint Sternum Chest 0 {-.484*s} {.298*s}
+      joint Abdomen Pelvis 0 {.277*s} {.229*s}
+      for side,x in [['l',-1],['r',1]] {
+        joint Rib{side} Chest {(.544-.151*liz)*g*x} {.054*s} {.474*s}
+        joint Flank{side} Pelvis {(.479-.143*liz)*g*x} {.469*s} {.421*s}
+      }
+      joint Neck Chest 0 {ny} {nz}
+      joint Throat Neck 0 {hy+.24*s} {hz+.069*s}
+      joint Head Throat 0 {hy} {hz+.087*s}
+      if liz==0 {
+        limb {id}.raw.trunk 20 0,{hy},{.569*s},{.332*g},{.226*s} 0,{ny},{nz},{.433*g},{.307*s} 0,{-.53*s},{.548*s},{.539*g},{.344*s} 0,0,{.519*s},{.647*g},{.39*s} 0,{.558*s},{.506*s},{.603*g},{.375*s} 0,{.974*s},{.511*s},{.471*g},{.332*s} 0,{1.334*s},{.491*s},{.335*g},{.282*s} :{id}_skin
+        let rows=[[.431*g,-.686*s,.51*s,.862*g,-.391*s,.354*s,.919*g,-.862*l*s,.114*s],[.412*g,.898*s,.484*s,.844*g,.587*s,.372*s,.889*g,1.098*l*s,.113*s]]
+      } else {
+        limb {id}.raw.trunk 18 0,{ny},{nz},{.298*g},{.313*s} 0,{-.412*s},{.513*s},{.391*g},{.327*s} 0,0,{.483*s},{.488*g},{.362*s} 0,{.469*s},{.485*s},{.427*g},{.328*s} 0,{.864*s},{.472*s},{.363*g},{.276*s} 0,{1.193*s},{.44*s},{.266*g},{.218*s} :{id}_skin
+        limb {id}.raw.neck 16 0,{ny+.175*s},{nz},{.31*g},{.283*s} 0,{ny-.116*s},{nz+.064*s},{.263*g},{.264*s} 0,{hy+.22*s},{hz+.01*s},{(.211+.047*ig)*g},{.198*s} 0,{hy-.021*s},{hz+.042*s},{.269*g},{.21*s} :{id}_skin
+        let rows=[[.263*g,-.591*s,.495*s,.694*g,-.327*s,.299*s,.746*g,-.732*l*s,.107*s],[.293*g,.798*s,.447*s,.748*g,.526*s,.304*s,.783*g,.974*l*s,.109*s]]
+        if ig {
+          // Gular fan and a serrated nuchal crest that continues to the tail.
+          limb {id}.raw.dewlap 12 0,{hy-.059*s},{hz-.12*s},{.061*s},{.061*s} 0,{hy+.129*s},{hz-.28*s},{.047*s},{.183*s} 0,{hy+.391*s},{hz-.345*s},{.036*s},{.294*s} 0,{hy+.726*s},{.448*s},{.056*s},{.182*s} 0,{-.338*s},{.387*s},{.045*s},{.088*s} :{id}_skin
+          for i in 0..35 {
+            let a=i/34, y=hy+.016*s+(1.783*s-hy)*a
+            let z=s*(.865+.227*smoothstep(-.81,-1.342,y/s)-.241*smoothstep(.06,1.693,y/s))
+            let size=(.293-.165*a+.035*sin(i*2.17)+.056*horn)*s
+            limb {id}.crest.{i} 7 0,{y},{z-.15*s},{.052*s} 0,{y+.024*s},{z+.102*size},{.038*s} 0,{y+.51*size},{z+.72*size},0 :{id}_crest
+          }
+        }
+      }
+    }
+    // Tail root, changing cross section and a chain continuing to the tip.
+    let path=""
+    for i in 0..11 {
+      let f=i/10, y=ty+span*f, z=tz+s*(.083*sin(4.6*f)-.028*f)
+      let w=g*[.125,.117,.089,.065,.051,.041,.034,.027,.021,.013,0][i], high=w*1.187
+      if c {
+        let z=s*(.53-.394*smoothstep(0,.89,f))
+        let w=g*[.409,.323,.244,.197,.149,.117,.091,.068,.044,.026,0][i], high=s*[.308,.263,.224,.199,.16,.132,.108,.081,.065,.041,0][i]
+      }
+      if liz {
+        let z=s*(.459-.374*smoothstep(0,.9,f))
+        let w=g*(1+.32*ge*sin(5*f))*[.309,.231,.179,.149,.12,.099,.075,.053,.036,.022,0][i], high=w*.916
+      }
+      let path=path+" 0,"+y+","+z+","+w+","+high
+      if i%2==0 {
+        if i==0 {
+          joint Tail0 Pelvis 0 {y} {z}
+        } else {
+          joint Tail{i} Tail{i-2} 0 {y} {z}
+        }
+      }
+    }
+    limb {id}.raw.tail 16 {path} :{id}_skin
+    for side,x in [['l',-1],['r',1]] {
+      for ii,row in enumerate(rows) {
+        let j=ii+r, px=row[0]*x, py=row[1], pz=row[2], bx=row[3]*x, by=row[4], bz=row[5], cx=row[6]*x, cy=row[7], cz=row[8]
+        let parent='Pelvis' if j else 'Chest'
+        joint Arm{j}{side} {parent} {px} {py} {pz}
+        joint Knee{j}{side} Arm{j}{side} {bx} {by} {bz}
+        if r {
+          let dx=.158*x*g, dy=.087*s, dz=.292*h
+          joint Hock{side} Knee{j}{side} {dx} {dy} {dz}
+          joint Foot{j}{side} Hock{side} {cx} {cy} {cz}
+          controller Pole{j}{side} Root {bx} {by-.73*s} {bz}
+          controller Plant{j}{side} Root {dx} {dy} {dz}
+          limb {id}.raw.thigh{side} 18 {.72*px},{py+.019*s},{pz+.03*s},{.102*g} {px},{py},{pz-.072*s},{.137*g} {bx-.012*x*s},{by+.098*s},{bz+.135*s},{.113*g} {bx},{by},{bz},{.072*g} :{id}_skin
+          limb {id}.raw.calf{side} 14 {bx},{by},{bz},{.071*g} {bx},{by+.104*s},{bz-.052*s},{.084*g} {dx},{dy-.108*s},{dz+.054*s},{.048*g} {dx},{dy},{dz},{.044*g} :{id}_skin
+          limb {id}.raw.shin{side} 12 {dx},{dy},{dz},{.042*g} {dx},{dy-.039*s},{dz-.092*h},{.035*g} {cx},{cy},{cz},{.048*g} {cx},{cy-.044*s},{.041*s},{.052*g},{.031*s} :{id}_skin
+        } else {
+          joint Foot{j}{side} Knee{j}{side} {cx} {cy} {cz}
+          controller Pole{j}{side} Root {bx+.32*x*s} {by+(.49-.98*j)*s} {bz+.054*s}
+          controller Plant{j}{side} Root {cx} {cy} {cz}
+          limb {id}.raw.thigh{j}{side} 14 {px},{py},{pz},{(.19-.047*liz)*g} {mix(px,bx,.544)},{mix(py,by,.63)},{mix(pz,bz,.46)},{(.157+.055*j-.041*liz)*g} {bx},{by},{bz},{.116*g} :{id}_skin
+          limb {id}.raw.calf{j}{side} 14 {bx},{by},{bz},{.112*g} {bx+.053*x*g},{mix(by,cy,.44)},{mix(bz,cz,.353)},{(.128-.032*liz)*g} {cx},{cy},{cz},{.087*g} {cx+.069*x*g},{cy-.083*s},{.114*s},{.102*g},{.049*s} :{id}_skin
+        }
+        let f=s*(1+1.02*c-.249*liz), toes=3+c*(2-j)+liz*j
+        joint Toe{j}{side} Foot{j}{side} {cx+.047*x*c*f} {cy-.14*f} {.029*f}
+        for i in 0..toes {
+          let a=i-(toes-1)*.5, theta=a*.401+.13+.602*c, tx=x*sin(theta)*f, yy=-cos(theta)*f
+          let length=.213-.041*abs(a)+.042*liz, tx0=cx+tx*length, ty0=cy+yy*length, wide=(.024-.002*abs(a)-.005*c)*f
+          limb {id}.raw.digit{j}{side}{i} 9 {cx+.036*tx},{cy+.036*yy},{.043*f},{wide*1.23} {cx+.096*tx},{cy+.096*yy},{(.035+.001*c)*f},{wide*1.13} {tx0-.032*tx},{ty0-.032*yy},{.033*f},{wide} {tx0},{ty0},{.027*f},{wide*.814} :{id}_skin
+          if ge {
+            sphere {id}.pad.{j}{side}{i} 1 8 5 @{tx0},{ty0},{.033*s} :{id}_bone
+            scale {id}.pad.{j}{side}{i} {.051*s} {.061*s} {.033*s}
+          } else {
+            if i<3 or liz {
+              let hook=(.081 if i==0 and mass<.5 else .019)*r
+              limb {id}.claw.{j}{side}{i} 8 {tx0-.013*tx},{ty0-.013*yy},{.029*f},{.88*wide} {tx0+.017*tx},{ty0+.017*yy},{(.033+hook*.383)*f},{.758*wide} {tx0+.04*tx},{ty0+.04*yy},{(.023+hook*.5)*f},{.437*wide} {tx0+(.056+.24*hook)*tx},{ty0+(.056+.24*hook)*yy},0,0 :{id}_dark
+            }
+          }
+        }
+        if ge {
+          bind {id}.pad.{j}{side}* Foot{j}{side}
+        } else {
+          bind {id}.claw.{j}{side}* Foot{j}{side}
+        }
+      }
+    }
+    if ig {
+      skin {id}.crest.* {.159*s} Neck Throat Head Chest Pelvis Tail0 Tail2
+    }
+    if c and liz==0 {
+      // Four files of osteoderms converge on two enlarged caudal keels.
+      for i in 0..31 {
+        let f=max(0,(i-11)/20), y=(-1.05+i*.186)*s if i<11 else ty+f*span
+        let len=.093*s if i<11 else span/40
+        if i<11 {
+          let z=[.824,.855,.89,.91,.925,.92,.91,.903,.897,.879,.85][i]*s
+          let width=[.365,.41,.469,.566,.604,.634,.647,.639,.624,.597,.519][i]*g, thick=.348*s
+        } else {
+          let k0=f*10, j=floor(k0)
+          let widths=[.436,.33,.25,.201,.15,.117,.091,.068,.044,.026,0], heights=[.32,.27,.227,.199,.16,.132,.108,.081,.065,.041,0]
+          let width=g*mix(widths[j],widths[j+1],k0-j), thick=s*mix(heights[j],heights[j+1],k0-j)
+          let z=s*(.53-.394*smoothstep(0,.89,f))+thick
+        }
+        for side,x in [['l',-1],['r',1]] {
+          for j in 0..(2 if i<14 else 1) {
+            let fx=.169+.33*j+.184*smoothstep(.05,.4,f), px=x*width*fx
+            let pz=z-thick*(1-sqrt(1-fx*fx))-.024*s*(1-f)
+            let w=width*(.178+.124*smoothstep(.06,.21,f)), amp=(.104+.052*smoothstep(.048,.382,f))*(1-f*f)*s
+            let base=pz-1.16*amp, slope=-.034*s*min(1,4*f)*smoothstep(.93,.57,f)
+            mesh {id}.plate.{side}{j}.{i} {-w},{-len*.66},{base} 0,{-len},{base} {w},{-len*.66},{base} {w},{len*.76},{base+slope} 0,{len},{base+slope} {-w},{len*.76},{base+slope} {-.867*w},{-.62*len},{pz} 0,{-len},{pz+.268*amp} {.867*w},{-.62*len},{pz} {.96*w},{.69*len},{pz+slope} 0,{.859*len},{pz+amp+slope} {-.96*w},{.69*len},{pz+slope} 0,{.134*len},{pz+.647*amp} / 0,2,1 0,3,2 0,4,3 0,5,4 0,1,7 0,7,6 1,2,8 1,8,7 2,3,9 2,9,8 3,4,10 3,10,9 4,5,11 4,11,10 5,0,6 5,6,11 6,7,12 7,8,12 8,9,12 9,10,12 10,11,12 11,6,12 @{px},{y},0 :{id}_skin
+          }
+        }
+      }
+      skin {id}.plate.* {.196*s} Pelvis Chest Neck Tail0 Tail2 Tail4 Tail6 Tail8 Tail10
+    }
+    // Each jaw has a broad flat biting surface and a separate mucosal
+    // lining. Offset tooth stations leave space for the opposite arcade.
+    let opening=clamp(jaw,0,1)*(28-12*c), ey=hy-(.27-.093*c+.185*liz)*sn, ez=hz+ht*(.68+.349*c-.369*liz)
+    joint Chin Head 0 {hy-.941*sn} {hz+.281*ht}
+    joint Jaw Head 0 {hy} {hz}
+    let widths=[.731,.978,1,.942,.808,.72,.667,.64,.605,.567,.433]
+    if c {
+      let widths=[.91,1,.974,.857,.778,.717,.645,.598,.541,.596,.459]
+    }
+    for part in [skull,mandible,palate,gums] {
+      let profile=[[.061,.9,1],[.163,1,1],[.41,.955,.984],[.566,.822,.953],[.736,.737,.583],[.973,.551,.306],[1.04,.306,.237]]
+      if part=='mandible' {
+        let profile=[[-.528,.331,.56],[-.443,.68,.889],[-.252,.936,.963],[-.137,.949,.971],[-.073,.844,.963]]
+      }
+      if part=='palate' {
+        let profile=[[.013,.897,.982],[.042,.969,.992],[.153,.89,.956]]
+      }
+      if part=='gums' {
+        let profile=[[-.15,.827,.95],[-.064,.917,.965],[-.019,.807,.953]]
+      }
+      let hull=""
+      for z,w,extent in profile {
+        let ring=" "+(hz+ht*z)+":0,"+(hy+.181*sn*extent)
+        for x in [1,-1] {
+          for index in 0..11 {
+            let i=index if x>0 else 10-index
+            let v=i*.102-.051, factor=widths[i]*w
+            let ring=ring+":"+(x*wd*factor)+","+(hy-v*sn*extent)
+          }
+          if x==1 {
+            let ring=ring+":0,"+(hy-sn*extent)
+          }
+        }
+        let hull=hull+ring
+      }
+      if part=='skull' {
+        loft {id}.raw.skull {hull} :{id}_skin
+      }
+      if part=='mandible' {
+        loft {id}.bite.chin {hull} :{id}_skin
+      }
+      if part=='gums' {
+        loft {id}.bite.gum {hull} :{id}_gum
+      }
+      if part=='palate' {
+        loft {id}.face.roof {hull} :{id}_gum
+      }
+    }
+    limb {id}.bite.tongue 12 0,{hy+.018*sn},{hz-.102*ht},{.468*wd},{.162*ht} 0,{hy-.285*sn},{hz-.027*ht},{.53*wd},{.073*ht} 0,{hy-.621*sn},{hz-.019*ht},{.392*wd},{.058*ht} 0,{hy-.85*sn},{hz-.047*ht},{.216*wd},{.043*ht} :{id}_tongue
+    limb {id}.raw.nose 16 0,{hy-.347*sn},{hz+.48*ht},{.72*wd},{.453*ht} 0,{hy-.63*sn},{hz+.381*ht},{.625*wd},{.293*ht} 0,{hy-.876*sn},{hz+.387*ht},{.53*wd},{.259*ht} 0,{hy-.96*sn},{hz+.326*ht},{.349*wd},{.21*ht} :{id}_skin
+    for side,x in [['l',-1],['r',1]] {
+      limb {id}.raw.temple{side} 14 {.51*x*wd},{hy+.018*sn},{hz+.507*ht},{.402*wd} {.616*x*wd},{ey},{ez-.64*er},{1.42*er} {.612*x*wd},{ey-.117*sn},{hz+.454*ht},{1.04*er} :{id}_skin
+      limb {id}.raw.ridge{side} 12 {.58*wd*x},{hy+.018*sn},{hz+.539*ht},{.343*wd} {.755*wd*x},{ey+.057*sn},{ez+.72*er},{1.16*er} {.791*wd*x},{ey-.04*sn},{ez+.818*er},{.84*er} {.63*wd*x},{ey-.154*sn},{hz+.588*ht},{.922*er} :{id}_skin
+      limb {id}.raw.jugal{side} 10 {.66*wd*x},{hy+.06*sn},{hz+.251*ht},{.33*wd} {.894*wd*x},{ey+.093*sn},{hz+.367*ht},{.219*wd} {.73*wd*x},{ey-.113*sn},{hz+.343*ht},{.209*wd} :{id}_skin
+      let nx=(.49-.176*c+.157*liz)*wd*x, nn=hy-.869*sn, nz=hz+(.481+.288*c-.263*liz)*ht
+      limb {id}.raw.pad{side} 10 {.334*wd*x},{hy-.751*sn},{hz+.458*ht},{.174*wd} {nx},{nn},{nz-.34*er},{.823*er} {nx*.71},{hy-.934*sn},{hz+.492*ht},{.707*er} :{id}_skin
+      sphere {id}.face.nose{side} 1 10 6 @{nx+(.52-.22*c)*er*x},{nn-.09*er},{nz+(.39+.08*c+.147*liz-.286*ge)*er} ^12,{x*(49-32*c)},0 :{id}_dark
+      scale {id}.face.nose{side} {(.389-.14*ge)*er} {(.675-.286*ge)*er} {(.24-.064*ge)*er}
+      if horn>0 and liz==0 {
+        limb {id}.face.horn{side} 10 {.682*x*wd},{ey+.038*sn},{ez},{1.16*er} {.811*x*wd},{ey+.062*sn},{ez+1.3*er},{.95*er} {.984*x*wd},{ey+.119*sn},{ez+(1.34+2.86*horn)*er},0 :{id}_bone
+      }
+      let nt=(11+2*c)*(1-liz)
+      for row in 0..2 {
+        let dir=1-2*row, name='bite' if row==0 else 'face'
+        for i in 0..nt {
+          let u=(i+.5*(1-row))/nt, v=.146+.797*u, k=(v+.051)/.102, j=floor(k)
+          let wid=mix(widths[j],widths[j+1],k-j)
+          let tx=wd*x*wid*(.814+.079*row+.03*c*(1-row)), yy=hy-sn*v, zz=hz-dir*.101*ht
+          let size=[.649,.726,.818,1.14,.87,.943,1.071,.836,.72,.821,.74,1.062][i], length=(.315+.123*c)*size*ht
+          let rr=(.044+.022*c)*size*ht
+          limb {id}.{name}.tooth{side}{i} 6 {tx},{yy},{zz},{rr} {tx+.28*x*rr},{yy},{zz+dir*length*.551},{rr*.789} {tx+.59*x*rr},{yy+rr*.718},{zz+dir*length},0 :{id}_ivory
+        }
+      }
+    }
+    // Short premaxillary teeth follow the curve around the tip.
+    for i in 0..(6-6*liz) {
+      let a=(i-2.5)/3, x=wd*.42*a, yy=hy-(.975-.039*abs(a))*sn
+      limb {id}.face.toothTip{i} 6 {x},{yy},{hz+.117*ht},{.061*ht} {x},{yy-.018*ht},{hz-.079*ht},{.043*ht} {x},{yy+.038*ht},{hz-(.131+.091*abs(a))*ht},0 :{id}_ivory
+    }
+    if ko {
+      for side,x in [['l',-1],['r',1]] {
+        limb {id}.bite.fork{side} 8 0,{hy-.57*sn},{hz-.04*ht},{.064*s} 0,{hy-.984*sn},{hz-.034*ht},{.043*s} {.016*x*s},{hy-1.194*sn},{hz-.042*s},{.022*s} {.108*x*s},{hy-1.45*sn},{hz-.167*s},0 :{id}_tongue
+        origin {id}.bite.fork{side} 0 {hy} {hz}
+      }
+    }
+    if opening>0 {
+      for suffix in [chin,gum,tongue] {
+        origin {id}.bite.{suffix} 0 {hy} {hz}
+      }
+      for side in ['l','r'] {
+        for i in 0..nt {
+          origin {id}.bite.tooth{side}{i} 0 {hy} {hz}
+        }
+      }
+      rotate {id}.bite.* {opening} 0 0
+    }
+    bind {id}.face.* Head
+    bind {id}.bite.* Jaw
+  }
+  // Turned lid and cornea face along the same oblique optical axis.
+  for side,x in [['l',-1],['r',1]] {
+    lathe {id}.lid.{side} 16 0,-1.1 1.1,-.73 1.38,-.13 1.32,.217 1.14,.52 1,.645 .9,.58 .79,.43 0,.36 @{x*ex},{ey},{ez} ^90,0,{x*angle} :{id}_skin
+    lathe {id}.eye.{side} 18 0,.27 .92,.31 .946,.59 .864,.73 .69,.88 .43,.964 0,1 @{x*ex},{ey},{ez} ^90,0,{x*angle} :{id}_eye
+    for layer in ['lid','eye'] {
+      scale {id}.{layer}.{side} {er*1.12} {er*.938} {er}
+    }
+    sphere {id}.shine.{side} {er*.135} 8 5 @{x*ex+er*(x*sind(angle)*.913-x*.267*cosd(angle))},{ey-er*(cosd(angle)*.913+.267*sind(angle))},{ez+.283*er} :{id}_glint
+  }
+  bind {id}.eye.* Head
+  bind {id}.lid.* Head
+  bind {id}.shine.* Head
+  remesh {id}.raw.* {skinbudget} name={id} blend={.009*s} detail={detail} even={r+liz} symmetry=x texture=off focus={id}.raw.skull:1.7
+  let parts="Arm1l Knee1l Foot1l Toe1l Arm1r Knee1r Foot1r Toe1r"
+  if r {
+    let parts=parts+" Hockl Hockr Shoulderl Elbowl Palml Fingerl Shoulderr Elbowr Palmr Fingerr"
+  } else {
+    let parts=parts+" Arm0l Knee0l Foot0l Toe0l Arm0r Knee0r Foot0r Toe0r"
+  }
+  if t {
+    let parts=parts+" Tail Tip"
+  } else {
+    let parts=parts+" Chest Sternum Abdomen Throat Tail0 Tail2 Tail4 Tail6 Tail8 Tail10"
+  }
+  if c {
+    let parts=parts+" Ribl Ribr Flankl Flankr"
+  }
+  skin {id} {radius} Pelvis Neck Head Chin {parts}
+  weightedit {id} smooth {16+5*c-2*r} .7
+}
+// Surface measures are in multiples of the standing height. The shell
+// follows the original suture graph in equidistant polar coordinates.
+def reptilecoat(id, h=.45, kind=tortoise, main='#957148', second='#483225', belly='#dfbc86', shell='#a06a3e', seam='#251711', res=2048, variant=iguana, scales=1) {
+  let t=1 if kind=='tortoise' else 0, r=1 if kind=='raptor' else 0, c=1 if kind=='crocodile' or kind=='lizard' else 0
+  let s=h, page=clamp(round(res),512,2048), detail=clamp(round(res/4),256,512)
+  if t {
+    shader {id}.shell res={page} P=vec2(abs(q.x-.5)*2.157,(q.y-.49286)*2.188) R=length(P) z=.25+.75*q.z arc(v)=.112*smoothstep(.37,.94,-v)+.036*smoothstep(.55,1,v) a=atan(R,(z-.316-arc(P.y*.77))/.658)/1.55 v=P.y*a/max(.001,R) b=atan(R,(z-.316-arc(v))/.658)/1.55 U=abs(P*b/max(.001,R)) x=U.x y=U.y A=vec2(.182,.575) B=vec2(.283,.405) C=vec2(.214,.205) D=vec2(.308,0) rib=min(min(seg(U,A,B),seg(U,B,C)),seg(U,C,D)) run=min(seg(U,vec2(0,.575),A),seg(U,vec2(0,.205),C)) ray=min(seg(U,B,vec2(.70148,.405)),min(seg(U,D,vec2(.81,0)),seg(U,A,vec2(.20964,.7824)))) hem=abs(.81-b) bars=abs(sin(12*atan(x,max(.0001,y))))*.072 dist=min(min(rib,run),min(hem,mix(ray,bars,step(.81,b)))) dust=fbm(p*{39/s}) vein=noise(p*{182/s}) e=dist+.0028*dust+.0008*vein deep=smoothstep(.034,.003,e) groove=smoothstep(.011,.002,e) wear=smoothstep(.013,.105,e) rings=sin(e*278+2.2*dust)+.55*sin(e*519+vein) band=smoothstep(.93,.36,b) gold=mix({shell}*.69,{belly},.057+.65*wear+.09*band+.106*dust) pigment=gold*(1+.088*rings+.08*vein+.09*dust-.29*deep-.26*cavity) color=mix(pigment,{seam},.86*groove+.12*deep) rough=.54+.05*rings+.12*groove+.06*dust height={s}*(.0012*rings-.0042*groove+.0005*vein)
+    shader {id}.apron* res={detail} plates=tiles(p.xy/{s},.34,.243) gap=smoothstep(.014,.003,plates.x) color=mix(mix({belly},{shell},.35+.13*noise(p*{12/s})),{seam},gap*.775) rough=.64 height=-{s}*.003*gap
+  }
+  let faceY=[-1.073,-.728,-1.53][r+2*c], jointZ=[.235,.49,.185][r+2*c]
+  if t {
+    shader {id} res={page} v=p/{s} u=vec3(abs(v.x),v.y,v.z) head=smoothstep({faceY+.046},{faceY-.06},u.y) hinge=smoothstep(.116,.017,abs(v.z-{jointZ}))*smoothstep(.11,.28,u.x) fleck=noise(v*98) mott=fbm(v*6.7) big=cells(warp(v*22,.058)) fine=cells(warp(v*58,.056)) small=max(head,.7*hinge) scale=mix(big,fine,small) line=smoothstep(.126,.014,scale.x) top=smoothstep(.02,.245,scale.x) chin=smoothstep(-.12,-.86,n.z) tan=mix({main},{belly},clamp(.17+.69*chin+.16*mott+.12*scale.y,0,1)) ink=mix({second},tan,.24) fold=hinge*smoothstep(.49,1.,sin(169*v.z+4.1*mott+u.y*16)) shade=tan*(.85+.26*scale.y+.105*mott+.071*fleck+.08*top-.29*cavity-.23*fold) base=mix(shade,ink,.8*line) roughbase=.72+.12*line-.136*top+.09*fleck grainbase={s}*((.0053*top-.002*line)*(1-.55*small)-.0025*fold+.00063*fleck) ax=abs(v.x) cloud=fbm(v*21) cuff=smoothstep(.31,.46,ax)*smoothstep(-.52,-.7,v.y)*smoothstep(.038,.13,v.z) neck=smoothstep(.32,.18,ax)*smoothstep(-.71,-.92,v.y)*smoothstep(-1.22,-1.075,v.y) b=(v.z+.47*v.y+.005*cloud)*17 a=(ax-.38*v.y+.003*cloud)*20+.5*floor(b) row=fract(b) span=abs(fract(a)-.5) groove=smoothstep(.105,.012,min(.5-span,abs(row-.185-span*.46))) sc=smoothstep(.078,.47,row)*(1-groove) rib=sin(v.y*159+4.2*cloud+ax*21+v.z*23) color=mix(base,mix({second},mix({main},{belly},.38+.26*sc+.17*cloud),1-groove),.69*cuff)*(1+.17*neck*rib) rough=roughbase-.21*cuff*sc height=.79*grainbase+{s}*(.0023*rib*neck+cuff*(.00464*sc-.003*groove))
+  }
+  if t==0 {
+    if c {
+      if main=='#957148' {
+        let main='#626139'
+      }
+      if second=='#483225' {
+        let second='#232d21'
+      }
+      let freq=7.55, amt=.684, dist=.072
+      if kind=='lizard' {
+        let freq=12, amt=.694
+        if main=='#626139' {
+          let main='#738f43' if variant=='iguana' else ('#d29a4e' if variant=='gecko' else '#786857')
+        }
+        if variant=='gecko' {
+          let amt=.942, freq=8
+        }
+        if variant=='komodo' {
+          let amt=.283
+        }
+      } else {
+        shader {id}.plate.* res={clamp(round(res/2),512,1024)} v=p/{s} k=noise(v*22) grain=cells(v*32) line=smoothstep(.085,.012,grain.x) color=mix({second},{main}*1.31,.21+.71*w.z+.17*k-.164*line+.24*edge)*(1-.42*cavity) height={s}*(.0031*k-.0042*line) rough=.605+.154*k
+      }
+    } else {
+      if main=='#957148' {
+        let main='#ae6336'
+      }
+      let freq=24, amt=.83, dist=.036
+    }
+    let fan=1 if kind=='lizard' and variant=='iguana' else 0
+    let extra=","+id+".hand.*" if r else ""
+    shader {id}.bite.chin{extra} res={detail} u=p/{s} scales=cells(u*{freq*3}) gap=smoothstep(.09,.012,scales.x) base=mix({main},{belly},.25+.5*on({id}.bite.chin)) color=base*(.85+.22*scales.y+.1*noise(u*101)-.24*gap) rough=.66 height=-{s}*.0021*gap
+    shader {id} res={page} u=p/{s} v=vec3(abs(u.x),u.y,u.z) noise1=fbm(v*{freq*.29}) drift=noise(v*{freq*1.81}) speck=noise(v*{freq*6}) hide=cells(warp(u*{freq*(1.92+1.5*r+1.1*c)*scales},.058)) fine=cells(warp(u*{freq*(4+.8*r+1.2*c)*scales},.061)) hinge=smoothstep({dist*2},0,abs(u.z-{jointZ}))*smoothstep(.1,.33,v.x) face=smoothstep({faceY+.11},{faceY-.09},u.y) size=max(max(hinge,face),smoothstep(.27,.14,v.z)) micro=mix(hide,fine,size) rim=smoothstep(.09,.004,micro.x) crown=smoothstep(.022,.285,micro.x) wave=sin(u.y*{freq*2.11}+u.z*{freq*.784}+noise1*4.53+.48*drift) span=smoothstep(.13,.35,u.y) stripes=smoothstep(.12,.67,wave+.4*noise1-.24*micro.y) underside=smoothstep(-.16,-.81,n.z) vent=underside spine=smoothstep(-.25,.64,n.z) rail=smoothstep(.108,.033,abs(n.z-.33+.27*noise1)) leg=smoothstep(.35,.081,u.z) blaze=stripes*(1-face)*{amt}*mix(.46,1.,max(span,spine)) ring=smoothstep(.54,.98,sin(v.z*{freq*6.1}+v.y*{freq*.956}+3.26*noise1))*hinge temp=mix({main}*(1.18+.29*noise1),{second},.34*spine+.22*leg) tone=mix(temp,{second}*.76,blaze+.15*rim) mid=mix(tone,{belly},.24*rail*(1-face)+.87*vent) pigment=mid*(.907+.215*micro.y+.154*drift+.091*speck+.089*crown-.303*cavity-.219*rim-.23*ring) bib={fan}*smoothstep(.122,.038,v.x)*smoothstep(-.46,-.614,v.y)*smoothstep(-1.113,-.936,v.y)*smoothstep(.498,.358,u.z) color=mix(pigment,#bd773e*(1+.17*noise1+.145*sin(v.y*163+u.z*29)),bib) rough=.6+.16*rim-.082*crown+.081*speck+.15*leg height={s*(.00187+.0034*c)}*((1-.45*size)*(crown-.78*rim)-.73*ring+.167*speck)
+    if kind!='lizard' {
+      shader {id}.bite.tooth*,{id}.face.tooth* res=256 spot=noise(w*vec3(19,16,3)) color=mix(#a77751,#ffefd1,.51+.371*abs(w.z-.5)+.1*spot) rough=.31+.045*spot
+    }
+    shader {id}.bite.tongue,{id}.bite.gum,{id}.face.roof res=256 vein=noise(p*{147/s}) color=color*(1.17+.23*vein-.184*cavity) rough=.343+.07*vein height={s}*.00048*vein
+  }
+  shader {id}.lid.* res=256 rim=smoothstep(.57,.73,w.z) color=mix({main}*1.2,{second},.88*rim) rough=.61
+  shader {id}.eye.* res=256 l=w.xy-.5 d=length(l) pup=length(l*vec2({1+1.47*c},1)) f=noise(vec3(atan(l.y,l.x)*15,d*31,0)) border=smoothstep(.494,.4,d)*smoothstep({.318-.16*r-.15*c},{.343-.16*r-.15*c},pup) color=mix(color,mix(#6d3816,#f8c76e,.48+.38*f-.73*l.y),border*{.68+.3*r+.255*c}) rough=.057
+  if t {
+    shader {id}.face.beak,{id}.bite.chin res={detail} h1=fbm(w*vec3(24,4,4)) color=mix({second},{belly},.41+.34*w.z+.12*h1) rough=.46+.061*h1 height={s}*.00084*h1
+  }
+}
+
+// Plant targets are in root space. The stance portion travels at constant
+// speed, with a short ease at either end of the lifted part of the stride.
+def reptilewalk(id, kind=tortoise, h=.45) {
+  let t=1 if kind=='tortoise' else 0, r=1 if kind=='raptor' else 0, c=1 if kind=='crocodile' or kind=='lizard' else 0
+  let s=h, k=r+2*c, period=[3.6,1.08,2.08][k], rise=[.144,.149,.152][k], reach=[.121,.222,.185][k]
+  if kind=='lizard' {
+    let rise=.116, reach=.136, period=1.76
+  }
+  clip Walk {period} loop
+  clip Idle 4.8 loop
+  clip Attack 1.4 loop
+  if t {
+    swing Walk Pelvis 0,2.45,2.55 phase=.03
+    swing Walk Pelvis 1.3,0,0 cycles=2
+    swing Walk Neck 4,0,3.4 cycles=2 phase=.25
+    swing Walk Head -4,-1,-3 cycles=2 phase=.19
+    swing Walk Tail 0,0,9 phase=.17
+    swing Idle Tail -3,0,4
+    swing Idle Neck 5,0,7
+    track Idle Head 0,0,0,0 .85,-3,0,0 1.33,-4,6,13 2.6,-2,4,12 3.13,6,-4,-11 4.33,1,0,-2 4.8,0,0,0
+    track Attack Neck 0,0,0,0 .42,-12,0,-3,0,{.087*s},{.018*s} .57,14,0,1,0,{-.068*s},0 .74,11,0,1,0,{-.06*s},0 1.4,0,0,0
+    track Attack Head 0,0,0,0 .42,12,0,2 .57,-6,0,0 .76,-10,0,0 1.4,0,0,0
+    track Attack Jaw 0,0,0,0 .42,15,0,0 .57,2,0,0 .64,0,0,0 1.4,0,0,0
+  }
+  if t==0 {
+    swing Walk Pelvis 0,{1.2+1.66*c},{-2.79-5.1*c} phase=.152
+    swing Walk Chest 0,0,{4.74+11.36*c} phase=.056
+    swing Walk Neck {.913+1.11*c},0,{-2.61-5.68*c} phase=.043
+    swing Walk Tail0,Tail2,Tail4,Tail6,Tail8 0,0,{2.19+4.22*c} lag=.078 phase=.207 grow=1.08
+    swing Idle Tail0,Tail2,Tail4,Tail6,Tail8 {1-.81*c},0,2.17 lag=.09
+    swing Idle Neck 2.64,.97,-2.5 cycles=2
+    track Idle Head 0,0,0,0 .83,3,-3,6 1.16,-3,2,14 2.16,-4,3,12 2.67,2,-3,-9 3.01,2,-3,-13 4.26,0,0,-7 4.8,0,0,0
+    track Idle Jaw 0,0,0,0 1.07,0,0,0 1.44,4,0,0 1.66,3,0,0 2.04,0,0,0 4.8,0,0,0
+    let power=1-.58*c
+    track Attack Chest 0,0,0,0 .351,{-8*power},0,5 .548,{8*power},0,-5 .67,{7*power},0,-4 1.4,0,0,0
+    track Attack Neck 0,0,0,0 .355,{-13*power},0,-7,0,{.046*s},0 .551,{11*power},0,3,0,{-.053*s},0 .76,{9*power},0,2,0,{-.061*s},0 1.4,0,0,0
+    track Attack Head 0,0,0,0 .27,9,0,2 .441,-9,0,2 .564,{-13*power},0,1 .81,{-7*power},0,0 1.4,0,0,0
+    track Attack Jaw 0,0,0,0 .248,5,0,0 .422,{33-19*c},0,0 .512,{27-15*c},0,0 .581,0,0,0 .677,2,0,0 .734,0,0,0 1.4,0,0,0
+    track Attack Tail0 0,0,0,0 .38,{4-3.17*c},0,7 .659,{-3+2.3*c},0,-8 1.4,0,0,0
+    if r {
+      copyrot Walk Head Root space=world fps=48
+      for side,odd in [['l',0],['r',1]] {
+        swing Walk Shoulder{side},Elbow{side},Palm{side} 11,0,1 phase={.5*odd+.067} lag=.113 grow=-.72
+        swing Idle Elbow{side},Palm{side} 4,0,2 phase={.28*odd} lag=.19
+        track Attack Shoulder{side} 0,0,0,0 .362,9,0,0 .513,-21,0,0 .702,-11,0,0 1.4,0,0,0
+        track Attack Elbow{side} 0,0,0,0 .38,-5,0,0 .51,14,0,0 .748,-6,0,0 1.4,0,0,0
+      }
+    }
+  }
+  for side,odd in [['l',0],['r',1]] {
+    for j in r..2 {
+      let phase=.5*odd+.25*(1-j), air=[.3,.443,.352][k]
+      for i in 0..=48 {
+        let v=(i/48+phase+.0625)%1, u=clamp(v/air,0,1), arc=sin(3.141593*u)**2
+        let y=1-2*(u*u*(3-2*u)) if v<air else -1+2*(v-air)/(1-air)
+        key Walk Plant{j}{side} {i*period/48} 0 0 0 {(2*odd-1)*.022*arc*s} {s*y*reach} {s*rise*arc}
+      }
+      let endjoint="Hock"+side if r else "Foot"+j+side
+      iksolve Walk Arm{j}{side} {endjoint} Plant{j}{side} Pole{j}{side} fps=48
+      copyrot Walk {endjoint} Root space=world fps=48
+      if c {
+        iksolve Attack Arm{j}{side} {endjoint} Plant{j}{side} Pole{j}{side} fps=48
+        copyrot Attack {endjoint} Root space=world fps=48
+      }
+    }
+  }
+}

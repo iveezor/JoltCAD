@@ -131,7 +131,7 @@ fn effect_depth(world: &World, p: Projection, i: usize, mut hit: Sample) -> Opti
             .mat
             .finish
             .as_ref()
-            .is_none_or(|f| beauty::opacity(f) > 0.)
+            .is_none_or(|f| beauty::opacity(f, hit.uv(draw)) > 0.)
         {
             return Some((world.ranges[slot].0 as u32, p.depth(point)));
         }

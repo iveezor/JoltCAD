@@ -54,7 +54,9 @@ struct Params {
     shutter: vec2f,
     // Bottom and top of the fog, then its tint and density.
     layer: vec2f,
-    pad: vec2f,
+    // Whether open sky leaves the picture clear, then one more than the ID of
+    // the ground that only catches shadows.
+    cutout: vec2u,
     mist: vec4f,
     // Change of right, up, eye with scale, and center with one over distance
     // while the shutter is open.
@@ -93,7 +95,7 @@ struct Material {
     maps: vec4u,
     // emitter, thickness, brush, polish
     more: vec4u,
-    // coat normal, coat amount
+    // coat normal, coat amount, cutout, where a hard cutout ends
     coats: vec4u,
 }
 struct Vertex {
@@ -367,6 +369,14 @@ fn surface(h: Hit, d: vec3f, width: f32) -> Surface {
         if more.y != NONE { r.thickness_scale = look(more.y, at, false).y; }
         if more.w != NONE { r.rough *= 1.0 - 0.9 * look(more.w, at, false).x; }
         if (*m).coats.y != NONE { r.coat *= look((*m).coats.y, at, false).x; }
+        if CLEAR && (*m).coats.z != NONE {
+            // Smaller copies of a cutout lose its fine parts.
+            var near = at;
+            near.spread = 0.0;
+            r.opacity *= look((*m).coats.z, near, false).x;
+            let edge = bitcast<f32>((*m).coats.w);
+            if edge > 0.0 { r.opacity = select(0.0, 1.0, r.opacity >= edge); }
+        }
     }
     r.thickness = (*m).thickness * r.thickness_scale;
     r.t = vec3f(0.0);
@@ -1137,7 +1147,12 @@ const CAP = 32.0;
 
 fn tally(lane: u32, pixel: u32, inside: bool, runs: vec4f) {
     var mean = 0.0;
-    if inside { mean = luma(film[pixel].xyz) / film[pixel].w; }
+    if inside {
+        mean = luma(film[pixel].xyz);
+        // Light on a shadow catcher stays out of the film.
+        if P.cutout.y > 0u { mean += even[pixel].y; }
+        mean /= film[pixel].w;
+    }
     let weight = select(0.0, 1.0 / (mean * mean + 1e-6), inside);
     let spread = max(moment2 - moment1 * moment1 / runs, vec4f(0.0)) * weight;
     let free = select(vec4f(0.0), runs - 1.0, inside);
@@ -1223,6 +1238,10 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
     var normal = vec3f(0.0);
     // Object and distance at the center of the pixel.
     var first = vec2f(bitcast<f32>(NONE), 0.0);
+    // Samples that met nothing, and light on the shadow catcher without and
+    // with the subject in the way.
+    var open = 0.0;
+    var ground = vec2f(0.0);
     // One loop over every bounce of every sample. A lane that finishes a path
     // starts the next one instead of waiting for its neighbors.
     let end = P.first + select(0u, P.count, inside);
@@ -1373,6 +1392,11 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
             }
         }
         if h.tri == NONE && !(FOG && MIST) {
+            if P.cutout.x > 0u && bounce == 0u {
+                open += 1.0;
+                dead = true;
+                continue;
+            }
             weight *= medium_fade(&m, FAR);
             var back = background(d);
             if !described {
@@ -1402,6 +1426,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
         width += growth * ahead;
         var ratio = 1.0;
         var fine = 1.0;
+        var catcher = false;
         if FOG && MIST {
             S.p = o + d * ahead;
             S.lifted = S.p;
@@ -1424,9 +1449,10 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
                 continue;
             }
             K = lobes();
-            if k == 0u && step == 1u { first = vec2f(bitcast<f32>(S.object), h.t); }
+            catcher = bounce == 0u && P.cutout.y > 0u && S.object == P.cutout.y - 1u;
+            if k == 0u && step == 1u && !catcher { first = vec2f(bitcast<f32>(S.object), h.t); }
             fine = min(S.alpha.x, S.alpha.y);
-            if !described {
+            if !described && !catcher {
                 let mirror = fine < 0.01 && (S.metal > 0.5 || S.through > 0.5);
                 if !mirror || bounce >= 3u {
                     albedo += hint * mix(S.base, vec3f(1.0), max(S.through, 0.0));
@@ -1484,7 +1510,11 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
             }
             let fade = veil(from_p, beam.l, beam.distance);
             let got = limit(weight * beam.gain * fade * shadow(from_p, beam.l, beam.distance, width), bounce);
-            light += got * gain;
+            if catcher {
+                ground += vec2f(luma(weight * beam.gain * fade), luma(got)) * gain;
+            } else {
+                light += got * gain;
+            }
             if LEARN {
                 let l = luma(got);
                 if bounce == 0u {
@@ -1495,6 +1525,11 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
                     later[kind] += e * e;
                 }
             }
+        }
+        if catcher {
+            open += 1.0;
+            dead = true;
+            continue;
         }
         dim = here + 9u;
         let branch = draw1();
@@ -1591,13 +1626,15 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
         if P.first == 0u {
             film[i] = vec4f(sum, f32(P.count));
             even[i] = vec4f(half_sum, first.y);
+            if P.cutout.y > 0u { even[i] = vec4f(ground, 0.0, first.y); }
             guide[i * 2u] = vec4f(albedo, first.x);
-            guide[i * 2u + 1u] = vec4f(normal, 0.0);
+            guide[i * 2u + 1u] = vec4f(normal, open);
         } else {
             film[i] += vec4f(sum, f32(P.count));
+            if P.cutout.y > 0u { half_sum = vec3f(ground, 0.0); }
             even[i] = vec4f(even[i].xyz + half_sum, even[i].w);
             guide[i * 2u] = vec4f(guide[i * 2u].xyz + albedo, guide[i * 2u].w);
-            guide[i * 2u + 1u] = vec4f(guide[i * 2u + 1u].xyz + normal, 0.0);
+            guide[i * 2u + 1u] += vec4f(normal, open);
         }
     }
     if LEARN {

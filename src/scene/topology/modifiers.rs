@@ -426,7 +426,10 @@ impl Model {
                 }
             }
             ("normals_weighted", ["off"]) => self.weighting = None,
-            ("normals_weighted", [a, b, rest @ ..]) if rest.len() <= 1 => {
+            ("normals_weighted", list) if list.len() != 1 && list.len() <= 3 => {
+                let [a, b, rest @ ..] = (if list.is_empty() { &["1", "1"] } else { list }) else {
+                    unreachable!()
+                };
                 let (area, angle) = (scalar(a)?, scalar(b)?);
                 let limit = scalar(rest.first().unwrap_or(&"180"))?;
                 if !(0.0..=2.).contains(&area)

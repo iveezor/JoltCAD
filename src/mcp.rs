@@ -4,7 +4,7 @@ use joltcad::media::base64_encode;
 use joltcad::{
     presence::{Channel, Client},
     projects,
-    session::{Preview, Request, Session},
+    session::{Preview, Request, Session, stands_alone, steps},
 };
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
@@ -12,16 +12,16 @@ use std::io::{BufRead, Read, Write};
 const ASK: &str = "Ask the user whether to continue this existing project or start a new one. Wait for their answer. Only after confirmation send project continue with the current rev, or project new.";
 // Some clients expose only tool descriptions. Keep the working rules in
 // both discovery paths, with extended recipes behind topic-specific help.
-const TASK_RULE: &str = "First 'workspace' (reply has manual, every command: skip capabilities) or 'start BATCH' (blank). New build: begin with style realistic|semi|cartoon|lowpoly|voxel|pixel|psx, picked from the user's words. The reply is that look's recipe and budget. Then dress S oak|brick|steel.., stylecheck, preview=photo. project=ask: ask continue/new, wait, then project continue + rev or project new. End code='done' once alone or code='cancel'.";
-const CRAFT: &str = "inspect ID for precise edits. Map: link bays, wear, landmark. Mascot: reuse rig. AI paint: fixed UVs, seamcheck, trim. pbrcheck. help craft.";
+const TASK_RULE: &str = "First 'workspace LOOK SUBJECT..' (reply has the manual for that job): LOOK realistic|semi|cartoon|lowpoly|voxel|pixel|psx, SUBJECT every fitting one of person animal land vehicle machine weapon prop building room clip. Or 'start BATCH' (blank). Work fast: think briefly, no prose, one dense batch, preview=photo, fix, near:PART,PART. project=ask: ask continue/new, wait, then project continue + rev or project new. End with ;done or send code='done' or code='cancel'.";
+const CRAFT: &str = "Many: for, rnd. Nature: tree, rock, terrain, scatter. Surface: coat, shader, print (SVG), etch. Fur: fur, hair. Creature: autorig, moves. Files: import, remesh. AI paint: viewpaint. Map: landmark. inspect ID. Check: marks, final. ship Folder engine=.. help craft.";
 fn instructions() -> String {
-    format!("{TASK_RULE} {CRAFT} Test bends (strain), transitions (match), focus (fxcheck).")
+    format!("{TASK_RULE} {CRAFT} Test bends (strain).")
 }
 
 fn tool() -> Value {
     json!({
         "name":"joltcad",
-        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. Batch with ; and preview=quick for blocking. On error send resume TOKEN + fix + rest. kit A hall wear=2;mascot B look=eerie. trial BATCH then accept TOKEN. photo auto a.png, studio Folder or export a.glb alone."),
+        "description":format!("{TASK_RULE} {CRAFT} Z up, meters. On error send only resume TOKEN #N FIXED. photo auto a.png, studio Folder, export a.glb."),
         "inputSchema":{"type":"object","additionalProperties":false,"required":["code"],"properties":{
             "code":{"type":"string","maxLength":65536},
             "rev":{"type":"string","description":"Only edit this revision"},
@@ -30,13 +30,71 @@ fn tool() -> Value {
             "metrics":{"type":"boolean","description":"Include local phase timings in structuredContent."},
             "client_ms":{"type":"object","description":"Optional client-measured generation and transport times, milliseconds."},
             "replace":{"type":"boolean","description":"Rebuild from empty, needs rev"},
-            "preview":{"description":"PNG: quick (320x256, blocking), photo or photo:CAMERA[:quality=draft:sky=day..] (path traced, final look), draft:CAMERA[:second], inspect:LOCK:PASS, review:CAMERA[:reference.png], model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
-                {"type":"string","enum":["quick","model","material","view","photo"]},
-                {"type":"string","pattern":"^(review|inspect|draft|photo):.+"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4},
+            "preview":{"description":"PNG: quick (320x256, blocking), changed (before/after of the edited parts), marks (numbered mistakes with close-ups), ref:PICTURE.png[:az,el] (measured match with a reference), clip:Walk[,Run..][:az,el] (8 moments of an animation in one picture), photo (front, back and two close-ups in one picture, path traced), near:PART,PART* (close-ups of these parts), final (three sides, three close-ups, mistakes), photo:CAMERA[:quality=draft:sky=day..], icon:PART*[:outline=8..], draft:CAMERA[:second], inspect:LOCK:PASS, review:CAMERA[:reference.png], model, saved view, material (day/dusk/rough/metal), [az°,el°,seconds?,end?] or {eye:[x,y,z],target:[x,y,z],fov:55}. help camera","oneOf":[
+                {"type":"string","enum":["quick","changed","marks","final","model","material","view","photo"]},
+                {"type":"string","pattern":"^(review|inspect|draft|photo|near|icon|ref|clip):.+"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4},
                 {"type":"object","required":["eye","target","fov"]}
             ]}
         }}
     })
+}
+/// Edits, files and `done` may share one request. They run in order and stop
+/// at the first problem.
+fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
+    let mut steps = args["code"].as_str().map(steps).unwrap_or_default();
+    let edits = steps.iter().any(|s| !stands_alone(s));
+    let elsewhere = steps.iter().any(|s| s.starts_with("build "));
+    if args.get("preview").is_some() && !edits && !elsewhere && steps.iter().any(|s| s != "done") {
+        // Files are written first. The preview then shows the scene. A build
+        // makes another project, which this one's picture would misrepresent.
+        let end = steps.len() - usize::from(steps.last().is_some_and(|s| s == "done"));
+        steps.insert(end, "stats".into());
+    }
+    if steps.len() < 2 || args.get("replace").is_some() || args.get("op_id").is_some() {
+        return single(peer, args);
+    }
+    let scene = steps.iter().rposition(|s| !stands_alone(s));
+    let mut texts: Vec<String> = Vec::new();
+    let mut result = json!({"content":[],"_saved":false});
+    for (i, step) in steps.iter().enumerate() {
+        let mut one = json!({"code":step});
+        if let Some(rev) = args.get("rev").filter(|_| i == 0) {
+            one["rev"] = rev.clone();
+        }
+        if let Some(preview) = args.get("preview").filter(|_| scene == Some(i)) {
+            one["preview"] = preview.clone();
+        }
+        match single(peer, &one) {
+            Ok(mut reply) => {
+                if reply["_saved"] == true {
+                    result["_saved"] = json!(true);
+                }
+                let blocks = std::mem::take(reply["content"].as_array_mut().unwrap());
+                for block in blocks {
+                    if let Some(text) = block["text"].as_str() {
+                        texts.push(text.into());
+                    } else {
+                        result["content"].as_array_mut().unwrap().push(block);
+                    }
+                }
+            }
+            Err(e) => {
+                texts.push(e);
+                if i > 0 {
+                    texts.push(format!(
+                        "Failed at: {step:.80}. The steps before it are done."
+                    ));
+                }
+                if i + 1 < steps.len() {
+                    texts.push(format!("Not run: {:.400}", steps[i + 1..].join(";")));
+                }
+                return Err(texts.join("\n"));
+            }
+        }
+    }
+    let text = json!({"type":"text","text":texts.join("\n")});
+    result["content"].as_array_mut().unwrap().insert(0, text);
+    Ok(result)
 }
 fn has_edit_args(a: &serde_json::Map<String, Value>) -> bool {
     a.contains_key("rev") || a.contains_key("replace") || a.contains_key("preview")
@@ -48,23 +106,34 @@ fn parse_preview(raw: Option<&Value>) -> Result<PreviewSpec, String> {
     let Some(p) = raw else {
         return Ok((None, 0., None));
     };
-    const ERR: &str = "preview is quick, model, material, view, {eye,target,fov} or [azimuth,elevation, optional seconds, optional endSeconds]";
+    const ERR: &str = "preview is quick, model, material, view, photo, near:PART,PART, changed, marks, final, clip:NAME, {eye,target,fov} or [azimuth,elevation, optional seconds, optional endSeconds]";
     match p {
         Value::String(s) => {
             let (frame, sheet) = match s.as_str() {
                 "quick" => ((320, 256, 32., 22.), Preview::Quick),
                 "model" => ((640, 512, 32., 22.), Preview::Model),
                 "material" => ((640, 512, 32., 22.), Preview::Material),
-                "view" => ((640, 512, 32., 22.), Preview::Saved),
+                "view" => ((960, 768, 32., 22.), Preview::Saved),
+                "marks" => ((640, 512, 32., 22.), Preview::Marks),
+                "changed" => ((640, 512, 32., 22.), Preview::Changed),
+                "final" => ((640, 512, 32., 22.), Preview::Final),
                 _ => {
                     let sheet = if let Some(spec) = s.strip_prefix("review:") {
                         Preview::Review(spec.into())
                     } else if let Some(spec) = s.strip_prefix("draft:") {
                         Preview::Draft(spec.into())
                     } else if s == "photo" {
-                        Preview::Photo("auto".into())
+                        Preview::Photos
+                    } else if let Some(spec) = s.strip_prefix("near:") {
+                        Preview::Near(spec.into())
                     } else if let Some(spec) = s.strip_prefix("photo:") {
                         Preview::Photo(spec.into())
+                    } else if let Some(spec) = s.strip_prefix("icon:") {
+                        Preview::Icon(spec.into())
+                    } else if let Some(spec) = s.strip_prefix("ref:") {
+                        Preview::Beside(spec.into())
+                    } else if let Some(spec) = s.strip_prefix("clip:") {
+                        Preview::Moments(spec.into())
                     } else if let Some(spec) = s.strip_prefix("inspect:") {
                         Preview::Inspect(spec.into())
                     } else {
@@ -88,7 +157,7 @@ fn parse_preview(raw: Option<&Value>) -> Result<PreviewSpec, String> {
                 point("target")?,
                 p["fov"].as_f64().ok_or(USAGE)? as f32,
             );
-            Ok((Some((640, 512, 32., 22.)), 0., Some(cam)))
+            Ok((Some((960, 768, 32., 22.)), 0., Some(cam)))
         }
         Value::Array(arr) if matches!(arr.len(), 2..=4) => {
             let az = arr[0].as_f64().ok_or("expected azimuth")? as f32;
@@ -108,7 +177,7 @@ fn parse_preview(raw: Option<&Value>) -> Result<PreviewSpec, String> {
     }
 }
 
-fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
+fn single(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     let a = args.as_object().ok_or("expected arguments object")?;
     if a.keys().any(|k| {
         !matches!(
@@ -127,8 +196,8 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     }
     let code = args["code"].as_str().ok_or("code string required")?;
     if matches!(code.trim(), "done" | "cancel") {
-        if has_edit_args(a) {
-            return Err("Send done or cancel alone, with no other arguments".into());
+        if a.contains_key("replace") {
+            return Err("Send done or cancel without replace".into());
         }
         if let Some(session) = peer.session.as_mut() {
             session.discard_draft()
@@ -159,7 +228,7 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     if peer.follow {
         let path = projects::current()?;
         if path != peer.path {
-            if peer.session.is_some() && op != "workspace" {
+            if peer.session.is_some() && op.split(' ').next() != Some("workspace") {
                 return Err("The active project changed. Call workspace before continuing.".into());
             }
             peer.switch(path);
@@ -191,7 +260,11 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     if continuing && (revision.is_none() || replace || preview.is_some() || !peer.asked) {
         return Err("Read workspace first. After the user confirms this file, send project continue with its rev alone.".into());
     }
-    let workspace = matches!(op, "workspace" | "project new" | "project continue");
+    let about = op.strip_prefix("workspace").filter(|rest| {
+        // Words about the job, no further command.
+        (rest.is_empty() || rest.starts_with(' ')) && !rest.contains([';', '\n'])
+    });
+    let workspace = about.is_some() || matches!(op, "project new" | "project continue");
     if !workspace {
         if peer.client.is_none() {
             peer.client = Channel::new(&peer.path).connect()
@@ -206,7 +279,16 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
         replace,
         preview,
     };
-    let result = session.apply_preview(request, seconds, peer.authorized, sheet);
+    let result = match guarded(|| session.apply_preview(request, seconds, peer.authorized, sheet)) {
+        Ok(done) => done,
+        Err(bug) => {
+            // The file is whole. Nothing else is certain after a bug.
+            peer.session = None;
+            peer.session = Some(Session::open(&peer.path)?);
+            return Err(bug);
+        }
+    };
+    let session = peer.session.as_mut().unwrap();
     if !peer.authorized && session.has_work() {
         peer.asked = true;
     }
@@ -224,9 +306,10 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     if workspace {
         let (_, data) = response.text.split_once(' ').ok_or("invalid workspace")?;
         let mut data: Value = serde_json::from_str(data).map_err(|e| e.to_string())?;
-        if !peer.manual_sent {
-            peer.manual_sent = true;
-            data["manual"] = json!(joltcad::manual());
+        if peer.manual.is_none() {
+            let manual = joltcad::manual(about.unwrap_or_default());
+            data["manual"] = json!(manual);
+            peer.manual = Some(manual);
         }
         data["project"] = json!(if asking {
             "ask"
@@ -246,6 +329,9 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     } else if asking {
         response.text.push_str(&format!("\nproject=ask {ASK}"));
     }
+    if let Some(told) = peer.manual.as_ref().filter(|_| !workspace) {
+        response.text = joltcad::untold(response.text, told);
+    }
     joltcad::operation::stage("encode");
     let mut blocks = vec![json!({"type":"text","text":response.text})];
     if let Some(png) = response.png {
@@ -259,6 +345,17 @@ fn call(peer: &mut Peer, args: &Value) -> Result<Value, String> {
     }
     result["_saved"] = Value::Bool(response.saved);
     Ok(result)
+}
+/// A bug in one command must not end the connection.
+fn guarded<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|bug| {
+        let why = (bug.downcast_ref::<String>().map(String::as_str))
+            .or(bug.downcast_ref::<&str>().copied())
+            .unwrap_or("unknown");
+        format!(
+            "bug in JoltCAD: {why:.200}. Nothing of this batch was saved, the scene is as it was. Send it again in halves to find the command, then do without it"
+        )
+    })
 }
 fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
@@ -275,7 +372,7 @@ struct Peer {
     asked: bool,
     // Sent once per connection. The command set is version-wide, not
     // project-specific, so a project switch never needs to resend it.
-    manual_sent: bool,
+    manual: Option<String>,
 }
 impl Peer {
     fn switch(&mut self, path: std::path::PathBuf) {
@@ -346,7 +443,18 @@ pub fn serve(path: &std::path::Path, follow: bool) -> Result<(), String> {
         session: None,
         authorized: false,
         asked: false,
-        manual_sent: false,
+        manual: None,
     };
     transport::run(&mut peer)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_bug_becomes_an_answer() {
+        assert_eq!(super::guarded(|| 4), Ok(4));
+        let empty: Vec<u8> = vec![];
+        let told = super::guarded(|| empty[1]).unwrap_err();
+        assert!(told.contains("len is 0") && told.contains("Nothing of this batch"));
+    }
 }

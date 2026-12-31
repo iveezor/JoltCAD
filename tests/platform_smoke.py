@@ -56,7 +56,7 @@ def main(binary, compact=False):
 
         index = json.loads(call("capabilities"))
         assert call("--version") == "joltcad " + index["engine"]
-        assert index["limits"]["texture_bytes"] == 96 << 20
+        assert index["limits"]["texture_bytes"] == 256 << 20
         assert all(index["compiled"][k] for k in ("gpu", "reference", "sculpt"))
         # Workers must come from the trusted installation, even with a
         # conflicting Python package and a script under the caller's cwd.
@@ -144,6 +144,14 @@ def main(binary, compact=False):
                 assert image.size == (128, 96)
                 shots[name] = (ImageStat.Stat(image.convert("RGB")).mean, note.split(" on ")[-1])
         assert all(abs(a - b) < 6 for a, b in zip(shots["Auto"][0], shots["Processor"][0])), shots
+        for name, device in (("IconAuto", "auto"), ("IconProcessor", "cpu")):
+            run(f"icon * {name}.png size=96 samples=16 device={device}", settings={"JOLTCAD_GPU": "auto"})
+            with Image.open(project / f"{name}.png") as image:
+                assert image.size == (96, 96) and image.mode == "RGBA"
+                clear = image.getchannel("A")
+                assert clear.getpixel((0, 0)) == 0 and clear.getextrema() == (0, 255)
+                shots[name] = ImageStat.Stat(image.convert("RGB"), clear.point(lambda a: 255 * (a > 127))).mean
+        assert all(abs(a - b) < 8 for a, b in zip(shots["IconAuto"], shots["IconProcessor"])), shots
         assert doc.read_bytes() == original
 
         # The host file system decides whether name case is significant.

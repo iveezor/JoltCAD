@@ -5,7 +5,8 @@ import sys
 
 
 def runtime(source, dest):
-    files = ["API.md", "JoltCAD.lua", "LICENSE", "THIRD_PARTY.txt", "src/view/assets/Inter-LICENSE.txt"]
+    files = ["API.md", "JoltCAD.lua", "LICENSE", "THIRD_PARTY.txt", "src/view/assets/Inter-LICENSE.txt",
+             "src/view/assets/Noto-LICENSE.txt"]
     # The desktop and headless binary share the same packaged artwork and
     # the four optional local CLI tools. Python itself stays external.
     files.extend(["assets/mossbell", "benchmarks/comparison"])

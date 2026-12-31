@@ -29,7 +29,8 @@ Use `emission NAME RRGGBB STRENGTH [file.png|-]` for a luminous surface. Strengt
 | `anisotropy`, `angle`, `brush` | Strength 0–1 along the UV tangent, rotation in degrees. Brush RG encodes a signed direction and B scales strength. Finish the UVs first. |
 | `polish` | A grayscale map. White reduces the underlying roughness by 90%. The GLB packs the result into the roughness channel. |
 | `coat`, `coat_rough`, `coat_map`, `coat_normal` | Independent 0–1 coat strength and roughness, red-channel strength mask and tangent-space normal. Use the mask to cut through a glossy top layer at a chip. |
-| `alpha`, `opacity`, `cutoff` | Choose `opaque`, `blend` or `mask`. Opacity and mask threshold are scalars in 0–1. Setting opacity below one on an opaque surface selects blend unless the same command sets alpha explicitly. |
+| `alpha`, `opacity`, `cutoff` | Choose `opaque`, `blend` or `mask`. A number such as `alpha=.3` sets the opacity. Opacity and mask threshold are scalars in 0–1. Setting opacity below one on an opaque surface selects blend unless the same command sets alpha explicitly. |
+| `cutout` | A PNG beside the document whose transparent (or, without transparency, dark) areas become holes: leaves, fences, lace, hair cards. `cutoff=.5` sets the limit. `mat NAME RRGGBB 0 .8 leaf.png` with a transparent PNG does the same in one step. Exported as alpha mask, drawn from both sides. |
 | `transmission`, `ior`, `thickness`, `thickness_map` | Transmission 0–1, index 1–4, thickness 0–1,000 m. The green channel scales thickness. Use closed geometry and nonzero thickness for volume refraction. |
 | `attenuation`, `distance` | Remaining RGB light after travelling the given positive distance in metres. Use `FFFFFF` for a clear medium. |
 | `scatter`, `membrane` | Three comma-separated RGB mean free paths, each 0.000001–100 m, and backlighting strength 0–1. Use `subsurface NAME weight radius_m [RRGGBB]` to set scattering weight and fallback radius. |

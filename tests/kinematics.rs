@@ -1110,3 +1110,54 @@ fn retarget_follow_aims_without_stretch_or_changes_to_the_locked_branch() {
         .contains("drift")
     );
 }
+
+#[test]
+fn one_line_moves_a_chain_and_its_other_side() {
+    let rig = "joint root - 0 0 0;joint a root .2 0 1;joint b a .3 0 1;joint a.r root -.2 0 1;\
+        joint b.r a.r -.3 0 1;box x .1 .1 .1 @.3,0,1;box y .1 .1 .1 @-.3,0,1;bind x b;bind y b.r;clip T 2 loop;";
+    let s = build(&format!(
+        "{rig}swing T a,b 0,20,0 0,0,.02 cycles=2 mirror=x;swing T root 2,0,0 mirror=x"
+    ));
+    // Both sides stand in a mirror at every moment.
+    for t in [0., 0.13, 0.5, 0.77, 1.4, 2.] {
+        let draws = s.pose("T", t).unwrap();
+        let [x, y] = [0, 1].map(|i| draws[i].matrix.transform_point3(Vec3::ZERO));
+        assert!(
+            (x * Vec3::new(-1., 1., 1.)).distance(y) < 1e-3,
+            "{t}: {x} {y}"
+        );
+    }
+    let wrap = query(&s, "loopcheck T");
+    assert!(wrap.contains("pose_mm=0.0"), "{wrap}");
+    // Half a cycle later on the other side.
+    let s = build(&format!("{rig}swing T a 0,20,0 cycles=1 mirror=x,.5"));
+    let at = |t: f32, i: usize| {
+        s.pose("T", t).unwrap()[i]
+            .matrix
+            .transform_point3(Vec3::ZERO)
+    };
+    let flip = Vec3::new(-1., 1., 1.);
+    assert!((at(0.3, 0) * flip).distance(at(1.3, 1)) < 1e-3);
+    // A pulse is over where it was told to be and holds in between.
+    let s = build(&format!("{rig}pulse T b 90,0,0 at=.5,1.9 dur=.2 hold=.3"));
+    let turn = |t: f32| {
+        let q = s.pose("T", t).unwrap()[0]
+            .matrix
+            .to_scale_rotation_translation()
+            .1;
+        q.angle_between(Quat::IDENTITY).to_degrees()
+    };
+    assert!(
+        turn(0.45) < 0.1 && turn(1.05) < 0.1,
+        "{} {}",
+        turn(0.45),
+        turn(1.05)
+    );
+    assert!((turn(0.75) - 90.).abs() < 0.5, "{}", turn(0.75));
+    // The last one runs over the end of the loop.
+    assert!((turn(0.1) - 90.).abs() < 0.5 && (turn(0.) - turn(2.)).abs() < 0.1);
+    reject(&s, "swing T b 1,0,0 cycles=1.5");
+    reject(&s, "swing T b 1,0,0 speed=2");
+    reject(&s, "pulse T b 1,0,0");
+    reject(&s, "pulse T b 1,0,0 at=3");
+}

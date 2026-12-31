@@ -6,7 +6,7 @@ import sys
 
 BASE = Path(__file__).resolve().parents[1]
 CHAPTERS = (
-    "contract", "styles", "photo", "sessions", "tools-reference", "geometry", "topology", "paths", "organics", "assemblies",
+    "contract", "assets", "styles", "photo", "sessions", "script", "tools-reference", "geometry", "details", "topology", "paths", "organics", "assemblies",
     "mapcraft", "optimize", "atlas", "paintcraft", "texturing", "pbr", "finishes",
     "rig", "kinematics", "mascot", "studio", "view", "inspection", "rendering", "effects",
     "lighting", "bridge", "plugin", "agent-import", "exchange", "profiles",
@@ -28,6 +28,9 @@ def link(match):
     # Internal links must work when the reader opens API.md on its own.
     if path.endswith(".md") and path[:-3] in CHAPTERS:
         return "](#" + heading_anchor(path) + ")"
+    file, _, section = path.partition("#")
+    if section and file.endswith(".md") and file[:-3] in CHAPTERS:
+        return "](#" + section + ")"
     return "](" + (path[3:] if path.startswith("../") else "docs/" + path) + ")"
 
 

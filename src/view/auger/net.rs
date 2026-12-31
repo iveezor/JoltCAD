@@ -426,6 +426,7 @@ impl Net {
         q: &w::Queue,
         size: [u32; 2],
         [film, guide, clean]: [&w::Buffer; 3],
+        mark: impl FnOnce(&mut w::CommandEncoder),
     ) -> Res<()> {
         let [width, height] = size.map(|v| v as usize);
         let bins = width.div_ceil(16) * height.div_ceil(16) * 4 + 16;
@@ -555,6 +556,7 @@ impl Net {
                 pass.dispatch_workgroups(kx.div_ceil(8) as u32, ky.div_ceil(8) as u32, 1);
             }
         }
+        mark(&mut encoder);
         q.submit([encoder.finish()]);
         Ok(())
     }

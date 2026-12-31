@@ -1,8 +1,31 @@
-# JoltCAD 1.3.0 · Finished pictures without another program
+# JoltCAD 1.4.0 · Whole models inside any triangle limit
 
-JoltCAD 1.3.0 brings its own renderer. Existing scenes open without migration. There are now 426 commands in 23 groups.
+JoltCAD 1.4.0 turns the modeling engine into a full path from an idea to a game asset. Existing scenes open without migration. There are now 476 commands in 33 groups.
 
-## What is new in 1.3.0
+## What is new in 1.4.0
+
+- **Triangle limits that hold.** `budget * 5000` brings a whole model to at most that many triangles. Shapes get coarser where it shows least, parts that touch share one skin, small parts move into the picture of the part below, and spokes, chains and fur become see-through cards. In the tests a car, a bicycle and a dog stayed inside every limit from 20,000 to 300 ([how it works](docs/optimize.md#a-whole-model-inside-a-limit)).
+- **Models from elsewhere.** `import` reads GLB, FBX and OBJ. `remesh` rebuilds them as clean light meshes with baked detail ([import](docs/assets.md#models-from-elsewhere)).
+- **Animals and people.** `body rex wolf` or `body hero human wear=tunic hair=braid` builds one of 46 kinds with muscles, eyes, coat and clothes. `autorig` and `moves` give it joints and clips with feet that stay on the ground ([bodies](docs/assets.md#animals-and-people)).
+- **Nature and maps.** Trees, rocks, cliffs, terrain, ponds, plants, grass, mist and fallen leaves, planted with `scatter`. `building` makes houses to walk into and lines a street with them ([nature](docs/assets.md#nature), [whole maps](docs/assets.md#whole-maps)).
+- **Machine parts and hardware.** `detail` adds finished handles, hinges, pipes, windows, props and gear ([details](docs/details.md)). `gear` makes wheels with spokes and tread, chains, sprockets and brake discs ([wheels and chains](docs/assets.md#wheels-chains-and-sprockets)).
+- **Surfaces.** `coat` lays one of 35 looks over a form with worn edges and dirt in the seams. `shader` colors by formula, `print` lays SVG artwork on a part, `etch` carves patterns, `fur` and `hair` grow strands, and `viewkit` with `viewpaint` brings in pictures from an image generator ([surfaces](docs/assets.md#finished-surfaces)).
+- **Scripts in a batch.** Loops, names, formulas, conditions and commands of your own ([scripts](docs/script.md)).
+- **One command to an engine.** `ship Crate engine=unity` writes detail levels, collision and GLB or FBX for Unity, Unreal, Godot, Roblox or the web. `engine=roblox` ships a whole map with doors, water, lights and collision ([ship](docs/assets.md#ship-to-an-engine)).
+- **Less work for the AI.** `workspace realistic vehicle` returns only the part of the manual that fits the job, common slips are repaired and named in the reply, and `mistakes` finds floating, flickering or buried parts.
+- **Icons.** `icon` renders a transparent picture of one object with automatic framing ([icons](docs/photo.md#icons-and-single-objects)).
+
+**Changed.** `export` stores the large opaque pictures of a file with more than 12 million pixels of maps as JPEG, which makes such files much smaller. Add `images=png` to keep every picture lossless.
+
+**Faster without ray tracing hardware.** The renderer now stays open between pictures and film frames on Macs and on graphics cards without ray tracing units. In 1.3.0 it was opened again for each one. Camera and multi-view previews use the quick renderer when there is no graphics card or it is very slow.
+
+**No more empty pictures.** On a Mac, a driver that stopped a long render could leave JoltCAD with an empty picture and no error. JoltCAD now notices and renders the picture on the processor.
+
+**Limits.** At 300 to 500 triangles a complicated machine can lose a thin part or crumple a small window, so look at the result. The Roblox map export was checked with an offline stand-in and not in Roblox Studio itself. Reopen JoltCAD and restart the MCP server in your AI client after updating.
+
+## Introduced in 1.3.0
+
+JoltCAD 1.3.0 brought its own renderer.
 
 - **Finished pictures.** `photo auto Hero.png` renders a path traced picture of any scene. It frames the subject, lights it with studio softboxes or a daylight sky and follows the scene's art style. It uses the ray tracing units of the graphics card through Vulkan or DirectX 12, a compute shader on Macs and cards without them, and the processor when there is no card ([pictures and films](docs/photo.md)).
 - **Films.** `film orbit Turntable.mp4 4` circles the scene. `film Wide,Close Reveal.mp4 6 shutter=.5` glides through saved cameras with motion blur while clips play. MP4 needs ffmpeg. A folder name writes numbered frames.

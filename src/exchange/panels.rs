@@ -124,6 +124,18 @@ impl Scene {
             copy.rig.delivery_fps = Some(fps);
             return copy.export_glb(&rest);
         }
+        if let Some(at) = opts.iter().position(|s| s.starts_with("images=")) {
+            let light = match &opts[at][7..] {
+                "png" => false,
+                "jpeg" | "jpg" => true,
+                _ => return Err("expected images=png|jpeg".into()),
+            };
+            let rest = [&opts[..at], &opts[at + 1..]].concat();
+            return super::light(light, || self.user_glb(&rest));
+        }
+        super::light(super::heavy(&self.draws()), || self.user_glb(opts))
+    }
+    fn user_glb(&self, opts: &[&str]) -> Result<Vec<u8>, String> {
         let (clip, option) = match opts {
             [args @ .., last] if last.starts_with("panels=") => (args, &last[7..]),
             _ => (opts, "0"),

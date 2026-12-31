@@ -56,7 +56,6 @@ fn overflow_collisions_and_bad_profiles_roll_back() {
         "pattern a b line 1 0 1 0",
         "pattern a b path 4 0,0,0",
         "pattern a b path 4 1,1,1 1,1,1",
-        "pattern follower b ring 2",
         "pattern a b ring 4 nan",
         "pattern a b line 2 inf 0 0",
         "taper c 0,1,1 1,0,1",
@@ -67,4 +66,45 @@ fn overflow_collisions_and_bad_profiles_roll_back() {
         assert!(s.batch(cmd, Path::new(".")).is_err(), "{cmd}");
         assert_eq!(s.items().len(), 3);
     }
+    // A linked part can lead a pattern. Copies link to its source.
+    let s = s
+        .batch("pattern follower row ring 2", Path::new("."))
+        .unwrap()
+        .0
+        .unwrap();
+    assert_eq!(s.items().len(), 4);
+    assert!(Arc::ptr_eq(&s.items()[3].mesh, &s.items()[0].mesh));
+}
+#[test]
+fn grids_climb_and_free_text_cameras_and_thin_strips_are_read() {
+    let s = scene("box slot .1 .01 .004;pattern slot vent grid 2 3 .11 0 .02");
+    at(&s, "vent.1", [0.11, 0., 0.]);
+    at(&s, "vent.5", [0.11, 0., 0.04]);
+    let error = |code: &str| {
+        s.batch(code, Path::new("."))
+            .err()
+            .unwrap_or_else(|| panic!("{code}"))
+    };
+    assert!(error("pattern slot v2 grid 2 3 .11 0").contains("nonzero spacing"));
+    // Lettering with plain spaces equals the underscore form.
+    let s = scene("text a .3 .1 .01 FM MHz;text b .3 .1 .01 FM_MHz;require");
+    let mesh = |id| s.selected(id).unwrap()[0].1.mesh.clone();
+    assert_eq!(mesh("a").positions, mesh("b").positions);
+    let s = apply(
+        &s,
+        "camera p auto a view=front;camera q a view=front;camera r auto * lens=50;camera t auto lens=50",
+    );
+    let camera = |id| s.batch(&format!("cameras {id}"), Path::new(".")).unwrap().1;
+    assert_eq!(
+        camera("p").replace("\"p\"", ""),
+        camera("q").replace("\"q\"", "")
+    );
+    assert_eq!(
+        camera("r").replace("\"r\"", ""),
+        camera("t").replace("\"t\"", "")
+    );
+    // Awning cloth: long strips whose corners almost line up.
+    scene(
+        "extrude a .3 -1,2.098 -.62,2.233 -.24,2.355 .14,2.455 .52,2.533 .9,2.598 .9,2.62 .52,2.555 .14,2.477 -.24,2.377 -.62,2.255 -1.0,2.12;extrude b .3 .8,2.637 .4,2.482 0,2.338 -.4,2.204 -.75,2.094 -1,2.02 -1,2.006 -.75,2.08 -.4,2.19 0,2.324 .4,2.468 .8,2.623;require",
+    );
 }

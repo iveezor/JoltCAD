@@ -26,7 +26,7 @@ joltcad build NEW.forge SOURCE.jolt   validate a new project, use - for stdin
 joltcad shots IN.forge NEW_FOLDER fps width height t,az,el,zoom[,panX,panY] ...
 joltcad render IN.forge NEW.png CAMERA_ID
 joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]
-joltcad export IN.forge NEW.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240]
+joltcad export IN.forge NEW.glb|NEW.fbx [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240] [images=png|jpeg]
 joltcad studio IN.forge NEW_FOLDER [limit=20000 [clip|@pack]]
 joltcad uvkit IN.forge SELECTOR NEW_FOLDER [size=1024 [padding=4]]
 joltcad frames IN.forge CLIP|fx:SECONDS NEW_FOLDER [fps=24 [width height [az el]]]
@@ -218,9 +218,10 @@ fn run() -> Result<(), String> {
             Path::new(folder),
             opts,
         )?),
-        ["export", _, out, opts @ ..] if out.ends_with(".glb") => {
+        ["export", _, out, opts @ ..] if out.ends_with(".glb") || out.ends_with(".fbx") => {
             let session = open_existing(path)?;
-            session::write_atomic(Path::new(out), &session.scene().export_glb(opts)?, false)
+            let bytes = delivery::model(session.scene(), out, opts)?;
+            session::write_atomic(Path::new(out), &bytes, false)
         }
         ["render", _, out, camera] if out.ends_with(".png") => {
             let session = open_existing(path)?;

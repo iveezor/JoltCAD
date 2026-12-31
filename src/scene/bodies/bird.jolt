@@ -1,0 +1,545 @@
+// The aerie. One animal per rig. Repeat kind, h, span, build and fold in birdwalk.
+// Lengths in bird units are scaled once, including all planted targets.
+def bird(id,h=.5,kind=eagle,build=1,span=1,fold=-1,neck=1,leg=1,tail=1,crest=0,beak=1,eye=auto,tris=26000,face=eagle) {
+  let g=1 if kind=='griffin' else 0, o=1 if kind=='owl' or (g and face=='owl') else 0
+  let c=1 if kind=='crow' else 0, p=1 if kind=='parrot' else 0, k=(0 if g else 1+o+2*c+3*p)
+  let s=h/(1.84 if g else 1), b=clamp(build,.78,1.24), sp=clamp(span,.72,1.33), fd=(.35 if g else 1) if fold<0 else clamp(fold,0,1)
+  let nk=clamp(neck,.76,1.32), lg=clamp(leg,.8,1.23), tl=clamp(tail,.64,1.38), bk=clamp(beak,.68,1.32)
+  let iris=['#f3ae2e','#fac34d','#ffb514','#513a2d','#fff7c5'][k] if eye=='auto' else eye
+  mat {id}_skin 926441 0 .76
+  mat {id}_bone f1b239 0 .37
+  mat {id}_horn 241a19 .06 .28
+  mat {id}_lid 38241f 0 .51
+  mat {id}_iris {iris} .06 .14
+  mat {id}_pupil 070509 0 .046
+  mat {id}_spark fffdf7 0 .08
+  joint Root - 0 0 0
+  let hy=[-.893,-.207,-.122,-.257,-.193][k]*s, hz=[1.438,.858,.814,.853,.84][k]*s, d=[.208,.141,.191,.143,.164][k]*s
+  let hy=hy-(nk-1)*s*(.25 if g else .07), hz=hz+(nk-1)*s*(.37 if g else .14)
+  // Feline loin, scapulae, bent hocks, toe pads and brush tail.
+  if g {
+    joint Pelvis Root 0 {.46*s} {.823*s}
+    joint Spine Pelvis 0 {.05*s} {.86*s}
+    joint Chest Spine 0 {-.38*s} {.88*s}
+    joint Neck Chest 0 {-.57*s} {1.05*s}
+    joint Nape Neck 0 {-.714*s} {1.225*s}
+    joint Head Nape 0 {hy+.035*s} {hz}
+    limb {id}.raw.core 24 0,{.674*s},{.824*s},{.065*b*s},{.105*s} 0,{.501*s},{.822*s},{.213*b*s},{.215*s} 0,{.288*s},{.789*s},{.196*b*s},{.244*s} 0,{.122*s},{.784*s},{.211*b*s},{.258*s} 0,{-.148*s},{.795*s},{.221*b*s},{.282*s} 0,{-.402*s},{.826*s},{.246*b*s},{.326*s} 0,{-.563*s},{.902*s},{.235*b*s},{.303*s} 0,{-.675*s},{.981*s},{.139*b*s},{.195*s} :{id}_skin
+    limb {id}.raw.neck 22 0,{-.503*s},{.857*s},{.249*b*s},{.292*s} 0,{-.567*s},{1.039*s},{.253*b*s},{.297*s} 0,{-.679*s},{1.199*s},{.224*b*s},{.253*s} 0,{hy+.094*s},{hz-.101*s},{.184*b*s},{.208*s} 0,{hy},{hz},{.157*s},{.166*s} :{id}_skin
+    let fx=.195*b*s, hx=.172*b*s
+    limb {id}.raw.arm 16 {fx*.61},{-.336*s},{1.004*s},{.142*b*s},{.187*s} {fx*.94},{-.472*s},{.772*s},{.127*b*s},{.16*s} {fx},{-.358*s},{.525*lg*s},{.096*b*s},{.114*s} {fx},{-.428*s},{.342*lg*s},{.072*b*s},{.081*s} {fx},{-.482*s},{.172*s},{.043*s} {fx},{-.497*s},{.071*s},{.052*s} :{id}_skin
+    // A single series of cross sections from the paw through the
+    // Achilles tendon into the haunch. Weight leg length into the thigh.
+    let profile=""
+    for z,y,rx,ry,dx,stretch in [[.054,.528,.072,.067,.97,0],[.08,.56,.082,.092,1,0],[.115,.599,.06,.064,1,0],[.2,.639,.048,.051,1,.62],[.28,.661,.051,.057,1,1],[.32,.647,.056,.072,1,1],[.37,.602,.065,.089,1,1],[.432,.532,.081,.135,1,1],[.48,.479,.092,.159,1,1],[.535,.451,.104,.183,1,1],[.63,.454,.122,.217,.964,.65],[.735,.482,.142,.219,.914,.34],[.829,.502,.14,.194,.806,.13],[.913,.49,.113,.157,.699,0],[.974,.487,.08,.12,.56,0],[1,.482,.041,.071,.49,0]] {
+      let profile=profile+" "+(z*s*mix(1,lg,stretch))
+      for a in 0..360 step 30 {
+        let profile=profile+":"+((.172*dx+rx*cosd(a))*s*b)+","+((y+ry*sind(a))*s)
+      }
+    }
+    loft {id}.raw.hind {profile} :{id}_skin
+    for i in 0..4 {
+      let v=(i-1.5)/1.5, x=hx+.068*v*s, y=(.365+.049*v*v)*s
+      limb {id}.raw.pad{i} 12 {hx+.056*v*s},{.542*s},{.056*s},{.028*s},{.045*s} {x},{y+.069*s},{.04*s},{.026*s},{.039*s} {x},{y+.04*s},{.035*s},{.021*s},{.03*s} :{id}_skin
+    }
+    mirror {id}.raw.arm,{id}.raw.hind,{id}.raw.pad* x
+    let ty=.628*s
+    joint Tail Pelvis 0 {ty} {.88*s}
+    joint Plume Tail 0 {ty+.301*s*tl} {.644*s}
+    joint Brush Plume 0 {ty+.68*s*tl} {.371*s}
+    joint Tip Brush 0 {ty+.986*s*tl} {.57*s}
+    limb {id}.raw.tail 14 0,{ty},{.886*s},{.068*s} 0,{ty+.152*s*tl},{.805*s},{.047*s} 0,{ty+.33*s*tl},{.611*s},{.036*s} 0,{ty+.51*s*tl},{.436*s},{.033*s} 0,{ty+.699*s*tl},{.372*s},{.03*s} 0,{ty+.864*s*tl},{.424*s},{.027*s} 0,{ty+.992*s*tl},{.574*s},{.032*s} 0,{ty+1.04*s*tl},{.69*s},{.042*s} :{id}_skin
+    for i in 0..10 {
+      let a=137*i, x=.052*s*cosd(a), y=.048*s*sind(a), t=ty+1.006*s*tl
+      limb {id}.tuft.{i} 6 {x*.14},{t+y*.18},{.567*s},{.019*s} {x},{t+y+.048*s},{.684*s},{.036*s} {x*.88},{t+y*.89+.106*s},{.79*s},{.024*s} {x*.42},{t+y*.51+.213*s},{(.916+.084*cosd(a))*s},0 :{id}_horn
+    }
+    bind {id}.tuft.* Tip
+    for side,sg in [['l',-1],['r',1]] {
+      joint Arm0{side} Chest {sg*fx} {-.47*s} {.782*s}
+      joint Knee0{side} Arm0{side} {sg*fx} {-.343*s} {.519*lg*s}
+      joint Foot0{side} Knee0{side} {sg*fx} {-.496*s} {.074*s}
+      controller Plant0{side} Root {sg*fx} {-.496*s} {.074*s}
+      controller Pole0{side} Root {sg*fx} {.146*s} {.548*s}
+      joint Arm1{side} Pelvis {sg*hx} {.484*s} {.775*s}
+      joint Knee1{side} Arm1{side} {sg*hx} {.359*s} {.527*lg*s}
+      joint Hock{side} Knee1{side} {sg*hx} {.662*s} {.292*lg*s}
+      joint Foot1{side} Hock{side} {sg*hx} {.591*s} {.074*s}
+      controller Plant1{side} Root {sg*hx} {.662*s} {.292*lg*s}
+      controller Pole1{side} Root {sg*hx} {-.307*s} {.516*s}
+      for i in 0..4 {
+        let v=(i-1.5)/1.5, x=sg*(hx+.071*v*s), y=(.365+.049*v*v)*s
+        sphere {id}.pads.{side}{i} {.03*s} 8 5 @{x},{y+.044*s},{.039*s} :{id}_skin
+        scale {id}.pads.{side}{i} .965 1.89 1.29
+        bind {id}.pads.{side}{i} Foot1{side}
+        limb {id}.claw.h{side}{i} 6 {x},{y+.033*s},{.031*s},{.014*s} {x},{y-.003*s},{.026*s},{.01*s} {x},{y-.026*s},{.006*s},0 :{id}_horn
+      }
+      bind {id}.claw.h{side}* Foot1{side}
+    }
+    let rig="Pelvis Spine Chest Neck Nape Head Tail Plume Brush Tip Arm0l Knee0l Foot0l Arm0r Knee0r Foot0r Arm1l Knee1l Hockl Foot1l Arm1r Knee1r Hockr Foot1r"
+    let footx=fx, footy=-.502*s, unit=.98*s
+  }
+  // Keel, rump, trousers and rectrices of the perched birds.
+  if g==0 {
+    let gir=[1,.192,.218,.164,.187][k]*s*b, footx=[0,.109,.116,.09,.105][k]*s*b, footy=-.016*s, unit=[0,.514,.436,.393,.402][k]*s
+    let cy=[0,-.095,-.056,-.115,-.083][k]*s, cz=[0,.584,.535,.547,.567][k]*s
+    let ty=[0,.211,.162,.238,.183][k]*s, tz=[0,.385,.314,.356,.354][k]*s, knee=.191*lg*s
+    joint Pelvis Root 0 {.037*s} {.437*s}
+    joint Chest Pelvis 0 {cy} {cz}
+    joint Neck Chest 0 {cy-.029*s} {cz+.091*s}
+    joint Head Neck 0 {hy+.047*s} {hz-.019*s}
+    joint Tail Pelvis 0 {ty} {tz}
+    limb {id}.raw.core 24 0,{ty+.078*s},{tz-.045*s},{gir*.29},{gir*.31} 0,{ty},{tz},{gir*.599},{gir*.63} 0,{.088*s},{cz-.111*s},{gir*.889},{gir*.927} 0,{cy+.06*s},{cz-.053*s},{gir*1.067},{gir*1.148} 0,{cy},{cz+.024*s},{gir*1.044},{gir*1.06} 0,{cy-.041*s},{cz+.112*s},{gir*.839},{gir*.774} :{id}_skin
+    limb {id}.raw.neck 22 0,{cy+.02*s},{cz+.036*s},{gir*.911} 0,{cy-.025*s},{cz+.139*s},{gir*.823},{gir*.832} 0,{hy+.036*s},{hz-.083*s},{d*.913},{d*.994} 0,{hy},{hz},{d*.788} :{id}_skin
+    for side,sg in [['l',-1],['r',1]] {
+      if fd>.4 {
+        let cap=clamp((fd-.4)/.6,0,1), shoulder=gir*(.72+.082*cap)
+        limb {id}.raw.scap{side} 16 {sg*shoulder*.84},{cy-.016*s},{cz+.085*s},{gir*.275} {sg*shoulder},{cy-.029*s},{cz+.012*s},{gir*(.307+.16*cap)},{gir*.606} {sg*shoulder*.99},{cy+.041*s},{cz-.052*s},{gir*.411},{gir*.53} {sg*shoulder*.88},{cy+.112*s},{cz-.091*s},{gir*.274} :{id}_skin
+      }
+      let x=sg*footx, ankle=.072*unit, w=(.024+.013*o-.008*c-.003*p)*s
+      joint Arm0{side} Pelvis {x} {-.047*s} {.407*s}
+      joint Knee0{side} Arm0{side} {x} {.079*s} {knee}
+      joint Foot0{side} Knee0{side} {x} {footy} {ankle}
+      controller Plant0{side} Root {x} {footy} {ankle}
+      controller Pole0{side} Root {x} {.466*s} {knee}
+      limb {id}.raw.thigh{side} 16 {x*.81},{-.048*s},{.449*s},{gir*.51},{gir*.601} {x},{-.007*s},{.328*s},{gir*.477},{gir*.54} {x},{.044*s},{knee+.064*s},{gir*.373},{gir*.435} {x},{.079*s},{knee},{w*1.46},{w*1.53} :{id}_skin
+      limb {id}.raw.shin{side} 14 {x},{.064*s},{knee+.04*s},{w*1.47} {x},{.079*s},{knee},{w*1.33} {x},{.043*s},{knee*.59},{w*.937} {x},{footy},{ankle},{w*(1.1-.39*o)} :{id}_skin
+    }
+    let tailL=[0,.549,.334,.621,.966][k]*s*tl
+    for i in 0..11 {
+      let a=(i-5)/5, fl=tailL*(1-(.096+.548*p+.057*c)*a*a)
+      pennon({id}.tail.{i},fl,.098*s,.008*s,1.11,a*.054*s,ty-.057*s,tz+.011*s-.016*s*a*a,-90-[0,30,33,23,17][k],0,-a*(14+8*(1-fd)-6*p),id+"_skin")
+    }
+    bind {id}.tail.* Tail
+    let rig="Pelvis Chest Neck Head Tail Arm0l Knee0l Foot0l Arm0r Knee0r Foot0r"
+  }
+  // The macaw reverses digit IV. Horn tips stay rigid during push-off.
+  for side,sg in [['l',-1],['r',1]] {
+    let x=footx*sg, y=footy, u=unit
+    limb {id}.raw.ball{side} 14 {x},{y+.021*u},{.074*u},{.049*u},{.046*u} {x},{y-.02*u},{.052*u},{.073*u},{.045*u} {x},{y-.067*u},{.042*u},{.046*u},{.035*u} :{id}_skin
+    for i in 0..4 {
+      let a=([-23,22,148,197][i] if p else [-32,0,34,165][i]), l=[.174,.215,.183,.141][i]*u, dx=sg*sind(a)*l, dy=-cosd(a)*l
+      limb {id}.raw.toe{side}{i} 10 {x+dx*.14},{y+dy*.14},{.042*u},{.032*u} {x+dx*.53},{y+dy*.53},{.031*u},{.027*u} {x+dx*.79},{y+dy*.79},{.032*u},{.024*u} {x+dx},{y+dy},{.035*u},{.023*u} :{id}_skin
+      limb {id}.claw.f{side}{i} 8 {x+dx*.931},{y+dy*.931},{.036*u},{.019*u} {x+dx*1.107},{y+dy*1.107},{.046*u},{.018*u} {x+dx*1.25},{y+dy*1.25},{.035*u},{.012*u} {x+dx*1.332},{y+dy*1.332},{.002*u},0 :{id}_horn
+    }
+    bind {id}.claw.f{side}* Foot0{side}
+  }
+  // Skull, cheek shelf and supraorbital ridge.
+  if o {
+    limb {id}.raw.skull 24 0,{hy+.796*d},{hz-.1*d},{.608*d},{.666*d} 0,{hy+.311*d},{hz},{1.034*d},{.984*d} 0,{hy-.258*d},{hz-.006*d},{.984*d},{.956*d} 0,{hy-.502*d},{hz-.013*d},{.851*d},{.809*d} 0,{hy-.734*d},{hz-.06*d},{.206*d},{.197*d} :{id}_skin
+  } else {
+    limb {id}.raw.skull 24 0,{hy+(.78-.226*p)*d},{hz-.1*d},{(.56-.068*p)*d},{(.66-.066*p)*d} 0,{hy+.33*d},{hz},{.963*d},{.994*d} 0,{hy-.227*d},{hz-.022*d},{.98*d},{.984*d} 0,{hy-.684*d},{hz-.052*d},{.784*d},{.765*d} 0,{hy-1.003*d},{hz-.109*d},{.43*d},{.41*d} :{id}_skin
+  }
+  let ex=(.702 if g else .656)*d, ey=hy-(.744 if g else .704)*d, ez=hz+.097*d, er=.177*d, angle=51
+  if o {
+    let ex=.452*d, ey=hy-.894*d, ez=hz+.037*d, er=.259*d, angle=13
+  }
+  if p {
+    let ex=.816*d, ey=hy-.502*d, ez=hz+.177*d, er=.133*d, angle=68
+    mat {id}_lid 5c4341 0 .39
+  }
+  if c {
+    let ex=.816*d, ey=hy-.498*d, ez=hz+.111*d, er=.149*d, angle=66
+  }
+  for side,sg in [['l',-1],['r',1]] {
+    if o {
+      limb {id}.raw.temple{side} 16 {sg*.19*d},{hy-.551*d},{hz+.425*d},{.4*d} {sg*.564*d},{hy-.461*d},{hz+.397*d},{.356*d} {sg*.789*d},{hy-.443*d},{hz+.077*d},{.311*d} {sg*.694*d},{hy-.443*d},{hz-.34*d},{.268*d} :{id}_skin
+      limb {id}.raw.ruff{side} 18 {sg*.455*d},{hy-.447*d},{hz-.393*d},{.371*d} {sg*.557*d},{hy-.311*d},{hz+.023*d},{.49*d} {sg*.384*d},{hy-.33*d},{hz+.456*d},{.406*d} :{id}_skin
+      lathe {id}.face.disk{side} 26 0,-.65 .46,-.54 .62,-.273 .568,-.117 .503,-.016 .459,.014 .396,.008 .27,-.028 0,-.047 @{sg*.463*d},{hy-.944*d},{hz-.036*d} ^90,0,{sg*25} :{id}_skin
+      scale {id}.face.disk{side} {1.066*d} {d*1.385} {d*.913}
+    } else {
+      if c+p==0 {
+        limb {id}.raw.brow{side} 14 {sg*.165*d},{hy-.869*d},{hz+.237*d},{.145*d} {sg*.535*d},{hy-.869*d},{hz+.289*d},{.158*d} {sg*.836*d},{hy-.652*d},{hz+.362*d},{.125*d} {sg*.941*d},{hy-.174*d},{hz+.245*d},{.074*d} :{id}_skin
+      }
+      limb {id}.raw.cheek{side} 14 {sg*.39*d},{hy-.845*d},{hz-.211*d},{.22*d} {sg*.701*d},{hy-.542*d},{hz-.307*d},{.248*d} {sg*.776*d},{hy+.01*d},{hz-.366*d},{.214*d} :{id}_skin
+    }
+    if g or crest>0 {
+      let m=1.028*g+.63*crest
+      limb {id}.raw.ear{side} 12 {sg*.589*d},{hy+.149*d},{hz+.472*d},{.237*d} {sg*.82*d},{hy+.41*d},{hz+(.615+.395*m)*d},{.221*d},{.257*d} {sg*1.034*d},{hy+.714*d},{hz+(.65+.806*m)*d},{.106*d} {sg*1.144*d},{hy+.852*d},{hz+(.67+1.143*m)*d},0 :{id}_skin
+      for i in 0..3 {
+        pennon({id}.face.ear{side}{i},(.975-.082*i)*m*d,.331*d,.074*d,.67,sg*(.72+.073*i)*d,hy+(.105+.19*i)*d,hz+(.758+.043*i)*d,-31,sg*(22+6*i),sg*21,id+"_lid")
+      }
+    }
+    lathe {id}.face.lid{side} 16 0,-1.5 1.4,-.7 1.32,.084 1.124,.403 .91,.523 .726,.3 0,.29 @{sg*ex},{ey},{ez} ^90,0,{sg*angle} :{id}_lid
+    lathe {id}.eye.{side} 18 0,.16 .984,.32 .921,.53 .74,.69 .52,.805 0,.87 @{sg*ex},{ey},{ez} ^90,0,{sg*angle} :{id}_iris
+    lathe {id}.face.pupil{side} 16 0,.68 .582,.759 .528,.843 .33,.912 0,.951 @{sg*ex},{ey},{ez} ^90,0,{sg*angle} :{id}_pupil
+    for l in ['face.lid'+side,'eye.'+side,'face.pupil'+side] {
+      scale {id}.{l} {er*1.08} {er} {er}
+      if p and l==("face.pupil"+side) {
+        scale {id}.{l} {er*1.279} {er*1.206} {er}
+      }
+    }
+    sphere {id}.face.light{side} {.142*er} 8 5 @{sg*(ex+er*(.885*sind(angle)-.23*cosd(angle)))},{ey-er*(.885*cosd(angle)+.23*sind(angle))},{ez+.282*er} :{id}_spark
+  }
+  if o {
+    limb {id}.beak.u 12 0,{hy-.87*d},{hz+.03*d},{.146*d} 0,{hy-1.206*d},{hz-.047*d},{.142*d},{.186*d} 0,{hy-(1.183+.192*bk)*d},{hz-.233*d},{.095*d},{.117*d} 0,{hy-1.277*d},{hz-.491*bk*d},0 :{id}_bone
+    for side,sg in [['l',-1],['r',1]] {
+      for i in 0..6 {
+        pennon({id}.face.whisk{side}{i},(.326+.061*sind(131*i))*d,.134*d,.024*d,.64,sg*(.064+i*.033)*d,hy-1.186*d,hz+(.14-.065*i)*d,161+i*2,sg*(13+i),sg*11,id+"_skin")
+      }
+    }
+  } else {
+    if c {
+      let q=hy-.937*d, l=d*bk*1.118
+      limb {id}.beak.u 16 0,{q+.297*l},{hz-.012*d},{.463*d},{.252*d} 0,{q-.141*l},{hz+.017*d},{.381*d},{.265*d} 0,{q-.542*l},{hz-.012*d},{.28*d},{.198*d} 0,{q-1.051*l},{hz-.096*d},{.159*d},{.124*d} 0,{q-1.431*l},{hz-.299*d},{.012*d} :{id}_bone
+      limb {id}.beak.l 14 0,{q+.223*l},{hz-.313*d},{.416*d},{.159*d} 0,{q-.224*l},{hz-.211*d},{.326*d},{.157*d} 0,{q-.766*l},{hz-.234*d},{.198*d},{.094*d} 0,{q-1.353*l},{hz-.249*d},0 :{id}_bone
+      for side,sg in [['l',-1],['r',1]] {
+        limb {id}.face.gape{side} 7 {sg*.64*d},{hy-.733*d},{hz-.237*d},{.015*d} {sg*.416*d},{q-.018*l},{hz-.187*d},{.029*d} {sg*.294*d},{q-.381*l},{hz-.157*d},{.021*d} {sg*.143*d},{q-.952*l},{hz-.179*d},{.011*d} :{id}_pupil
+        sphere {id}.face.nares{side} {.092*d} 10 5 @{sg*.294*d},{q-.282*l},{hz+.079*d} ^-11,0,{sg*15} :{id}_pupil
+        scale {id}.face.nares{side} .46 1.15 .35
+        for i in 0..5 {
+          pennon({id}.face.lores{side}{i},(.428-.034*i)*d,.156*d,.019*d,.7,sg*(.035+.071*i)*d,hy-.952*d,hz+(.238-.032*i)*d,107+i*3,sg*.34,sg*7,id+"_skin")
+        }
+      }
+    } else {
+      if p {
+        let q=hy-.793*d, l=d*bk
+        limb {id}.beak.u 18 0,{q+.22*l},{hz-.087*d},{.452*d},{.37*d} 0,{q-.214*l},{hz+.009*d},{.528*d},{.429*d} 0,{q-.541*l},{hz-.067*d},{.412*d},{.411*d} 0,{q-.737*l},{hz-.331*d},{.299*d},{.267*d} 0,{q-.708*l},{hz-.604*d},{.166*d},{.129*d} 0,{q-.543*l},{hz-.884*d},{.021*d} :{id}_bone
+        limb {id}.beak.l 14 0,{q+.311*l},{hz-.386*d},{.399*d},{.256*d} 0,{q-.058*l},{hz-.509*d},{.438*d},{.249*d} 0,{q-.34*l},{hz-.45*d},{.32*d},{.154*d} 0,{q-.633*l},{hz-.413*d},{.059*d} :{id}_horn
+        for side,sg in [['l',-1],['r',1]] {
+          sphere {id}.face.nares{side} {.062*d} 10 5 @{sg*.398*d},{q-.155*l},{hz+.255*d} ^-28,0,{sg*19} :{id}_horn
+          scale {id}.face.nares{side} .57 1.26 .51
+        }
+      } else {
+        let q=hy-(.889 if g else .937)*d, l=d*bk*(1 if g else .839)
+        limb {id}.beak.u 16 0,{q+.19*l},{hz-.102*d},{.452*d},{.297*d} 0,{q-.22*l},{hz-.091*d},{.434*d},{.327*d} 0,{q-.566*l},{hz-.127*d},{.316*d},{.29*d} 0,{q-.844*l},{hz-.256*d},{.221*d},{.205*d} 0,{q-.976*l},{hz-.482*d},{.107*d},{.119*d} 0,{q-.928*l},{hz-.733*d},{.013*d} :{id}_bone
+        limb {id}.beak.l 12 0,{q+.182*l},{hz-.375*d},{.437*d},{.167*d} 0,{q-.251*l},{hz-.411*d},{.349*d},{.126*d} 0,{q-.562*l},{hz-.417*d},{.246*d},{.08*d} 0,{q-.83*l},{hz-.446*d},0 :{id}_bone
+        limb {id}.beak.cere 14 0,{q+.08*l},{hz+.003*d},{.408*d},{.305*d} 0,{q-.201*l},{hz-.025*d},{.438*d},{.318*d} 0,{q-.455*l},{hz-.041*d},{.321*d},{.231*d} :{id}_bone
+        for side,sg in [['l',-1],['r',1]] {
+          sphere {id}.face.nares{side} {.101*d} 10 5 @{sg*(.4 if g else .383)*d},{q-.247*l},{hz+.038*d} ^-22,0,{sg*18} :{id}_horn
+          scale {id}.face.nares{side} .49 1 .52
+          limb {id}.face.gape{side} 7 {sg*.687*d},{hy-.772*d},{hz-.249*d},{.016*d} {sg*.458*d},{q-.019*l},{hz-.317*d},{.031*d} {sg*.357*d},{q-.337*l},{hz-.359*d},{.023*d} {sg*.231*d},{q-.663*l},{hz-.405*d},{.014*d} :{id}_horn
+        }
+      }
+    }
+  }
+  bind {id}.face.*,{id}.eye.*,{id}.beak.* Head
+  // Budget the skin after reserving the quills, eye assemblies, feet and coat.
+  let lite=1 if tris<22400 else 0
+  let body=tris-18550+500*(1-g)-825*o-410*c+4350*lite-225*(1-g)*min(1,crest)
+  remesh {id}.raw.* {clamp(body,3270,11000)} name={id} blend={(.017 if g else .009)*s} detail={209+22*g+29*c} even={[0,0,.45,.87,.45][k]} texture=off symmetry=x focus={id}.raw.skull:1.8
+  // The rounded toe pads extend a fraction of a voxel below the toe pivots.
+  move {id} 0 0 {[.006027,.002,.003718,.003643,.003111][k]*s}
+  skin {id} {[.197,.101,.115,.067,.096][k]*s} {rig}
+  weightedit {id} smooth {28 if c else 19} .68
+  birdfan(id,g,k,s,b,sp,fd,0,lite)
+}
+// A quill has a keeled, lenticular section and a curved shaft. Local z goes
+// from calamus to tip, x across the vane. All the loops are closed.
+def pennon(part,s,w,d,cam,x,y,z,rx,ry,rz,mat,lite=0) {
+  if lite {
+    loft {part} 0:-.348,0:0,-.84:.348,0:0,.76 .62:-.5,{cam*.53}:0,{cam*.53-.91}:.5,{cam*.53}:0,{cam*.53+.77} 1:-.116,{cam}:0,{cam-.22}:.116,{cam}:0,{cam+.21} @{x},{y},{z} ^{rx},{ry},{rz} :{mat}
+  } else {
+    loft {part} 0:-.23,0:0,-.75:.23,0:0,.73 .32:-.48,{cam*.28}:0,{cam*.28-1}:.48,{cam*.28}:0,{cam*.28+.88} .72:-.5,{cam*.65}:0,{cam*.65-.76}:.5,{cam*.65}:0,{cam*.65+.61} .92:-.35,{cam*.92}:0,{cam*.92-.47}:.35,{cam*.92}:0,{cam*.92+.32} 1:-.061,{cam}:0,{cam-.19}:.061,{cam}:0,{cam+.13} @{x},{y},{z} ^{rx},{ry},{rz} :{mat}
+  }
+  scale {part} {w} {d} {s}
+}
+// Coordinates of each flight feather in the spread and mantled fans.
+// Unroll the flank, then fan each ray out, using the same joint for its coverts.
+def birdfan(id,g,k,s,b,sp,fd,mode,lite=0,beat=1) {
+  let L=[1.96,1.62,1.17,1.34,1.41][k]*s*sp, ch=[.85,.61,.54,.53,.54][k]*s*sqrt(sp)
+  let bx=[.165,.132,.143,.117,.125][k]*s*b, by=[-.38,-.143,-.128,-.134,-.143][k]*s, bz=[1.05,.691,.638,.66,.684][k]*s
+  let F=fd**2, rise=(.018+1.34*fd)*(1-F), total=16
+  let skin=id+"_skin"
+  for side,sg in [['l',-1],['r',1]] {
+    if mode==0 {
+      joint Brace{side} Chest {sg*bx} {by} {bz}
+      joint Wing{side} Brace{side} {sg*bx} {by} {bz}
+      joint Wrist{side} Wing{side} {sg*(bx+.411*L)} {by-.025*ch} {bz}
+    }
+    if mode==0 and g {
+      // Short scapulars leave the nape, crossing the junction with
+      // the wing in two staggered rows. They stay on the thorax.
+      for row in 0..2 {
+        for i in 0..10 {
+          if lite and row==1 {
+            continue
+          }
+          let t=(i+.37*row)/9.5, a=52+62*t, lean=44+21*t
+          let x=(.201*b-.041*t+.028*row)*s, y=(-.569+.409*t+.022*row)*s, z=(1.153-.052*row-.058*t)*s
+          let len=(.101+.017*row+.012*sind(i*212+row*96))*s*1.514, w=(.066+.007*row)*s*1.68
+          pennon({id}.c.s{side}{row}.{i},len,w,.083*len,.43,sg*x,y,z,180,-sg*lean,sg*a,skin,1)
+        }
+      }
+      bind {id}.c.s{side}* Chest
+    }
+    for i in 0..total {
+      let t=i/15, u=clamp((i-8)/7,0,1), a=7+17*t+u*(78+4*g), p0=3+2*u
+      let sail=sin(3.14159*t), arch=.033*sail-.02*u
+      let X=bx+L*(.001+.741*t-.151*u), Y=by+ch*(.153-.20*sail-.038*u), Z=bz+L*arch
+      // Keep the vane perpendicular to the leading edge through
+      // mid-fold. Roll it onto the flank only on the last part of closure.
+      let hinge=F*clamp((fd-.754)/.246,0,1)**2
+      let pitch=mix(p0+rise*(16+12*u),[12,36,45,32,37][k],F), roll=mix(-rise*(88+34*u),81+11*t,hinge)
+      let ang=mix(a,11-19*t,F**2)-fd*(1-fd)*35*t
+      let xc=bx+s*(.016+.04*sail+.025*t), yc=by+s*(-.027+.205*t+.12*g*t), zc=bz+s*(-.128+.144*t)
+      // In the folded fan the first ray starts dorsally. Advancing
+      // toward the wrist goes forward and down, with the tips converging.
+      if g==0 {
+        let extra=[0,.001,.018,-.015,.008][k]*b
+        let xc=(bx+extra*s)+s*(-.017+.079*sail+.037*t), yc=by+s*(.16-.17*t), zc=bz+s*(-.039-.125*t)
+        let roll=mix(-rise*(88+34*u),78-19*t,hinge), ang=mix(a,-4-3*sail-14*t,F**2)-fd*(1-fd)*35*t
+        let pitch=mix(p0+rise*(16+12*u),[0,35,44,33,33][k]-12*t+(.91*(4+3*sail+14*t)),F)
+      }
+      // On a furled griffin the longest vanes ride over the haunch.
+      let tuck=clamp((fd-.44)/.56,0,1)*g
+      if tuck>0 {
+        let xc=mix(xc,bx+s*(.044+.103*sail+.011*t),tuck)
+        let yc=mix(yc,by+s*(.441-.45*t),tuck), zc=mix(zc,bz+s*(.037-.274*t),tuck)
+        let roll=mix(roll,61+29*t,tuck*hinge), ang=mix(ang,6-8*sail+t,tuck*hinge), pitch=mix(pitch,12-17*t,tuck*hinge)
+      }
+      let x=mix(X,xc,F), y=mix(Y+.33*fd*t*L,yc,F), z=mix(Z+rise*L*t,zc,F)
+      let bend=mix(-rise*(88+34*u),[81,29,29,29,29][k]+(91 if g==0 else 11)*t,hinge)
+      let bow=mix(2+rise*18,[12,39,47,36,38][k],F)
+      let bend=mix(bend,18+103*t,tuck*hinge), bow=mix(bow,31,tuck)
+      let root="Wing"+side if i<9 else "Wrist"+side
+      if mode==0 {
+        joint Mantle{side}{i} {root} {sg*x} {y} {z}
+        joint Fan{side}{i} {root} {sg*x} {y} {z}
+        let ca=cosd(ang), sa=sind(ang), cp=cosd(pitch), st=sind(pitch), cr=cosd(roll), sr=sind(roll)
+        let q=st*sa-cp*sr*ca, rx=-90+57.29578*atan2(-st*ca-cp*sr*sa,cp*cr)
+        let ry=sg*57.29578*atan2(-q,sqrt(max(0,1-q*q))), rz=sg*57.29578*atan2(-cp*sa-st*sr*ca,cr*ca)
+        let length=mix(ch*(.78+.30*sail+.06*t),L*(.422+.132*sin(146*u*.01745)-.064*u**6),u)
+        if g==0 {
+          let length=mix(length, (.482+.077*t+.301*u+.044*sind(165*u))*s*sqrt(sp)*[1,1,.725,.927,.878][k],F)
+        }
+        let length=mix(length,(.742+.271*t+.199*u+.04*sind(165*u))*s*sqrt(sp),tuck)
+        let width=mix(.136,.099,u)*L*(1-.383*F*(1-g)-.24*tuck), amp=.022*ch
+        for j in 0..4 {
+          if lite and j>=2 and i%2==1 {
+            continue
+          }
+          let m=[1,.714,.477,.558][j], step=[0,.93,1.79,-.88][j]*amp, thick=[.55,.774,.855,.73][j]*amp
+          let step=step*(1-.43*F*(1-g)), thick=thick*(1-.32*F*(1-g))
+          let part=['p','g','m','u'][j], name=id+"."+part+"."+side+"."+i
+          let curve=1.05 if j<3 else -.54
+          if g==0 {
+            let curve=curve+F*(2.16+1.27*u)*[1,.33,.21,.24][j]
+            let step=step+F*s*(.021*(1-t)-.009*(i%2)+[0,.011,.009,0][j])
+          }
+          let step=step+tuck*s*(.016-.011*(i%2)+[0,.014,.016,-.014][j])
+          pennon(name,length*m*(1+.023*cosd(117*i+71*j)),width*(1+.061*j),thick,curve,sg*(x+sr*step),y+st*cr*step,z+cp*cr*step,rx,ry,rz,skin,(1 if j>=2 else lite))
+          bind {name} Fan{side}{i}
+        }
+        // The carpal edge is a flattened lens with paired rows of curved
+        // marginal coverts. Their roots turn around it from both surfaces.
+        let cp=cosd(bow), st=sind(bow), cr=cosd(bend), sr=sind(bend)
+        let rx=-90+57.29578*atan2(-st,cp*cr), ry=sg*57.29578*atan2(cp*sr,sqrt(max(0,1-cp*cp*sr*sr))), rz=sg*57.29578*atan2(-st*sr,cr)
+        let w=L*(.11-.037*u)*(1-.623*F*(1-g)-.421*tuck), d=ch*(.087-.05*t), r=ch*(.099-.055*t)
+        let ca=1+.057*sind(i*121), wp=w*ca*(1+(.57 if k==3 else .21)*F*(1-g))
+        let xx=sg*x, yy=y-r*cp, zz=z+r*st
+        let nm=id+".shoulder."+side+"."+i
+        loft {nm} 0:-.38,0:0,-.33:.38,0:0,.33 .244:-.61,0:0,-.91:.61,0:0,.89 1:-.45,0:0,-.27:.45,0:0,.24 @{xx},{yy},{zz} ^{rx},{ry},{rz} :{skin}
+        scale {nm} {w} {d} {r*3}
+        bind {nm} Mantle{side}{i}
+        for j in 0..4 {
+          if (j>=2 and i%2==1) or (lite and (j==2 or j==3 or (j==1 and i%2==1))) {
+            continue
+          }
+          let sign=1 if j<2 else -1, h=j%2, wide=wp*(.88+.15*h), l=(.259+.169*h)*ch*(1-.257*t)*(1-.114*F*(1-g))*(.978+.106*sind(212*i+39*j))
+          let shift=(.442+.057*t+.103*F*(1-g))*sg, nm=id+".c."+side+"."+i+"."+j
+          let lift=d*(1.46-.256*h-.145*F+(.372*F if j<2 and g==0 else 0))*sign, dx=sg*(x-.072*sg*shift*wide*cr), dy=y-(r*(1.054-.46*h))*cp, dz=z+(r*(1.054-.46*h))*st
+          loft {nm} 0:-.32,0:0,{-.17-.29*sign*h}:.32,0:0,{.17-.29*sign*h} .41:{shift*.4-.53},{-.88*sign}:{shift*.4},{-.88*sign-.258}:{shift*.4+.53},{-.88*sign}:{shift*.4},{-.88*sign+.258} .84:{shift*.86-.428},{-sign}:{shift*.86},{-sign-.16}:{shift*.86+.428},{-sign}:{shift*.86},{-sign+.16} 1:{shift-.09},{-sign*.877}:{shift},{-sign*.877-.08}:{shift+.09},{-sign*.877}:{shift},{-sign*.877+.08} @{dx},{dy},{dz} ^{rx},{ry},{rz} :{skin}
+          scale {nm} {wide} {abs(lift)} {l}
+          bind {nm} Mantle{side}{i}
+        }
+        // Three forward fingers of the alula overlap the wrist.
+        if i>=8 and i<=10 {
+          let theta=bend+88+6*(i-8), ct=cosd(theta), sn=sind(theta)
+          let ex=57.29578*atan2(-st,cp*ct), ey=sg*57.29578*atan2(cp*sn,sqrt(max(0,1-cp*cp*sn*sn))), ez=sg*57.29578*atan2(-st*sn,ct)
+          let back=r*(1.14-.321*(i-8)-.712*F), shift=-w*.472, depth=d*(.718-.376*F)
+          let X0=x+cr*shift+sr*depth, Y0=y-back*cp+st*(cr*depth-sr*shift), Z0=z+back*st+cp*(cr*depth-sr*shift)
+          pennon({id}.m.al{side}{i},w*(1.934-.21*(i-8))*(1-.42*F),d*1.32,.223*d,.33,sg*X0,Y0,Z0,ex,ey,ez,skin,lite)
+          bind {id}.m.al{side}{i} Mantle{side}{i}
+        }
+        // Lean into the slipstream across the span, concealing the roots of both rows.
+        for j in 0..(2-lite) {
+          let sign=1-2*j, theta=bend+90+sign*(11+6*sind(73*i)), ct=cosd(theta), sn=sind(theta)
+          let ex=57.29578*atan2(-st,cp*ct), ey=sg*57.29578*atan2(cp*sn,sqrt(max(0,1-cp*cp*sn*sn))), ez=sg*57.29578*atan2(-st*sn,ct)
+          let depth=sign*d*(.55-.177*F), shift=(-.38+.245*j)*w, back=r*(1.023+.034*j-.29*F)
+          let X0=x+cr*shift+sr*depth, Y0=y-back*cp+st*(cr*depth-sr*shift), Z0=z+back*st+cp*(cr*depth-sr*shift)
+          let length=w*(1.295-.088*u+.051*cosd(63*i)), wide=d*(1.49+.145*cosd(182*i+121*j))
+          let name=id+".c.b"+side+"."+i+"."+j
+          pennon(name,length,wide,.216*d,-.73,sg*X0,Y0,Z0,ex,ey,ez,skin,1)
+          bind {name} Mantle{side}{i}
+        }
+      } else {
+        for sec in [0,beat] {
+          key Fly Mantle{side}{i} {sec} {bow} {-sg*bend} 0 {sg*(X-x)} {Y-y} {Z-z}
+          key Fly Fan{side}{i} {sec} {pitch} {-sg*roll} {sg*(ang-a)} {sg*(X-x)} {Y-y} {Z-z}
+        }
+      }
+    }
+  }
+}
+// bird(Pip,kind=eagle); birdcoat(Pip,kind=eagle); birdwalk(Pip,kind=eagle)
+// fold=-1 selects the species default. Use 0 for a spread fan, 1 for closed.
+// Repeat kind, h, face, neck, leg and tris on the coat. Aim for 16000 or more.
+// Paint the skin first. The raised contour feathers sample this pigment.
+// The flight vanes have their own shaft, barb, edge and barring coordinates.
+def birdcoat(id,h=.5,kind=eagle,main=auto,second=auto,tip=auto,beak=auto,feet=auto,res=1280,face=eagle,build=1,span=1,fold=-1,neck=1,leg=1,tail=1,crest=0,tris=26000) {
+  let g=1 if kind=='griffin' else 0, o=1 if kind=='owl' or (g and face=='owl') else 0
+  let c=1 if kind=='crow' else 0, p=1 if kind=='parrot' else 0, k=0 if g else 1+o+2*c+3*p
+  // Reserve the largest atlas for the continuous skin. Long primaries get
+  // the next size up on the high resolution preset.
+  let s=h/(1.84 if g else 1), r=clamp(res,512,2048), m=clamp(round(r/2),512,1024)
+  let base=['#9d5227','#53382b','#985e33','#192032','#d92516'][k] if main=='auto' else main
+  let high=['#ffe6b8','#fff9eb','#ffedbf','#496193','#ffc729'][k] if second=='auto' else second
+  let ink=['#301c25','#241921','#371f1d','#0b0917','#074aa1'][k] if tip=='auto' else tip
+  let horn=['#f8ab21','#ffbc14','#302124','#1e1e26','#ffeecc'][k] if beak=='auto' else beak
+  let gold=['#e89523','#f2a51b','#ad8051','#313134','#79707a'][k] if feet=='auto' else feet
+  if p {
+    mat {id}_horn 1b1924 0 .286
+  }
+  if c {
+    mat {id}_lid 12121c .12 .32
+    mat {id}_horn 17151c .16 .23
+    shader {id}.face.lores* res=256 color=mix({base},{ink},.49*w.z)
+  }
+  if o {
+    if g {
+      let base='#9e9491' if main=='auto' else main, high='#fffaf0' if second=='auto' else second, ink='#302b31' if tip=='auto' else tip, horn='#2e2420' if beak=='auto' else beak
+    }
+    shader {id}.face.disk* res=512 v=w.xy-.5 d=length(v) ray=atan(v.y,v.x) streak=sin(113*ray+noise(p*{154/s})*2.2) dark=smoothstep(.376,.175,d)+.81*smoothstep(.344,.491,d+.025*streak) color=mix({high},{ink},dark)*(.966+.082*streak+.067*sin(57*ray)) rough=.71 height={s}*.00077*streak
+    shader {id}.face.whisk* res=256 color=mix({high},{base},w.z*.33)
+  }
+  if g {
+    shader {id} res={r} v=p/{s} hair=fbm(stretch(v*194,vec3(0,1,-.57),7)) ridge=smoothstep(.159,.016,abs(v.x))*smoothstep(.865,1.033,v.z)*smoothstep(-.076,.22,v.y) cloud=fbm(v*12) face=smoothstep(.93,1.353,v.z+.13*cloud) bib=smoothstep(-.33,-.751,v.y+.08*cloud)*smoothstep(.47,.83,v.z) back=smoothstep(-.21,.27,v.y) foot=smoothstep(.355,.28,v.z)*smoothstep(.04,-.21,v.y) cell=cells(v*59) toe={gold}*(.82+.28*smoothstep(.035,.188,cell.x)) hide=mix({base},mix(#db984c,#a8a6a7,{o}),.77*back+.215*smoothstep(-.18,-.9,n.z)) fur=mix(mix(hide,{ink},.439*ridge),{high},max(face,bib*.84)) color=mix(fur*(1+(.109+.169*back)*hair+.14*cloud-.188*cavity),toe,foot) rough=.69+.1*hair height={s}*(.00097*hair+.001*foot*cell.x)
+    fur {id} {id}.ruff kind=feathers length={.148*s} width={.093*s} lift=.32 flow=0,.63,-1 height={.329*s},{1.354*s} at=0,{-.649*s},{1.065*s} radius={.789*s} clear={id}.eye.*,{id}.beak.* tris={clamp(round(.165*tris),1800,5200)} ground=off res=512
+    fur {id} {id}.cowl kind=feathers length={.069*s} width={.043*s} lift=.28 flow=0,.91,-.43 height={1.358*s},{1.641*s} at=0,{-.654*s},{1.399*s} radius={.32*s} clear={id}.eye.*,{id}.beak.* tris=840 ground=off res=512
+    bind {id}.cowl* Head
+    let rig="Pelvis Spine Chest Neck Nape Head Arm0l Knee0l Foot0l Arm0r Knee0r Foot0r"
+    skin {id}.ruff* {.12*s} {rig}
+  } else {
+    let hzr=[0,.858,.814,.853,.84][k]+.14*(neck-1), line=[0,.716,.747,.696,.722][k], edgeZ=[0,.189,.107,.215,.165][k]*clamp(leg,.8,1.23)
+    if o {
+      shader {id} res={r} v=p/{s} fuzz=fbm(stretch(v*234,vec3(0,.56,-1),5)) cloud=fbm(v*23) belly=smoothstep(.1,-.66,n.y)*smoothstep(.829,.52,v.z) foot=smoothstep(.103,.066,v.z+.019*cloud) sc=cells(v*116) toe={gold}*(.86+.26*smoothstep(.031,.188,sc.x)) x=abs(v.x) f=v.z*19+.27*cloud t=fract(f) u=abs(fract((x+.12*v.y)*21+.5*floor(f)+.13*cloud)-.5) spot=smoothstep(.221,.038,u)*smoothstep(.039,.17,t)*smoothstep(.97,.66,t) bar=smoothstep(.12,.023,abs(t-.36-.49*u)) cap=smoothstep(.71,.817,v.z) down=mix({base},{high},.23+.63*belly+.32*cloud) line=mix(down,{ink},min(.94,(spot+.66*bar)*(1-.61*cap)+.28*cap)) color=mix(line*(1+.19*fuzz-.185*cavity),toe,foot) rough=.71+.06*fuzz height={s}*(.00061*fuzz+.0012*foot*sc.x)
+    } else {
+      if c {
+        shader {id} res={r} v=p/{s} cloud=fbm(v*17) fuzz=fbm(stretch(v*227,vec3(0,.76,-1),8)) foot=smoothstep({edgeZ+.012},{edgeZ-.024},v.z+.012*cloud) cell=cells(v*141) sc=smoothstep(.034,.159,cell.x) toe={gold}*(.69+.41*sc+.1*fuzz) sheen=smoothstep(-.12,.87,n.z+.32*cloud) throat=smoothstep(-.176,-.364,v.y)*smoothstep(.79,.668,v.z) plum=mix({ink},{base},.538+.27*cloud+.27*n.z) dye=mix(plum,{high},.27*sheen+.125*throat) color=mix(dye*(1+.18*fuzz-.19*cavity),toe,foot) rough=.506+.12*fuzz-.109*sheen height={s}*(.00068*fuzz+.0011*foot*sc)
+      } else {
+        if p {
+          shader {id} res={r} v=p/{s} fuzz=fbm(stretch(v*263,vec3(0,.4,-1),6)) cloud=fbm(v*22) foot=smoothstep({edgeZ+.021},{edgeZ-.019},v.z+.013*cloud) cell=cells(v*115) toe={gold}*(.75+.31*smoothstep(.03,.152,cell.x)) head=vec3(abs(v.x),v.y+{.193+.07*(neck-1)},v.z-{hzr}) dist=length((head-vec3(.14,-.087,.013))*vec3(5.9,8.19,11.2)) face=smoothstep(1.06,.942,dist+.039*cloud)*smoothstep(.048,.091,head.x) stripe=smoothstep(.708,.977,sin(347*(head.z-.234*head.y+.975*head.y*head.y)+.82*fuzz)) bridles=smoothstep(.016,-.031,head.z)*stripe feather=mix({base},{high},.111*(1-n.z)+.07*cloud) skin=mix(#fff1d7,{base},.409*bridles) color=mix(mix(feather,skin,face)*(1+.087*fuzz-.177*cavity),toe,foot) rough=.669+.077*fuzz height={s}*(.00056*fuzz+.001*foot*cell.x)
+        } else {
+          shader {id} res={r} v=p/{s} fuzz=fbm(stretch(v*274,vec3(0,.6,-1),6)) cloud=fbm(v*21) crown=smoothstep({line-.03},{line+.026},v.z+.124*v.y+.043*cloud) bib=smoothstep(-.14,-.307,v.y) foot=smoothstep({edgeZ+.012},{edgeZ-.028},v.z+.012*cloud) cell=cells(v*116) sc=smoothstep(.036,.184,cell.x) toe={gold}*(.74+.34*sc+.067*fuzz) under=mix({base},{ink},.26+.28*n.z) down=mix(under,{high},crown) color=mix(down*(1+.122*fuzz+.16*cloud-.234*cavity),toe,foot) rough=.725+.053*fuzz-.22*foot height={s}*(.00061*fuzz+.0012*foot*sc)
+        }
+      }
+    }
+    if p {
+      fur {id} {id}.cowl kind=feathers length={.044*s} width={.026*s} lift=.096 flow=0,1,-.58 height={.735*s},{1.032*s} at=0,{-.084*s},{.871*s} radius={.167*s} clear={id}.eye.*,{id}.beak.* tris=1120 ground=off res=512
+      bind {id}.cowl* Head
+    }
+    if c {
+      fur {id} {id}.cowl kind=feathers length={.041*s} width={.027*s} lift=.109 flow=0,1,-.23 height={.75*s},{1.032*s} at=0,{-.184*s},{.87*s} radius={.183*s} clear={id}.eye.*,{id}.beak.* tris=1280 ground=off res=512
+      bind {id}.cowl* Head
+    }
+    if o {
+      fur {id} {id}.cowl kind=feathers length={.049*s} width={.037*s} lift=.155 flow=0,1,-.43 height={.741*s},{1.046*s} at=0,{-.001*s},{.878*s} radius={.225*s} clear={id}.eye.*,{id}.beak.* tris=1310 ground=off res=512
+      bind {id}.cowl* Head
+    }
+    fur {id} {id}.ruff kind=feathers length={(.091 if o else .101-.027*c-.014*p)*s} width={(.054 if o else .06-.011*c)*s} lift=.236 flow=0,.54,-1 height={edgeZ*s},{(hzr-.022-.1*o-.044*c-.071*p)*s} clear={id}.eye.*,{id}.beak.* tris={clamp(round(tris*(.222-.026*o-.039*c-.012*p)),2200,6100)} ground=off res=512
+    let rig="Pelvis Chest Neck Head Tail Arm0l Knee0l Foot0l Arm0r Knee0r Foot0r"
+    skin {id}.ruff* {.063*s} {rig}
+    if p {
+      shader {id}.tail.* res=512 x=abs(w.x-.5) barb=sin((w.z-.22*x)*276+noise(p*{197/s})) ends=smoothstep(.621,.91,w.z+q.x*.046) color=mix({base},{ink},max(ends,smoothstep(.124,.422,abs(q.x-.5))))*(1+.083*barb-.199*cavity) rough=.548 height=.00031*{s}*barb
+    } else {
+      if c {
+        shader {id}.tail.* res=512 x=abs(w.x-.5) barb=sin((w.z-.19*x)*229+noise(p*{171/s})) color=mix({base},{ink},.3+.42*id+.29*smoothstep(.037,.01,x))*(1+.14*barb-.21*cavity) rough=.581 height=.00032*{s}*barb
+      } else {
+        shader {id}.tail.* res=512 barb=sin((w.z-.23*abs(w.x-.5))*243+noise(p*{171/s})) color=mix({high},{ink},.14*id+.21*smoothstep(.038,.01,abs(w.x-.5))+{o}*(.244+.34*smoothstep(.23,.92,sin(w.z*26))))*(1+.078*barb-.21*cavity) rough=.74 height=.00032*{s}*barb
+      }
+    }
+  }
+  let pale=1 if g else (.97 if o else (.442 if c else .534))
+  if p {
+    shader {id}.c.*,{id}.shoulder.* res=512 x=abs(w.x-.5) z=w.z rachis=smoothstep(.068,.007,x) barbs=sin(43*(z-.5*x)+noise(p*{89/s})) color=mix({base},{high},.126*id+.145*smoothstep(.82,1,z))*(1+.086*barbs-.125*rachis-.16*cavity) rough=.645 height={s}*.00053*barbs
+    shader {id}.p.*,{id}.g.*,{id}.m.*,{id}.u.* res={m} x=abs(w.x-.5) z=w.z rachis=smoothstep(.058,.007,x) barbs=sin(89*(z-.38*x)+2*noise(p*{102/s})) flight=on({id}.p.*) greater=on({id}.g.*) median=on({id}.m.*) under=on({id}.u.*) blue=mix(#10b7d4,{ink},.31+.67*z) gold=mix({high},#41a740,.91*smoothstep(.704,.95,z+.051*id)) cape=mix({base},{high},.133*id+.838*median) tone=mix(mix(cape,gold,greater),blue,flight) color=mix(tone,#271834,.331*rachis)*(1+.088*barbs-.202*cavity+.081*edge-.077*id) rough=.618+.063*barbs height={s}*(.00095*rachis+.00039*barbs)
+    shader {id}.beak.u res=512 noise1=fbm(p*{217/s}) color=mix({horn},#19141e,smoothstep(.44,.077,w.z))*(1+.059*noise1-.21*cavity) rough=.321+.047*noise1
+    shader {id}.beak.l res=256 color=mix(#0b0910,#393342,w.z)*(1+.059*noise(p*{221/s})) rough=.293
+  } else {
+    shader {id}.c.*,{id}.shoulder.* res=512 x=abs(w.x-.5) z=w.z rachis=smoothstep(.068,.007,x) barbs=sin(44*(z-.5*x)+noise(p*{89/s})) mark=smoothstep(.28,.718,sin(z*19+id*1.392+x*1.8+.47*barbs)) col=mix({base},{high},{pale}*(.095+.235*id+.284*smoothstep(.769,1,z))) color=mix(col,{ink},.19*rachis+{o}*.44*mark)*(1+.097*barbs-.181*cavity) rough=.728-.18*{c} height={s}*(.00083*rachis+.0005*barbs)
+    shader {id}.p.*,{id}.g.*,{id}.m.*,{id}.u.* res={m} x=abs(w.x-.5) z=w.z rachis=smoothstep(.061,.007,x) barbs=sin(79*(z-.43*x)+2*noise(p*{84/s})) rim=smoothstep(.73,.96,z) stripe=smoothstep(.19,.78,sin(23*z+id*.87)) flight=on({id}.p.*) mid=on({id}.m.*) A=mix({base},{ink},(.53+.46*z)*flight+.23*stripe) B=mix(A,{high},{pale}*(.31*on({id}.u.*)+.214*mid+.11*rim+.133*id+.1*edge+.22*smoothstep(.9,.99,z))) bars=smoothstep(.26,.76,sin(z*31+id*1.75+x*1.66+.5*barbs)) color=mix(B,{ink},max(.51*rachis,{o}*.642*bars))*(1+.082*barbs-.205*cavity) rough=.718+.06*barbs-.207*{c} height={s}*(.0012*rachis+.00045*barbs)
+    shader {id}.beak.* res=512 v=fbm(p*{157/s}) color=mix({horn},mix(#291815,#080911,{c}),.88*smoothstep(.34,.016,w.z)*on({id}.beak.u))*(1+.057*v-.143*cavity+.19*smoothstep(.61,.94,w.z)) rough=.314+.049*v
+  }
+  if g {
+    shader {id}.pads.* res=256 color=mix({base},{high},.15+.27*(1-w.z))*(1+.09*noise(p*{136/s})) rough=.78
+    shader {id}.tuft.* res=256 color=mix({ink},{base},.21+.36*id)*(1+.29*noise(stretch(p*{217/s},vec3(0,.7,1),7))) rough=.64
+  }
+}
+// Walk, Idle and Fly are independent loops. Brace compensates for the
+// pitch of a flying bird. The wrist lags the shoulder on the return stroke.
+def birdwalk(id,h=.5,kind=eagle,build=1,span=1,fold=-1,neck=1,leg=1,tail=1,face=eagle,crest=0,tris=26000) {
+  let g=1 if kind=='griffin' else 0, o=1 if kind=='owl' else 0, c=1 if kind=='crow' else 0, p=1 if kind=='parrot' else 0
+  let k=0 if g else 1+o+2*c+3*p, s=h/(1.84 if g else 1), b=clamp(build,.78,1.24), sp=clamp(span,.72,1.33), fd=(.35 if g else 1) if fold<0 else clamp(fold,0,1)
+  let period=1.31 if g else (.77 if c else .94+.094*p)
+  clip Walk {period} loop
+  clip Idle 4 loop
+  let beat=[1,.772,.664,.414,.493][k]
+  clip Fly {beat} loop
+  birdfan(id,g,k,s,b,sp,fd,1,0,beat)
+  swing Walk Pelvis 0,1.57,-2.49 phase=.125
+  swing Walk Chest 1.6,0,3.7 phase=.083
+  if c {
+    swing Walk Neck 5,0,1 0,{-.034*s},{.008*s} cycles=2 phase=.165
+    swing Walk Head -4,0,-1 cycles=2 phase=.172
+  } else {
+    swing Walk Neck 2,0,1 cycles=2 phase=.31
+    swing Walk Head -2.1,0,-1 cycles=2 phase=.274
+  }
+  swing Idle Chest 1.38,0,0 cycles=2
+  swing Idle Neck 1.7,0,3 cycles=2 phase=.13
+  track Idle Head 0,0,0,0 .7,-3,-2,14 1.51,1,2,13 1.93,4,3,-11 2.67,1,1,-14 3.22,-3,-2,-8 4,0,0,0
+  if o {
+    swing Idle Head 0,3,15 phase=.027
+  }
+  if p {
+    swing Idle Head 2,11,3 phase=.17
+    swing Walk Head 2,1.5,2 cycles=2
+  }
+  if g {
+    swing Walk Tail,Plume,Brush,Tip 3,0,8 lag=.143 phase=.203
+    swing Idle Tail,Plume,Brush,Tip 2.1,0,8 lag=.144
+    swing Fly Tail,Plume,Brush,Tip 5,0,1 lag=.121
+    track Fly Pelvis 0,2,0,0,0,0,0 {.25*beat},5,0,0,0,0,{-.066*s} {.5*beat},-3,0,0,0,0,{.04*s} {.75*beat},-1,0,0,0,0,{.09*s} {beat},2,0,0,0,0,0
+    swing Fly Neck -5,0,0 phase=.13
+  }
+  if g==0 {
+    swing Walk Tail 4,0,3 phase=.14
+    swing Idle Tail 3,0,3 cycles=2 phase=.11
+    track Fly Pelvis 0,40,0,0,0,0,0 {.25*beat},43,0,0,0,0,{-.05*s} {.5*beat},38,0,0,0,0,{.028*s} {.75*beat},39,0,0,0,0,{.085*s} {beat},40,0,0,0,0,0
+    track Fly Neck 0,-18,0,0 {.5*beat},-16,0,0 {beat},-18,0,0
+    track Fly Head 0,-16,0,0 {.5*beat},-18,0,0 {beat},-16,0,0
+    track Fly Tail 0,-12,0,0 {.5*beat},-10,0,0 {beat},-12,0,0
+  }
+  // Root-space stance runs at constant speed. During recovery the target
+  // rises on a squared sine. The two-bone solve stops at the cat's hock.
+  for side,sg in [['l',-1],['r',1]] {
+    swing Walk Wing{side},Wrist{side} 0,{3.37*sg},{2.4*sg} cycles=2 lag=.12
+    swing Idle Wing{side},Wrist{side} 0,{1.26*sg},{.91*sg} cycles=2 lag=.166
+    if g==0 {
+      track Fly Brace{side} 0,-40,0,0 {beat},-40,0,0
+    }
+    swing Fly Wing{side} 0,{[39,38,32,42,38][k]*sg},{-5*sg} phase=.028
+    swing Fly Wrist{side} 0,{[26,26,21,25,29][k]*sg},{-8*sg} phase={-.132+.023*c-.019*p}
+    for j in 0..=g {
+      let phase=(.5 if sg>0 else 0)+.25*j, air=.39 if g else .441
+      let reach=.157 if g else .083+.001*c-.009*p-.007*o, lift=.092 if g else .059+.004*c-.008*p-.008*o
+      for i in 0..=40 {
+        let v=(phase+i/40+.025)%1, u=clamp(v/air,0,1), arc=sind(180*u)**2
+        let y=1-2*u*u*(3-2*u) if v<air else -1+2*(v-air)/(1-air)
+        key Walk Plant{j}{side} {i*period/40} 0 0 0 {sg*.012*arc*s} {s*y*reach} {s*lift*arc}
+      }
+      let endjoint="Hock"+side if j else "Foot0"+side
+      iksolve Walk Arm{j}{side} {endjoint} Plant{j}{side} Pole{j}{side} fps=48
+      copyrot Walk {endjoint} Root space=world fps=48
+      if g {
+        track Fly Arm{j}{side} 0,{-14+36*j},0,0 {.5*beat},{-9+34*j},0,0 {beat},{-14+36*j},0,0
+        track Fly Knee{j}{side} 0,{-9+14*j},0,0 {.5*beat},{-7+10*j},0,0 {beat},{-9+14*j},0,0
+        track Fly Foot{j}{side} 0,27,0,0 {.5*beat},33,0,0 {beat},27,0,0
+      } else {
+        track Fly Arm0{side} 0,{19-12*o-9*p},0,0 {.5*beat},{22-14*o-10*p},0,0 {beat},{19-12*o-9*p},0,0
+        track Fly Knee0{side} 0,{8-5*o-5*p},0,0 {.5*beat},{5-5*o-5*p},0,0 {beat},{8-5*o-5*p},0,0
+        track Fly Foot0{side} 0,22,0,0 {.5*beat},26,0,0 {beat},22,0,0
+      }
+    }
+  }
+}

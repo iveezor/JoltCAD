@@ -82,7 +82,15 @@ struct Guide {
 fn mapped(x: Vec3) -> u32 {
     fx::encode(x / (1. + x))
 }
-fn filter(mut src: Vec<Vec3>, guide: &[Guide], (w, h): (usize, usize), spp: u32) -> Res<Vec<Vec3>> {
+fn filter(
+    mut src: Vec<Vec3>,
+    guide: &[Guide],
+    cover: &[u8],
+    (w, h): (usize, usize),
+    spp: u32,
+) -> Res<Vec<Vec3>> {
+    // Partly clear pixels hold as much light as they are covered.
+    let share = |i: usize| cover.get(i).map_or(1., |c| f32::from(*c) / 255.);
     let stop = operation::token();
     // À trous cross-bilateral filter. Never borrow pixels across part IDs.
     for step in [1, 2] {
@@ -93,7 +101,8 @@ fn filter(mut src: Vec<Vec3>, guide: &[Guide], (w, h): (usize, usize), spp: u32)
                     stop.check()?;
                 }
                 let g = &guide[i];
-                if g.id == u32::MAX {
+                let rim = g.id == u32::MAX;
+                if rim && matches!(share(i), 0. | 1.) {
                     return Ok(src[i]);
                 }
                 let (x, y) = ((i % w) as i32, (i / w) as i32);
@@ -107,26 +116,35 @@ fn filter(mut src: Vec<Vec3>, guide: &[Guide], (w, h): (usize, usize), spp: u32)
                         }
                         let j = cy as usize * w + cx as usize;
                         let b = &guide[j];
+                        let (a, b_col) = (src[i], src[j]);
+                        let spatial = (u * u + v * v) as f32 * 0.32;
+                        if rim {
+                            total += (-spatial).exp() * share(j);
+                            sum += b_col * (-spatial).exp();
+                            continue;
+                        }
                         if g.id != b.id {
                             continue;
                         }
-                        let (a, b_col) = (src[i], src[j]);
                         let scale = a.abs().max_element().max(b_col.abs().max_element()).max(1.);
                         let (sa, sb) = (a / scale, b_col / scale);
                         let d = sa.distance_squared(sb)
                             / (0.1 / (scale * scale) + sa.length_squared() + sb.length_squared());
-                        let spatial = (u * u + v * v) as f32 * 0.32;
                         let e = spatial
                             + 8. * g.albedo.distance_squared(b.albedo)
                             + 16. * g.n.distance_squared(b.n)
                             + 0.55 * (g.depth - b.depth).abs() / step as f32
                             + d * (spp as f32).sqrt().min(16.);
                         let weight = (-e).exp();
-                        total += weight;
+                        total += weight * share(j);
                         sum += b_col * weight;
                     }
                 }
-                Ok(if total > 0. { sum / total } else { src[i] })
+                Ok(if total > 0. {
+                    sum / total * share(i)
+                } else {
+                    src[i]
+                })
             })
             .collect::<Res<Vec<_>>>()?;
     }
@@ -201,6 +219,8 @@ pub(super) struct Request {
     pub radius: f32,
     pub walk: bool,
     pub guides: bool,
+    /// Leave the sky out and report how much of each pixel is covered.
+    pub clear: bool,
 }
 /// Object and view depth in each pixel.
 type Guides = Vec<(u32, f32)>;
@@ -211,7 +231,7 @@ pub(super) fn develop(
     projection: Projection,
     r: Request,
     light: Option<&auger::sky::Light>,
-) -> Res<(Vec<Vec3>, Guides)> {
+) -> Res<(Vec<Vec3>, Guides, Vec<u8>)> {
     let cfg = Settings {
         samples: r.samples,
         seed: r.seed,
@@ -223,14 +243,23 @@ pub(super) fn develop(
         frame: 0,
         time: 0.,
     };
-    let world = World::new(scene, items, projection, cfg, light)?;
+    let mut world = World::new(scene, items, projection, cfg, light)?;
+    world.clear = r.clear;
     let size = projection.size;
     let mut pixels = vec![Vec3::ZERO; size.0 * size.1];
     add(&world, &mut pixels, 0..r.samples)?;
     let gain = (r.samples as f32).recip();
     pixels.par_iter_mut().for_each(|p| *p *= gain);
+    let cover = if r.clear {
+        (0..pixels.len())
+            .into_par_iter()
+            .map(|i| world.cover(i, r.samples))
+            .collect()
+    } else {
+        Vec::new()
+    };
     if !r.denoise && !r.guides {
-        return Ok((pixels, Vec::new()));
+        return Ok((pixels, Vec::new(), cover));
     }
     let guide: Vec<_> = (0..pixels.len())
         .into_par_iter()
@@ -242,9 +271,9 @@ pub(super) fn develop(
         Vec::new()
     };
     if r.denoise {
-        pixels = filter(pixels, &guide, size, r.samples)?;
+        pixels = filter(pixels, &guide, &cover, size, r.samples)?;
     }
-    Ok((pixels, hits))
+    Ok((pixels, hits, cover))
 }
 pub(crate) fn write(scene: &Scene, fields: &[&str], dir: &Path) -> Res<String> {
     let ["reference", name, folder, samples, seed, opts @ ..] = fields else {
@@ -336,7 +365,7 @@ pub(crate) fn write(scene: &Scene, fields: &[&str], dir: &Path) -> Res<String> {
                 vec![]
             };
             if cfg.denoise {
-                current = filter(current, &guide, film, cfg.samples)?;
+                current = filter(current, &guide, &[], film, cfg.samples)?;
             }
             if effects {
                 let display = current.iter().map(|c| mapped(*c * ev.exp2())).collect();

@@ -6,7 +6,9 @@ use std::{
     fmt::{self, Write},
 };
 
-pub(crate) const MAP_GUIDE: &str = r#"Link bays. Keep props off the playable route. Light one landmark against dark recesses.
+pub(crate) const MAP_GUIDE: &str = r#"OUTDOOR MAP: terrain size=100..250 with path= and pond= (a ground this large is laid out in tiles, sharp at the feet of a player), one building of each kind, scatter ID.*,.. homes on=LAND along=WAY count=N lines the road, a landmark with building/kit and settle, then trees and rocks with scatter and gap=, plant shore=on at the water. scatter keeps off water, road, houses and each other by itself. Leave a square of open ground where players meet and close the rim with cliffs. 200 m = 714 studs = 45 s of walking.
+Look from a player: camera at 1.5 m, then one from the air. ship NAME engine=roblox stores every house, tree and rock once and writes a .rbxmx that places all copies with collision, an invisible spawn, edge walls, water, lamps and doors that open.
+INDOOR KIT: Link bays. Keep props off the playable route. Light one landmark against dark recesses.
 kit ID hall [bays=3] [wear=0|1|2] [theme=plain|play] [lights=on|off] + kit options. 6m wide, 1..8 bays of 2.4m along +Y. play adds Mossbell station and 2.4m of platform.
 kit lobby hall theme=play wear=2;lighting studio 19
 preview={"eye":[0,-3.45,1.5],"target":[0,2,1.9],"fov":55}. Clean a bay with delete lobby.b0.left.wear.*"#;

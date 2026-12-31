@@ -153,6 +153,33 @@ pub fn decode_png(
     Ok((w, h, color, buf))
 }
 
+/// A written picture, made small enough to look at in a reply.
+pub fn glance(path: &std::path::Path, side: u32) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    let (w, h, color, data) = decode_png(&bytes, 16384, 1 << 28).ok()?;
+    let step = w.max(h).div_ceil(side);
+    if step <= 1 {
+        return Some(bytes);
+    }
+    let n = color.samples();
+    let (small, tall) = (w / step, h / step);
+    let mut out = Vec::with_capacity((small * tall) as usize * n);
+    for y in 0..tall {
+        for x in 0..small {
+            for c in 0..n {
+                let mut sum = 0u32;
+                for v in y * step..(y + 1) * step {
+                    for u in x * step..(x + 1) * step {
+                        sum += u32::from(data[(v * w + u) as usize * n + c]);
+                    }
+                }
+                out.push((sum / (step * step)) as u8);
+            }
+        }
+    }
+    encode_png(small, tall, color, &out, true).ok()
+}
+
 static SRGB_LUT: LazyLock<[f32; 256]> = LazyLock::new(|| {
     std::array::from_fn(|i| {
         let x = i as f32 / 255.;
@@ -171,7 +198,34 @@ pub fn srgb_to_linear_u8(c: u8) -> f32 {
 
 #[inline]
 pub fn linear_to_srgb_u8(c: f32) -> u8 {
+    // The first value of every code, and the code each 4096th starts with. A
+    // power for every texel would take longer than most of the painting.
+    static STEPS: std::sync::LazyLock<([f32; 257], [u8; 4097])> = std::sync::LazyLock::new(|| {
+        let mut first = [f32::INFINITY; 257];
+        first[0] = 0.;
+        for (code, x) in first.iter_mut().enumerate().take(256).skip(1) {
+            let (mut lo, mut hi) = (0u32, 1f32.to_bits());
+            while hi - lo > 1 {
+                let mid = lo.midpoint(hi);
+                if usize::from(srgb_code(f32::from_bits(mid))) >= code {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            *x = f32::from_bits(hi);
+        }
+        (first, std::array::from_fn(|i| srgb_code(i as f32 / 4096.)))
+    });
     let x = c.clamp(0., 1.);
+    let (first, near) = &*STEPS;
+    let mut code = near[(x * 4096.) as usize];
+    while x >= first[usize::from(code) + 1] {
+        code += 1;
+    }
+    code
+}
+fn srgb_code(x: f32) -> u8 {
     let s = if x <= 0.0031308 {
         x * 12.92
     } else {
@@ -261,4 +315,43 @@ pub fn base64_decode(text: &str) -> Res<Vec<u8>> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_picture_is_made_small_for_a_reply() {
+        let dir = std::env::temp_dir().join(format!("joltcad-glance-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.png");
+        let data: Vec<u8> = (0..64 * 40 * 3).map(|i| (i % 3 * 80) as u8).collect();
+        std::fs::write(
+            &file,
+            encode_png(64, 40, png::ColorType::Rgb, &data, true).unwrap(),
+        )
+        .unwrap();
+        let size = |side| {
+            let small = glance(&file, side).unwrap();
+            let (w, h, _, data) = decode_png(&small, 16384, 1 << 20).unwrap();
+            assert_eq!(data[..3], [0, 80, 160]);
+            (w, h)
+        };
+        assert_eq!((size(64), size(20)), ((64, 40), (16, 10)));
+        assert!(glance(&dir.join("none.png"), 20).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn stepped_srgb_codes_match_the_curve() {
+        for i in 0..=1 << 20 {
+            let x = i as f32 / (1 << 20) as f32;
+            assert_eq!(linear_to_srgb_u8(x), srgb_code(x), "{x}");
+        }
+        // Dark codes are close together, so walk every float around them.
+        for bits in (0..0.01f32.to_bits()).step_by(97) {
+            let x = f32::from_bits(bits);
+            assert_eq!(linear_to_srgb_u8(x), srgb_code(x), "{x}");
+        }
+        assert_eq!([-1., 2., f32::NAN].map(linear_to_srgb_u8), [0, 255, 0]);
+    }
 }

@@ -16,7 +16,13 @@ impl Options<'_> {
             return Ok(Ramp(default, default));
         };
         let (a, b) = s.split_once(',').unwrap_or((s, s));
-        Ok(Ramp(range(a, min, max)?, range(b, min, max)?))
+        let unit = if key == "spacing" {
+            ", counted in widths"
+        } else {
+            ""
+        };
+        let end = |x| range(x, min, max).map_err(|e| format!("{key}: {e}{unit}"));
+        Ok(Ramp(end(a)?, end(b)?))
     }
 }
 

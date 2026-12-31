@@ -52,7 +52,7 @@ picked id name [offset]
 unpick id name
 ```
 
-Use an explicit comma list of like IDs, `all`, a named set such as `@guard`, or one predicate from the table. Operations run left to right. `invert` complements the set in the current cage. Stored sets retain IDs. Each use checks that every ID remains present. Reselect if a cut or a local operation removes those IDs. For moving features, pass a predicate such as `rim:reveal` directly to the fillet to resolve it again on every evaluation.
+Use an explicit comma list of like IDs, a range such as `f0-11`, `all`, a named set such as `@guard`, or one predicate from the table. Operations run left to right. `invert` complements the set in the current cage. Stored sets retain IDs. Each use checks that every ID remains present. Reselect if a cut or a local operation removes those IDs. For moving features, pass a predicate such as `rim:reveal` directly to the fillet to resolve it again on every evaluation.
 
 | Domain | Predicates | Meaning |
 | --- | --- | --- |

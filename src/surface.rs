@@ -88,17 +88,31 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
     };
     let metallic = scalar(0, 0.)?;
     let roughness = scalar(1, 0.48)?;
+    let mut finish = None;
     let texture = match slots[2] {
         None => None,
         Some(name) if name.starts_with("moss") && !name.ends_with(".png") => Some(mossbell(name)?),
         Some(name) => Some(match name {
             "oak" | "linen" | "checker" | "brushed" => pattern(name),
-            _ => Arc::new(read_texture(dir, name)?),
+            _ => {
+                let mut file = picture_file(dir, name)?;
+                let (color, alpha) = decode_layers(std::io::BufReader::new(&mut file))?;
+                file.finish(name)?;
+                finish = alpha.map(|rgb| {
+                    let (width, height) = (color.width, color.height);
+                    Arc::new(crate::Finish {
+                        alpha: crate::Alpha::Mask,
+                        cutout: Some(Arc::new(Texture { width, height, rgb })),
+                        ..Default::default()
+                    })
+                });
+                Arc::new(color)
+            }
         }),
     };
     Ok(Material {
         name: None,
-        finish: None,
+        finish,
         color,
         metallic,
         roughness,
@@ -109,6 +123,40 @@ pub fn material(args: &[&str], dir: &Path) -> Res<Material> {
 }
 
 pub(crate) fn read_texture(dir: &Path, name: &str) -> Res<Texture> {
+    if matches!(name, "oak" | "linen" | "checker" | "brushed") {
+        return Ok(pattern(name).as_ref().clone());
+    }
+    let mut file = picture_file(dir, name)?;
+    let texture = decode_texture(std::io::BufReader::new(&mut file))?;
+    file.finish(name)?;
+    Ok(texture)
+}
+/// Where a surface is there: the alpha of a PNG, or its lightness without one.
+pub(crate) fn read_cutout(dir: &Path, name: &str) -> Res<Texture> {
+    use std::io::Read;
+    let mut file = picture_file(dir, name)?;
+    let mut bytes = vec![];
+    file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let picture = crate::scene::intake::image::decode(&bytes)?;
+    file.finish(name)?;
+    let (width, height) = (picture.width as u32, picture.height as u32);
+    if width.max(height) > 4096 {
+        return Err("cutout must be up to 4096 pixels wide".into());
+    }
+    let rgb = if picture.alpha.is_empty() {
+        picture
+            .rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|c| c[1])
+            .collect()
+    } else {
+        picture.alpha
+    };
+    Ok(Texture { width, height, rgb })
+}
+fn picture_file(dir: &Path, name: &str) -> Res<crate::session::assets::ImageFile> {
     if !name.ends_with(".png")
         || name.starts_with('.')
         || name.len() > 128
@@ -127,12 +175,9 @@ pub(crate) fn read_texture(dir: &Path, name: &str) -> Res<Texture> {
     if !meta.is_file() || meta.len() > 64 << 20 {
         return Err("expected regular PNG <=64 MiB".into());
     }
-    let mut file = crate::session::assets::ImageFile::new(
+    Ok(crate::session::assets::ImageFile::new(
         std::fs::File::open(path).map_err(|e| e.to_string())?,
-    );
-    let texture = decode_texture(std::io::BufReader::new(&mut file))?;
-    file.finish(name)?;
-    Ok(texture)
+    ))
 }
 
 // Share the same decoded artwork across linked rooms, costume variants and
@@ -209,6 +254,13 @@ pub(crate) fn read_grayscale(
 }
 
 fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture> {
+    match decode_layers(reader)? {
+        (t, None) => Ok(t),
+        _ => Err("expected an opaque PNG, only mat and finish cutout= read transparency".into()),
+    }
+}
+/// Color, and the alpha of a picture that has holes.
+fn decode_layers(reader: impl std::io::BufRead + std::io::Seek) -> Res<(Texture, Option<Vec<u8>>)> {
     let mut d = png::Decoder::new(reader);
     d.set_ignore_text_chunk(true);
     d.set_ignore_iccp_chunk(true);
@@ -238,15 +290,16 @@ fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture>
         .map_err(|_| "not enough memory for PNG, reduce dimensions")?;
     rgb.resize(needed, 0);
     let f = r.next_frame(&mut rgb).map_err(|e| e.to_string())?;
+    let mut alpha = None;
     match f.color_type {
         png::ColorType::Rgb => {}
         png::ColorType::Rgba => {
+            if (0..pixels).any(|i| rgb[4 * i + 3] != 255) {
+                alpha = Some((0..pixels).map(|i| rgb[4 * i + 3]).collect::<Vec<u8>>());
+            }
             // Read before writing. Destination precedes the next source
             // pixel, so dropping opaque alpha needs no second full buffer.
             for i in 0..pixels {
-                if rgb[4 * i + 3] != 255 {
-                    return Err("expected opaque RGB, RGBA or gray PNG".into());
-                }
                 rgb.copy_within(4 * i..4 * i + 3, 3 * i);
             }
             rgb.truncate(target);
@@ -258,13 +311,19 @@ fn decode_texture(reader: impl std::io::BufRead + std::io::Seek) -> Res<Texture>
                 rgb[3 * i..3 * i + 3].fill(v);
             }
         }
-        _ => return Err("expected opaque RGB, RGBA or gray PNG".into()),
+        _ => return Err("expected RGB, RGBA or gray PNG".into()),
     }
-    Ok(Texture {
+    let mut color = Texture {
         width: f.width,
         height: f.height,
         rgb,
-    })
+    };
+    if let Some(a) = &alpha {
+        // Whatever color hides in the holes would show at their edges.
+        let mask = a.iter().map(|&a| u8::from(a > 127) * 255).collect();
+        crate::atlas::bleed(&mut color, mask, 16);
+    }
+    Ok((color, alpha))
 }
 
 // Tileable albedo multipliers. Separate UV density from color and reflectivity.
@@ -328,6 +387,63 @@ fn build_pattern(kind: &str) -> Texture {
     }
 }
 
+/// Remove faces that lost their area when corners were rounded to 32 bits,
+/// without opening the surface.
+fn flatten(points: &[Vec3], faces: &mut Vec<[usize; 3]>) {
+    let thin = |f: &[usize; 3]| {
+        let p = f.map(|i| points[i]);
+        let normal = (p[1] - p[0]).cross(p[2] - p[0]).try_normalize();
+        normal.is_none_or(|n| {
+            let [u, v, w] = p.map(|p| along(n, p));
+            (v - u).perp_dot(w - u) == 0.
+        })
+    };
+    if !faces.iter().any(thin) {
+        return;
+    }
+    // Corners at one point become one corner. Faces along a vanished edge
+    // disappear on both sides of it.
+    let mut same = HashMap::new();
+    for f in faces.iter_mut() {
+        *f = f.map(|i| *same.entry(key(points[i].to_array())).or_insert(i));
+    }
+    faces.retain(|f| f[0] != f[1] && f[1] != f[2] && f[2] != f[0]);
+    // What remains has a corner on its opposite side. Turn that side.
+    for _ in 0..8 {
+        let mut owner = HashMap::new();
+        for (i, f) in faces.iter().enumerate() {
+            for k in 0..3 {
+                owner.insert((f[k], f[(k + 1) % 3]), i);
+            }
+        }
+        let mut turned = std::collections::HashSet::new();
+        for i in 0..faces.len() {
+            if !thin(&faces[i]) || turned.contains(&i) {
+                continue;
+            }
+            let f = faces[i];
+            let k = (0..3)
+                .max_by(|&x, &y| {
+                    let side = |k: usize| points[f[k]].distance_squared(points[f[(k + 1) % 3]]);
+                    side(x).total_cmp(&side(y))
+                })
+                .unwrap();
+            let (a, b, c) = (f[k], f[(k + 1) % 3], f[(k + 2) % 3]);
+            let Some(&j) = owner.get(&(b, a)).filter(|j| !turned.contains(*j)) else {
+                continue;
+            };
+            let Some(d) = faces[j].into_iter().find(|&d| d != a && d != b) else {
+                continue;
+            };
+            (faces[i], faces[j]) = ([c, a, d], [c, d, b]);
+            turned.extend([i, j]);
+        }
+        if turned.is_empty() {
+            return;
+        }
+    }
+}
+
 pub fn csg(a: &Draw, b: &Draw, op: &str) -> Res<Mesh> {
     use boolmesh::prelude::*;
     let kind = match op {
@@ -363,29 +479,38 @@ pub fn csg(a: &Draw, b: &Draw, op: &str) -> Res<Mesh> {
             return Err("boolean is empty".into());
         }
         let local = a.matrix.inverse();
+        let points: Vec<Vec3> = result
+            .ps
+            .iter()
+            .map(|p| local.transform_point3(Vec3::from_array(p.to_array().map(|x| x as f32))))
+            .collect();
+        let mut faces: Vec<[usize; 3]> = result
+            .hs
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|f| {
+                let mut f = [f[0].tail, f[1].tail, f[2].tail];
+                if a.matrix.determinant() < 0. {
+                    f.swap(1, 2)
+                }
+                f
+            })
+            .collect();
+        flatten(&points, &mut faces);
         let mut out = Mesh::default();
-        for face in result.hs.as_chunks::<3>().0 {
-            let mut p = [0, 1, 2].map(|i| {
-                local.transform_point3(Vec3::from_array(
-                    result.ps[face[i].tail].to_array().map(|x| x as f32),
-                ))
-            });
-            if a.matrix.determinant() < 0. {
-                p.swap(1, 2)
-            }
+        for face in faces {
+            let p = face.map(|i| points[i]);
             let normal = (p[1] - p[0])
                 .cross(p[2] - p[0])
                 .try_normalize()
                 .ok_or("degenerate boolean output")?;
-            let abs = normal.abs();
-            for point in p {
-                let uv = if abs.z >= abs.x.max(abs.y) {
-                    Vec2::new(point.x, -point.y)
-                } else if abs.x > abs.y {
-                    Vec2::new(point.y, -point.z)
-                } else {
-                    Vec2::new(point.x, -point.z)
-                };
+            // A sliver far from the origin can round to a line there.
+            let mut uvs = p.map(|p| along(normal, p));
+            if (uvs[1] - uvs[0]).perp_dot(uvs[2] - uvs[0]) == 0. {
+                uvs = p.map(|q| along(normal, q - p[0]));
+            }
+            for (point, uv) in p.into_iter().zip(uvs) {
                 out.indices.push(out.positions.len() as u32);
                 out.positions.push(point.into());
                 out.normals.push(normal.into());
@@ -395,6 +520,32 @@ pub fn csg(a: &Draw, b: &Draw, op: &str) -> Res<Mesh> {
         Ok(out)
     })
     .unwrap_or_else(|_| Err("boolean failed, try a non-tangent cut".into()))
+}
+
+/// Texture position on the axis plane a face looks at, in metres.
+pub(crate) fn along(normal: Vec3, p: Vec3) -> Vec2 {
+    let abs = normal.abs();
+    if abs.z >= abs.x.max(abs.y) {
+        Vec2::new(p.x, -p.y)
+    } else if abs.x > abs.y {
+        Vec2::new(p.y, -p.z)
+    } else {
+        Vec2::new(p.x, -p.z)
+    }
+}
+/// Texture positions for a mesh that came without usable ones.
+pub(crate) fn project(m: &Mesh) -> Mesh {
+    let mut out = Mesh::default();
+    for f in m.indices.as_chunks::<3>().0 {
+        let p = f.map(|i| Vec3::from(m.positions[i as usize]));
+        let normal = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Z);
+        for p in p {
+            out.indices.push(out.positions.len() as u32);
+            out.positions.push(p.into());
+            out.uvs.push(along(normal, p).into());
+        }
+    }
+    out
 }
 
 pub(crate) fn key(p: [f32; 3]) -> [u32; 3] {
@@ -505,7 +656,7 @@ pub(crate) fn wear(mat: &mut Material, seed: u32, size: u32, amount: f32) -> Res
         return Err("wear needs size 64..2048 power of two and amount 0..1".into());
     }
     if mat.channels().iter().any(Option::is_some) {
-        return Err("wear needs a plain material, redefine mat first".into());
+        return Err("wear needs a plain material and this one already has maps. dress has wear=0..1, layer adds dirt over maps".into());
     }
     let noise = |x: u32, y: u32| {
         crate::parse::mix32(seed ^ x.wrapping_mul(0x9e3779b9) ^ y.wrapping_mul(0x85ebca6b)) as f32

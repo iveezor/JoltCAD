@@ -14,11 +14,13 @@ cylinder id radius depth [sides=32]
 cone     id bottom_radius top_radius depth [sides=32]
 sphere   id radius [sides=32 [rings=16]]
 torus    id major_radius minor_radius [sides=48 [tube_sides=12]]
-extrude  id depth x,y x,y x,y ...
-lathe    id sides radius,z radius,z ...
-tube     id radius sides x,y,z x,y,z ...
+extrude  id depth [smooth] x,y x,y x,y ...
+lathe    id sides [smooth] radius,z radius,z ...
+tube     id radius sides [smooth] x,y,z x,y,z ...   (last point = first point closes a ring)
 taper    id z,width,depth[,x,y] z,width,depth[,x,y] ...
-loft     id z:x,y:x,y:x,y z:x,y:x,y:x,y ...
+loft     id [smooth] z:x,y:x,y:x,y z:x,y:x,y:x,y ...
+limb     id sides x,y,z,r[,high] x,y,z,r[,high] ...
+sheet    id thickness row row ...   (row = x,y,z/x,y,z/...)
 ```
 
 Lengths are positive unless a zero is explicitly allowed. Coordinates can be negative. Inputs are finite 32-bit floats with absolute value at most 1,000,000. Counts are integers. Every `sides` value is 3–512. Model near the origin with dimensions large enough to survive rounding. The builder rejects collapsed triangles, triangles facing against their average normal, and collapsed or flipped UV triangles.
@@ -46,6 +48,34 @@ loft taper 0:-1,-1:1,-1:1,1:-1,1 2:-.5,-.5:.5,-.5:.5,.5:-.5,.5 @4,3,0
 check
 ```
 
+## Smooth limbs and sheets
+
+`limb` runs one smooth body through every point and swells or narrows to every radius. Two numbers per point give half the width across the path and half the height. Ends are round, and radius 0 at an end makes a tip. Straight even stretches get no extra rows, bends get as many as the sides need. A bend that is tighter than its own thickness is narrowed there.
+
+`sheet` is a curved solid skin through rows of points. All rows have the same number of points. A point given twice in a row is a hard corner. A row whose points are all the same makes a fan, such as a wing that opens from its wrist.
+
+```text
+limb horn 10 0,0,0,.05 0,.06,.18,.035 0,.02,.34,0 :bone
+limb thigh 16 .1,0,.9,.1,.16 .16,-.04,.6,.08,.12 .16,.06,.3,.05
+mirror thigh x
+sheet awning .02 -1,0,2.2/0,0,2.3/1,0,2.2 -1,-.6,2/0,-.6,2.1/1,-.6,2 -1,-1.1,1.7/0,-1.1,1.8/1,-1.1,1.7
+```
+
+For a creature draw every part as a limb, add the other side with `mirror S x`, then melt all of it into one skin with `remesh b.* 12000 name=body blend=.05`. The result is ready for `etch`, `coat` and `autorig`.
+
+## Curves through a few points
+
+Write `smooth` before the points of `loft`, `extrude`, `lathe` or `tube`, and one curve runs through all of them. A point given twice stays a corner. The curve gets as many steps as it needs, and the surface is shaded smooth up to 40 degrees.
+
+```text
+lathe vase 32 smooth 0,0 .3,0 .3,0 .5,.4 .2,.9 .3,1.1 @-2,0,0
+extrude window .02 smooth -.6,0 .6,0 .7,.2 .5,.5 -.4,.52 -.62,.25 ^90,0,0
+tube rim .02 10 smooth .5,-1,.5 0,-1,.9 -.5,-1,.5 0,-1,.1 .5,-1,.5
+loft hood smooth 0:.7,0:.7,0:.68,.5:.4,.75:0,.8:-.4,.75:-.68,.5:-.7,0:-.7,0 1:.65,0:.65,0:.62,.45:.38,.7:0,.76:-.38,.7:-.62,.45:-.65,0:-.65,0 1.5:.45,0:.45,0:.42,.35:.25,.5:0,.55:-.25,.5:-.42,.35:-.45,0:-.45,0 @2,0,0 ^90,0,0
+```
+
+A smooth `loft` curves around its rings and from one ring to the next. Eight points per ring and four or five rings make the cabin of a car, a hull, a helmet or the head of a robot. `boolean` cuts windows into it. A smooth `lathe` that starts or ends on the axis meets it level, as a dome does. Give that point twice for a sharp tip. A circle needs eight points.
+
 ## How the shapes work
 
 | Command | Shape, constraints and shading | Triangles |
@@ -55,11 +85,13 @@ check
 | `cone` | Radius at −depth/2 followed by radius at +depth/2. Either can be zero for a tip. Both positive give a frustum. Smooth wall, flat cap at each nonzero end. | `2n − 2` with a tip, otherwise `4n − 4` |
 | `sphere` | UV sphere with n longitude intervals and 2–256 latitude intervals from south pole to north pole. Smooth radial normals. | `2n(rings − 1)` |
 | `torus` | Centerline radius R in XY and circular tube radius r. Require R > r > 0. Outer radius R + r, inner radius R − r. Tube sides 3–256. Smooth radial tube normals. | `2n × tube_sides` |
-| `extrude` | A single simple XY polygon, 3–512 points, either winding. Extends from −depth/2 to +depth/2. Concave outlines work. Omit the repeated closing point. Holes, touching edges, crossings and consecutive collinear points are invalid. Hard side edges and flat caps. | `4p − 4` |
-| `lathe` | Revolve 2–512 radius and height pairs around Z. Heights strictly increase. A zero radius is allowed only at an endpoint, with at least one positive radius in the profile. Ends close automatically. Smooth around each band, sharp at profile breaks. | `2n(p − 1) − nt + (2 − t)(n − 2)` for t tips |
+| `extrude` | A single simple XY polygon, 3–512 points, either winding. Extends from −depth/2 to +depth/2. Concave outlines work. Omit the repeated closing point. Corners on a straight side are dropped. Holes, touching edges, crossings and points that double back are invalid. Hard side edges and flat caps. | `4p − 4` |
+| `lathe` | Revolve 2–512 radius and height pairs around Z. List them along the surface from the bottom up. Flat steps and undercuts are allowed. For a hollow part go up the outside and down the inside, ending on the axis for a cup (`lathe cup 32 0,0 .4,0 .5,1 .45,1 .35,.05 0,.05`) or beside the start for an open ring. A zero radius is allowed only at an endpoint, with at least one positive radius in the profile. The outline may not cross itself. Ends close automatically. Smooth around each band, sharp at profile breaks. | `2n(p − 1) − nt + (2 − t)(n − 2)` for t tips |
 | `tube` | Sweep a circular section along 2–512 open polyline points. Flat caps, smooth sides. Each section lies normal to the bisector of adjacent unit tangents. The first and last sections follow their end segments. The first and last points must differ. The frame rotates minimally between successive tangents. | `2np − 4` |
 | `taper` | Connect 2–128 rectangular rings in strictly ascending Z. Supply positive full widths and depths and optionally each ring’s XY center (defaults to 0,0). Example `taper mast 0,.8,.8 2,.4,.4,.1,0 3,.35,.35`. Uses the same capped geometry, UVs and validation as a four-corner loft. | `8 × (rings − 1) + 4` |
-| `loft` | Connect 2–128 simple XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
+| `loft` | Connect 2–128 simple XY sections in ascending Z. Each section has the same 3–128 vertices in matching order and winding. Corners may be straight and may bend the other way in the next section if no side passes through another. Uses planar triangles with flat normals and closes both ends. | `2 × sections × vertices_per_section − 4` |
+| `limb` | Smooth curve through 2–257 points with a radius, or half width and half height, at each. The width lies level and across the path. Round caps reach past an end by its radius, radius 0 makes a tip. Rows are added only where the curve needs them. Too tight a bend is narrowed. | Depends on the curve, `2 × sides` per row |
+| `sheet` | Smooth surface through 2–256 rows of points with a thickness centered on it. Smooth front and back, flat rim. Creases sharper than smooth shading can show become hard edges. | Depends on the curve, 12 when flat |
 
 Here n is `sides` and p counts supplied points. Both `tube` and `lathe` require `n × p ≤ 65,536`. Revolved profiles start at +X and advance toward +Y. Choose multiples of four around full circles and even latitude counts to sample the principal extrema exactly.
 
@@ -106,7 +138,7 @@ Use the regular placement suffixes on each of these builders. All create closed 
 | `sweep ID rx ry twist sides x,y,z x,y,z ...` | Transport an elliptical section along an open polyline. The twist in degrees accumulates with distance. Use intermediate points around bends. |
 | `leaf ID length width fold arc [steps]` | Thin closed blade along Z. Positive fold raises the central ridge. Arc is the displacement along local Y. Steps range from 2 to 127, default 16. |
 | `deform ID bend⎮twist degrees` | Bend toward local X or twist about Z by up to ±360°. The lowest Z stays fixed. Subdivide first for smooth curvature. Repeated edits accumulate. |
-| `text ID width height depth STOCK_ROOM` | Centered XY lettering with extrusion along Z. Fit the bundled Inter outlines within both limits. Use underscores for spaces, up to 64 characters. Missing glyphs fail. For engraving, overlap a solid with this mesh and use `boolean solid difference ID`. |
+| `text ID width height depth STOCK ROOM [curve=6]` | Centered XY lettering with extrusion along Z. `curve=2` keeps small letters light for games. Fit the bundled Inter outlines within both limits. Up to 64 characters. Spaces and underscores both give a space. Missing glyphs fail. For engraving, overlap a solid with this mesh and use `boolean solid difference ID`. |
 | `kit NAME plaque⎮door⎮clock` | Front faces −Y. Use at, yaw, scale, palette and accent as for architecture. The clock accepts hour=1..12. |
 
 Replace both lines on a copy of the workshop scene with `reshape sign.title text .49 .073 .004 STOCK;reshape sign.subtitle text .49 .073 .004 ROOM;require`. The screws, arch and lettering pivots remain fixed.

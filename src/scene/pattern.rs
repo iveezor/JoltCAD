@@ -1,5 +1,5 @@
 //! Compact, deterministic linked assemblies. Instance zero is the original kit.
-use super::{MAX_OBJECTS, MAX_TRIS, Quat, Res, Scene, Vec3, id, scalar, vec3};
+use super::{MAX_OBJECTS, MAX_TRIS, Quat, Res, Scene, Vec3, id, prefix, scalar, vec3};
 use crate::parse;
 
 fn count(s: &str) -> Res<usize> {
@@ -24,15 +24,17 @@ fn placements(args: &[&str]) -> Res<Vec<Placement>> {
             }
             (1..count(n)?).map(|i| translate(step * i as f32)).collect()
         }
-        ["grid", nx, ny, dx, dy] => {
-            let (nx, ny, dx, dy) = (count(nx)?, count(ny)?, scalar(dx)?, scalar(dy)?);
-            if nx * ny > MAX_OBJECTS || (nx > 1 && dx == 0.) || (ny > 1 && dy == 0.) {
+        ["grid", nx, ny, dx, dy, rise @ ..] if rise.len() <= 1 => {
+            let (nx, ny, dx) = (count(nx)?, count(ny)?, scalar(dx)?);
+            let dz = rise.first().map(|s| scalar(s)).transpose()?;
+            let row = Vec3::new(0., scalar(dy)?, dz.unwrap_or(0.));
+            if nx * ny > MAX_OBJECTS || (nx > 1 && dx == 0.) || (ny > 1 && row == Vec3::ZERO) {
                 return Err(
                     "grid needs nonzero spacing on repeated axes and at most 32768 cells".into(),
                 );
             }
             (1..nx * ny)
-                .map(|i| translate(Vec3::new(dx * (i % nx) as f32, dy * (i / nx) as f32, 0.)))
+                .map(|i| translate(Vec3::X * dx * (i % nx) as f32 + row * (i / nx) as f32))
                 .collect()
         }
         ["ring", n, options @ ..] if options.len() <= 2 => {
@@ -103,15 +105,17 @@ impl Scene {
         }
         let mut kit = Vec::with_capacity(sources.len());
         let mut budget = 0usize;
-        for source in &sources {
-            self.independent(source)?;
-            let part = self.get(source)?;
+        for id in &sources {
+            let part = self.get(id)?;
+            // A linked part shares the mesh of its own source.
+            let source = self.linked.get(id).unwrap_or(id);
             budget += part.tris();
-            let suffix = match selector.strip_suffix('*') {
-                Some(prefix) => format!(".{}", &source[prefix.len()..]),
+            let suffix = match prefix(selector) {
+                Some(prefix) => format!(".{}", &id[prefix.len()..]),
+                None if selector.contains(['*', '?', ',']) => format!(".{id}"),
                 None => String::new(),
             };
-            kit.push((source, part.clone(), suffix));
+            kit.push((source.clone(), part.clone(), suffix));
         }
         if layout.len() > (MAX_TRIS - self.tris) / budget.max(1) {
             return Err("pattern exceeds 2M triangles".into());
@@ -123,7 +127,7 @@ impl Scene {
                 o.rotation = (rotation * o.rotation).normalize();
                 let child = format!("{dest}.{}{suffix}", i + 1);
                 self.insert(&child, o)?;
-                std::sync::Arc::make_mut(&mut self.linked).insert(child, (*source).clone());
+                std::sync::Arc::make_mut(&mut self.linked).insert(child, source.clone());
             }
         }
         Ok(())

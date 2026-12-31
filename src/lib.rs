@@ -38,6 +38,30 @@ impl Texture {
     pub fn is_grayscale(&self) -> bool {
         self.rgb.len() == self.width as usize * self.height as usize
     }
+    /// The same picture at half the size.
+    pub(crate) fn halved(&self) -> Self {
+        let bytes = if self.is_grayscale() { 1 } else { 3 };
+        let (w, h) = ((self.width / 2).max(1), (self.height / 2).max(1));
+        let row = self.width as usize * bytes;
+        let mut rgb = Vec::with_capacity(w as usize * h as usize * bytes);
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let at = 2 * (y * row + x * bytes);
+                rgb.extend((0..bytes).map(|c| {
+                    let sum: u16 = [0, bytes, row, row + bytes]
+                        .map(|d| u16::from(self.rgb[at + d + c]))
+                        .iter()
+                        .sum();
+                    ((sum + 2) / 4) as u8
+                }));
+            }
+        }
+        Self {
+            width: w,
+            height: h,
+            rgb,
+        }
+    }
     /// Compact a decoded scalar map, retaining the red component.
     pub(crate) fn compact_red(&mut self) {
         if self.is_grayscale() {
@@ -119,6 +143,37 @@ impl Material {
             .flatten()
             .chain(self.finish.iter().flat_map(|f| f.textures()))
     }
+    /// Put another picture in the place of this one.
+    pub(crate) fn swap(&mut self, old: &Arc<Texture>, new: &Arc<Texture>) {
+        let own = [
+            &mut self.texture,
+            &mut self.maps.roughness,
+            &mut self.maps.metallic,
+            &mut self.maps.normal,
+        ];
+        let put = |t: &mut Option<Arc<Texture>>| {
+            if t.as_ref().is_some_and(|t| Arc::ptr_eq(t, old)) {
+                *t = Some(new.clone());
+            }
+        };
+        own.into_iter().for_each(put);
+        if let Some(f) =
+            (self.finish.as_mut()).filter(|f| f.textures().any(|t| Arc::ptr_eq(t, old)))
+        {
+            let f = Arc::make_mut(f);
+            [
+                &mut f.emitter,
+                &mut f.thickness_map,
+                &mut f.brush,
+                &mut f.polish,
+                &mut f.coat_normal,
+                &mut f.coat_map,
+                &mut f.cutout,
+            ]
+            .into_iter()
+            .for_each(put);
+        }
+    }
     pub(crate) fn needs_tangents(&self) -> bool {
         self.maps.normal.is_some() || self.finish.as_ref().is_some_and(|f| f.needs_tangents())
     }
@@ -159,6 +214,17 @@ impl Draw {
             ))
         })
     }
+    pub(crate) fn holed(&self) -> bool {
+        self.mat.finish.as_ref().is_some_and(|f| f.holed())
+    }
+    /// Whether the surface has no hole at this point of a triangle.
+    pub(crate) fn there(&self, face: usize, a: f32, b: f32, c: f32) -> bool {
+        let Some(f) = &self.mat.finish else {
+            return true;
+        };
+        let uv = self.tri_uvs(face);
+        f.cover(f.cut_at(uv[0] * a + uv[1] * b + uv[2] * c)) > 0.
+    }
     pub(crate) fn tri_uvs(&self, tri: usize) -> [glam::Vec2; 3] {
         let base = tri * 3;
         [0, 1, 2].map(|k| glam::Vec2::from(self.mesh.uvs[self.mesh.indices[base + k] as usize]))
@@ -178,6 +244,7 @@ mod finish;
 pub use finish::{Alpha, Finish};
 pub mod exchange;
 pub mod geometry;
+mod jpeg;
 pub mod kits;
 pub mod operation;
 #[doc(hidden)]
@@ -196,7 +263,7 @@ pub use scene::Scene;
 #[doc(hidden)]
 pub use scene::observe_commands;
 pub mod session;
-pub use scene::{capabilities, help, manual};
+pub use scene::{capabilities, help, manual, untold};
 pub mod atlas;
 pub mod delivery;
 pub mod optimize;

@@ -1,0 +1,187 @@
+// Reusable ursine base body and grizzled/black/polar/panda coat shader for JoltCAD
+// Supports grizzly (default, h=1.05 shoulder height), black bear, polar bear, and giant panda via parameters.
+// Z up, front -Y, meters, plantigrade feet flat on z=0.
+
+def bear(id, h=1.05, build=1, hump=1, muzzle=.76, neck=1, ear=1, eye='#c07a1e', tris=12000) {
+  let s = h / 1.05
+  let b = clamp(build, .72, 1.35)
+  let hp = clamp(hump, 0, 1.4)
+  let mz = clamp(muzzle, .60, 1.35)
+  let nk = clamp(neck, .75, 1.45)
+  let er = clamp(ear, .60, 1.40)
+
+  // Materials
+  mat {id}_skin 5B412C 0 .84
+  mat {id}_eye 351E0E 0 .02
+  mat {id}_nose 141110 0 .20
+  mat {id}_claw B5A486 0 .36
+  mat {id}_lid 181310 0 .74
+
+  // --- MASSIVE BARREL TORSO (deep broad ribcage, heavy rounded belly, smoothly sloping rump) ---
+  limb {id}_b.torso 26 {0},{.52*s},{.78*s},{.195*s*b},{.168*s*b} {0},{.36*s},{.82*s},{.242*s*b},{.236*s*b} {0},{.16*s},{.80*s},{.266*s*b},{.262*s*b} {0},{-.08*s},{.78*s},{.272*s*b},{.282*s*b} {0},{-.32*s},{.80*s},{.262*s*b},{.280*s*b} {0},{-.50*s},{.83*s},{.222*s*b},{.232*s*b} :{id}_skin
+
+  // Deep rounded barrel belly (no tucked canine waist, solid ground clearance ~0.40*s)
+  limb {id}_b.belly 18 {0},{.32*s},{.63*s},{.185*s*b},{.135*s*b} {0},{.04*s},{.57*s},{.226*s*b},{.158*s*b} {0},{-.24*s},{.57*s},{.218*s*b},{.158*s*b} {0},{-.44*s},{.62*s},{.182*s*b},{.135*s*b} :{id}_skin
+
+  // Grizzly muscular dorsal shoulder hump (smoothly sweeping muscular ridge from neck crest into mid-back)
+  let humpPeak = (.94 + .092 * hp) * s
+  let humpR = (.076 + .058 * hp) * s * b
+  let humpW = (.148 + .055 * hp) * s * b
+  limb {id}_b.hump 18 {0},{.18*s},{.94*s},{.160*s*b},{.082*s*b} {0},{-.06*s},{.94*s+.052*hp*s},{humpW},{humpR*.86} {0},{-.26*s},{humpPeak-.038*s},{humpW*1.04},{humpR} {0},{-.44*s},{.93*s+.044*hp*s},{humpW*.92},{humpR*.82} {0},{-.58*s},{.90*s+.018*hp*s},{.148*s*b},{.084*s*b} :{id}_skin
+
+  // Broad muscular chest & deep brisket between massive pillar forelegs
+  limb {id}_b.chest 16 {0},{-.32*s},{.58*s},{.182*s*b},{.132*s*b} {0},{-.50*s},{.66*s},{.182*s*b},{.138*s*b} {0},{-.60*s},{.76*s},{.164*s*b},{.128*s*b} :{id}_skin
+
+  // Thick powerful bear neck (compact for panda, long sinuous for polar)
+  let ny1 = -.50 * s - .08 * s * nk
+  let ny2 = -.50 * s - .20 * s * nk
+  let ny3 = -.50 * s - .31 * s * nk
+  let nz1 = .86 * s + .02 * s * (nk - 1)
+  let nz2 = .88 * s + .04 * s * (nk - 1)
+  let nz3 = .88 * s + .05 * s * (nk - 1)
+  limb {id}_b.neck 22 {0},{-.42*s},{.85*s},{.202*s*b},{.205*s*b} {0},{ny1},{nz1},{.174*s*b},{.180*s*b} {0},{ny2},{nz2},{.154*s*b},{.158*s*b} {0},{ny3},{nz3},{.138*s*b},{.138*s*b} :{id}_skin
+
+  // Heavy lower throat/dewlap gusset blending neck smoothly into broad chest
+  limb {id}_b.throat 14 {0},{-.54*s},{.70*s},{.154*s*b},{.114*s*b} {0},{ny2+.03*s},{nz2-.10*s},{.130*s*b},{.098*s*b} {0},{ny3+.02*s},{nz3-.08*s},{.112*s*b},{.082*s*b} :{id}_skin
+
+  // --- STRONG STRAIGHT PILLAR FORELEG WITH WRIST & BROAD 5-TOED PAW ---
+  let fx = .188 * s * b
+  let fy = -.36 * s
+  limb {id}_b.scap 16 {.09*s*b},{-.25*s},{.87*s+.095*hp*s},{.112*s*b},{.120*s*b} {.165*s*b},{-.32*s},{.81*s+.02*hp*s},{.124*s*b},{.152*s*b} {fx},{-.38*s},{.67*s},{.114*s*b},{.144*s*b} {fx},{-.33*s},{.52*s},{.104*s*b},{.124*s*b} :{id}_skin
+  // Tall straight pillar foreleg -> sturdy wrist -> broad plantigrade forepaw grounded flat on z=0
+  limb {id}_b.fore 20 {fx},{fy-.02*s},{.67*s},{.106*s*b},{.132*s*b} {fx},{fy+.03*s},{.52*s},{.100*s*b},{.116*s*b} {fx},{fy+.01*s},{.37*s},{.088*s*b},{.098*s*b} {fx},{fy},{.23*s},{.074*s*b},{.080*s*b} {fx},{fy-.005*s},{.148*s},{.068*s*b},{.072*s*b} {fx},{fy-.035*s},{.068*s},{.086*s*b},{.058*s*b} {fx},{fy-.105*s},{.042*s},{.104*s*b},{.040*s} :{id}_skin
+  sphere {id}_b.cpad {.031*s*b} 10 8 @{fx},{fy+.056*s},{.150*s} :{id}_skin
+
+  // Broad 5-toed bear forepaw resting flat on z=0
+  let fpy = fy - .118 * s
+  limb {id}_b.ft1 10 {fx-.076*s*b},{fpy+.015*s},{.036*s},{.022*s*b},{.028*s} {fx-.084*s*b},{fpy-.045*s},{.029*s},{.021*s*b},{.025*s} {fx-.088*s*b},{fpy-.072*s},{.024*s},{.018*s*b},{.020*s} :{id}_skin
+  limb {id}_b.ft2 10 {fx-.040*s*b},{fpy+.005*s},{.038*s},{.023*s*b},{.030*s} {fx-.044*s*b},{fpy-.066*s},{.031*s},{.022*s*b},{.027*s} {fx-.046*s*b},{fpy-.098*s},{.026*s},{.019*s*b},{.022*s} :{id}_skin
+  limb {id}_b.ft3 10 {fx},{fpy},{.039*s},{.024*s*b},{.031*s} {fx},{fpy-.074*s},{.032*s},{.023*s*b},{.028*s} {fx},{fpy-.108*s},{.026*s},{.020*s*b},{.022*s} :{id}_skin
+  limb {id}_b.ft4 10 {fx+.040*s*b},{fpy+.005*s},{.038*s},{.023*s*b},{.030*s} {fx+.044*s*b},{fpy-.066*s},{.031*s},{.022*s*b},{.027*s} {fx+.046*s*b},{fpy-.098*s},{.026*s},{.019*s*b},{.022*s} :{id}_skin
+  limb {id}_b.ft5 10 {fx+.076*s*b},{fpy+.015*s},{.036*s},{.022*s*b},{.028*s} {fx+.084*s*b},{fpy-.045*s},{.029*s},{.021*s*b},{.025*s} {fx+.088*s*b},{fpy-.072*s},{.024*s},{.018*s*b},{.020*s} :{id}_skin
+
+  // --- STANDING PLANTIGRADE HIND LEGS (HEEL ON THE GROUND, KNEE ONLY SLIGHTLY BENT, SMOOTH SLOPING RUMP) ---
+  let hx = .192 * s * b
+  // Broad muscular bear haunch wrapping seamlessly into sloping rump (no protruding rear lump!)
+  limb {id}_b.haunch 18 {.088*s*b},{.50*s},{.84*s},{.156*s*b},{.164*s*b} {.162*s*b},{.48*s},{.70*s},{.148*s*b},{.205*s*b} {hx},{.44*s},{.54*s},{.124*s*b},{.168*s*b} {hx},{.47*s},{.39*s},{.100*s*b},{.124*s*b} :{id}_skin
+  // Standing hind leg: hip -> slightly bent knee -> sturdy vertical lower leg -> low ankle/heel grounded
+  limb {id}_b.hind 20 {.164*s*b},{.50*s},{.70*s},{.132*s*b},{.178*s*b} {hx},{.42*s},{.49*s},{.114*s*b},{.142*s*b} {hx},{.47*s},{.33*s},{.094*s*b},{.108*s*b} {hx},{.50*s},{.18*s},{.080*s*b},{.088*s*b} {hx},{.51*s},{.078*s},{.072*s*b},{.074*s*b} :{id}_skin
+  // Plantigrade hind foot sole resting flat on z=0
+  limb {id}_b.hfoot 16 {hx},{.545*s},{.046*s},{.064*s*b},{.044*s} {hx},{.465*s},{.046*s},{.076*s*b},{.044*s} {hx},{.395*s},{.042*s},{.090*s*b},{.040*s} {hx},{.345*s},{.038*s},{.094*s*b},{.036*s} :{id}_skin
+
+  // Broad 5-toed bear hindpaw resting flat on z=0
+  let hpy = .340 * s
+  limb {id}_b.ht1 10 {hx-.068*s*b},{hpy+.015*s},{.034*s},{.020*s*b},{.026*s} {hx-.074*s*b},{hpy-.042*s},{.027*s},{.019*s*b},{.023*s} {hx-.076*s*b},{hpy-.066*s},{.022*s},{.016*s*b},{.018*s} :{id}_skin
+  limb {id}_b.ht2 10 {hx-.035*s*b},{hpy+.005*s},{.036*s},{.021*s*b},{.028*s} {hx-.038*s*b},{hpy-.060*s},{.029*s},{.020*s*b},{.025*s} {hx-.040*s*b},{hpy-.088*s},{.024*s},{.017*s*b},{.020*s} :{id}_skin
+  limb {id}_b.ht3 10 {hx},{hpy},{.037*s},{.022*s*b},{.029*s} {hx},{hpy-.066*s},{.030*s},{.021*s*b},{.026*s} {hx},{hpy-.096*s},{.024*s},{.018*s*b},{.020*s} :{id}_skin
+  limb {id}_b.ht4 10 {hx+.035*s*b},{hpy+.005*s},{.036*s},{.021*s*b},{.028*s} {hx+.038*s*b},{hpy-.060*s},{.029*s},{.020*s*b},{.025*s} {hx+.040*s*b},{hpy-.088*s},{.024*s},{.017*s*b},{.020*s} :{id}_skin
+  limb {id}_b.ht5 10 {hx+.068*s*b},{hpy+.015*s},{.034*s},{.020*s*b},{.026*s} {hx+.074*s*b},{hpy-.042*s},{.027*s},{.019*s*b},{.023*s} {hx+.076*s*b},{hpy-.066*s},{.022*s},{.016*s*b},{.018*s} :{id}_skin
+
+  // --- TINY TAIL OF A FEW CENTIMETERS TUCKED NATURALLY ON SLOPING RUMP ---
+  limb {id}_b.tail 12 {0},{.625*s},{.755*s},{.032*s*b},{.034*s*b} {0},{.670*s},{.720*s},{.022*s},{.023*s} {0},{.700*s},{.690*s},{.012*s},{.012*s} :{id}_skin
+
+  // --- BROAD BEAR SKULL (CLEAR STOP, DISHED FACE, FORWARD SMALL PROUD EYES, HEAVY MUZZLE, WIDE ROUND EARS) ---
+  let hy = ny3 - .06 * s
+  let hz = nz3 + .005 * s
+
+  // Eye landmarks: set forward on the facial plane at the stop, shallow socket, slim proud dark rims!
+  let ex = .056 * s
+  let ey = hy - .148 * s
+  let ez = hz + .022 * s
+  let erd = .0235 * s
+  let q = 1.28 * s
+
+  // Broad cranium -> clear concave dished stop -> slightly downward-pitched sturdy bear muzzle
+  limb {id}_b.skull 26 {0},{hy+.10*s},{hz+.014*s},{.140*s*b},{.136*s} {0},{hy-.005*s},{hz+.040*s},{.148*s*b},{.136*s} {0},{hy-.090*s},{hz+.025*s},{.116*s*b},{.102*s} {0},{hy-.148*s},{hz-.026*s},{.072*s},{.063*s} {0},{hy-.148*s-.080*s*mz},{hz-.046*s},{.065*s},{.058*s} {0},{hy-.148*s-.152*s*mz},{hz-.055*s},{.056*s},{.051*s} {0},{hy-.148*s-.188*s*mz},{hz-.060*s},{.042*s},{.038*s} :{id}_skin
+
+  // Shallow orbital hollows so eyes sit cleanly framed & visible even under 4.5 cm fur
+  sphere {id}_sockl {erd*1.04} 16 12 @{ex},{ey-.010*s},{ez}
+  sphere {id}_sockr {erd*1.04} 16 12 @{-ex},{ey-.010*s},{ez}
+  boolean {id}_b.skull difference {id}_sockl
+  boolean {id}_b.skull difference {id}_sockr
+
+  // Broad muscular zygomatic cheeks
+  limb {id}_b.cheek 16 {.098*s*b},{hy+.10*s},{hz-.022*s},{.074*s*b},{.088*s} {.118*s*b},{hy-.002*s},{hz-.026*s},{.062*s*b},{.074*s} {.096*s*b},{hy-.078*s},{hz-.032*s},{.044*s},{.052*s} {.058*s},{hy-.135*s},{hz-.044*s},{.030*s},{.034*s} :{id}_skin
+
+  // Broad upper muzzle lips / flews (straight serious profile, no grin!)
+  limb {id}_b.flew 14 {.038*s},{hy-.145*s},{hz-.056*s},{.035*s},{.033*s} {.038*s},{hy-.148*s-.088*s*mz},{hz-.072*s},{.035*s},{.032*s} {.033*s},{hy-.148*s-.168*s*mz},{hz-.080*s},{.029*s},{.026*s} :{id}_skin
+
+  // Heavy deep ursine lower jaw & sturdy chin
+  limb {id}_b.jaw 16 {0},{hy+.07*s},{hz-.084*s},{.110*s*b},{.064*s} {0},{hy-.05*s},{hz-.094*s},{.086*s*b},{.054*s} {0},{hy-.148*s-.020*s*mz},{hz-.106*s},{.060*s},{.044*s} {0},{hy-.148*s-.112*s*mz},{hz-.116*s},{.046*s},{.036*s} {0},{hy-.148*s-.170*s*mz},{hz-.112*s},{.035*s},{.028*s} :{id}_skin
+
+  // Expressive bear supraorbital brow arches sitting cleanly above eyes
+  limb {id}_b.brow 12 {.022*s},{hy-.120*s},{hz+.060*s},{.020*s} {.056*s},{hy-.124*s},{hz+.062*s},{.022*s} {.096*s},{hy-.086*s},{hz+.046*s},{.020*s} :{id}_skin
+
+  // Round furry ears set HIGH and WIDE apart on the broad cranium
+  let earR = .052 * s * er
+  let earX = .130 * s * b
+  let earY = hy + .026 * s
+  let earZ = hz + .120 * s
+  sphere {id}_b.ear 1 20 14 @{earX},{earY},{earZ} ^0,18,12 :{id}_skin
+  scale {id}_b.ear {earR} {.026*s} {earR*1.02}
+  sphere {id}_earcut 1 16 12 @{earX},{earY-.020*s},{earZ-.004*s} ^0,18,12
+  scale {id}_earcut {earR*.62} {.022*s} {earR*.64}
+  boolean {id}_b.ear difference {id}_earcut
+
+  // Mirror all paired masses across X
+  mirror {id}_b.scap,{id}_b.fore,{id}_b.cpad,{id}_b.ft*,{id}_b.haunch,{id}_b.hind,{id}_b.hfoot,{id}_b.ht*,{id}_b.cheek,{id}_b.flew,{id}_b.brow,{id}_b.ear x
+
+  // Melt into seamless ursine skin mesh
+  remesh {id}_b.* {tris} name={id} blend={.011*s} detail=280 symmetry=x texture=off focus={id}_b.skull:2.6
+
+  // --- SEPARATE EYES (small, forward-set, natural slim proud bare dark rims so 4.5 cm fur never buries them!) ---
+  sphere {id}.eye.l {erd} 24 16 @{ex},{ey-.007*s},{ez} :{id}_eye
+  mirror {id}.eye.l {id}.eye.r x
+
+  // Refined slim proud bare dark eyelid rims hugging the eyeball naturally (cleared by fur clear={id}.lid.*)
+  limb {id}.lid.ul 12 {ex-.019*q},{ey-.014*q},{ez-.004*q},{.0041*q} {ex-.008*q},{ey-.022*q},{ez+.007*q},{.0062*q} {ex+.004*q},{ey-.021*q},{ez+.011*q},{.0065*q} {ex+.015*q},{ey-.014*q},{ez+.007*q},{.0057*q} {ex+.022*q},{ey-.002*q},{ez-.001*q},{.0041*q} :{id}_lid
+  limb {id}.lid.ll 12 {ex-.019*q},{ey-.014*q},{ez-.004*q},{.0038*q} {ex-.006*q},{ey-.021*q},{ez-.010*q},{.0051*q} {ex+.006*q},{ey-.019*q},{ez-.011*q},{.0054*q} {ex+.016*q},{ey-.012*q},{ez-.007*q},{.0046*q} {ex+.022*q},{ey-.002*q},{ez-.001*q},{.0035*q} :{id}_lid
+  mirror {id}.lid.ul {id}.lid.ur x
+  mirror {id}.lid.ll {id}.lid.lr x
+
+  // Deep warm dark-umber ursine eye with crisp small wet catchlight
+  shader {id}.eye.* nO=normalize(o) r=acos(clamp(dot(nO,normalize(vec3(sign(p.x)*.16,-1,.02))),-1,1)) a=atan(o.z,o.x) f=noise(vec3(a*14,r*10,0)) base=ramp(r+.02*f,0,#050302,.27,#050302,.33,{eye},.6,{eye}*.55,.8,#180d05,.9,#0d0805,1,#0d0805) shade=mix(1,.58,smoothstep(.15,.55,nO.z)) glint=smoothstep(.11,.045,length(nO-normalize(vec3(sign(p.x)*.06,-.95,.28)))) color=mix(base*shade,#ffffff,.95*glint) rough=.02
+
+  // --- SEPARATE BIG WET URSINE NOSE PAD (WITH SCULPTED NOSTRILS, ZERO CLIPPING!) ---
+  let ny = hy - .148 * s - .206 * s * mz - .020 * s
+  let nz = hz - .059 * s
+  limb {id}.nose 20 {0},{ny+.028*s},{nz+.016*s},{.034*s},{.015*s} {0},{ny+.006*s},{nz+.012*s},{.046*s},{.023*s} {0},{ny-.012*s},{nz-.002*s},{.043*s},{.022*s} {0},{ny-.012*s},{nz-.015*s},{.022*s},{.011*s} :{id}_nose
+  // Subtle physical nostril depressions carved into nose front
+  sphere {id}_nosl {.0115*s} 12 8 @{.021*s},{ny-.020*s},{nz-.002*s}
+  sphere {id}_nosr {.0115*s} 12 8 @{-.021*s},{ny-.020*s},{nz-.002*s}
+  boolean {id}.nose difference {id}_nosl
+  boolean {id}.nose difference {id}_nosr
+  remesh {id}.nose 900 blend={.002*s} detail=90 texture=off
+  shader {id}.nose nos=smoothstep({.016*s},{.0075*s},length(vec2((abs(p.x)-{.021*s})*.88,(p.z-{nz-.002*s})*1.30))) color=mix(#1a1615*(1+.12*fbm(p*{190/s})),#050404,max(nos,smoothstep({.0024*s},{.0008*s},abs(p.x))*step(p.z,{nz+.008*s}))) rough=.20 height=.00042*fbm(p*{340/s})
+
+  // --- SEPARATE LONG CURVED BEAR CLAWS (5 FORE + 5 HIND, MIRRORED) ---
+  limb {id}.claw.f1 8 {fx-.088*s*b},{fpy-.068*s},{.022*s},{.0075*s},{.0095*s} {fx-.092*s*b},{fpy-.114*s},{.017*s},{.0052*s},{.0072*s} {fx-.094*s*b},{fpy-.142*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.f2 8 {fx-.046*s*b},{fpy-.094*s},{.023*s},{.0080*s},{.0102*s} {fx-.048*s*b},{fpy-.148*s},{.018*s},{.0055*s},{.0078*s} {fx-.049*s*b},{fpy-.178*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.f3 8 {fx},{fpy-.104*s},{.024*s},{.0082*s},{.0106*s} {fx},{fpy-.162*s},{.018*s},{.0056*s},{.0080*s} {fx},{fpy-.194*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.f4 8 {fx+.046*s*b},{fpy-.094*s},{.023*s},{.0080*s},{.0102*s} {fx+.048*s*b},{fpy-.148*s},{.018*s},{.0055*s},{.0078*s} {fx+.049*s*b},{fpy-.178*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.f5 8 {fx+.088*s*b},{fpy-.068*s},{.022*s},{.0075*s},{.0095*s} {fx+.092*s*b},{fpy-.114*s},{.017*s},{.0052*s},{.0072*s} {fx+.094*s*b},{fpy-.142*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.h1 8 {hx-.076*s*b},{hpy-.062*s},{.020*s},{.0065*s},{.0082*s} {hx-.078*s*b},{hpy-.096*s},{.015*s},{.0046*s},{.0062*s} {hx-.079*s*b},{hpy-.118*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.h2 8 {hx-.040*s*b},{hpy-.084*s},{.021*s},{.0070*s},{.0088*s} {hx-.041*s*b},{hpy-.124*s},{.016*s},{.0048*s},{.0066*s} {hx-.042*s*b},{hpy-.148*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.h3 8 {hx},{hpy-.092*s},{.022*s},{.0072*s},{.0090*s} {hx},{hpy-.134*s},{.016*s},{.0050*s},{.0068*s} {hx},{hpy-.160*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.h4 8 {hx+.040*s*b},{hpy-.084*s},{.021*s},{.0070*s},{.0088*s} {hx+.041*s*b},{hpy-.124*s},{.016*s},{.0048*s},{.0066*s} {hx+.042*s*b},{hpy-.148*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.h5 8 {hx+.076*s*b},{hpy-.062*s},{.020*s},{.0065*s},{.0082*s} {hx+.078*s*b},{hpy-.096*s},{.015*s},{.0046*s},{.0062*s} {hx+.079*s*b},{hpy-.118*s},{.005*s},0 :{id}_claw
+  mirror {id}.claw.f*,{id}.claw.h* x
+}
+
+// Bear coat shader: grizzly brown with silver-tipped hump/back & darker legs (default),
+// black bear with tan muzzle, polar white, or giant panda pattern (panda=1).
+def bearcoat(id, h=1.05, muzzle=.76, neck=1, main='#6b4426', tip='#cdb48e', dark='#2a1a10', muzzle_col='#8f6a44', panda=0, res=2048) {
+  let s = h / 1.05
+  let mz = clamp(muzzle, .60, 1.35)
+  let nk = clamp(neck, .75, 1.45)
+  let ny3 = -.50 * s - .31 * s * nk
+  let nz3 = .88 * s + .05 * s * (nk - 1)
+  let hy = ny3 - .06 * s
+  let hz = nz3 + .005 * s
+
+  shader {id} res={res} ps=p/{s} ax=abs(ps.x) hloc=vec3(ax,ps.y-{hy/s},ps.z-{hz/s}) hd=smoothstep({(ny3+.12*s)/s},{(ny3-.04*s)/s},ps.y) strand=fbm(stretch(ps*260,vec3(0,1,-.28),9)) fineg=fbm(stretch(ps*145,vec3(0,1,-.25),7)) clmp=fbm(ps*14) silver=smoothstep(.66,1.00,ps.z+.05*clmp+.14*n.z)*smoothstep(.58,.22,ps.y)*smoothstep({(ny3-.16*s)/s},{(ny3+.08*s)/s},ps.y)*(.34+.66*smoothstep(-.06,.45,strand+.50*fineg)) legd=smoothstep(.56,.22,ps.z+.05*clmp) bellyd=smoothstep(-.22,-.75,n.z)*smoothstep(.66,.46,ps.z)*(1-hd) mzm=hd*smoothstep(-.10,-.18,hloc.y)*smoothstep(.02,-.03,hloc.z+.10*max(0,-hloc.y-.14)) earp=hd*smoothstep(.080,.056,length((hloc-vec3(.136,.026,.122))*vec3(.82,1.0,.90))) g1=mix({main},{tip},.76*silver) g2=mix(g1,{dark},clamp(max(.84*legd,.52*bellyd)+.16*smoothstep(.15,-.25,strand),0,1)) g3=mix(g2,{muzzle_col},.88*mzm) g4=mix(g3,{dark}*.85,earp*smoothstep(.04,-.06,n.y)*.55) pnd_band=smoothstep(-.54,-.40,ps.y+.04*clmp)*smoothstep(-.02,-.16,ps.y-.04*clmp) pnd_fore=smoothstep(.06,-.16,ps.y)*smoothstep(-.56,-.44,ps.y)*smoothstep(.76,.56,ps.z)+smoothstep(.06,-.14,ps.y)*smoothstep(.54,.40,ps.z) pnd_hind=smoothstep(.10,.26,ps.y)*smoothstep(.66,.48,ps.z) pnd_eye=hd*smoothstep(.064,.044,length((hloc-vec3(.062,-.144,.012))*vec3(.88,1.15,1.02)+vec3(0,0,(ax-.062)*.35))) pnd_blk=clamp(max(max(max(pnd_band,pnd_fore),pnd_hind),max(earp,pnd_eye)),0,1) pnd_col=mix(#f0ece2,#171616,pnd_blk) basecol=mix(g4,pnd_col,{panda}) ed=length((hloc-vec3(.056,-.152,.022))*vec3(.92,.92,1.10)) rim=hd*smoothstep(.033,.026,ed) lipy=hloc.y+.148 lipz=hloc.z+.092-.012*smoothstep(-.18*{mz},-.01*{mz},lipy)+.016*smoothstep(-.05*{mz},.01*{mz},lipy) lip=hd*smoothstep(.0072,.0022,abs(lipz-.0025*noise(ps*28)))*smoothstep(.01,-.02,lipy)*smoothstep(.075,.045,ax)*step(-.20*{mz},lipy) color=mix(basecol,#110d0b,max(rim,.92*lip))*(1+.12*strand) rough=.86 height=.0013*fbm(stretch(ps*240,vec3(0,1,-.22),7))
+
+  // Dense fur that lies to the tail, finer on the head
+  etch {id} fur size={.05*s} depth={0.0043*s} flow=y shade=.7 vary=.28 off=0,{hy},{hz},{.34*s} res={res} seed=11
+  etch {id} fur size={.02*s} depth={0.0017*s} flow=y shade=.5 vary=.2 amount=.8 at=0,{hy},{hz} radius={.34*s} res={res} seed=12
+}

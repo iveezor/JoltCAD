@@ -6,7 +6,7 @@ use std::{borrow::Cow, collections::HashMap};
 
 pub const HELP: &str = "subdivide id [levels=1 [crease=180]]
 catmull id [levels=1 [crease=180]]
-decimate id target [polish=1]
+decimate S target|50% [polish=1]
 character id [target=20000 [polish=1]]";
 
 type Res<T> = Result<T, String>;
@@ -62,7 +62,9 @@ pub(crate) fn edit_in_budget<'a>(
             Topology::read(&output)?;
             Ok(Cow::Owned(output))
         }
-        "decimate" | "character" if args.len() <= 2 && (op == "character" || !args.is_empty()) => {
+        "decimate" | "thin" | "character"
+            if args.len() <= 2 && (op == "character" || !args.is_empty()) =>
+        {
             let target = args
                 .first()
                 .unwrap_or(&"20000")
@@ -75,6 +77,9 @@ pub(crate) fn edit_in_budget<'a>(
                 "1" => true,
                 _ => return Err("polish flag must be 0 or 1".into()),
             };
+            if op == "thin" {
+                return thinned(mesh, target, polish).map(Cow::Owned);
+            }
             simplify(mesh, target, polish)
         }
         _ => Err(format!(
@@ -167,7 +172,7 @@ impl Topology {
         }
         drop(edges);
         if twin.contains(&NONE) {
-            return Err("optimization requires a closed mesh".into());
+            return Err(OPEN.into());
         }
         // Check one connected cycle per welded vertex, including at UV seams.
         let mut visited = vec![false; twin.len()];
@@ -636,6 +641,63 @@ fn same(m: &Mesh, a: u32, b: u32) -> bool {
             && m.normals[a as usize] == m.normals[b as usize])
 }
 
+fn moved(m: &Mesh, pairs: &[(u32, u32); 2], v: u32) -> Option<u32> {
+    let found = pairs.iter().find(|&&(old, _)| same(m, v, old));
+    found.map(|pair| pair.1)
+}
+/// For each point of a thin closed skin the one on its other side. Empty if
+/// this is no skin, or its sides have points at different places.
+pub(crate) fn twins(m: &Mesh, points: &[Vec3], weld: &[u32]) -> Vec<u32> {
+    let mut normals = vec![Vec3::ZERO; points.len()];
+    let (mut area, mut volume) = (0f64, 0f64);
+    for t in m.indices.as_chunks::<3>().0 {
+        let ids = t.map(|i| weld[i as usize] as usize);
+        let [a, b, c] = ids.map(|i| points[i]);
+        let n = (b - a).cross(c - a);
+        for i in ids {
+            normals[i] += n;
+        }
+        area += f64::from(n.length());
+        volume += f64::from(a.dot(b.cross(c)));
+    }
+    let depth = (volume.abs() / 6. * 2. / (area / 2.)) as f32;
+    if !(depth > 0. && depth.is_finite()) {
+        return vec![];
+    }
+    let reach = 2. * depth;
+    let cell = |p: Vec3| (p / reach).floor().as_ivec3();
+    let mut cells: HashMap<glam::IVec3, Vec<u32>> = HashMap::new();
+    for (i, p) in points.iter().enumerate() {
+        cells.entry(cell(*p)).or_default().push(i as u32);
+    }
+    normals.iter_mut().for_each(|n| *n = n.normalize_or_zero());
+    let nearest = |i: usize| {
+        let goal = points[i] - normals[i] * depth;
+        let home = cell(goal);
+        let mut best = (0.6 * depth, NONE);
+        for k in 0..27 {
+            let near = home + glam::ivec3(k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1);
+            for &j in cells.get(&near).into_iter().flatten() {
+                let d = points[j as usize].distance(goal);
+                if d < best.0 && normals[i].dot(normals[j as usize]) < -0.3 {
+                    best = (d, j);
+                }
+            }
+        }
+        best.1
+    };
+    let mut out: Vec<u32> = (0..points.len()).map(nearest).collect();
+    let mutual = |i: usize| out[i] != NONE && out[out[i] as usize] == i as u32;
+    let single: Vec<usize> = (0..out.len()).filter(|&i| !mutual(i)).collect();
+    if single.len() * 8 > out.len() {
+        return vec![];
+    }
+    for i in single {
+        out[i] = NONE;
+    }
+    out
+}
+
 struct Reducer<'a> {
     mesh: &'a Mesh,
     idx: Vec<u32>,
@@ -644,6 +706,10 @@ struct Reducer<'a> {
     rings: Vec<Vec<usize>>,
     metric: Vec<Quadric>,
     faces: usize,
+    /// Triangles that only close a hole and do not count.
+    spare: usize,
+    /// The point across the thickness of cloth and other thin skins.
+    across: Vec<u32>,
 }
 impl<'a> Reducer<'a> {
     fn new(mesh: &'a Mesh, t: Topology) -> Self {
@@ -666,7 +732,38 @@ impl<'a> Reducer<'a> {
             rings,
             metric,
             faces: mesh.indices.len() / 3,
+            spare: 0,
+            across: vec![],
         }
+    }
+    /// Both sides of a skin lose the same points, or one would show through
+    /// the other where a fold turns.
+    fn pair(&mut self) {
+        self.across = twins(self.mesh, &self.points, &self.weld);
+    }
+    /// Collapse an edge, with the one across a thin skin.
+    fn collapse_pair(&mut self, a: usize, b: usize, claimed: &mut [bool]) -> bool {
+        let over = |p: usize| self.across.get(p).map_or(NONE, |&q| q);
+        let (c, d) = (over(a), over(b));
+        if c == NONE && d == NONE {
+            return self.collapse(a, b);
+        }
+        // Neither across the rim nor from a paired point to a single one.
+        if c == NONE || d == NONE || c == b as u32 || c == d {
+            return false;
+        }
+        let (c, d) = (c as usize, d as usize);
+        if claimed[c] || claimed[d] || self.plan(c, d).is_none() || !self.collapse(a, b) {
+            return false;
+        }
+        if self.collapse(c, d) {
+            (claimed[c], claimed[d]) = (true, true);
+        } else {
+            for p in [a, b, c, d] {
+                self.across[p] = NONE;
+            }
+        }
+        true
     }
     fn point(&self, h: usize) -> usize {
         self.weld[self.idx[h] as usize] as usize
@@ -725,11 +822,12 @@ impl<'a> Reducer<'a> {
         let stretch = (d1 / d0) * (l0 / l1);
         (0.33333334..=3.).contains(&stretch)
     }
-    fn collapse(&mut self, a: usize, b: usize) -> bool {
+    /// The corners an edge may collapse to, without a fold, tear or smear.
+    fn plan(&self, a: usize, b: usize) -> Option<[(u32, u32); 2]> {
         let origin = &self.rings[a];
         let dest = &self.rings[b];
         if origin.len() > 1024 || dest.len() > 1024 {
-            return false;
+            return None;
         }
         let mut pairs = [(NONE, NONE); 2];
         for &i in origin {
@@ -737,22 +835,22 @@ impl<'a> Reducer<'a> {
             let k = prev(i);
             if self.point(j) == b {
                 if self.rings[self.point(k)].len() <= 3 {
-                    return false;
+                    return None;
                 }
                 pairs[0] = (self.idx[i], self.idx[j]);
             }
             if self.point(k) == b {
                 if self.rings[self.point(j)].len() <= 3 {
-                    return false;
+                    return None;
                 }
                 pairs[1] = (self.idx[i], self.idx[k]);
             }
         }
         if pairs[0].0 == NONE || pairs[1].0 == NONE {
-            return false;
+            return None;
         }
         if same(self.mesh, pairs[0].0, pairs[1].0) != same(self.mesh, pairs[0].1, pairs[1].1) {
-            return false;
+            return None;
         }
         // A closed triangular mesh may only collapse an edge whose link
         // intersects in its two opposite vertices. Check against current rings.
@@ -762,31 +860,32 @@ impl<'a> Reducer<'a> {
             if dest.iter().any(|&h| self.point(next(h)) == c) {
                 common += 1;
                 if common > 2 {
-                    return false;
+                    return None;
                 }
             }
         }
         if common != 2 {
-            return false;
+            return None;
         }
         let m = self.mesh;
-        let remap = |v: u32| {
-            pairs
-                .iter()
-                .find(|&&(old, _)| same(m, v, old))
-                .map(|pair| pair.1)
-        };
+        let remap = |v: u32| moved(m, &pairs, v);
         for &i in origin {
             if self.point(next(i)) == b || self.point(prev(i)) == b {
                 continue;
             }
-            let Some(target) = remap(self.idx[i]) else {
-                return false;
-            };
+            let target = remap(self.idx[i])?;
             if !self.valid_face(i, target) {
-                return false;
+                return None;
             }
         }
+        Some(pairs)
+    }
+    fn collapse(&mut self, a: usize, b: usize) -> bool {
+        let Some(pairs) = self.plan(a, b) else {
+            return false;
+        };
+        let m = self.mesh;
+        let remap = |v: u32| moved(m, &pairs, v);
         for h in std::mem::take(&mut self.rings[a]) {
             let j = next(h);
             let k = prev(h);
@@ -844,7 +943,7 @@ impl<'a> Reducer<'a> {
                 if claimed[a] || claimed[b] {
                     continue;
                 }
-                if self.collapse(a, b) {
+                if self.collapse_pair(a, b, &mut claimed) {
                     claimed[a] = true;
                     claimed[b] = true;
                     if self.faces <= target {
@@ -862,8 +961,10 @@ impl<'a> Reducer<'a> {
             }
         }
         Err(format!(
-            "seam or topology constraints stopped at {} triangles (target {target}), choose a higher budget or split at export",
-            self.faces
+            "seam or topology constraints stopped at {} triangles (target {}), choose a higher target, or budget ID {}, which always fits",
+            self.faces - self.spare,
+            target - self.spare,
+            target - self.spare,
         ))
     }
     fn finish(self, polish: bool) -> Res<Mesh> {
@@ -921,8 +1022,169 @@ fn polish_normals(m: &mut Mesh, t: &Topology) {
     }
 }
 
+/// Slivers left by a cut can collapse to a line on the texture page. Give each
+/// a tiny place of its own beside its first corner, or nothing if all is well.
+pub(crate) fn spread_slivers(m: &Mesh) -> Option<Mesh> {
+    const SIDE: f32 = 1. / 65536.;
+    let mut out: Option<Mesh> = None;
+    let mut found = 0;
+    for (f, t) in m.indices.as_chunks::<3>().0.iter().enumerate() {
+        let [a, b, c] = t.map(|i| Vec2::from(m.uvs[i as usize]));
+        let area = (b - a).perp_dot(c - a);
+        if area != 0. && area.is_finite() {
+            continue;
+        }
+        found += 1;
+        let out = out.get_or_insert_with(|| m.clone());
+        let a = if a.is_finite() { a } else { Vec2::ZERO };
+        // Toward the middle of the page, so it never leaves it.
+        let x = if a.x > 0.5 { -SIDE } else { SIDE };
+        let y = if a.y > 0.5 { -SIDE } else { SIDE };
+        let (b, c) = if x * y > 0. {
+            (Vec2::new(0., y), Vec2::new(x, 0.))
+        } else {
+            (Vec2::new(x, 0.), Vec2::new(0., y))
+        };
+        for (k, uv) in [a, a + b, a + c].into_iter().enumerate() {
+            let i = t[k] as usize;
+            out.indices[3 * f + k] = out.positions.len() as u32;
+            out.positions.push(m.positions[i]);
+            out.normals.push(m.normals[i]);
+            out.uvs.push(uv.into());
+        }
+    }
+    // A page that is flat all over is a mistake to report.
+    out.filter(|m| found * 150 <= m.indices.len())
+}
+
+const OPEN: &str = "optimization requires a closed mesh";
+
+/// An open mesh with a lid over every hole, one fan each, for the time of
+/// the work.
+struct Lidded {
+    closed: Mesh,
+    /// The points round the holes.
+    rim: std::collections::HashSet<[u32; 3]>,
+    /// The middle of every lid.
+    middles: Vec<[u32; 3]>,
+}
+fn lidded(m: &Mesh) -> Res<Lidded> {
+    let at = |i: u32| key(m.positions[i as usize]);
+    let mut open: HashMap<[[u32; 3]; 2], (u32, u32)> = HashMap::new();
+    for t in m.indices.as_chunks::<3>().0 {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            if open.remove(&[at(b), at(a)]).is_none() {
+                open.insert([at(a), at(b)], (a, b));
+            }
+        }
+    }
+    // Leaves and cards are nothing but rim.
+    if open.len() * 12 > m.indices.len() {
+        return Err(OPEN.into());
+    }
+    // The rim runs against the triangles beside it.
+    let mut after: HashMap<[u32; 3], (u32, u32)> = HashMap::new();
+    for (a, b) in open.into_values() {
+        if after.insert(at(b), (b, a)).is_some() {
+            return Err("two holes of the mesh meet in one point".into());
+        }
+    }
+    let rim = after.keys().copied().collect();
+    let (mut out, mut middles) = (m.clone(), vec![]);
+    let mut starts: Vec<_> = after.keys().copied().collect();
+    starts.sort_unstable();
+    for start in starts {
+        let (mut ring, mut k) = (vec![], start);
+        while let Some((a, b)) = after.remove(&k) {
+            ring.push((pos(m, a), pos(m, b)));
+            k = at(b);
+        }
+        if ring.is_empty() {
+            continue;
+        }
+        let middle = ring.iter().map(|r| r.0).sum::<Vec3>() / ring.len() as f32;
+        let up: Vec3 = ring
+            .iter()
+            .map(|r| (r.0 - middle).cross(r.1 - middle))
+            .sum();
+        let wide = ring.iter().map(|r| r.0.distance(middle)).fold(0., f32::max);
+        let middle = middle + up.normalize_or(Vec3::Z) * (0.37 * wide);
+        middles.push(key(middle.to_array()));
+        for (a, b) in ring {
+            let n = (a - middle).cross(b - middle).normalize_or(Vec3::Z);
+            for (p, uv) in [(middle, [0., 0.]), (a, [1., 0.]), (b, [0., 1.])] {
+                out.indices.push(out.positions.len() as u32);
+                out.positions.push(p.into());
+                out.normals.push(n.into());
+                out.uvs.push(uv);
+            }
+        }
+    }
+    Ok(Lidded {
+        closed: out,
+        rim,
+        middles,
+    })
+}
+
+/// Fewer triangles for a mesh with holes, whose rims stay as they are.
+fn thin_open(m: &Mesh, target: usize, polish: bool, importance: Option<&[f32]>) -> Res<Mesh> {
+    let Lidded {
+        closed,
+        rim,
+        middles,
+    } = lidded(m)?;
+    let t = Topology::read(&closed)?;
+    let mut priority = vec![1f32; t.points.len()];
+    for (v, &p) in t.weld.iter().enumerate() {
+        let k = key(closed.positions[v]);
+        let own = &mut priority[p as usize];
+        *own = match rim.contains(&k) || middles.contains(&k) {
+            true => f32::INFINITY,
+            false => own.max(importance.and_then(|i| i.get(v)).map_or(1., |i| *i)),
+        };
+    }
+    let spare = (closed.indices.len() - m.indices.len()) / 3;
+    let mut reducer = Reducer::new(&closed, t);
+    reducer.spare = spare;
+    reducer.reduce(target + spare, Some(&priority))?;
+    let mut all = reducer.finish(polish)?;
+    // Off with the lids and what only they used.
+    let faces = std::mem::take(&mut all.indices);
+    let mut place = vec![NONE; all.positions.len()];
+    let mut out = Mesh::default();
+    for f in faces.as_chunks::<3>().0 {
+        if f.iter()
+            .any(|&i| middles.contains(&key(all.positions[i as usize])))
+        {
+            continue;
+        }
+        for &i in f {
+            let i = i as usize;
+            if place[i] == NONE {
+                place[i] = out.positions.len() as u32;
+                out.positions.push(all.positions[i]);
+                out.normals.push(all.normals[i]);
+                out.uvs.push(all.uvs[i]);
+            }
+            out.indices.push(place[i]);
+        }
+    }
+    Ok(out)
+}
+
 fn simplify(m: &Mesh, target: usize, polish: bool) -> Res<Cow<'_, Mesh>> {
-    let t = Topology::read(m)?;
+    if let Some(spread) = spread_slivers(m) {
+        return simplify(&spread, target, polish).map(|m| Cow::Owned(m.into_owned()));
+    }
+    let t = Topology::read(m);
+    if t.as_ref().is_err_and(|e| e == OPEN) {
+        if m.indices.len() / 3 <= target {
+            return Ok(Cow::Borrowed(m));
+        }
+        return thin_open(m, target, polish, None).map(Cow::Owned);
+    }
+    let t = t?;
     if m.indices.len() / 3 <= target {
         return Ok(Cow::Borrowed(m));
     }
@@ -931,13 +1193,49 @@ fn simplify(m: &Mesh, target: usize, polish: bool) -> Res<Cow<'_, Mesh>> {
     reducer.finish(polish).map(Cow::Owned)
 }
 
+/// Whether this came from `sheet`, whose sides lie mirrored on the page.
+pub(crate) fn sheet(m: &Mesh) -> bool {
+    let key = |x: f32, y: f32| ((x * 4096.).round() as i32, (y * 4096.).round() as i32);
+    let page: std::collections::HashSet<_> = m.uvs.iter().map(|uv| key(uv[0], uv[1])).collect();
+    let sides = m.uvs.iter().filter(|uv| uv[1] >= 0.0599);
+    let (mut all, mut found) = (0, 0);
+    for uv in sides {
+        all += 1;
+        found += usize::from(page.contains(&key(2.02 * 0.495 - uv[0], uv[1])));
+    }
+    all > 7 && found * 20 > all * 19
+}
+
+/// Fewer triangles for cloth and other thin skins, whose sides stay apart.
+pub(crate) fn thinned(m: &Mesh, target: usize, polish: bool) -> Res<Mesh> {
+    if let Some(spread) = spread_slivers(m) {
+        return thinned(&spread, target, polish);
+    }
+    let t = Topology::read(m);
+    if t.as_ref().is_err_and(|e| e == OPEN) && m.indices.len() / 3 > target {
+        return thin_open(m, target, polish, None);
+    }
+    let t = t?;
+    if m.indices.len() / 3 <= target {
+        return Ok(m.clone());
+    }
+    let mut reducer = Reducer::new(m, t);
+    reducer.pair();
+    reducer.reduce(target, None)?;
+    reducer.finish(polish)
+}
+
 /// Importance is supplied per render vertex. A seam is indivisible in
 /// topological space so the strongest request wins at each welded point.
 pub(crate) fn guided(m: &Mesh, target: usize, importance: &[f32]) -> Res<Mesh> {
-    let t = Topology::read(m)?;
+    let t = Topology::read(m);
     if importance.len() != m.positions.len() {
         return Err("one priority per vertex required".into());
     }
+    if t.as_ref().is_err_and(|e| e == OPEN) {
+        return thin_open(m, target, false, Some(importance));
+    }
+    let t = t?;
     let mut priority = vec![1f32; t.points.len()];
     for (&index, &value) in t.weld.iter().zip(importance) {
         let p = &mut priority[index as usize];

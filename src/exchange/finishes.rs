@@ -23,6 +23,10 @@ impl Export {
             } else {
                 "MASK"
             });
+            if f.cutout.is_some() {
+                // Leaves, fences and cloth are seen from both sides.
+                v["doubleSided"] = json!(true);
+            }
             if f.alpha == Alpha::Mask {
                 v["alphaCutoff"] = json!(f.cutoff);
             }

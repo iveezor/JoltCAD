@@ -61,7 +61,7 @@ fn budget(name: &str, maximum: usize, minimum: usize) -> usize {
 }
 pub(crate) fn texture_limit() -> usize {
     static VALUE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *VALUE.get_or_init(|| budget("JOLTCAD_TEXTURE_MIB", 96, 1))
+    *VALUE.get_or_init(|| budget("JOLTCAD_TEXTURE_MIB", 256, 1))
 }
 pub(crate) fn history_limit() -> usize {
     static VALUE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();

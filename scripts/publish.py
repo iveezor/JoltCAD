@@ -108,14 +108,19 @@ def publish():
     notes = folder / "notes.md"
     notes.write_text(f"""**JoltCAD {version} · Build {build}**
 
-This release adds JoltCAD's own renderer for finished pictures and films. Existing scenes open without migration.
+This release takes a model from idea to game asset inside any triangle limit. Existing scenes open without migration.
 
-- **Finished pictures:** `photo auto Hero.png` frames, lights and path traces any scene on the graphics card, with fog, lens blur and a look that follows the art style ([guide]({base}/blob/{tag}/docs/photo.md)).
-- **Films:** `film orbit Turntable.mp4 4` or a glide through saved cameras, with playing clips and motion blur. MP4 needs ffmpeg.
-- **Speed:** On two measured scenes a picture took a fourth to a fifth of the time of Cycles with OptiX at the same samples and similar error ([numbers]({base}/blob/{tag}/docs/photo.md#measured-against-cycles)).
-- **Art styles:** `style realistic`, `cartoon`, `lowpoly`, `voxel`, `psx` and more set the look, triangle budget and materials ([styles]({base}/blob/{tag}/docs/styles.md)).
+- **Triangle limits that hold:** `budget * 5000` brings a whole model to at most that many triangles, with small parts moved into textures and spokes, chains and fur as cards ([guide]({base}/blob/{tag}/docs/optimize.md#a-whole-model-inside-a-limit)).
+- **Animals and people:** `body` builds 46 kinds with coats and clothes, `autorig` and `moves` animate them ([guide]({base}/blob/{tag}/docs/assets.md#animals-and-people)).
+- **Nature, houses and maps:** trees, cliffs, terrain, ponds and houses to walk into, planted along roads ([guide]({base}/blob/{tag}/docs/assets.md#nature)).
+- **Machine parts and surfaces:** `detail`, `gear`, `coat`, `shader`, `print`, `fur` and `hair` ([parts]({base}/blob/{tag}/docs/details.md), [surfaces]({base}/blob/{tag}/docs/assets.md#finished-surfaces)).
+- **Import and ship:** read GLB, FBX and OBJ, rebuild them light, and write files for Unity, Unreal, Godot, Roblox and the web ([guide]({base}/blob/{tag}/docs/assets.md#ship-to-an-engine)).
+- **Scripts:** loops, formulas and your own commands in a batch ([guide]({base}/blob/{tag}/docs/script.md)).
+- **Faster pictures and films** on Macs and on graphics cards without ray tracing units, and no more empty pictures when a Mac's graphics driver stops a long render.
 
-The full engine has **426 commands across 23 groups** and four optional offline CLI workers (`designflow`, `precision`, `interchange`, `evaluation`):
+At 300 to 500 triangles a complicated machine can lose a thin part. The Roblox map export has not been checked in Roblox Studio itself yet.
+
+The full engine has **476 commands across 33 groups** and four optional offline CLI workers (`designflow`, `precision`, `interchange`, `evaluation`):
 
 - **Modeling, organics & assemblies:** Editable polygon cages with selective `fillet` and live `cutlive` booleans, 3D NURBS/Bézier curves and ornament generators, SDF `fleshblend`, non-destructive `sculpt` layers, quad-flow retopology, `groom` hair/fur, and physical-unit Class-A `bodypatch` panels with `panelgap` and `sweepjoint` checks.
 - **Materials, rigging, FX & delivery:** Physical `tilemap`/`stripmap`, 10-channel `multibake`, signed `cavity`, 3D painting, Khronos-extended optical `finish` and `layer` stacks, IK/spline-IK/secondary/wheel/retarget rigging with `strainsweep` and `loopcheck`, locked `lookdev`/`examine` inspection, progressive CPU HDR `reference` path tracing, `motionlod`, and `deliver` profiles (`edit`, `playback`, `joint`, `gpu`).

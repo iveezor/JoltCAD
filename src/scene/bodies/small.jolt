@@ -1,0 +1,489 @@
+// h in metres. Use the same kind and h for geometry, coat and motion.
+// Kinds: rabbit, frog, monkey, penguin, rat and snake.
+// Example: small(Fern,kind=frog); smallcoat(Fern,kind=frog); smallwalk(Fern,kind=frog)
+// tris sets skin detail. ear and tail affect species with those features.
+// One named skeleton per scene. All coordinates below are thousandths of h.
+def small(id,h=.6,kind=rabbit,build=1,ear=1,tail=1,leg=1,eye='#170f0d',tris=26000) {
+  let s=h/1000, G=clamp(build,.82,1.19), E=clamp(ear,.65,1.35), T=clamp(tail,.62,1.42), L=clamp(leg,.88,1.15), q=clamp(tris/26000,.46,1)
+  mat {id}_fur 967354 0 .78
+  mat {id}_eye {eye} 0 .057
+  mat {id}_white fffdf0 0 .14
+  mat {id}_skin 613f32 0 .67
+  mat {id}_nose 854b44 0 .42
+  mat {id}_dark 261a19 0 .44
+  mat {id}_ivory dec698 0 .47
+  joint Root - 0 0 0
+  if kind=='rabbit' {
+    let ex=126*G, ey=-431, ez=562, er=33, angle=52, rad=82, gap=26, detail=164
+    let rig="Pelvis Chest Neck Head Taill Earl Earr"
+    joint Pelvis Root 0 {177*s} {299*s}
+    joint Chest Pelvis 0 {-152*s} {309*s}
+    joint Neck Chest 0 {-239*s} {429*s}
+    joint Head Neck 0 {-344*s} {516*s}
+    joint Taill Pelvis 0 {426*s} {263*s}
+    limb {id}.raw.torso 18 0,{-234*s},{300*s},{145*s*G},{167*s} 0,{-114*s},{322*s},{196*s*G},{216*s} 0,{60*s},{321*s},{217*s*G},{218*s} 0,{233*s},{337*s},{227*s*G},{243*s} 0,{357*s},{265*s},{169*s*G},{185*s} :{id}_fur
+    limb {id}.raw.throat 14 0,{-183*s},{276*s},{167*G*s} 0,{-224*s},{389*s},{186*G*s} 0,{-319*s},{511*s},{128*G*s} :{id}_fur
+    limb {id}.raw.skull 18 0,{-253*s},{539*s},{124*G*s},{138*s} 0,{-343*s},{549*s},{166*G*s},{157*s} 0,{-425*s},{519*s},{144*G*s},{141*s} 0,{-506*s},{463*s},{85*G*s},{72*s} 0,{-551*s},{453*s},{38*G*s},{38*s} :{id}_fur
+    limb {id}.raw.tail 12 0,{429*s},{234*s},{72*s} 0,{(446+60*T)*s},{291*s},{93*T*s} 0,{(460+83*T)*s},{347*s},{62*T*s} :{id}_fur
+    for side,x in [['l',-1],['r',1]] {
+      let w=x*G*s
+      sphere {id}.raw.pad.{side} {62*s} 12 8 @{48*w},{-509*s},{432*s} :{id}_fur
+      limb {id}.raw.ear.{side} 14 {62*w},{-321*s},{623*s},{39*s},{24*s} {87*w},{-288*s},{701*s},{49*s},{29*s} {121*w},{(-286+32*E)*s},{(700+144*E)*s},{67*s},{32*s} {143*w},{(-286+74*E)*s},{(700+242*E)*s},{47*s},{22*s} {156*w},{(-286+93*E)*s},{(700+292*E)*s},0 up=0,1,0 :{id}_fur
+      joint Ear{side} Head {69*w} {-310*s} {644*s}
+      limb {id}.raw.haunch.{side} 16 {165*w},{250*s},{326*s},{131*G*s} {182*w},{181*s},{232*s},{143*G*s} {183*w},{94*s},{160*s},{91*G*s} :{id}_fur
+      limb {id}.raw.hock.{side} 14 {184*w},{96*s},{164*s},{73*s} {192*w},{202*s},{102*s},{61*s} {194*w},{327*s},{64*s},{52*s} :{id}_fur
+      limb {id}.raw.hind.{side} 16 {195*w},{331*s},{49*s},{48*s},{44*s} {197*w},{182*s},{43*s},{55*s},{42*s} {211*w},{39*s},{42*s},{66*s},{42*s} {216*w},{-23*s},{35*s},{56*s},{34*s} :{id}_fur
+      limb {id}.raw.arm.{side} 14 {122*w},{-145*s},{327*s},{82*s} {123*w},{-140*s},{214*s},{66*s} {119*w},{-190*s},{145*s},{49*s} {118*w},{-245*s},{65*s},{42*s} :{id}_fur
+      limb {id}.raw.fore.{side} 14 {118*w},{-226*s},{50*s},{41*s},{44*s} {120*w},{-286*s},{40*s},{54*s},{39*s} {127*w},{(-275-88*L)*s},{33*s},{56*s},{32*s} :{id}_fur
+      joint Shoulder{side} Chest {122*w} {-145*s} {317*s}
+      joint Hand{side} Shoulder{side} {118*w} {-245*s} {65*s}
+      joint Hip{side} Pelvis {166*w} {245*s} {318*s}
+      joint Foot{side} Hip{side} {195*w} {254*s} {62*s}
+      let rig=rig+" Shoulder"+side+" Hand"+side+" Hip"+side+" Foot"+side
+    }
+  }
+  if kind=='frog' {
+    let ex=371*G, ey=-647, ez=852, er=109, angle=44, rad=154, gap=30, detail=106
+    let rig="Pelvis Chest Head"
+    mat {id}_skin 75972b 0 .43
+    mat {id}_iris b4862c 0 .22
+    joint Pelvis Root 0 {421*s} {362*s}
+    joint Chest Pelvis 0 {-174*s} {411*s}
+    joint Head Chest 0 {-452*s} {625*s}
+    limb {id}.raw.body 22 0,{699*s},{343*s},{223*G*s},{189*s} 0,{413*s},{362*s},{412*G*s},{294*s} 0,{92*s},{393*s},{512*G*s},{354*s} 0,{-239*s},{483*s},{531*G*s},{389*s} 0,{-512*s},{519*s},{393*G*s},{302*s} :{id}_fur
+    limb {id}.raw.skull 22 0,{-292*s},{622*s},{521*G*s},{235*s} 0,{-519*s},{643*s},{550*G*s},{234*s} 0,{-752*s},{621*s},{431*G*s},{181*s} 0,{-877*s},{606*s},{258*G*s},{123*s} 0,{-920*s},{600*s},{127*G*s},{76*s} :{id}_fur
+    for side,x in [['l',-1],['r',1]] {
+      let w=x*G*s
+      sphere {id}.raw.temple.{side} {190*s} 16 9 @{327*w},{-554*s},{788*s} :{id}_fur
+      limb {id}.raw.haunch.{side} 15 {245*w},{655*s},{353*s},{190*s} {451*w},{468*s},{382*s},{230*s} {568*w},{147*s},{305*s},{188*s} {623*w},{41*s},{234*s},{135*s} :{id}_fur
+      limb {id}.raw.shin.{side} 15 {633*w},{61*s},{211*s},{127*s} {722*w},{387*s},{166*s},{147*s} {663*w},{728*s},{119*s},{99*s} {591*w},{878*s},{94*s},{71*s} :{id}_fur
+      limb {id}.raw.foot.{side} 12 {596*w},{868*s},{99*s},{76*s} {467*w},{744*s},{80*s},{92*s} {430*w},{546*s},{69*s},{84*s},{63*s} :{id}_fur
+      limb {id}.raw.arm.{side} 14 {391*w},{-251*s},{496*s},{129*s} {541*w},{-141*s},{338*s},{103*s} {574*w},{-333*s},{222*s},{99*s} {501*w},{-581*s},{108*s},{71*s} {485*w},{-692*s},{71*s},{98*s},{61*s} :{id}_fur
+      for j in 0..4 {
+        let X=480+133*(j-1.5), Y=-723-(364-128*abs(j-1.31))*L
+        limb {id}.raw.toe.{side}{j} 8 {(461+39*(j-1))*w},{-653*s},{76*s},{42*s} {(489+89*(j-1.5))*w},{(-717+(Y+717)*.52)*s},{47*s},{28*s} {X*w},{Y*s},{43*s},{43*s} :{id}_fur
+        limb {id}.raw.hind.{side}{j} 8 {(392+24*j)*w},{566*s},{67*s},{40*s} {(307+77*j)*w},{419*s},{42*s},{31*s} {(239+100*j)*w},{(216+33*j)*s},{38*s},{37*s} :{id}_fur
+      }
+      joint Arm{side} Chest {474*w} {-220*s} {418*s}
+      joint Hand{side} Arm{side} {503*w} {-590*s} {104*s}
+      joint Hip{side} Pelvis {467*w} {384*s} {314*s}
+      joint Heel{side} Hip{side} {625*w} {694*s} {168*s}
+      let rig=rig+" Arm"+side+" Hand"+side+" Hip"+side+" Heel"+side
+    }
+  }
+  if kind=='monkey' {
+    let ex=64*G, ey=-534, ez=831, er=23, angle=19, rad=55, gap=23, detail=147
+    let rig="Pelvis Chest Neck Head"
+    mat {id}_skin 644539 0 .61
+    mat {id}_nose 483129 0 .49
+    joint Pelvis Root 0 {231*s} {473*s}
+    joint Chest Pelvis 0 {-147*s} {604*s}
+    joint Neck Chest 0 {-238*s} {694*s}
+    joint Head Neck 0 {-356*s} {799*s}
+    limb {id}.raw.body 18 0,{278*s},{478*s},{149*G*s},{152*s} 0,{131*s},{478*s},{159*G*s},{168*s} 0,{-28*s},{519*s},{182*G*s},{194*s} 0,{-162*s},{593*s},{203*G*s},{215*s} 0,{-225*s},{638*s},{141*G*s},{164*s} :{id}_fur
+    limb {id}.raw.skull 18 0,{-180*s},{678*s},{135*s} 0,{-285*s},{781*s},{153*s*G} 0,{-354*s},{819*s},{144*s*G} 0,{-419*s},{826*s},{131*s*G} :{id}_fur
+    sphere {id}.raw.crown {158*s} 18 11 @0,{-342*s},{837*s} :{id}_fur
+    sphere {id}.raw.nape {157*s} 16 10 @0,{-214*s},{724*s} :{id}_fur
+    limb {id}.raw.jaw 16 0,{-393*s},{746*s},{115*G*s},{118*s} 0,{-502*s},{720*s},{104*G*s},{95*s} 0,{-564*s},{717*s},{91*G*s},{75*s} 0,{-610*s},{716*s},{49*G*s},{48*s} :{id}_fur
+    for side,x in [['l',-1],['r',1]] {
+      let w=x*G*s
+      limb {id}.raw.brow.{side} 12 {7*w},{-511*s},{857*s},{32*s} {56*w},{-516*s},{870*s},{32*s} {111*w},{-474*s},{854*s},{30*s} {135*w},{-406*s},{793*s},{36*s} :{id}_fur
+      limb {id}.raw.arm.{side} 15 {151*w},{-146*s},{646*s},{119*s} {221*w},{-146*s},{539*s},{91*s} {258*w},{-119*s},{382*s},{69*s} {254*w},{-208*s},{278*s},{82*s} {225*w},{-343*s},{134*s},{51*s} {216*w},{-369*s},{92*s},{56*s} :{id}_fur
+      limb {id}.raw.thigh.{side} 15 {127*w},{257*s},{496*s},{121*s} {166*w},{212*s},{366*s},{111*s} {180*w},{122*s},{263*s},{84*s} {181*w},{214*s},{198*s},{77*s} {175*w},{311*s},{92*s},{47*s} :{id}_fur
+      limb {id}.raw.foot.{side} 12 {175*w},{316*s},{55*s},{51*s},{49*s} {182*w},{239*s},{46*s},{58*s},{42*s} {197*w},{158*s},{36*s},{63*s},{35*s} :{id}_fur
+      for j in 0..4 {
+        let d=(j-1.5)*29, n=abs(j-1.4)*7
+        limb {id}.digit.{side}{j} 9 {(216+d*.86)*w},{-378*s},{99*s},{19*s} {(218+d)*w},{(-410+n)*s},{53*s},{19*s} {(220+d)*w},{(-404+n)*s},{19*s},{18*s} {(218+d)*w},{-366*s},{26*s},{15*s} {(218+d)*w},{-364*s},{49*s},{13*s} :{id}_skin
+        limb {id}.toe.{side}{j} 8 {(193+d)*w},{168*s},{38*s},{18*s} {(200+d)*w},{124*s},{31*s},{17*s} {(204+d)*w},{(83+n)*s},{20*s},{17*s} :{id}_skin
+      }
+      limb {id}.thumb.{side} 9 {181*w},{-373*s},{115*s},{24*s} {159*w},{-364*s},{72*s},{19*s} {161*w},{-340*s},{48*s},{16*s} :{id}_skin
+      limb {id}.big.{side} 9 {152*w},{212*s},{43*s},{26*s} {119*w},{174*s},{32*s},{23*s} {105*w},{137*s},{25*s},{21*s} :{id}_skin
+      lathe {id}.ear.{side} 20 0,-34 51,-21 62,4 55,17 43,19 33,2 21,-2 0,3 @{157*w},{-352*s},{809*s} ^90,0,{x*51} :{id}_skin
+      scale {id}.ear.{side} {s*E} {s*E*1.16} {s}
+      bind {id}.ear.{side} Head
+      joint Arm0{side} Chest {186*w} {-144*s} {613*s}
+      joint Elbow0{side} Arm0{side} {258*w} {-112*s} {372*s}
+      joint Foot0{side} Elbow0{side} {219*w} {-370*s} {93*s}
+      joint Plant0{side} Root {219*w} {-370*s} {93*s}
+      joint Pole0{side} Root {402*w} {382*s} {372*s}
+      joint Arm1{side} Pelvis {146*w} {252*s} {473*s}
+      joint Elbow1{side} Arm1{side} {183*w} {114*s} {261*s}
+      joint Foot1{side} Elbow1{side} {177*w} {309*s} {68*s}
+      joint Plant1{side} Root {177*w} {309*s} {68*s}
+      joint Pole1{side} Root {274*w} {-487*s} {233*s}
+      let rig=rig+" Arm0"+side+" Elbow0"+side+" Foot0"+side+" Arm1"+side+" Elbow1"+side+" Foot1"+side
+      bind {id}.digit.{side}* Foot0{side}
+      bind {id}.thumb.{side} Foot0{side}
+      bind {id}.toe.{side}* Foot1{side}
+      bind {id}.big.{side} Foot1{side}
+    }
+  }
+  if kind=='penguin' {
+    let ex=104*G, ey=-143, ez=891, er=14, angle=62, rad=79, gap=15, detail=142
+    let rig="Pelvis Chest Neck Head"
+    mat {id}_skin 151f28 0 .51
+    mat {id}_beak 181922 0 .4
+    mat {id}_feet 302731 0 .54
+    joint Pelvis Root 0 {33*s} {213*s}
+    joint Chest Pelvis 0 0 {512*s}
+    joint Neck Chest 0 {-44*s} {713*s}
+    joint Head Neck 0 {-78*s} {855*s}
+    limb {id}.raw.trunk 22 0,{64*s},{133*s},{100*G*s},{121*s} 0,{43*s},{188*s},{170*G*s},{176*s} 0,{19*s},{342*s},{206*G*s},{211*s} 0,{-4*s},{505*s},{189*G*s},{190*s} 0,{-33*s},{673*s},{155*G*s},{144*s} 0,{-66*s},{815*s},{107*G*s},{99*s} up=0,1,0 :{id}_fur
+    sphere {id}.raw.skull {119*s} 20 13 @0,{-94*s},{878*s} :{id}_fur
+    scale {id}.raw.skull {G*.93} 1.14 1
+    limb {id}.raw.tail 14 0,{144*s},{209*s},{114*s},{83*s} 0,{208*s},{121*s},{107*s},{50*s} 0,{(209+99*T)*s},{65*s},{63*s},{24*s} 0,{(224+116*T)*s},{46*s},0 :{id}_fur
+    limb {id}.bill 16 0,{-161*s},{878*s},{64*G*s},{57*s} 0,{-239*s},{878*s},{47*G*s},{37*s} 0,{-327*s},{879*s},{27*G*s},{26*s} 0,{-397*s},{868*s},{12*G*s},{15*s} 0,{-411*s},{851*s},0 :{id}_beak
+    bind {id}.bill Head
+    for side,x in [['l',-1],['r',1]] {
+      let w=x*G*s
+      limb {id}.raw.heel.{side} 12 {87*w},{62*s},{158*s},{71*s} {93*w},{52*s},{70*s},{58*s} :{id}_fur
+      joint Wing{side} Chest {149*w} {-29*s} {656*s}
+      joint Foot{side} Pelvis {94*w} {42*s} {57*s}
+      let rig=rig+" Foot"+side
+      limb {id}.flipper.{side} 14 {133*w},{-22*s},{674*s},{30*s},{53*s} {187*w},{-47*s},{606*s},{38*s},{69*s} {228*w},{-22*s},{505*s},{27*s},{72*s} {255*w},{35*s},{381*s},{22*s},{59*s} {275*w},{115*s},{252*s},{14*s},{32*s} {279*w},{151*s},{205*s},0 up=0,1,0 :{id}_skin
+      bind {id}.flipper.{side} Wing{side}
+      limb {id}.foot.{side} 12 {96*w},{73*s},{38*s},{42*s},{33*s} {102*w},{-42*s},{28*s},{68*s},{26*s} {117*w},{-121*s},{19*s},{74*s},{17*s} :{id}_feet
+      for j in -1..=1 {
+        let X=(121+61*j)*w, y=(-199+abs(j)*24)*L
+        limb {id}.foot.{side}{j} 10 {(102+33*j)*w},{-42*s},{31*s},{24*s} {X},{-130*s},{21*s},{20*s} {X},{y*s},{13.248*s},{14*s} :{id}_feet
+        limb {id}.foot.{side}n{j} 7 {X},{(y+9)*s},{17*s},{12*s} {X},{(y-12)*s},{16*s},{9*s} {X},{(y-31)*s},{5*s},0 :{id}_dark
+      }
+      bind {id}.foot.{side}* Foot{side}
+    }
+  }
+  if kind=='rat' {
+    let ex=234*G, ey=-1148, ez=561, er=59, angle=59, rad=111, gap=37, detail=122
+    let rig="Pelvis Chest Head"
+    mat {id}_skin 744e45 0 .58
+    mat {id}_nose c17b77 0 .46
+    mat {id}_pink d59487 0 .57
+    joint Pelvis Root 0 {521*s} {465*s}
+    joint Chest Pelvis 0 {-374*s} {452*s}
+    joint Head Chest 0 {-938*s} {513*s}
+    limb {id}.raw.torso 20 0,{994*s},{407*s},{263*G*s},{244*s} 0,{755*s},{478*s},{415*G*s},{423*s} 0,{375*s},{515*s},{449*G*s},{432*s} 0,{-40*s},{489*s},{421*G*s},{384*s} 0,{-391*s},{467*s},{361*G*s},{332*s} 0,{-755*s},{482*s},{286*G*s},{277*s} :{id}_fur
+    limb {id}.raw.skull 20 0,{-761*s},{471*s},{288*G*s},{288*s} 0,{-931*s},{493*s},{320*G*s},{302*s} 0,{-1105*s},{492*s},{265*G*s},{239*s} 0,{-1300*s},{417*s},{181*G*s},{147*s} 0,{-1443*s},{362*s},{102*G*s},{92*s} 0,{-1523*s},{374*s},{66*G*s},{58*s} :{id}_fur
+    sphere {id}.nose {66*s} 18 9 @0,{-1561*s},{373*s} :{id}_nose
+    scale {id}.nose 1 .8 .68
+    bind {id}.nose Head
+    for side,x in [['l',-1],['r',1]] {
+      let w=x*G*s
+      limb {id}.raw.haunch.{side} 14 {278*w},{746*s},{489*s},{218*s} {304*w},{525*s},{322*s},{209*s} {324*w},{421*s},{231*s},{131*s} {331*w},{637*s},{119*s},{81*s} :{id}_fur
+      limb {id}.raw.arm.{side} 14 {243*w},{-444*s},{464*s},{144*s} {259*w},{-424*s},{278*s},{107*s} {240*w},{-642*s},{102*s},{65*s} :{id}_fur
+      lathe {id}.ear.{side} 24 0,-80 118,-51 181,-23 197,4 192,25 177,31 162,13 132,-12 85,-27 49,-31 0,-42 @{252*w},{-805*s},{789.4*s} ^69,{x*24},{x*48} :{id}_pink
+      scale {id}.ear.{side} {s*E*.89} {s*E*1.17} {s*E}
+      joint Ear{side} Head {203*w} {-818*s} {648*s}
+      bind {id}.ear.{side} Ear{side}
+      sphere {id}.nostril.{side} {13*s} 10 6 @{x*32*s},{-1604*s},{377*s} :{id}_dark
+      bind {id}.nostril.{side} Head
+      for i in 0..6 {
+        let y=-1415+11*i, z=338+13*i
+        limb {id}.whisker.{side}{i} 5 {107*w},{y*s},{z*s},{3*s} {262*w},{(y-66+i*13)*s},{(z-64+i*21)*s},{2.3*s} {(561+87*sin(5*i))*w},{(y-77+i*71)*s},{(z-160+i*55)*s},0 :{id}_ivory
+      }
+      bind {id}.whisker.{side}* Head
+      for j in 0..2 {
+        let X=237+91*j, Y=-651+1265*j
+        joint Leg{j}{side} {['Chest','Pelvis'][j]} {X*w} {(Y+144-192*j)*s} {381*s}
+        joint Foot{j}{side} Leg{j}{side} {X*w} {Y*s} {95*s}
+        let rig=rig+" Leg"+j+side+" Foot"+j+side
+        limb {id}.paw.{j}{side} 11 {X*w},{(Y+33)*s},{91*s},{54*s} {(X+4)*w},{(Y-73-80*j)*s},{52*s},{69*s},{46*s} {(X+17)*w},{(Y-137-119*j)*s},{46*s},{84*s},{39*s} :{id}_pink
+        for i in 0..4 {
+          let a=i-1.5, end=Y-L*(329+123*j-46*abs(a))
+          limb {id}.paw.{j}{side}{i} 8 {(X+a*43)*w},{(Y-96-114*j)*s},{62*s},{24*s} {(X+22+a*67)*w},{(end+68)*s},{34*s},{24*s} {(X+37+a*83)*w},{end*s},{21*s},{21*s} :{id}_pink
+          limb {id}.nail.{j}{side}{i} 6 {(X+37+a*83)*w},{end*s},{23*s},{14*s} {(X+42+a*87)*w},{(end-41)*s},{8*s},0 :{id}_ivory
+        }
+        bind {id}.paw.{j}{side}* Foot{j}{side}
+        bind {id}.nail.{j}{side}* Foot{j}{side}
+      }
+    }
+    let path="", chain="Pelvis", parent="Pelvis"
+    for i,row in enumerate([[0,0,343,102],[0,228,257,94],[0,437,125,75],[0,765,71,65],[0,1132,57,54],[0,1541,72,46],[0,1913,88,40],[0,2297,45,32],[0,2594,32,24],[0,2763,56,18],[0,2924,124,10],[0,3013,154,0]]) {
+      let Y=(973+row[1]*T)*s, Z=row[2]*s
+      let path=path+" 0,"+Y+","+Z+","+(row[3]*s)
+      if i<11 {
+        joint Tail{i} {parent} 0 {Y} {Z}
+        let chain=chain+" Tail"+i, parent="Tail"+i
+      }
+    }
+    limb {id}.tail 16 {path} :{id}_pink
+    skin {id}.tail {207*s} {chain}
+  }
+  // Raised cobra. h measures ground to crown, not the length of the coils.
+  if kind=='snake' {
+    let ex=82*G, ey=-426, ez=955, er=15, angle=64
+    mat {id}_skin 754a26 0 .47
+    mat {id}_tongue 9f3036 0 .36
+    joint Base Root 0 0 {92*s}
+    joint Chest Base 0 {-125*s} {378*s}
+    joint Hood Chest 0 {-171*s} {648*s}
+    joint Neck Hood 0 {-227*s} {842*s}
+    joint Head Neck 0 {-319*s} {935*s}
+    let rig="Base Chest Hood Neck Head"
+    // Station data for the raised section: center Y,Z, lateral and normal radius, slope.
+    let lift=[[-62,103,90,86,16],[-107,128,89,84,38],[-134,181,87,83,71],[-137,253,85,78,92],[-128,326,80,71,97],[-125,407,84,66,89],[-135,482,107,62,79],[-151,550,138,58,76],[-167,625,181,55,79],[-180,692,216,55,79],[-193,755,218,53,76],[-208,814,182,49,69],[-230,853,136,50,52],[-263,888,89,57,40],[-296,911,78,62,26],[-337,929,95,64,13],[-381,935,102,65,3],[-421,936,91,60,-2],[-456,932,77,52,-7],[-494,928,63,43,-4],[-520,927,43,32,0],[-535,929,17,15,0],[-537,930,2,2,0]]
+    let coils=92, count=2*round(25*q), v="", f=""
+    for i in 0..coils+23 {
+      if i<coils {
+        let t=(i-coils)*.145, c=cos(t), d=sin(t), r=188-33*t+21*sin(3*t)*sin(t*.37), R=clamp(3+i*3.17*T,3,90)
+        let X=188-r*c, Y=-r*d, Z=R, W=R, H=R, tilt=0
+        if i%10==0 {
+          joint Coil{i} Root {X*s} {Y*s} {Z*s}
+          let rig=rig+" Coil"+i
+        }
+      } else {
+        let row=lift[i-coils], c=1, d=0, X=0, Y=row[0], Z=row[1], W=row[2]*G, H=row[3], tilt=row[4]
+      }
+      let strip="", faces=""
+      for j in 0..count {
+        let a=6.2831853*j/count, w=cos(a)*W, off=sin(a)*H
+        let u=X+w*c-off*d*sind(tilt), y=Y+w*d+off*c*sind(tilt), z=Z+off*cosd(tilt)
+        let strip=strip+" "+u+","+y+","+z
+        let b=i*count, m=b+j, n=b+(j+1)%count
+        if i>0 {
+          let faces=faces+" "+(m-count)+","+(n-count)+","+m+" "+m+","+(n-count)+","+n
+        }
+        let tip=(coils+23)*count
+        if i==0 {
+          let faces=faces+" "+tip+","+n+","+m
+        }
+        if i==coils+22 {
+          let faces=faces+" "+(tip+1)+","+m+","+n
+        }
+      }
+      let v=v+strip, f=f+faces
+    }
+    let t=-coils*.145, r=188-33*t+21*sin(3*t)*sin(t*.37)
+    let v=v+" "+(188-r*cos(t))+","+(-r*sin(t))+",3 0,-537,930"
+    mesh {id} {v} / {f} :{id}_fur
+    scale {id} {s} {s} {s}
+    skin {id} {89*s} {rig}
+    weightedit {id} smooth 13 .7
+    limb {id}.tongue 8 0,{-517*s},{917*s},{6*s} 0,{-575*s},{910*s},{5*s} 0,{-607*s},{904*s},{4*s} :{id}_tongue
+    for side,x in [['l',-1],['r',1]] {
+      limb {id}.tongue.{side} 7 0,{-602*s},{905*s},{3.8*s} {x*9*s},{-625*s},{901*s},{2.7*s} {x*18*s},{-661*s},{903*s},0 :{id}_tongue
+      sphere {id}.naris.{side} {5*s} 10 6 @{x*41*s*G},{-510*s},{950*s} :{id}_dark
+    }
+    bind {id}.naris.* Head
+    bind {id}.tongue* Head
+  } else {
+    remesh {id}.raw.* {round(q*(12700 if kind=='frog' else (13900 if kind=='rat' else 17200)))} name={id} blend={gap*s} detail={detail} even=.66 symmetry=x texture=off focus={id}.raw.skull:1.6
+    if kind=='rabbit' {
+      move {id} 0 0 {4.817*s}
+    }
+    if kind=='frog' {
+      move {id} 0 0 {23.32*s}
+    }
+    if kind=='monkey' {
+      move {id} 0 0 {3.53*s}
+    }
+    skin {id} {rad*s} {rig}
+    weightedit {id} smooth {19 if kind=='frog' else (53 if kind=='monkey' else (44 if kind=='rat' else 34))} .81
+  }
+  if kind=='rabbit' {
+    lathe {id}.nose 16 0,-17 12,-7 27,4 29,12 21,19 0,18 @0,{-588*s},{456*s} :{id}_nose
+    scale {id}.nose {s} {.53*s} {.75*s}
+    for side,x in [['l',-1],['r',1]] {
+      let w=x*s*G
+      sphere {id}.face.nostril.{side} {4.4*s} 10 5 @{x*13*s},{-600*s},{461*s} ^0,{x*32},0 :{id}_dark
+      scale {id}.face.nostril.{side} 1.4 1 .83
+      limb {id}.face.lip.{side} 6 0,{-593*s},{452*s},{2.2*s} 0,{-583*s},{427*s},{3*s} {17*w},{-563*s},{407*s},{3*s} {43*w},{-552*s},{394*s},0 :{id}_dark
+      for i in 0..5 {
+        let y=-551+i*4, z=422+8*i
+        limb {id}.face.whisker.{side}{i} 5 {66*w},{y*s},{z*s},{1.35*s} {130*w},{(y-27)*s},{(z+i*8-17)*s},{1.22*s} {(237+17*sin(i))*w},{(y-31+i*16)*s},{(z+i*17-43)*s},0 :{id}_ivory
+      }
+    }
+    bind {id}.face.* Head
+    bind {id}.nose Head
+  }
+  if kind=='monkey' {
+    sphere {id}.nose {41*s} 18 10 @0,{-570*s},{784*s} ^-29,0,0 :{id}_nose
+    scale {id}.nose 1.26 .77 .75
+    for side,x in [['l',-1],['r',1]] {
+      sphere {id}.nose.{side} {10*s} 12 6 @{x*24*s},{-595*s},{782*s} ^0,{x*25},0 :{id}_dark
+      scale {id}.nose.{side} 1.33 1 .72
+    }
+    bind {id}.nose* Head
+  }
+  for side,x in [['l',-1],['r',1]] {
+    if kind=='frog' {
+      lathe {id}.iris.{side} 28 0,0 1,.41 .93,.65 .8,.84 .51,.978 0,1 @{x*ex*s},{ey*s},{ez*s} ^90,0,{x*angle} :{id}_iris
+      scale {id}.iris.{side} {er*s} {er*s} {er*1.07*s}
+      bind {id}.iris.{side} Head
+      sphere {id}.nose.{side} {15*s} 10 6 @{x*179*G*s},{-905*s},{689*s} :{id}_dark
+      bind {id}.nose.{side} Head
+    }
+    lathe {id}.lid.{side} 22 0,-1 1.3,-.43 1.37,.05 1.25,.3 1,.58 .85,.45 0,.28 @{x*ex*s},{ey*s},{ez*s} ^90,0,{x*angle} :{id}_skin
+    lathe {id}.eye.{side} 24 0,.18 .95,.31 .931,.59 .855,.735 .684,.88 .42,.964 0,1 @{x*ex*s},{ey*s},{ez*s} ^90,0,{x*angle} :{id}_eye
+    for layer in ['eye','lid'] {
+      scale {id}.{layer}.{side} {er*1.07*s} {er*.964*s} {er*s}
+    }
+    if kind=='frog' {
+      scale {id}.eye.{side} {er*.785*s} {er*.412*s} {er*.31*s}
+      at {id}.eye.{side} {x*(ex+.89*er*sind(angle))*s} {(ey-.89*er*cosd(angle))*s} {ez*s}
+    }
+    sphere {id}.glint.{side} {er*.129*s} 9 6 @{x*(ex+er*((.99 if kind=='frog' else .88)*sind(angle)-.275*cosd(angle)))*s},{(ey-er*((.99 if kind=='frog' else .88)*cosd(angle)+.282*sind(angle)))*s},{(ez+.352*er)*s} :{id}_white
+  }
+  bind {id}.lid.* Head
+  bind {id}.eye.* Head
+  bind {id}.glint.* Head
+}
+def smallcoat(id,h=.6,kind=rabbit,main='#997352',second='#523527',belly='#efdfc8',dark='#271e19',res=1024) {
+  let s=h/1000, res=clamp(res,256,2048)
+  if kind=='snake' {
+    if main=='#997352' {
+      let main='#b17a37'
+    }
+    if second=='#523527' {
+      let second='#3b241d'
+    }
+    let res=min(2048,res*2)
+    shader {id} res={res} u=p/{s} z=u.z ax=abs(u.x) y=u.y k=fbm(u*.027) a=noise(u*.29) scales=cells(u*.093) line=smoothstep(.1,.015,scales.x) head=smoothstep(838,918,z) coil=smoothstep(338,162,z) hood=(1-head)*(1-coil) throat=smoothstep(86,50,ax+6*k)*smoothstep(-.14,-.71,n.y)*hood rib=smoothstep(.55,1,cos(z*.254+.011*ax)) mark=smoothstep(.25,.78,cos(atan(u.x-188,y)*22+z*.021+1.7*k))*coil disc=length(vec2((ax-123)/39,(z-729)/49)) eye1=smoothstep(1.22,.91,disc)*hood*smoothstep(-.2,.24,n.y) rim=smoothstep(.24,.04,abs(disc-1.36))*hood*smoothstep(-.2,.24,n.y) mouth=smoothstep(7,2,abs(z-914-.031*(y+520)))*smoothstep(-353,-408,y) crescent=smoothstep(.35,.08,abs(length(vec2((ax-116)/30,(z-702+.32*(ax-116))/48))-1))*smoothstep(-.29,-.78,n.y)*hood tone=mix({main},{second},.24+.34*k+.51*mark+.39*hood) base=mix(mix(tone,{dark},max(eye1,mouth)),{belly},max(max(throat,rim),.56*crescent)) color=base*(.94+.17*scales.y-.23*line-.17*rib*throat+.11*a) rough=.385+.085*a height={s}*(.44*scales.y-.85*line-.84*rib*throat-.98*mouth)
+  }
+  if kind=='rat' {
+    if main=='#997352' {
+      let main='#897869'
+    }
+    if second=='#523527' {
+      let second='#423633'
+    }
+    shader {id} res={res} u=p/{s} a=noise(u*.18) k=fbm(u*.021) bib=smoothstep(-.13,-.6,n.z+.2*k) nose=smoothstep(-1252,-1512,u.y) base=mix({main},{second},.25+.42*k+.34*n.z) color=mix(base,{belly},max(bib,.5*nose))*(1+.16*a-.33*cavity) rough=.73 height={s}*.9*a
+    etch {id} fur size={58*s} depth={4*s} flow=y shade=.64 vary=.38 res={res} seed=12
+    unwrap {id}.ear.*,{id}.tail,{id}.paw.* 512 3
+    shader {id}.ear.*,{id}.tail,{id}.paw.* res=512 u=p/{s} a=noise(u*.085) line=smoothstep(.58,.99,cos(u.y*.18))*on({id}.tail) ear=on({id}.ear.l)+on({id}.ear.r) color=mix(#c98f7f,#643e37,ear*max(.06,1.4-w.z*1.58)+.46*line)*(1+.13*a-.27*cavity) rough=.56 height={s}*(1.02*a-2.6*line)
+  }
+  if kind=='penguin' {
+    if main=='#997352' {
+      let main='#263342'
+    }
+    if second=='#523527' {
+      let second='#0e1119'
+    }
+    if belly=='#efdfc8' {
+      let belly='#fff8e8'
+    }
+    unwrap {id},{id}.flipper.* {res} 3
+    shader {id},{id}.flipper.* res={res} u=p/{s} y=u.y z=u.z ax=abs(u.x) k=fbm(u*.074) a=noise(u*.79) body=on({id}) bib=smoothstep(27,2,y+.066*(z-320)+.00036*(z-323)*(z-323)+8*k)*smoothstep(786,745,z-.35*y-40)*body throat=smoothstep(587,739,z)*bib ear=length(vec2((y+65+.28*(z-816))/53,(z-799)/77)) flame=smoothstep(1.03,.78,ear+.064*k)*smoothstep(61,94,ax)*body cap=smoothstep(639,813,z) base=mix({main},{second},cap) gold=mix(#ffd64e,#ef8016,smoothstep(711,878,z)) color=mix(mix(base,{belly},bib),gold,max(throat,flame))*(.98+.107*a+.076*k-.19*cavity) rough=.52+.12*a height={s}*.21*a
+    etch {id} fur size={13*s} depth={.65*s} flow=down shade=.42 vary=.23 res={res} seed=9
+    shader {id}.bill res=256 u=p/{s} stripe=smoothstep(15,6,abs(u.z-859))*smoothstep(-214,-256,u.y)*smoothstep(-404,-365,u.y)*smoothstep(.25,.71,abs(n.x)) color=mix(#161722,#f18b39,stripe) rough=.4
+  }
+  if kind=='monkey' {
+    if main=='#997352' {
+      let main='#43342d'
+    }
+    if second=='#523527' {
+      let second='#150f10'
+    }
+    shader {id} res={res} u=p/{s} ax=abs(u.x) y=u.y z=u.z k=fbm(u*.041) a=noise(u*.46) mask1=smoothstep(1.1,.8,length((u-vec3(0,-553,769))*vec3(.007,.005,.0079))+.13*k) palm=smoothstep(158,87,z+19*k) face=max(mask1,palm) lip=smoothstep(6,2,abs(z-709-.0016*ax*ax))*smoothstep(-572,-607,y) base=mix({main},{second},.38+.42*k+.21*n.z) crease=smoothstep(.64,.99,cos(z*.29+.0009*ax*ax+k))*smoothstep(764,742,z)*smoothstep(713,729,z)*smoothstep(-537,-614,y) bare=mix(#594136,#ac7359,.36+.21*k-.28*palm-.21*n.z-.39*smoothstep(69,21,length(vec2(ax-65,z-834)))) color=mix(mix(base,bare,face),{dark},lip)*(1+.19*a-.39*cavity-.105*crease) rough=.79-.19*face height={s}*(.44*a-1.93*lip-.63*crease)
+    etch {id} fur size={32*s} depth={2.2*s} flow=down shade=.72 vary=.43 off=0,{-555*s},{761*s},{175*s} res={res} seed=5
+  }
+  if kind=='frog' {
+    if main=='#997352' {
+      let main='#89ad34'
+    }
+    if second=='#523527' {
+      let second='#255437'
+    }
+    shader {id}.iris.* res=256 u=w.xy-.5 a=atan(u.x,u.y) f=noise(vec3(a*12,length(u)*31,0)) color=mix(#482815,#f5b948,.76+.43*f-.72*u.y)*smoothstep(.52,.38,length(u)) rough=.18
+    shader {id} res={res} u=p/{s} ax=abs(u.x) y=u.y z=u.z a=noise(u*.23) k=fbm(u*.014) bumps=cells(u*.043) dots=smoothstep(.36,.16,bumps.z) spot=smoothstep(.26,.53,k+.17*a) band=smoothstep(98,36,abs(z-632+.21*(y+671)+25*k))*smoothstep(273,473,ax)*smoothstep(197,-376,y) bib=smoothstep(-.11,-.53,n.z+.17*k) tone=mix({main},{second},.24+.51*k+.51*spot) mouth=smoothstep(16,4,abs(z-600+.119*(y+972)+.00015*ax*ax))*smoothstep(-337,-558,y) color=mix(mix(mix(tone,{dark},band),{belly},bib),#301b17,mouth)*(1+.08*a+.094*dots-.22*cavity) rough=.297+.108*a height={s}*(1.92*dots+.43*a-5.6*mouth)
+  }
+  if kind=='rabbit' {
+    shader {id} res={res} u=p/{s} ax=abs(u.x) y=u.y z=u.z a=noise(u*.28) k=fbm(u*.039) ear=smoothstep(669,729,z) inside=ear*smoothstep(.03,-.62,n.y)*smoothstep(66,28,abs(ax-86-(z-700)*.21)) low=smoothstep(.03,-.58,n.z+.22*k) eye1=length(vec3(ax-126,y+431,z-562)*vec3(1,.82,1.05)) patch=smoothstep(67,41,eye1+7*k) mask1=smoothstep(-431,-524,y)*smoothstep(511,458,z) tail=smoothstep(436,503,y) paw=smoothstep(117,42,z) white=max(.72*patch,max(mask1,max(max(low,paw),tail))) base=mix({main},{second},.18+.39*k+.21*n.z) toe=smoothstep(84,42,z)*smoothstep(5,1,abs(abs(ax-mix(217,127,smoothstep(-110,-210,y)))-17))*max(smoothstep(-345,-389,y),smoothstep(-268,-117,y)*smoothstep(-42,-70,y)) color=mix(mix(base,{belly},white),#e59786,inside)*(1+.16*a+.17*k-.28*cavity-.42*toe) rough=.78 height={s}*(.48*a+.82*k-2.8*toe)
+    etch {id} fur size={24*s} depth={1.6*s} flow=y shade=.51 vary=.23 res={res} seed=13
+  }
+}
+def smallwalk(id,h=.6,kind=rabbit) {
+  clip Walk 1.2 loop
+  clip Attack 1.6 loop
+  clip Idle 4 loop
+  if kind=='snake' {
+    swing Walk Chest,Hood,Neck 0,8,6 lag=.14 grow=.83
+    swing Walk Head 4,-8,-9 phase=.18
+    swing Idle Chest,Hood 0,3,4 lag=.18
+    swing Idle Head 4,1,11
+    track Attack Chest 0,0,0,0 .4,-15,0,0 .65,24,0,0 .84,18,0,0 1.6,0,0,0
+    track Attack Hood 0,0,0,0 .38,6,0,0 .63,20,0,0 .95,9,0,0 1.6,0,0,0
+    track Attack Head 0,0,0,0 .38,6,0,0 .63,-31,0,0 .95,-16,0,0 1.6,0,0,0
+    for i in 0..10 {
+      swing Walk Coil{i*10} 0,0,2 {.012*h},{.008*h},0 phase={i*.13}
+      swing Idle Coil{i*10} 0,0,.93 {.007*h},0,0 phase={i*.16}
+      swing Attack Coil{i*10} 0,0,2 {.013*h},0,0 phase={i*.08}
+    }
+  }
+  if kind=='rat' {
+    swing Walk Earl,Earr 6,3,1 lag=.12
+    swing Walk Head 3,1,-6 phase=.08
+    swing Idle Head 4,2,10
+    track Attack Head 0,0,0,0 .41,-8,0,5 .61,10,0,-2,0,{-.082*h},0 .8,6,0,0,0,{-.05*h},0 1.6,0,0,0
+    swing Walk Tail0,Tail2,Tail4,Tail6,Tail8 0,0,8 lag=.13 grow=1.18
+    swing Idle Tail2,Tail4,Tail6,Tail8 0,0,7 lag=.18 grow=1.3
+    swing Attack Tail2,Tail4,Tail6,Tail8 0,0,11 lag=.14
+    for side,x in [['l',-1],['r',1]] {
+      swing Idle Ear{side} 6,{x*7},0 cycles=3 phase={x*.113}
+      for j in 0..2 {
+        for i in 0..=40 {
+          let t=(i/40+.5*j+.25*x+1)%1, u=clamp(t/.42,0,1), arc=sin(u*3.141593)**2, y=1-2*u*u*(3-2*u) if t<.42 else -1+2*(t-.42)/.58
+          key Walk Foot{j}{side} {1.2*i/40} 0 0 0 0 {.105*h*y} {.092*h*arc}
+        }
+      }
+    }
+  }
+  if kind=='penguin' {
+    swing Walk Chest 0,8,7
+    swing Walk Neck 2,-3,-4
+    swing Walk Head 2,0,-3 cycles=2
+    swing Idle Head 5,3,17
+    swing Idle Neck -3,0,5 cycles=2
+    track Attack Neck 0,0,0,0 .46,-14,0,0 .64,19,0,0 .89,12,0,0 1.6,0,0,0
+    track Attack Head 0,0,0,0 .42,12,0,0 .65,19,0,0 .73,8,0,0 1.6,0,0,0
+    for side,x in [['l',-1],['r',1]] {
+      swing Walk Wing{side} {x*9},{x*5},0 phase=.17
+      swing Idle Wing{side} 3,{x*4},0
+      swing Attack Wing{side} 3,{x*8},0
+      for i in 0..=40 {
+        let t=(i/40+x*.25+1)%1, u=clamp(t/.43,0,1), arc=sin(u*3.141593)**2, y=1-2*u*u*(3-2*u) if t<.43 else -1+2*(t-.43)/.57
+        key Walk Foot{side} {1.2*i/40} 0 0 0 {x*.012*arc*h} {.071*h*y} {.055*h*arc}
+      }
+    }
+  }
+  if kind=='monkey' {
+    swing Walk Pelvis 0,2,3
+    swing Walk Chest 0,-2,-5
+    swing Walk Head 3,0,4 cycles=2
+    swing Idle Head 5,3,13
+    swing Idle Chest 1,1,0 cycles=3
+    track Attack Neck 0,0,0,0 .39,-13,0,0 .65,11,0,0,0,{-.047*h},0 1.6,0,0,0
+    track Attack Head 0,0,0,0 .33,7,0,0 .69,-6,0,0 1.6,0,0,0
+    for side,phase in [['l',0],['r',.5]] {
+      for j in 0..2 {
+        for i in 0..=36 {
+          let t=(i/36+phase+.26*j)%1, u=clamp(t/.39,0,1), dz=sin(3.141593*u)**2, y=1-2*u*u*(3-2*u) if t<.39 else -1+2*(t-.39)/.61
+          key Walk Plant{j}{side} {1.2*i/36} 0 0 0 0 {y*h*.065} {dz*h*.051}
+        }
+        iksolve Walk Arm{j}{side} Foot{j}{side} Plant{j}{side} Pole{j}{side} fps=36
+        copyrot Walk Foot{j}{side} Root space=world fps=36
+      }
+    }
+  }
+  if kind=='frog' {
+    track Walk Pelvis 0,0,0,0 .18,0,0,0 .38,-14,0,0,0,0,{h*.54} .51,-3,0,0,0,0,{h*.64} .69,11,0,0,0,0,{h*.44} .88,0,0,0 1.2,0,0,0
+    swing Idle Head 3,0,4
+    swing Idle Chest 1.6,0,0 cycles=3
+    track Attack Head 0,0,0,0 .39,-8,0,0 .55,10,0,0,0,{-.093*h},0 1.6,0,0,0
+    for side in ['l','r'] {
+      track Walk Arm{side} 0,0,0,0 .18,0,0,0 .45,-16,0,0 .71,-9,0,0 .88,0,0,0 1.2,0,0,0
+      track Walk Hip{side} 0,0,0,0 .18,0,0,0 .41,12,0,0,0,{h*.135},0 .71,3,0,0 .88,0,0,0 1.2,0,0,0
+    }
+  }
+  if kind=='rabbit' {
+    track Walk Pelvis 0,0,0,0 .19,0,0,0 .36,-9,0,0,0,0,{h*.225} .52,1,0,0,0,0,{h*.259} .67,8,0,0,0,0,{h*.178} .86,0,0,0 1.2,0,0,0
+    swing Idle Head 3,3,7
+    swing Idle Neck 2,0,0 cycles=3
+    track Attack Head 0,0,0,0 .43,-9,0,0 .68,10,0,0,0,{-h*.037},0 1.6,0,0,0
+    for side,x in [['l',-1],['r',1]] {
+      track Walk Shoulder{side} 0,0,0,0 .19,0,0,0 .36,12,0,0 .65,-14,0,0 .86,0,0,0 1.2,0,0,0
+      track Walk Hip{side} 0,0,0,0 .19,0,0,0 .42,12,0,0 .71,-12,0,0 .86,0,0,0 1.2,0,0,0
+      swing Walk Ear{side} 11,{x*4},0 phase=.14
+      swing Idle Ear{side} 8,{x*6},{x*9} phase={.14*x}
+      swing Attack Ear{side} 18,{x*11},0
+    }
+  }
+}

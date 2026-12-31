@@ -30,6 +30,10 @@ pub(crate) struct Tree {
     tris: Vec<Triangle>,
     nodes: Vec<Node>,
     normal: Vec<Mat3>,
+    // -1 for mirrored items, whose triangles wind the other way.
+    side: Vec<f32>,
+    // Rays pass through the holes of these.
+    holed: Vec<bool>,
 }
 
 pub(crate) struct Contact {
@@ -38,6 +42,55 @@ pub(crate) struct Contact {
     pub face: usize,
     pub weights: Vec3,
     pub normal: Vec3,
+}
+
+/// Closest surface point. `flat` is the unit normal of the triangle itself.
+#[derive(Clone, Copy)]
+pub(crate) struct Near {
+    pub distance: f32,
+    pub object: usize,
+    pub face: usize,
+    pub weights: Vec3,
+    pub point: Vec3,
+    pub flat: Vec3,
+}
+/// Barycentric weights of the point of a triangle closest to `s`, which is
+/// given relative to its first corner.
+fn closest(s: Vec3, ab: Vec3, ac: Vec3) -> Vec3 {
+    let (d1, d2) = (ab.dot(s), ac.dot(s));
+    if d1 <= 0. && d2 <= 0. {
+        return Vec3::X;
+    }
+    let b = s - ab;
+    let (d3, d4) = (ab.dot(b), ac.dot(b));
+    if d3 >= 0. && d4 <= d3 {
+        return Vec3::Y;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0. && d1 >= 0. && d3 <= 0. {
+        let v = d1 / (d1 - d3).max(f32::MIN_POSITIVE);
+        return Vec3::new(1. - v, v, 0.);
+    }
+    let c = s - ac;
+    let (d5, d6) = (ab.dot(c), ac.dot(c));
+    if d6 >= 0. && d5 <= d6 {
+        return Vec3::Z;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0. && d2 >= 0. && d6 <= 0. {
+        let w = d2 / (d2 - d6).max(f32::MIN_POSITIVE);
+        return Vec3::new(1. - w, 0., w);
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0. && d4 - d3 >= 0. && d5 - d6 >= 0. {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6)).max(f32::MIN_POSITIVE);
+        return Vec3::new(0., 1. - w, w);
+    }
+    let sum = va + vb + vc;
+    if sum <= 0. {
+        return Vec3::X;
+    }
+    Vec3::new(1. - (vb + vc) / sum, vb / sum, vc / sum)
 }
 
 #[inline]
@@ -51,6 +104,19 @@ fn slab(node: &Node, o: Vec3, inv: Vec3, limit: f32) -> Option<f32> {
 
 impl Tree {
     pub fn new(items: &[Draw]) -> Result<Self, String> {
+        let mut tree = Self::plant(items)?;
+        tree.split(0..tree.tris.len());
+        Ok(tree)
+    }
+    /// A tree that takes longer to grow and lets rays through in about half
+    /// the time. Where two surfaces lie in the same place it may name the
+    /// other one, so results that scenes already hold keep to `new`.
+    pub fn swift(items: &[Draw]) -> Result<Self, String> {
+        let mut tree = Self::plant(items)?;
+        tree.carve(0..tree.tris.len(), 0);
+        Ok(tree)
+    }
+    fn plant(items: &[Draw]) -> Result<Self, String> {
         let total: usize = items.iter().map(|d| d.mesh.indices.len() / 3).sum();
         if total == 0 {
             return Err("ray query needs geometry".into());
@@ -59,9 +125,12 @@ impl Tree {
             tris: Vec::with_capacity(total),
             nodes: Vec::with_capacity(total / 2 + 1),
             normal: Vec::with_capacity(items.len()),
+            side: Vec::with_capacity(items.len()),
+            holed: items.iter().map(Draw::holed).collect(),
         };
         for (object, d) in items.iter().enumerate() {
             tree.normal.push(d.normal_matrix());
+            tree.side.push(d.matrix.determinant().signum());
             for (face, idx) in d.mesh.indices.as_chunks::<3>().0.iter().enumerate() {
                 let [p, b, c] = idx.map(|i| {
                     d.matrix
@@ -76,7 +145,6 @@ impl Tree {
                 });
             }
         }
-        tree.split(0..tree.tris.len());
         Ok(tree)
     }
     /// Nodes, then the object and face of every triangle in leaf order.
@@ -85,12 +153,10 @@ impl Tree {
         let order = self.tris.iter().map(|t| (t.object, t.face)).collect();
         (self.nodes, order)
     }
-    fn split(&mut self, range: Range<usize>) -> usize {
-        let index = self.nodes.len();
+    fn node(&mut self, range: &Range<usize>) -> (Vec3, Vec3) {
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = -min;
-        let span = &mut self.tris[range.clone()];
-        for t in span.iter() {
+        for t in &self.tris[range.clone()] {
             min = min.min(t.p).min(t.p + t.ab).min(t.p + t.ac);
             max = max.max(t.p).max(t.p + t.ab).max(t.p + t.ac);
         }
@@ -99,8 +165,99 @@ impl Tree {
             min: (min - pad).to_array(),
             first: range.start as u32,
             max: (max + pad).to_array(),
-            count: span.len() as u32,
+            count: range.len() as u32,
         });
+        (min, max)
+    }
+    /// Cut where rays have the least to test on both sides.
+    fn carve(&mut self, range: Range<usize>, depth: usize) {
+        const BINS: usize = 16;
+        // Even cuts from here on keep every path short.
+        if depth > 30 {
+            self.split(range);
+            return;
+        }
+        let index = self.nodes.len();
+        self.node(&range);
+        if range.len() <= 2 {
+            return;
+        }
+        let center = |t: &Triangle| t.p + (t.ab + t.ac) / 3.;
+        let span = &mut self.tris[range.clone()];
+        let (lo, hi) = span
+            .iter()
+            .map(center)
+            .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |a, c| {
+                (a.0.min(c), a.1.max(c))
+            });
+        let bin = |c: Vec3, axis: usize| {
+            let k = (c[axis] - lo[axis]) / (hi[axis] - lo[axis]) * BINS as f32;
+            (k as usize).min(BINS - 1)
+        };
+        let half = |b: &(Vec3, Vec3, usize)| {
+            let d = (b.1 - b.0).max(Vec3::ZERO);
+            (d.x * d.y + d.y * d.z + d.z * d.x) * b.2 as f32
+        };
+        let none = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), 0);
+        let join = |a: (Vec3, Vec3, usize), b: &(Vec3, Vec3, usize)| {
+            (a.0.min(b.0), a.1.max(b.1), a.2 + b.2)
+        };
+        let mut best = (f32::MAX, 0, 0);
+        for axis in 0..3 {
+            if hi[axis] - lo[axis] <= f32::EPSILON * hi[axis].abs().max(lo[axis].abs()) {
+                continue;
+            }
+            let mut bins = [none; BINS];
+            for t in span.iter() {
+                let (a, b, c) = (t.p, t.p + t.ab, t.p + t.ac);
+                let k = &mut bins[bin(center(t), axis)];
+                *k = join(*k, &(a.min(b).min(c), a.max(b).max(c), 1));
+            }
+            let mut right = [0f32; BINS];
+            let mut run = none;
+            for k in (1..BINS).rev() {
+                run = join(run, &bins[k]);
+                right[k] = half(&run);
+            }
+            run = none;
+            for k in 1..BINS {
+                run = join(run, &bins[k - 1]);
+                let cost = half(&run) + right[k];
+                if run.2 > 0 && run.2 < span.len() && cost < best.0 {
+                    best = (cost, axis, k);
+                }
+            }
+        }
+        let whole = half(&span.iter().fold(none, |a, t| {
+            let (p, b, c) = (t.p, t.p + t.ab, t.p + t.ac);
+            join(a, &(p.min(b).min(c), p.max(b).max(c), 1))
+        }));
+        let step = whole / span.len() as f32;
+        if span.len() <= 6 && best.0 + 1.5 * step >= whole {
+            return;
+        }
+        let mid = if best.0 < f32::MAX {
+            let mut mid = 0;
+            for k in 0..span.len() {
+                if bin(center(&span[k]), best.1) < best.2 {
+                    span.swap(k, mid);
+                    mid += 1;
+                }
+            }
+            mid
+        } else {
+            span.len() / 2
+        };
+        let pivot = range.start + mid;
+        self.carve(range.start..pivot, depth + 1);
+        self.nodes[index].first = self.nodes.len() as u32;
+        self.nodes[index].count = 0;
+        self.carve(pivot..range.end, depth + 1);
+    }
+    fn split(&mut self, range: Range<usize>) -> usize {
+        let index = self.nodes.len();
+        let (min, max) = self.node(&range);
+        let span = &mut self.tris[range.clone()];
         if span.len() > 6 {
             let axis = (max - min).max_position();
             let center = |t: &Triangle| 3. * t.p[axis] + t.ab[axis] + t.ac[axis];
@@ -114,6 +271,73 @@ impl Tree {
             self.nodes[index].count = 0;
         }
         index
+    }
+    /// Closest point within `limit`. With `facing`, triangles turned away from
+    /// it are passed over, so thin parts keep their two sides apart.
+    pub fn nearest(&self, p: Vec3, facing: Option<Vec3>, limit: f32) -> Option<Near> {
+        let gap = |n: &Node| {
+            (Vec3::from(n.min) - p)
+                .max(p - Vec3::from(n.max))
+                .max(Vec3::ZERO)
+                .length_squared()
+        };
+        let mut best = limit * limit;
+        let mut found = None;
+        let mut stack = [(0u32, 0f32); 64];
+        let mut depth = 1;
+        stack[0] = (0, gap(&self.nodes[0]));
+        while depth > 0 {
+            depth -= 1;
+            let (id, d) = stack[depth];
+            if d >= best {
+                continue;
+            }
+            let node = &self.nodes[id as usize];
+            if node.count == 0 {
+                let (l, r) = (id + 1, node.first);
+                let (dl, dr) = (gap(&self.nodes[l as usize]), gap(&self.nodes[r as usize]));
+                let (near, far) = if dl <= dr {
+                    ((l, dl), (r, dr))
+                } else {
+                    ((r, dr), (l, dl))
+                };
+                if far.1 < best {
+                    stack[depth] = far;
+                    depth += 1;
+                }
+                if near.1 < best {
+                    stack[depth] = near;
+                    depth += 1;
+                }
+                continue;
+            }
+            for k in node.first as usize..(node.first + node.count) as usize {
+                let t = &self.tris[k];
+                if let Some(n) = facing
+                    && t.ab.cross(t.ac).dot(n) * self.side[t.object as usize] <= 0.
+                {
+                    continue;
+                }
+                let s = p - t.p;
+                let w = closest(s, t.ab, t.ac);
+                let d = (t.ab * w.y + t.ac * w.z - s).length_squared();
+                if d < best {
+                    best = d;
+                    found = Some((k, w));
+                }
+            }
+        }
+        found.map(|(k, weights)| {
+            let t = &self.tris[k];
+            Near {
+                distance: best.sqrt(),
+                object: t.object as usize,
+                face: t.face as usize,
+                weights,
+                point: t.p + t.ab * weights.y + t.ac * weights.z,
+                flat: t.ab.cross(t.ac).normalize_or(Vec3::Z) * self.side[t.object as usize],
+            }
+        })
     }
     pub fn cast(&self, items: &[Draw], o: Vec3, d: Vec3, limit: f32) -> Option<Contact> {
         let inv = d.map(|x| {
@@ -193,6 +417,12 @@ impl Tree {
                     if distance > 0. && distance < hit.distance {
                         let uc = u.clamp(0., 1.);
                         let vc = v.clamp(0., 1. - uc);
+                        let object = t.object as usize;
+                        if self.holed[object]
+                            && !items[object].there(t.face as usize, 1. - uc - vc, uc, vc)
+                        {
+                            continue;
+                        }
                         hit.distance = distance;
                         hit.object = t.object as usize;
                         hit.face = t.face as usize;

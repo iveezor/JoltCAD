@@ -114,7 +114,7 @@ def package(tmp, host):
         run("cargo", *compact_gpu, action, *profile, "--locked", "--target-dir", target, "--target", host,
             *args, cwd=source, env=env)
 
-    cargo("test")
+    cargo("test", "--no-fail-fast")
     cargo("build")
     folder = tmp / "JoltCAD"
     folder.mkdir()

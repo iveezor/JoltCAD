@@ -1,0 +1,390 @@
+// Arthropods. One rig per scene. The head looks down -Y. Dimensions below
+// are in specimen units, converted to metres once at each attachment.
+// legs and claws control reach, build controls girth. wings=0 reveals the
+// tergites. horns adds paired tines to the natural armature.
+// eyes=2 selects the natural arrangement (eight on a spider). Override
+// with 0 to omit lenses, or 4 / 6 for extra ocelli on the insects.
+// Example: insect(Jade,kind=mantis); chitincoat(Jade); insectwalk(Jade)
+def insect(id, h=1.6, kind=mantis, build=1, legs=1, claws=1, wings=1, horns=0, eyes=2, tris=26000) {
+  let m=1 if kind=='mantis' else 0
+  let b=1 if kind=='beetle' else 0
+  let a=1 if kind=='ant' else 0
+  let p=1 if kind=='spider' else 0
+  let k=b+2*a+3*p, gir=clamp(build,.75,1.28), reach=clamp(legs,.72,1.35), tal=clamp(claws,.55,1.45)
+  let s=h/[1.60,1.0155,max(1.01779,.627+.338*gir),max(.917+.064*sqrt(gir),.684+.4118*gir)][k], g=s*gir
+  let fine=clamp(round((tris-24000)/4000),-2,1)
+  let r=12+2*fine, u=18+2*fine, v=9+fine
+  mat {id}_shell 1f6f63 .32 .28
+  mat {id}_limen b2c77c .38 .32
+  mat {id}_dark 221823 .12 .38
+  mat {id}_horn 51323b .28 .25
+  mat {id}_amber e0a020 .25 .10
+  mat {id}_cover 22574d .40 .30
+  joint Root - 0 0 0
+  let z=[.605,.47,.51,.55][k]*s
+  joint Thorax Root 0 0 {z}
+  // Pronotum, neck and mesothorax. The mantis has a pinched, raised
+  // prothorax with swept lateral flanges and a contrasting median carina.
+  if m {
+    limb {id} {u} 0,{-.24*s},{.72*s},{.055*g},{.069*g} 0,{-.14*s},{.655*s},{.11*g},{.098*g} 0,{-.034*s},{.61*s},{.144*g},{.132*g} 0,{.124*s},{.594*s},{.152*g},{.117*g} 0,{.21*s},{.585*s},{.085*g},{.076*g} :{id}_shell
+    joint Neck Thorax 0 {-.115*s} {.645*s}
+    limb {id}.neck {u} 0,{-.109*s},{.644*s},{.087*g},{.077*g} 0,{-.213*s},{.757*s},{.079*g},{.063*g} 0,{-.327*s},{.945*s},{.077*g},{.060*g} 0,{-.407*s},{1.066*s},{.132*g},{.089*g} 0,{-.46*s},{1.128*s},{.098*g},{.073*g} 0,{-.49*s},{1.166*s},{.048*g},{.047*g} :{id}_shell
+    limb {id}.keel {v} 0,{-.096*s},{.69*s},{.005*s} 0,{(-.24+.045*gir)*s},{(.802+.036*gir)*s},{.012*s} 0,{(-.33+.054*gir)*s},{(.95+.034*gir)*s},{.009*s} 0,{(-.411+.072*gir)*s},{(1.071+.055*gir)*s},{.016*s} 0,{-.425*s},{1.14*s},0 :{id}_limen
+    bind {id}.keel Neck
+    for side,x in [[L,-1],[R,1]] {
+      limb {id}.neck.{side} {r} {.065*x*g},{-.355*s},{1.02*s},{.027*g} {.105*x*g},{-.403*s},{1.07*s},{.052*g} {.116*x*g},{-.438*s},{1.105*s},{.041*g} {.09*x*g},{-.458*s},{1.139*s},{.013*g} :{id}_shell
+    }
+  } else {
+    joint Neck Thorax 0 {[-.11,-.28,-.205,-.18][k]*s} {z}
+    if b {
+      limb {id} {u+6} 0,{-.52*s},{.424*s},{.14*g},{.099*g} 0,{-.42*s},{.489*s},{.319*g},{.226*g} 0,{-.238*s},{.512*s},{.441*g},{.317*g} 0,{-.064*s},{.49*s},{.484*g},{.351*g} 0,{.01*s},{.47*s},{.428*g},{.29*g} :{id}_shell
+      limb {id}.neck {r} 0,{-.36*s},{.46*s},{.211*g} 0,{-.54*s},{.424*s},{.165*g} :{id}_dark
+    }
+    if a {
+      limb {id} {u} 0,{-.30*s},{.498*s},{.089*g} 0,{-.21*s},{.53*s},{.181*g},{.182*g} 0,{-.088*s},{.545*s},{.201*g},{.21*g} 0,{.061*s},{.496*s},{.137*g},{.156*g} 0,{.174*s},{.495*s},{.143*g},{.139*g} 0,{.26*s},{.48*s},{.074*g} :{id}_shell
+      limb {id}.neck {r} 0,{-.22*s},{.512*s},{.103*g} 0,{-.405*s},{.505*s},{.093*g} :{id}_dark
+      limb {id}.waist {r} 0,{.217*s},{.49*s},{.061*g} 0,{.324*s},{.458*s},{.052*g} 0,{.39*s},{.507*s},{.083*g},{.103*g} 0,{.47*s},{.505*s},{.051*g} 0,{.56*s},{.526*s},{.062*g} :{id}_shell
+      bind {id}.waist Thorax
+    }
+    if p {
+      limb {id} {u+4} 0,{-.44*s},{.522*s},{.247*g},{.19*g} 0,{-.308*s},{.569*s},{.386*g},{.272*g} 0,{-.095*s},{.537*s},{.413*g},{.261*g} 0,{.123*s},{.53*s},{.291*g},{.21*g} 0,{.248*s},{.525*s},{.118*g} :{id}_shell
+      limb {id}.neck {r} 0,{-.19*s},{.59*s},{.198*g} 0,{-.39*s},{.581*s},{.243*g} :{id}_shell
+    }
+  }
+  bind {id} Thorax
+  bind {id}.neck* Neck
+
+  // Telescoping abdomen. Cross-sections are shared by the overlapping
+  // laminae and the split dorsal covers, with the seam on x=0.
+  let by=[.134,.012,.482,.178][k]*s, bz=[.598,.472,.526,.553][k]*s
+  let bl=[.87,1.315,.903,1.08][k]*s, bw=[.166,.518,.348,.473][k]*g
+  let bh=[.127,.359,.319,.408][k]*g, arch=[-.075,-.027,.102,.133][k]*s
+  let rad=[[.56,.8,.996,1,.91,.73,.48,.07],[.89,.978,1,.982,.91,.783,.56,.14],[.19,.76,.97,1,.943,.811,.556,.087],[.276,.735,.952,1,.951,.81,.58,.18]][k]
+  for i in 0..7 {
+    let f=i/7, t=(i+1)/7, j=i+1
+    let y=by+f*bl, z0=bz+arch*sin(f*2.52), z1=bz+arch*sin(t*2.52)
+    let w0=rad[i], w1=rad[j], wm=(w0+w1)*.51+.018
+    if i==0 {
+      joint Abdomen1 Thorax 0 {y} {z0}
+    } else {
+      joint Abdomen{j} Abdomen{i} 0 {y} {z0}
+    }
+    // A short rolled lip with a recessed shoulder. Keep the hidden
+    // closure inside its own segment even on the broadest abdomen.
+    let endr=w1*.966, bow=.038 if i==0 or i==6 else .012
+    let back=(.73*w1+.27*wm), front=(.76*w0+.24*wm)
+    lathe {id}.ring{j} {u+8} 0,-.137 {.81*w0},-.137 {.926*w0},-.024 {front+bow},.176 {wm+bow},.491 {back+.012},.838 {1.023*w1},.968 {endr},1.038 {.85*endr},1.06 0,1.06 @0,{y},{(z0+z1)/2} ^-90,0,0 :{id}_shell
+    scale {id}.ring{j} {bw} {bh} {bl/7}
+    bind {id}.ring{j} Abdomen{j}
+  }
+  if m or b {
+    limb {id}.wingSeat {r} 0,{by-.12*s},{bz+bh*.54},{bw*.28},{bh*.31} 0,{by-.014*s},{bz+bh*.91},{bw*.231},{bh*.205} 0,{by+.132*s},{bz+bh*1.094},0 :{id}_cover
+    bind {id}.wingSeat Thorax
+  }
+  for side,x in [[L,-1],[R,1]] {
+    if wings>0 and (m or b) {
+      joint Wing_{side} Thorax {.06*x*g} {by} {bz+bh*.67}
+      if m {
+        limb {id}.wing{side} {u} {.064*x*g},{.052*s},{.675*s},{.041*g},{.036*g} {.088*x*g},{.198*s},{.704*s},{.093*g},{.055*g} {.098*x*g},{.44*s},{.679*s},{.114*g},{.064*g} {.085*x*g},{.762*s},{.643*s},{.094*g},{.046*g} {.05*x*g},{.994*s},{.587*s},{.058*g},{.026*g} {.044*x*g},{1.126*s},{.55*s},0 :{id}_cover
+      } else {
+        sheet {id}.wing{side} {.031*g} {.02*x*g},{-.03*s},{.834*s}/{.269*x*g},{-.01*s},{.779*s}/{.451*x*g},{.026*s},{.641*s}/{.49*x*g},{.076*s},{.431*s} {.019*x*g},{.256*s},{.886*s}/{.299*x*g},{.26*s},{.827*s}/{.481*x*g},{.26*s},{.675*s}/{.56*x*g},{.281*s},{.426*s} {.019*x*g},{.64*s},{.871*s}/{.293*x*g},{.662*s},{.819*s}/{.478*x*g},{.64*s},{.652*s}/{.538*x*g},{.635*s},{.409*s} {.019*x*g},{1.02*s},{.782*s}/{.24*x*g},{1.047*s},{.73*s}/{.367*x*g},{1.036*s},{.59*s}/{.41*x*g},{1.008*s},{.399*s} {.019*x*g},{1.282*s},{.603*s}/{.117*x*g},{1.27*s},{.58*s}/{.18*x*g},{1.262*s},{.516*s}/{.205*x*g},{1.238*s},{.408*s} {.019*x*g},{1.356*s},{.477*s}/{.049*x*g},{1.35*s},{.47*s}/{.077*x*g},{1.342*s},{.443*s}/{.087*x*g},{1.327*s},{.414*s} :{id}_cover
+      }
+      bind {id}.wing{side} Wing_{side}
+    }
+  }
+
+  // Cephalic capsule, from the labrum through the lateral lobes to
+  // the vertex. One continuous surface flares around the eyes.
+  let hy=[-.548,-.571,-.549,-.433][k]*s, hz=[1.262,.459,.544,.574][k]*s
+  let d=[1,1.50,1.73,1.98][k]*s
+  joint Head Neck 0 {hy+.078*d} {hz-.053*d}
+  if m {
+    limb {id}.head {u+6} 0,{hy-.066*d},{hz-.11*d},0 0,{hy-.054*d},{hz-.084*d},{.054*d},{.05*d} 0,{hy-.024*d},{hz-.034*d},{.109*d},{.087*d} 0,{hy},{hz+.023*d},{.171*d},{.105*d} 0,{hy+.012*d},{hz+.065*d},{.181*d},{.085*d} 0,{hy+.02*d},{hz+.09*d},{.128*d},{.057*d} 0,{hy+.022*d},{hz+.099*d},0 :{id}_shell
+  } else {
+    let wd=[1,1.05,.94,1.02][k], ln=[1,.94,1.28,.88][k]
+    limb {id}.head {u+6} 0,{hy-.14*d*ln},{hz-.063*d},{.068*d},{.035*d} 0,{hy-.096*d*ln},{hz-.026*d},{.137*d*wd},{.093*d} 0,{hy-.027*d*ln},{hz+.004*d},{.16*d*wd},{.13*d} 0,{hy+.059*d*ln},{hz+.005*d},{.151*d*wd},{.137*d} 0,{hy+.127*d*ln},{hz},{.081*d},{.076*d} :{id}_shell
+  }
+  bind {id}.head Head
+  if m {
+    limb {id}.head.crest {r} 0,{hy-.086*d},{hz-.09*d},0 0,{hy-.101*d},{hz-.055*d},{.009*d},{.009*d} 0,{hy-.106*d},{hz-.014*d},{.013*d},{.008*d} 0,{hy-.102*d},{hz+.019*d},{.022*d},{.009*d} 0,{hy-.082*d},{hz+.058*d},0 :{id}_shell
+    bind {id}.head.crest Head
+  }
+  if b {
+    limb {id}.horn {u} 0,{hy-.119*d},{hz+.021*d},{.065*d},{.049*d} 0,{hy-.195*d},{hz+.089*d},{.059*d},{.042*d} 0,{hy-.243*d},{hz+.165*d},{.034*d},{.026*d} 0,{hy-.25*d},{hz+.244*d},{.029*d},{.022*d} 0,{hy-.216*d},{hz+.322*d},{.022*d},{.017*d} 0,{hy-.171*d},{hz+.371*d},0 :{id}_horn
+    bind {id}.horn Head
+  }
+  for side,x in [[L,-1],[R,1]] {
+    let sx=x*d
+    if horns>0 or b {
+      let hh=clamp(horns,.3,1.6)
+      if b {
+        limb {id}.face.{side}tine {r} 0,{hy-.244*d},{hz+.251*d},{.021*d} {.031*sx},{hy-.234*d},{hz+.3*d},{.016*d} {.075*sx},{hy-.197*d},{hz+.337*d},0 :{id}_horn
+      } else {
+        limb {id}.face.{side}tine {r} {.083*sx},{hy+.022*d},{hz+.062*d},{.027*d} {.121*sx},{hy+.087*d},{hz+(.091+.067*hh)*d},{.019*d} {.146*sx},{hy+.11*d},{hz+(.09+.153*hh)*d},0 :{id}_horn
+      }
+    }
+    // Shell lip, dark limbus, inset amber cornea. All three use the
+    // same oblique optical axis. Spiders carry a second row of ocelli.
+    let count=0 if eyes<1 else (4 if p and eyes==2 else clamp(round(eyes/2),1,3+p))
+    for ii in 0..count {
+      let ex=[.138,.142,.123,.057][k], ey=[-.037,-.047,-.078,-.116][k], ez=[.044,.021,.026,.027][k]
+      let er=[.063,.037,.049,.042][k], az=[42,64,56,15][k], tilt=[-24,-13,-19,-4][k]
+      if ii>0 {
+        let ex=[0,.121,.072,.145][ii], ey=[0,-.09,-.08,-.032][ii], ez=[0,.035,.095,.068][ii], er=[0,.024,.018,.015][ii], az=[0,49,39,68][ii]
+        if m or a or b {
+          let ex=[.035,.079,.03][k]+[.024,.027,.028][k]*(ii-1)
+          let ey=[-.102,-.15,-.177][k]+[.008,.023,.014][k]*(ii-1)
+          let ez=[.012,.021,.012][k]+[.02,.017,.028][k]*(ii-1)
+          let er=.013, az=14+ii*5, tilt=-6
+        }
+      }
+      let ox=ex*sx, oy=hy+ey*d, ns=24 if ii==0 else 12
+      let rx=.91*er*d, ry=(1.05+.17*m)*er*d, rz=er*d
+      lathe {id}.face.{side}lip{ii} {ns} 0,-1.39 .68,-1.22 1.08,-.82 1.24,-.35 1.23,-.02 1.14,.274 1.026,.467 .95,.488 .87,.434 0,.36 @{ox},{oy},{hz+ez*d} ^90,{tilt*x},{az*x} :{id}_shell
+      lathe {id}.face.{side}rim{ii} {ns} 0,.29 .923,.29 .969,.462 .931,.531 .872,.563 0,.565 @{ox},{oy},{hz+ez*d} ^90,{tilt*x},{az*x} :{id}_dark
+      lathe {id}.face.{side}eye{ii} {ns} 0,.475 .857,.475 .868,.56 .786,.675 .65,.793 .47,.892 .254,.952 0,.974 @{ox},{oy},{hz+ez*d} ^90,{tilt*x},{az*x} :{id}_amber
+      for layer in [lip,rim,eye] {
+        scale {id}.face.{side}{layer}{ii} {rx} {ry} {rz}
+      }
+    }
+    if m {
+      limb {id}.face.{side}brow {r} {.019*sx},{hy-.092*d},{hz+.025*d},0 {.062*sx},{hy-.08*d},{hz+.064*d},{.016*d} {.122*sx},{hy-.042*d},{hz+.094*d},{.021*d} {.167*sx},{hy-.009*d},{hz+.11*d},0 :{id}_shell
+      limb {id}.face.{side}cheek {v} {.118*sx},{hy-.066*d},{hz-.007*d},{.007*d} {.069*sx},{hy-.083*d},{hz-.047*d},{.006*d} {.03*sx},{hy-.078*d},{hz-.082*d},0 :{id}_limen
+    }
+    let my=hy-[.084,.125,.18,.103][k]*d, mz=hz-[.079,.075,.078,.065][k]*d
+    let jaw=[.63,1.12,1.32,1.23][k]*d
+    if p {
+      limb {id}.face.{side}chelicera {r+2} {.052*sx},{my+.038*d},{mz+.024*d},{.037*d} {.056*sx},{my-.023*d},{mz-.011*d},{.051*d} {.051*sx},{my-.037*d},{mz-.064*d},{.035*d} :{id}_shell
+      limb {id}.face.{side}fang {r} {.062*sx},{my-.036*d},{mz-.068*d},{.022*d} {.055*sx},{my-.067*d},{mz-.113*d},{.018*d} {.033*sx},{my-.062*d},{mz-.155*d},{.009*d} {.014*sx},{my-.032*d},{mz-.18*d},0 :{id}_horn
+    } else {
+      limb {id}.face.{side}jaw {r} {.05*x*jaw},{my+.022*jaw},{mz+.021*jaw},{.031*jaw} {.062*x*jaw},{my-.018*jaw},{mz-.009*jaw},{.026*jaw} {.045*x*jaw},{my-.061*jaw*tal},{mz-.026*jaw},{.016*jaw} {.002*x*jaw},{my-.093*jaw*tal},{mz-.028*jaw},0 :{id}_horn
+      limb {id}.face.{side}tooth 7 {.057*x*jaw},{my-.04*jaw*tal},{mz-.017*jaw},{.012*jaw} {.022*x*jaw},{my-.053*jaw*tal},{mz-.01*jaw},0 :{id}_limen
+    }
+    let pl=1+p*.8
+    limb {id}.face.{side}palp {v} {(.057+.037*p)*sx},{my+.027*d},{mz+.015*d},{.015*d*pl} {(.082+.041*p)*sx},{my-.011*d*pl},{mz-.026*d*pl},{.012*d*pl} {(.081+.033*p)*sx},{my-.048*d*pl},{mz-.064*d*pl},{.007*d*pl} {(.064+.027*p)*sx},{my-.073*d*pl},{mz-.073*d*pl},{.009*d*pl} :{id}_shell
+    bind {id}.face.{side}* Head
+    if p==0 {
+      let x0=[.049,.092,.074][k]*sx, y0=hy-[.054,.11,.133][k]*d, z0=hz+[.075,-.043,.045][k]*d
+      let x1=[.101,.203,.152][k]*sx, y1=hy-[.142,.181,.358][k]*d, z1=hz+[.218,-.028,.264][k]*d
+      let x2=[.216,.254,.338][k]*sx, y2=hy-[.343,.252,.459][k]*d, z2=hz+[.338,.018,.166][k]*d
+      joint Ant_{side}a Head {x0} {y0} {z0}
+      joint Ant_{side}b Ant_{side}a {x1} {y1} {z1}
+      limb {id}.face.{side}socket {v} {x0*.88},{y0+.016*d},{z0-.009*d},{.021*d} {x0+.086*(x1-x0)},{y0+.086*(y1-y0)},{z0+.086*(z1-z0)},{.018*d} :{id}_shell
+      bind {id}.face.{side}socket Head
+      limb {id}.scape{side} {v} {x0},{y0},{z0},{.017*d} {mix(x0,x1,.26)},{mix(y0,y1,.28)},{mix(z0,z1,.28)},{.012*d} {x1},{y1},{z1},{.007*d} :{id}_horn
+      bind {id}.scape{side} Ant_{side}a
+      limb {id}.feeler{side} 8 {x1},{y1},{z1},{.01*d} {mix(x1,x2,.41)},{mix(y1,y2,.48)},{mix(z1,z2,.68)+(.022-.017*a)*d},{.006*d} {mix(x1,x2,.88)},{mix(y1,y2,.91)},{mix(z1,z2,.96)},{(.0035+.021*b+.007*a)*d} {x2},{y2},{z2},0 :{id}_horn
+      bind {id}.feeler{side} Ant_{side}b
+    }
+  }
+  // Walking legs. Each record holds a hip, the crest of the knee and
+  // a tarsal pivot. All x values below are distances from the midline.
+  let rows=[[.098,-.065,.596,.421,-.312,.719,.594,-.523],[.11,.131,.565,.486,.545,.813,.687,.846]]
+  if b {
+    let rows=[[.285,-.286,.388,.667,-.577,.486,.773,-.881],[.381,.015,.385,.799,-.033,.537,.986,-.067],[.375,.368,.396,.763,.714,.595,.892,1.1]]
+  }
+  if a {
+    let rows=[[.096,-.167,.476,.363,-.426,.635,.476,-.719],[.125,.004,.48,.48,-.024,.68,.663,-.01],[.095,.153,.461,.418,.53,.719,.496,.846]]
+  }
+  if p {
+    let rows=[[.244,-.367,.512,.685,-.968,.87,.834,-1.31],[.296,-.224,.475,.913,-.521,.834,1.181,-.699],[.31,-.048,.485,.992,.216,.832,1.311,.302],[.234,.094,.497,.78,.795,.917,1.054,1.19]]
+  }
+  for side,x in [[L,-1],[R,1]] {
+    for i,row in enumerate(rows) {
+      let j=i+1
+      let ax=row[0]*g*x, ay=row[1]*s, az=row[2]*s
+      let bx=ax+(row[3]-row[0])*s*reach*x, by=ay+(row[4]-row[1])*s*reach, bz=row[5]*s
+      let cx=ax+(row[6]-row[0])*s*reach*x, cy=ay+(row[7]-row[1])*s*reach
+      let f=[.051,.075,.041,.074][k]*s*sqrt(gir), cz=.63*f
+      let dx=bx-ax, dy=by-ay, dz=bz-az, ex=cx-bx, ey=cy-by, ez=cz-bz
+      let len2=sqrt(ex*ex+ey*ey+ez*ez)
+      joint Leg_{side}{j}a Thorax {ax} {ay} {az}
+      joint Leg_{side}{j}b Leg_{side}{j}a {bx} {by} {bz}
+      joint Leg_{side}{j}c Leg_{side}{j}b {cx} {cy} {cz}
+      controller Pole_{side}{j} Root {bx} {by} {bz}
+      controller Step_{side}{j} Root {cx} {cy} {cz+.42*s}
+      controller Rise_{side}{j} Step_{side}{j} {cx} {cy+.42*s} {cz}
+      controller Plant_{side}{j} Rise_{side}{j} {cx} {cy} {cz}
+      // Imbricated coxa, spindle femur and flared distal cuff. Flexure
+      // continues into both shells, with a raised rib under each lip.
+      limb {id}.hip{side}{j} {v} {ax-.06*dx},{ay-.06*dy},{az-.06*dz},{.96*f} {ax+.112*dx},{ay+.112*dy},{az+.112*dz},{1.16*f} {ax+.22*dx},{ay+.22*dy},{az+.22*dz},{.82*f} :{id}_shell
+      limb {id}.thigh{side}{j} {r} {ax+.16*dx},{ay+.16*dy},{az+.16*dz},{.55*f} {ax+.31*dx},{ay+.31*dy},{az+.31*dz},{.81*f} {ax+.49*dx},{ay+.49*dy},{az+.49*dz},{.946*f} {ax+.81*dx},{ay+.81*dy},{az+.81*dz},{.594*f} {bx},{by},{bz},{.694*f} :{id}_shell
+      bind {id}.hip{side}{j} Leg_{side}{j}a
+      bind {id}.thigh{side}{j} Leg_{side}{j}a
+      let t=f/len2
+      limb {id}.flex{side}{j} {v} {bx},{by},{bz},{.493*f} {bx+.45*t*ex},{by+.45*t*ey},{bz+.45*t*ez},{.462*f} {bx+.555*t*ex},{by+.555*t*ey},{bz+.555*t*ez},{.543*f} {bx+.677*t*ex},{by+.677*t*ey},{bz+.677*t*ez},{.474*f} {bx+.789*t*ex},{by+.789*t*ey},{bz+.789*t*ez},{.542*f} {bx+.91*t*ex},{by+.91*t*ey},{bz+.91*t*ez},{.453*f} {bx+1.46*t*ex},{by+1.46*t*ey},{bz+1.46*t*ez},{.435*f} :{id}_dark
+      limb {id}.shin{side}{j} {r} {bx+1.34*t*ex},{by+1.34*t*ey},{bz+1.34*t*ez},{.559*f} {bx+.31*ex},{by+.31*ey},{bz+.31*ez},{.48*f} {bx+.69*ex},{by+.69*ey},{bz+.69*ez},{.324*f} {bx+.893*ex},{by+.893*ey},{bz+.893*ez},{.405*f} {cx},{cy},{cz},{.267*f} :{id}_shell
+      bind {id}.flex{side}{j} Leg_{side}{j}b
+      bind {id}.shin{side}{j} Leg_{side}{j}b
+      for n in 0..3 {
+        let q=.5+.152*n, px=bx+q*ex, py=by+q*ey, pz=bz+q*ez
+        limb {id}.spur{side}{j}.{n} 7 {px+.18*x*f},{py},{pz},{.177*f} {px+.57*t*ex+.64*x*f},{py+.57*t*ey},{pz+.57*t*ez},{.115*f} {px+1.48*t*ex+(.88+.174*n)*x*f},{py+1.48*t*ey},{pz+1.48*t*ez+.18*f},0 :{id}_horn
+      }
+      limb {id}.spur{side}{j}.hook {v} {cx-1.81*t*ex},{cy-1.81*t*ey},{cz-1.81*t*ez},{.197*f} {cx-1.18*t*ex-.576*x*f},{cy-1.18*t*ey},{cz-1.18*t*ez},{.14*f} {cx-.763*x*f},{cy},{cz+.14*f},0 :{id}_horn
+      bind {id}.spur{side}{j}* Leg_{side}{j}b
+      // A low instep, bifid unguis and two inward-curving pointed tips.
+      let ang=atan2(-dy,abs(dx))+.36, tx=x*cos(ang)*f, ty=-sin(ang)*f
+      limb {id}.foot{side}{j} {v} {cx},{cy},{cz},{.314*f} {cx+.67*tx},{cy+.67*ty},{.403*f},{.314*f} {cx+1.32*tx},{cy+1.32*ty},{.245*f},{.229*f} :{id}_dark
+      for n,sign in [[1,-1],[2,1]] {
+        let lx=x*ty*sign, ly=-x*tx*sign
+        limb {id}.toe{side}{j}.{n} 7 {cx+1.23*tx+.085*lx},{cy+1.23*ty+.085*ly},{.245*f},{.145*f} {cx+1.755*tx+.318*lx},{cy+1.755*ty+.318*ly},{.238*f},{.134*f} {cx+2.32*tx+.187*lx},{cy+2.32*ty+.187*ly},0,0 :{id}_horn
+      }
+      bind {id}.foot{side}{j} Leg_{side}{j}c
+      bind {id}.toe{side}{j}* Leg_{side}{j}c
+    }
+    if m {
+      // The femur folds up and away from the coxa. The concave sickle
+      // and alternating comb teeth close back toward its ventral edge.
+      let ax=.114*x*g, ay=-.434*s, az=1.073*s
+      let bx=ax+.113*x*s, by=-.68*s, bz=.75*s
+      let cx=bx+.085*x*s, cy=by-.282*s*tal, cz=bz+.365*s*tal
+      let dx=cx-bx, dy=cy-by, dz=cz-bz, f=s*sqrt(gir)
+      joint Arm_{side}a Neck {ax} {ay} {az}
+      joint Arm_{side}b Arm_{side}a {bx} {by} {bz}
+      joint Arm_{side}c Arm_{side}b {cx} {cy} {cz}
+      limb {id}.arm{side} {r} {ax},{ay},{az},{.061*f} {ax+.045*x*s},{-.521*s},{.96*s},{.055*f} {bx-.036*x*s},{-.579*s},{.847*s},{.037*f} {bx},{by},{bz},{.048*f} :{id}_shell
+      bind {id}.arm{side} Arm_{side}a
+      limb {id}.elbow{side} {v} {bx},{by},{bz},{.036*f} {bx+.18*dx},{by+.18*dy},{bz+.18*dz},{.033*f} :{id}_dark
+      limb {id}.blade{side} {u} {bx+.165*dx},{by+.165*dy},{bz+.165*dz},{.046*f},{.057*f} {bx+.34*dx},{by+.34*dy+.016*s},{bz+.34*dz},{.057*f},{.091*f} {bx+.56*dx},{by+.56*dy+.022*s},{bz+.56*dz},{.052*f},{.086*f} {bx+.847*dx},{by+.847*dy+.012*s},{bz+.847*dz},{.037*f},{.049*f} {cx},{cy},{cz},{.037*f},{.041*f} :{id}_shell
+      bind {id}.blade{side} Arm_{side}b
+      bind {id}.elbow{side} Arm_{side}b
+      for n in 0..6 {
+        let q=.252+.098*n, px=bx+q*dx, py=by+q*dy, pz=bz+q*dz
+        let sz=[1.14,.87,1,.79,.82,.64][n]*f
+        limb {id}.comb{side}.{n} 7 {px},{py-.031*f},{pz-.032*f},{.016*sz} {px},{py-.062*sz},{pz-.071*sz},{.011*sz} {px-.002*x*s},{py-.074*sz},{pz-.124*sz},0 :{id}_horn
+      }
+      bind {id}.comb{side}* Arm_{side}b
+      let end=tal*s
+      limb {id}.wrist{side} {v} {cx},{cy},{cz},{.029*f} {cx},{cy-.048*end},{cz-.033*end},{.026*f} :{id}_dark
+      limb {id}.sickle{side} {r+2} {cx},{cy-.059*end},{cz-.038*end},{.027*f},{.033*f} {cx},{cy-.09*end},{cz-.127*end},{.027*f},{.044*f} {cx-.029*x*s},{cy-.084*end},{cz-.243*end},{.02*f},{.035*f} {cx-.051*x*s},{cy-.043*end},{cz-.343*end},{.012*f},{.023*f} {cx-.077*x*s},{cy+.037*end},{cz-.435*end},0 :{id}_shell
+      bind {id}.wrist{side} Arm_{side}c
+      bind {id}.sickle{side} Arm_{side}c
+    }
+  }
+  decimate {id},{id}.* {clamp(round([89,99,99,87][k]*tris/26000),38,99)}%
+}
+
+// Interference colours are baked from surface orientation. Use the same
+// h and kind as insect. Relief is in metres, including the wing venation.
+def chitincoat(id, h=1.6, kind=mantis, main='#1f6f63', second='#4b2f7a', joint='#2a2420', eye='#e0a020', shine=1, res=2048) {
+  let panel=clamp(round(res/4),256,1024), small=clamp(round(res/4),512,1024)
+  let s=h/1.6, gloss=clamp(shine,0,1.45)
+  let spot="0", more="", gap="", tips="", antenna="", tipmask="0", feelmask="0"
+  if kind=='mantis' {
+    let more=","+id+".arm*,"+id+".blade*,"+id+".sickle*"
+    let spot="on("+id+".blade*)*smoothstep(.36,.74,abs(n.x))"
+    let gap=","+id+".elbow*,"+id+".wrist*"
+    let tips=","+id+".comb*,"+id+".keel", tipmask="on("+id+".sickle*)*smoothstep(.43,.11,w.z)"
+  }
+  if kind=='ant' {
+    let more=","+id+".waist"
+  }
+  if kind=='beetle' {
+    let more=","+id+".horn", tipmask="on("+id+".horn)*(.25+.69*w.z)"
+  }
+  if kind!='spider' {
+    let antenna=","+id+".feeler*,"+id+".scape*", feelmask="on("+id+".feeler*)+on("+id+".scape*)"
+  }
+  // Separate pages protect the small leg joints from dilution by the
+  // large dorsal surfaces. Only the front page has warning markings.
+  let front=id+","+id+".head*,"+id+".neck*"+more
+  let left=id+".hipL*,"+id+".thighL*,"+id+".shinL*"
+  let right=id+".hipR*,"+id+".thighR*,"+id+".shinR*"
+  let foreplates=id+".ring1,"+id+".ring2"
+  let midplates=id+".ring3,"+id+".ring4"
+  let hindplates=id+".ring5,"+id+".ring6,"+id+".ring7"
+  for page in [front,foreplates,midplates,hindplates,left,right] {
+    if page!=front {
+      let spot="0", tipmask="0"
+    }
+    shader {page} res={panel} ps=p/{s} field=vec3(abs(ps.x),ps.y,ps.z) tilt=abs(n.x)*.67+abs(n.y)*.28-.29*n.z cloud=noise(field*8) shift=smoothstep(.09,.86,tilt+.09*cloud) base=mix({main}*1.38,{second}*1.26,shift) pore=cells(field*123) pit=smoothstep(.19,.055,pore.z) growth=sin(581*length(o/{s}*vec3(.64,1,.76))+2.2*cloud) ends=max(abs(w.y-.5),abs(w.z-.5)) band=smoothstep(.38,.49,ends) rim=smoothstep(.023,.004,abs(ends-.434)) shell=base*(1+.12*cloud+.028*growth-.22*pit-.38*band-.42*cavity) trim=mix({main},#f4e5a1,.63) point={tipmask} spot={spot} dist=length((w.yz-vec2(.55,.449))*vec2(1.2,1))+.028*cloud foil=mix(mix(shell,trim,.31*rim+.18*edge),{joint},point) mark=mix({joint}*.62,{eye},smoothstep(.087,.061,dist)+.62*smoothstep(.045,.023,length(w.yz-vec2(.529,.545)))) color=mix(foil,mark,spot*smoothstep(.129,.1,dist)) metal=.35*{gloss} rough=.53-.245*{gloss}+.08*pit+.025*growth+.085*band height={s}*(.000092*growth-.00043*pit+.00039*rim)
+  }
+  shader {id}.flex*,{id}.foot*{gap} res=256 rib=cos(46*w.z) color={joint}*(1.04+.29*rib) rough=.52+.08*rib metal=.08 height={s}*.00058*rib
+  shader {id}.spur*,{id}.toe*{tips}{antenna} res=512 feel={feelmask} ring=smoothstep(.81,1,cos(94*w.y)) color=mix(mix({joint},#daba76,.77*smoothstep(.54,.08,w.z)),mix(mix({joint},{second},.28),#f9c676,.38*ring),feel) rough=.32 metal=.26 height=-{s}*.00053*ring*feel
+  shader {id}.face.* res={small} gem=smoothstep(.055,.01,length(color-#e0a020)) seam=smoothstep(.055,.01,length(color-#221823)) fang=smoothstep(.055,.01,length(color-#51323b)) cell=cells(p*{173/s}) lattice=smoothstep(.12,.015,cell.x) v=length(w.xy-vec2(.5,.5)) glint=smoothstep(.11,.041,length(w.xy-vec2(.37,.76))) amber=mix({eye}*(.91+.32*cell.y-.23*lattice),{joint},.84*smoothstep(.218,.52,v)) lip=mix({main}*1.36,{second},smoothstep(.28,-.67,n.z)) shell=mix(lip,#ead090,smoothstep(.055,.01,length(color-#b2c77c))) color=mix(mix(mix(shell,{joint}*.46,seam),mix({second},{joint},.84-.54*w.z),fang),mix(amber,#fff3c3,glint*.83),gem) rough=mix(.29,.104+.072*lattice,gem) metal=mix(.31,.17,gem) height={s}*gem*(.00022*cell.y-.00032*lattice)
+  if kind=='mantis' or kind=='beetle' {
+    shader {id}.wing* res={small} u=vec3(abs(p.x),p.y,p.z)/{s} vein=cells(vec3(u.x*28,u.y*6,u.z*23)) net=smoothstep(.055,.01,vein.x) stripe=abs(sin(u.x*113+u.y*2.8+.28*sin(u.y*8))) ridge1=smoothstep(.45,.09,stripe) sheen=mix({main}*1.32,{second}*1.17,smoothstep(.96,.21,n.z)) color=mix(sheen,#c6d58e,.17*net+.22*ridge1+.27*edge) height={s}*(.00062*net+.00112*ridge1) rough=.305-.056*ridge1 metal=.38*{gloss}
+  }
+}
+
+// Ground-space gait. Matched pivots in the rig encode stride and lift in
+// specimen units, so no scale needs to be passed into the clip generator.
+// The two support groups overlap through touchdown. Feet are kept level
+// by copying the world rotation of Root after the knee solve.
+def insectwalk(id, h=1.6, kind=mantis, clip=Walk) {
+  let m=1 if kind=='mantis' else 0, p=1 if kind=='spider' else 0
+  let n=3-m+p
+  clip {clip} 1 loop
+  clip Idle 4 loop
+  swing {clip} Thorax 0,2.5,3 phase=.25
+  swing {clip} Thorax 1.1,0,0 cycles=2
+  swing {clip} Neck -1.5,-1,-1.8 phase=.18
+  swing {clip} Head 2.1,0,-2.4 phase=.09
+  swing {clip} Abdomen1,Abdomen2,Abdomen3,Abdomen4,Abdomen5,Abdomen6,Abdomen7 .74,0,.8 phase=.2 lag=.054
+  swing Idle Abdomen1,Abdomen2,Abdomen3,Abdomen4,Abdomen5,Abdomen6,Abdomen7 1,0,.19 cycles=2 lag=.043
+  swing Idle Neck .86,0,1.8
+  track Idle Head 0,0,0,0 .43,0,0,0 .86,4,-3,15 1.64,3,-2,13 2.11,-2,2,-5 2.42,-3,3,-14 3.17,-2,2,-11 3.7,0,0,0 4,0,0,0
+  for side,odd in [[L,0],[R,1]] {
+    let sign=1-2*odd
+    if m {
+      swing {clip} Arm_{side}a,Arm_{side}b,Arm_{side}c 4,{sign*1.6},0 phase={.16+.5*odd} lag=.12 grow=-.87
+      swing Idle Arm_{side}b,Arm_{side}c 3,0,0 phase={.23*odd} lag=.4
+    }
+    if p==0 {
+      swing {clip} Ant_{side}a,Ant_{side}b 4,{3*sign},2 cycles=2 phase={.04+.13*odd} lag=.11 grow=1.42
+      swing Idle Ant_{side}a,Ant_{side}b 6,{sign*5},3 cycles=3 phase={.1+.3*odd} lag=.12 grow=1.32
+    }
+    for j in 1..=n {
+      let f=.5*((j+odd)%2)
+      key {clip} Step_{side}{j} 0 0 0 0
+      key {clip} Rise_{side}{j} 0 0 0 0
+      for frame in 0..=24 {
+        let t=frame/48, phase=clamp((frame-1)/22,0,1)
+        let arc=sind(180*phase), forward=-15*arc*sind(360*phase), lift=-14*arc*arc
+        key {clip} Step_{side}{j} {t+f} {forward} 0 0
+        key {clip} Rise_{side}{j} {t+f} {lift} 0 0
+      }
+      key {clip} Step_{side}{j} 1 0 0 0
+      key {clip} Rise_{side}{j} 1 0 0 0
+      iksolve {clip} Leg_{side}{j}a Leg_{side}{j}c Plant_{side}{j} Pole_{side}{j} fps=60
+      copyrot {clip} Leg_{side}{j}c Root space=world fps=60
+    }
+  }
+
+  // Attack: rear back, strike far out, hold and settle. Feet stay planted.
+  // Front limbs of the mantis unfold, the spider lifts its first legs, the
+  // others lunge and toss the head.
+  clip Attack .95
+  let s=h/1.6
+  if m {
+    track Attack Thorax 0,0,0,0,0,0,0 .24,-9,0,0,0,{.05*s},{.02*s} .36,9,0,0,0,{-.13*s},{-.02*s} .5,8,0,0,0,{-.12*s},{-.02*s} .95,0,0,0,0,0,0
+    track Attack Neck 0,0,0,0 .24,-8,0,0 .36,10,0,0 .5,9,0,0 .95,0,0,0
+    track Attack Head 0,0,0,0 .24,14,0,0 .36,-14,0,0 .5,-12,0,0 .95,0,0,0
+    for side,late in [[L,0],[R,.025]] {
+      track Attack Arm_{side}a 0,0,0,0 {.24+late},16,0,0 {.35+late},-48,0,0 {.5+late},-42,0,0 .95,0,0,0
+      track Attack Arm_{side}b 0,0,0,0 {.24+late},-14,0,0 {.36+late},46,0,0 {.5+late},24,0,0 .95,0,0,0
+      track Attack Arm_{side}c 0,0,0,0 {.24+late},10,0,0 {.35+late},-74,0,0 {.44+late},6,0,0 .95,0,0,0
+    }
+  } else {
+    track Attack Thorax 0,0,0,0,0,0,0 .26,{-7-9*p},0,0,0,{.08*s},{.03*s} .39,{7+3*p},0,0,0,{-.17*s},{-.05*s} .52,{5+2*p},0,0,0,{-.15*s},{-.04*s} .95,0,0,0,0,0,0
+    track Attack Neck 0,0,0,0 .26,11,0,0 .39,-13,0,0 .52,-10,0,0 .95,0,0,0
+    track Attack Head 0,0,0,0 .26,17,0,0 .39,-19,0,0 .52,-15,0,0 .95,0,0,0
+    if p {
+      for side in [L,R] {
+        key Attack Rise_{side}1 0 0 0 0
+        key Attack Rise_{side}1 .24 -52 0 0
+        key Attack Rise_{side}1 .37 -24 0 0
+        key Attack Rise_{side}1 .47 0 0 0
+        key Attack Rise_{side}1 .95 0 0 0
+      }
+    }
+  }
+  track Attack Abdomen1 0,0,0,0 .26,7,0,0 .42,-6,0,0 .95,0,0,0
+  track Attack Abdomen3 0,0,0,0 .29,6,0,0 .46,-7,0,0 .95,0,0,0
+  for side in [L,R] {
+    for j in 1..=n {
+      iksolve Attack Leg_{side}{j}a Leg_{side}{j}c Plant_{side}{j} Pole_{side}{j} fps=60
+      copyrot Attack Leg_{side}{j}c Root space=world fps=60
+    }
+  }
+}

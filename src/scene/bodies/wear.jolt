@@ -1,0 +1,918 @@
+// Wear after body ID human. Pass the same h, heads, build, sex and age to both.
+// Example: body p human heads=6 sex=0 build=1.05; trenchwear p heads=6 sex=0 build=1.05
+// The tailor calculates landmarks once. Its helpers share that call's measurements.
+// All stations are fractions of the chin height B. Widths follow the build W.
+// Rows = level, half breadth, half depth, fore/aft, fold amplitude, optional lateral shift.
+// One closed loft per garment. The same cut is used for facings and piping.
+def garment(name, rows, n, kind=0, material='cloth') {
+  let rings=''
+  for row in rows {
+    let z=row[0], rx=row[1], ry=row[2], cy=row[3], amp=row[4], cx=row[5] if len(row)>5 else 0
+    if (mode==8 or mode==10) and kind==2 and z<.11 { continue }
+    if mode==9 and kind==2 {
+      if z<kn-.065 { continue }
+      let taper=1-.11*smoothstep(.524,.588,z)-.22*smoothstep(kn-.02,kn-.061,z)
+      let rx=rx*taper, ry=ry*taper
+    }
+    if mode==7 and kind==2 and z<kn-.099 { continue }
+    // Trim the local cross section against the sloping line of the shoulder.
+    if kind==3 and (name=='sleeve' or name=='flannel.sleeve') and z>-.09 {
+      let limit=(.946-sz-.28*(sh-.106)-(.766-.28*.643/bw)*z)/(.643*bw+.28*.766)
+      let recess=.5*(rx-limit+sqrt((rx-limit)**2+.000030))
+      let cx=cx-recess*.58, rx=rx-recess*.42
+    }
+    let ring=' '+(z*B)
+    for j in 0..n {
+      let a=6.283185307*j/n, u=sin(a), v=-cos(a)
+      let x=u, y=v, f=0
+      if kind==1 {
+        // Tailoring. A broad chest, smooth lap and two fans of folds over each hip.
+        let y=v*(1+.24*u*u), x=u*(1+.08*v*v)
+        let f=amp*(.76*cos(8*a+z*5)+.39*sin(6*a-z*7)+.16*cos(12*a+z*6))*smoothstep(.34,.64,abs(u))
+      }
+      if name=='coat' and mode==1 and v>.94 and z<.56 {
+        let y=y+smoothstep(.56,.41,z)*(.028 if j==n/2 else -.005)
+      }
+      if kind==2 {
+        // Trouser press line, bias folds at the knee and break.
+        let y=v*(1+.084*v**14), f=amp*(.67*sin(3*a+z*80)+.42*cos(2*a-z*55))
+      }
+      if kind==3 {
+        let f=amp*(.52*cos(3*a+z*74)+.60*sin(2*a-z*52)+.22*sin(5*a+z*93))
+      }
+      if kind==4 {
+        let f=amp*(.88*cos(12*a+z*2)+.28*cos(6*a-6*z)+.37*sin(5*a+z*7))
+      }
+      if kind==6 { let y=v*(1+.48*u*u+.32*u**4+.21*u**6) }
+      if mode==12 and kind==6 { let y=mix(y,v,smoothstep(.045,.113,z)) }
+      if kind==5 { let y=v+(amp/ry)*cos(11*x+z*3) }
+      let ring=ring+':'+((cx+x*(rx+f))*W)+','+((cy+y*(ry+f))*W)
+    }
+    let rings=rings+ring
+  }
+  loft {id}.{name} {rings} :{id}_{material}
+  shade {id}.{name} 63
+}
+def button(pin, x, y, z, r, turn=0, metal='horn') {
+  cylinder {id}.{pin} {r*W} {.0045*W} 12 @{x*W},{y*W},{z*B} ^90,0,{turn} :{id}_{metal}
+  cylinder {id}.{pin}.rim {r*.37*W} {.001*W} 10 @{(x+.0026*sind(turn))*W},{(y-.0026*cosd(turn))*W},{z*B} ^90,0,{turn} :{id}_stud
+}
+def armset(piece) {
+  origin {id}.{piece} 0 0 0
+  rotate {id}.{piece} 0 -40 0
+  move {id}.{piece} {sh*W} 0 {sz*B}
+}
+def sleeves() {
+  let r=ar*(.938 if mode==2 else (1.10 if mode==5 else 1)), l=al
+  garment('sleeve',[[-.984*l,.84*r,.85*r,wy,.0006],[-.965*l,.86*r,.86*r,wy,.001],[-.91*l,.88*r,.91*r,wy+.003,.0015],[-.86*l,.91*r,.92*r,wy+.005,.001],[-.82*l,1.01*r,1.03*r,wy+.007,.003],[-.79*l,.95*r,.98*r,wy+.006,.002],[-.73*l,1.05*r,1.09*r,0,.0015],[-.65*l,1.12*r,1.16*r,.003,.001],[-.568*l,1.09*r,1.18*r,.009,.002],[-.536*l,1.17*r,1.19*r,.012,.004],[-.508*l,1.04*r,1.10*r,.014,.003],[-.477*l,1.13*r,1.22*r,.014,.005],[-.45*l,1.06*r,1.12*r,.013,.002],[-.404*l,1.18*r,1.23*r,.012,.0025],[-.32*l,1.21*r,1.28*r,.010,.001],[-.22*l,1.29*r,1.32*r,.008,.001],[-.115*l,1.43*r,1.44*r,.005,0],[-.042*l,1.49*r,1.48*r,.004,0],[.008,1.45*r,1.43*r,.003,0],[.027,1.24*r,1.29*r,.003,0],[.039,.91*r,1.04*r,.003,0],[.047,.51*r,.58*r,.003,0]],18,3)
+  armset('sleeve')
+  garment('linen.cuff',[[-1.014*l,.746*r,.76*r,wy,0],[-.969*l,.76*r,.77*r,wy,0]],16,0,'linen')
+  armset('linen.cuff')
+  mirror {id}.sleeve,{id}.linen.cuff x
+}
+def trousers() {
+  let i=hp*.50, k=i*1.06, a=i*1.14, r=lr, z=kn
+  garment('leg',[[.061,.616*r,.72*r,0,0,a],[.066,.621*r,.73*r,0,.0003,a],[.079,.644*r,.795*r,-.004,.0024,a],[.092,.582*r,.66*r,.003,.003,a],[.102,.634*r,.734*r,.004,.003,a],[.116,.596*r,.686*r,.006,.001,a],[.158,.645*r,.73*r,.009,0,a-.001],[z*.66,.70*r,.785*r,.009,.0005,k+.002],[z*.78,.735*r,.822*r,.0065,.001,k+.001],[z*.88,.735*r,.82*r,.002,.002,k],[z-.018,.742*r,.815*r,-.001,.003,k],[z-.006,.718*r,.80*r,-.003,.003,k],[z+.006,.745*r,.828*r,-.004,.002,k],[z+.019,.757*r,.85*r,-.0045,.002,k],[z+.034,.77*r,.855*r,-.0045,.001,k],[z+.063,.831*r,.904*r,-.004,0,k],[mix(z,.6,.48),.921*r,.975*r,-.003,.001,i+.001],[mix(z,.6,.63),.981*r,1.06*r,-.002,.002,i],[mix(z,.6,.745),1.03*r,1.12*r,.001,.003,i],[.562,1.06*r,1.16*r,.004,.003,i],[.60,1.04*r,1.19*r,.008,.002,i],[.636,.91*r,1.08*r,.008,.001,i]],24,2,'pants')
+}
+def oxford() {
+  let a=hp*.57, t=h/B, f=t/bw, r=.030*f*bw**.35
+  // Shaped welt, stacked heel and a narrowed waist under the arch.
+  for part,lo,hi,matname in [['sole',0,.007,'sole'],['upper',.006,.011,'hide']] {
+    let rings=''
+    for z in [lo,hi] {
+      let rings=rings+' '+z*h
+      for x,y in [[0,-.122],[.55,-.118],[.88,-.107],[1,-.088],[.965,-.068],[.76,-.022],[.78,.014],[.62,.028],[.38,.034],[0,.036],[-.43,.034],[-.69,.027],[-.79,.012],[-.71,-.025],[-.93,-.065],[-.98,-.092],[-.84,-.111],[-.53,-.12]] {
+        let rings=rings+':'+((a+x*r)*W)+','+(y*h)
+      }
+    }
+    loft {id}.shoe.{part} {rings} :{id}_{matname}
+    shade {id}.shoe.{part} 55
+  }
+  if mode==6 {
+    garment('shoe.vamp',[[.009*t,r,.077*f,-.043*f,0,a],[.018*t,.994*r,.075*f,-.042*f,0,a],[.025*t,.96*r,.069*f,-.038*f,0,a],[.031*t,.9*r,.054*f,-.028*f,0,a],[.036*t,.78*r,.038*f,-.013*f,0,a]],18,0,'hide')
+    garment('shoe.strap',[[.047*t,.0238,.028,.007,0,a],[.055*t,.0238,.028,.007,0,a]],16,0,'hide')
+    facing('shoe.quarter',[[a+.017,.011,.030*t,a+.015,.020,.030*t],[a+.019,.013,.042*t,a+.014,.022,.042*t],[a+.022,.012,.050*t,a+.018,.022,.050*t]],'hide',.004)
+    button('shoe.stud',a+.015,-.015,.051*t,.0045,35,'stud')
+  } else {
+    garment('shoe.vamp',[[.009*t,r,.077*f,-.043*f,0,a],[.017*t,.998*r,.076*f,-.043*f,0,a],[.023*t,.963*r,.073*f,-.041*f,0,a],[.028*t,.91*r,.066*f,-.035*f,0,a],[.036*t,.866*r,.049*f,-.020*f,0,a],[.049*t,.824*r,.033*f,-.005*f,0,a],[.058*t,.812*r,.026*f,.002*f,0,a],[.076*t,.719*r,.022*f,.004*f,0,a]],18,0,'hide')
+    for j in 0..4 {
+      let y=(-.059+j*.007)*h, z=(.036+j*.0048)*h
+      tube {id}.shoe.lace{j} {.0013*h} 5 {a*W-r*W*.44},{y},{z} {a*W},{y},{z+.002*h} {a*W+r*W*.44},{y},{z} :{id}_sole
+    }
+  }
+  mirror {id}.shoe.* x
+}
+// A folded facing. Each row gives one edge to the other in x,y,z.
+def facing(name, rows, matname='cloth', depth=.003) {
+  let grid=''
+  for row in rows {
+    let grid=grid+' '+(row[0]*W)+','+(row[1]*W)+','+(row[2]*B)+'/'+(row[3]*W)+','+(row[4]*W)+','+(row[5]*B)
+  }
+  sheet {id}.{name} {depth*W} {grid} :{id}_{matname}
+}
+def tailoring() {
+  let c=ch, w=wa, p=hp, d=td
+  let hem=kn*.88
+  if mode==1 {
+    garment('coat',[[hem,p+.042,d+.043,.006,.010],[hem+.006,p+.042,d+.043,.006,.010],[mix(hem,.55,.18),p+.037,d+.040,.007,.010],[mix(hem,.55,.34),p+.033,d+.037,.007,.009],[mix(hem,.55,.51),p+.029,d+.035,.007,.008],[mix(hem,.55,.67),p+.025,d+.032,.007,.007],[mix(hem,.55,.84),p+.020,d+.029,.007,.006],[.55,p+.018,d+.027,.007,.005],[.58,p+.016,d+.025,.007,.003],[.608,p+.014,d+.023,.007,.002],[.641,mix(p,w,.39)+.012,d+.016,.006,.002],[.665,w+.012,d+.008,.004,.0035],[.68,w+.006,d+.003,.004,0],[.70,w+.006,d+.003,.004,0],[.710,w+.015,d+.010,.003,.005],[.720,w+.014,d+.010,.003,.004],[.746,mix(w,c,.6)+.013,d+.014,0,.0025],[.78,c+.008,d+.020,-.001,.001],[.81,c+.013,d+.022,-.001,0],[.852,c+.018,d+.019,.001,0],[.89,sh+.007,d+.011,.003,0],[.91,sh+.014,d+.004,.004,0],[.925,sh+.009,d-.003,.007,0],[.935,sh-.004,d-.012,.010,0],[.945,sh*.76,d-.017,.012,0],[.955,nk+.022,nk+.013,.013,0],[.96,nk+.008,nk+.005,.013,0]],56,1)
+  } else {
+    let hem=.528+.032*sx, g=wa+.008-.005*sx
+    garment('coat',[[hem,p+.012,d+.017,.006,.001],[hem+.006,p+.013,d+.018,.006,.001],[.588,p+.012,d+.018,.006,.001],[.613,p+.009,d+.017,.006,.001],[.642,mix(p,g,.54)+.004,d+.013,.005,.0015],[.674,g+.002,d+.006,.004,.001],[.69,g,d+.005,.003,.0006],[.711,g+.003,d+.007,.001,.001],[.732,mix(g,c,.47)+.004,d+.012,0,.001],[.746,mix(w,c,.6)+.013,d+.014,0,.001],[.78,c+.008,d+.020,-.001,.001],[.81,c+.013,d+.022,-.001,0],[.852,c+.018,d+.019,.001,0],[.89,sh+.007,d+.011,.003,0],[.91,sh+.014,d+.004,.004,0],[.925,sh+.009,d-.003,.007,0],[.935,sh-.004,d-.012,.010,0],[.945,sh*.76,d-.017,.012,0],[.955,nk+.022,nk+.013,.013,0],[.96,nk+.008,nk+.005,.013,0]],56,1)
+  }
+  sleeves()
+  trousers()
+  oxford()
+  undercoat()
+  shirt()
+  let lap=.056
+  if mode==1 {
+    belt()
+    storm()
+  } else {
+    let lap=.009
+    lounge()
+  }
+  shader {id}.coat res={min(res,1536)} x=p.x/{W} z=p.z/{B} front=step(p.y,0) overlap={lap}*smoothstep(.755,.704,z) line1=abs(x-overlap) vent=abs(x-.012*smoothstep(.56,.42,z)) seam=min(abs(z-{hem+.009}),mix(vent,line1+.4*step(.751,z),front)) stitch=smoothstep(.0024,.0007,abs(seam-.005))*step(.3,fract(z*142)) dip=smoothstep(.0036,.0007,seam) wv=fabric(p*1.7) bib=front*step(.748,z)*smoothstep(.002,0,abs(x)-min(.035,(z-.748)*.41))*smoothstep(.968,.957,z) color=mix(color,#faf6ec,bib)*(.98+.047*noise(p*38)+.12*(wv.x-1)-.32*dip-.11*stitch) rough=.81+.04*noise(p*120) height=wv.y*.32-.0015*dip+.0004*stitch
+  shader {id}.sleeve*,{id}.lapel*,{id}.collar*,{id}.cuff*,{id}.pocket*,{id}.loop* res={min(1024,res)} wv=fabric(p*1.7) color=color*(.97+.047*noise(p*38)+.12*(wv.x-1)-.13*cavity) rough=.8 height=.32*wv.y
+  shader {id}.leg* res={min(1024,res)} wv=fabric(p*1.7) crease=smoothstep(.006,.001,abs(abs(p.x)/{W}-{hp*.55}))*step(p.y,0) color=color*(.98+.06*noise(p*45)+.11*(wv.x-1)+.09*crease) height=.45*wv.y+.0006*crease rough=.79
+  mirror {id}.leg x
+  if mode==1 {
+    coat {id}.belt,{id}.tab,{id}.shoe.vamp*,{id}.shoe.upper* leather tint={trim} res={min(1024,res)}
+  } else {
+    coat {id}.shoe.vamp*,{id}.shoe.upper* leather tint={trim} res={min(1024,res)}
+  }
+}
+def tailor(id,h,heads,build,sex,age,main,second,trim,res,mode) {
+  let B=h-h/heads, styl=clamp((7.5-heads)/4,0,1), old=clamp((age-38)/32,0,1)
+  let sex=1 if sex=='f' else (0 if sex=='m' else sex)
+  let sx=mix(.5,sex,clamp((age-8)/12,0,1)), bw=build*(1+.05*old), W=B*bw
+  let sh=mix(.152,.118,sx)*mix(1,1.08,styl), sz=mix(.902,.910,styl)
+  let ch=mix(.122,.096,sx), wa=mix(.102,.080,sx)*(1+.08*old), hp=mix(.103,.118,sx), td=mix(.078,.068,sx)
+  let kn=mix(.315,.265,styl), lr=mix(.058,.055,sx)*bw**(-.2), ar=mix(.036,.027,sx)*bw**(-.08)
+  let al=h/B*mix(.342,.275,styl), wy=-.012/bw
+  let burly=clamp((build-.95)/.50,0,1)*(1-.65*sx)
+  let neck=h/heads/W*mix(.238,.188,sx)*(bw**.44)*mix(1,.68,styl)*(1+.08*burly)*mix(.82,1,clamp((age-8)/12,0,1)), nk=clamp(neck,.036,.069)
+  mat {id}_cloth {main} 0 .82
+  mat {id}_pants {second} 0 .81
+  mat {id}_hide {trim} 0 .34
+  mat {id}_sole 1b1615 0 .53
+  mat {id}_horn 362820 .12 .31
+  mat {id}_stud c09a55 .74 .28
+  mat {id}_linen f9f6ed 0 .81
+  mat {id}_silk 722c31 0 .48
+  if mode<=2 { tailoring() }
+  if mode==3 { vestment() }
+  if mode==4 { harness() }
+  if mode==5 { street() }
+  if mode==6 { daydress() }
+  if mode==7 { traveller() }
+  if mode==8 { workclothes() }
+  if mode==9 { parade() }
+  if mode==10 { fieldkit() }
+  if mode==11 { trades() }
+  if mode==12 { pressure() }
+}
+def trenchwear(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, main='#b79a6a', second='#3a3f4a', trim='#2b1d14', res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,1)
+}
+// Skin between the collar and the cuffs is under cloth in every pose, so it goes.
+def undercoat() {
+  let lower=max(.031,neck*.92), upper=max(.062,neck*1.17)
+  if mode==8 { let lower=neck*.7, upper=neck*1.03 }
+  if mode>=9 { let lower=neck*.68, upper=neck*.98 }
+  let x=sh*W+.643*al*B*.935, z=(sz-.766*al*.935)*B, q=.063*W
+  if mode==8 or mode==10 or mode==11 { let reach=.49-.005*smoothstep(1.22,1.4,bw)*smoothstep(.75,1,styl), x=sh*W+.643*al*B*reach, z=(sz-.766*al*reach)*B }
+  extrude {id}.cut {.5*B} {-x+q},{z-.839*q} {-.22*W},{-.04*B} {.22*W},{-.04*B} {x-q},{z-.839*q} {x+q},{z+.839*q} {x+q},{B*.991} {upper*W},{B*.991} {lower*W},{B*.951} {-lower*W},{B*.951} {-upper*W},{B*.991} {-x-q},{B*.991} {-x-q},{z+.839*q} ^90,0,0
+  tuck {id} in={id}.cut cut=on
+  delete {id}.cut
+  if mode>=9 {
+    for side in [-1,1] {
+      box {id}.cut {.15*W} {.30*W} {.078*B} @{side*(neck*.91+.075)*W},0,{.954*B}
+      tuck {id} in={id}.cut cut=on
+      delete {id}.cut
+    }
+  }
+}
+// The top of a sleeve below a cape would come through when the arm hangs down.
+def undercape(x, z) {
+  box {id}.cut {2*x*W} {.3*B} {(.96-z)*B} @0,0,{(.96+z)/2*B}
+  tuck {id}.sleeve* in={id}.cut cut=on
+  delete {id}.cut
+}
+def shirt() {
+  let d=td, m=max(.038,nk+.003), b=.748
+  // The longer coat keeps the shirt front on its shell to avoid confusing silhouette-based rigging.
+  let nr=neck+.004, level=.971+.009*styl, mid=.012/bw
+  garment('band',[[.943,nr+.009,nr+.007,mid,0],[.959,nr+.004,nr+.003,mid,0],[level,nr+.002,nr+.001,mid,0]],32,0,'linen')
+  garment('tie',[[b+.004,.002,.002,-d-.014,0],[.777,.013,.004,-d-.027,0],[.81,.015,.005,-d-.030,0],[.852,.013,.005,-d-.024,0],[.891,.009,.005,-d-.015,0],[.909,.008,.005,-d-.009,0]],12,0,'silk')
+  garment('knot',[[.900,.007,.006,-d-.013,0],[.905,.010,.007,-d-.014,0],[.930,.016,.010,-d-.006,0],[.943,.013,.010,-d-.001,0]],12,0,'silk')
+  facing('linen.tip',[[.014,-d-.019,.928,.025,-d-.026,.891],[.013,-d-.009,.94,.031,-d-.018,.916],[.012,-d+.007,.949,.034,-d+.001,.939],[.011,-nr+mid-.003,level-.002,nr*.92,mid-.73*nr,.957]],'linen',.003)
+  mirror {id}.linen.tip x
+  // Notched lapel, separate undercollar and turnover.
+  let e=ch+(.013 if mode==1 else -.004)
+  facing('lapel',[[.001,-d-.017,b,.006,-d-.019,b+.003],[.013,-d-.026,.783,.042,-d-.022,.794],[.026,-d-.030,.814,e*.56,-d-.017,.828],[.039,-d-.023,.855,e*.745,-d+.001,.87],[.045,-d-.017,.884,e*.77,-d+.005,.896]],'cloth',.005)
+  facing('collar',[[.046,-d-.016,.885,e*.56,-d+.002,.892],[.036,-d-.014,.908,e*.67,-d+.014,.919],[.037,-d+.002,.936,e*.70,-d+.029,.94],[nr*.85,mid-nr*.68,level-.005,nr+.039,-.018,.95],[nr+.002,mid,level+.002,nr+.041,.023,.947],[nr*.77,mid+nr*.77,level+.003,nr+.025,.073,.929],[0,mid+nr+.004,level+.004,0,d+.023,.908]],'cloth',.005)
+  mirror {id}.collar,{id}.lapel x
+}
+def belt() {
+  let r=wa+.012, d=td+.009, y=.004-d-.004
+  garment('belt',[[.674,r,d,.004,0],[.678,r+.001,d+.001,.004,0],[.702,r+.001,d+.001,.004,0],[.706,r,d,.004,0]],32,1,'hide')
+  tube {id}.buckle {.0026*W} 8 {-.023*W},{y*W},{.707*B} {.023*W},{y*W},{.707*B} {.027*W},{y*W},{.703*B} {.027*W},{y*W},{.677*B} {.023*W},{y*W},{.673*B} {-.023*W},{y*W},{.673*B} {-.027*W},{y*W},{.677*B} {-.027*W},{y*W},{.703*B} {-.023*W},{y*W},{.707*B} :{id}_stud
+  tube {id}.prong {.0019*W} 6 {-.027*W},{(y-.001)*W},{.69*B} {.004*W},{(y-.002)*W},{.69*B} :{id}_stud
+  for j,s in [[1,-1],[2,1]] {
+    let t=.004+s*(d-.006)
+    box {id}.loop{j} {.012*W} {.009*W} {.042*B} {.0015*W} 2 @{r*.512*W},{t*W},{.690*B} ^0,0,{-18*s} :{id}_cloth
+  }
+  mirror {id}.loop* x
+  facing('tab',[[-.023,y+.003,.676,-.023,y+.003,.704],[-r*.51,y+.007,.676,-r*.51,y+.007,.704],[-r*.70,y+.016,.676,-r*.70,y+.016,.704],[-r*.79,y+.023,.684,-r*.79,y+.023,.697]],'hide',.004)
+}
+def storm() {
+  let d=td, p=hp+.016, c=ch+.013
+  for j,z,y in [[1,.811,-d-.021],[2,.748,-d-.014],[3,.632,-d-.011],[4,.566,-d-.018],[5,.50,-d-.022]] {
+    button('stud'+j,.041,y,z,.0086,10)
+    mirror {id}.stud{j}* x
+  }
+  facing('pocket',[[p*.475,-d-.015,.591,p*.48,-d-.012,.624],[p*.63,-d-.010,.585,p*.63,-d-.005,.622],[p*.80,-d+.003,.581,p*.80,-d+.008,.62],[p*.94,-d+.032,.585,p*.94,-d+.035,.617]],'cloth',.006)
+  button('snap',p*.727,-d-.005,.598,.0065,31)
+  facing('strap',[[sh*.55,-.01,.952,sh*.55,.019,.952],[sh*.69,-.017,.949,sh*.69,.026,.949],[sh*.98,-.018,.937,sh*.98,.026,.937],[sh*1.06,-.017,.930,sh*1.06,.025,.930]],'cloth',.006)
+  cylinder {id}.shoulder {.007*W} {.004*B} 12 @{sh*.67*W},{.003*W},{.954*B} ^0,6,0 :{id}_horn
+  garment('cuff',[[-.925*al,ar*.98,ar*1.01,wy+.002,0],[-.875*al,ar*1.012,ar*1.035,wy+.004,0]],16,0,'cloth')
+  armset('cuff')
+  button('wrist',sh+.643*al*.9/bw,wy+.003-1.027*ar,sz-.766*al*.90,.0065)
+  mirror {id}.pocket,{id}.snap*,{id}.strap,{id}.shoulder,{id}.cuff,{id}.wrist* x
+  // Rain shield and centre-back vent.
+  facing('yoke',[[0,d+.031,.782,0,d+.002,.927],[c*.45,d+.025,.792,c*.42,d-.002,.928],[c*.84,d+.004,.806,c*.82,d-.014,.929],[c*1.06,.025,.825,sh,.027,.922]],'cloth',.005)
+  mirror {id}.yoke x
+  cylinder {id}.ventbutton {.007*W} {.005*W} 12 @0,{(d+.034)*W},{.800*B} ^90,0,0 :{id}_horn
+}
+// Two-button lounge jacket. Handkerchief folded into a slanted breast welt.
+def lounge() {
+  let p=hp+.012, d=td, c=ch+.013
+  button('upper',-.002,-d-.009,.716,.007,0,'sole')
+  button('lower',-.002,-d-.011,.651,.007,0,'sole')
+  facing('pocket',[[p*.37,-d-.011,.602,p*.37,-d-.010,.627],[p*.55,-d-.007,.599,p*.55,-d-.005,.625],[p*.77,-d+.005,.597,p*.77,-d+.009,.623],[p*.92,-d+.025,.602,p*.92,-d+.034,.621]],'cloth',.004)
+  mirror {id}.pocket x
+  facing('square',[[c*.57,-d-.015,.793,c*.56,-d-.015,.813],[c*.71,-d-.006,.796,c*.72,-d-.006,.824],[c*.82,-d+.004,.799,c*.85,-d+.009,.816]],'linen',.002)
+  facing('breast',[[c*.50,-d-.022,.785,c*.50,-d-.022,.799],[c*.65,-d-.014,.789,c*.65,-d-.015,.803],[c*.81,-d-.001,.795,c*.81,-d-.002,.809],[c*.90,-d+.012,.8,c*.90,-d+.012,.814]],'cloth',.004)
+  for i in 0..3 {
+    let v=.948-i*.029
+    button('link'+i,sh+.643*al*v/bw,wy+.004-ar*.86,sz-.766*al*v,.0046,0,'sole')
+  }
+  mirror {id}.link* x
+}
+def suitwear(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, main='#283b55', second='#29394d', trim='#241818', res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,2)
+}
+// Liturgical robe: a pleated skirt, embroidered orphrey, double-wrapped sash and hanging ends.
+def vestment() {
+  let p=hp, w=wa, d=td, c=ch, l=al, r=ar, e=.143
+  let rows=[[e,p+.074,d+.071,.009,.017],[e+.006,p+.074,d+.071,.009,.017]]
+  for i in 1..17 {
+    let k=i/16
+    let rows=rows+[[mix(e,.61,k),p+.074-.055*k,d+.071-.046*k,.009,.017-.012*k]]
+  }
+  let rows=rows+[[.643,w+.024,d+.017,.005,.006],[.674,w+.009,d+.007,.004,.002],[.71,w+.010,d+.008,.003,.002],[.73,w+.021,d+.014,.002,.005],[.775,c+.015,d+.020,0,.003],[.82,c+.021,d+.021,.002,.002],[.872,sh+.003,d+.015,.002,.001],[.91,sh+.019,d+.006,.006,.001],[.933,sh+.002,d-.004,.009,.001],[.945,sh*.76,d-.012,.011,0],[.956,nk+.020,nk+.01,.013,0]]
+  garment('robe',rows,56,4)
+  garment('sleeve',[[-.951*l,1.93*r,1.85*r,wy,.007,-.61*r],[-.925*l,1.91*r,1.84*r,wy,.007,-.59*r],[-.872*l,1.83*r,1.79*r,wy+.004,.006,-.53*r],[-.79*l,1.65*r,1.63*r,wy+.006,.005,-.40*r],[-.68*l,1.48*r,1.53*r,.004,.004,-.25*r],[-.58*l,1.37*r,1.43*r,.010,.005,-.17*r],[-.52*l,1.31*r,1.38*r,.014,.003,-.16*r],[-.478*l,1.39*r,1.42*r,.014,.006,-.12*r],[-.444*l,1.29*r,1.31*r,.013,.003,-.08*r],[-.37*l,1.36*r,1.38*r,.01,.004],[-.24*l,1.43*r,1.47*r,.008,.002],[-.10*l,1.54*r,1.57*r,.006,0],[0,1.54*r,1.55*r,.004,0],[.03,1.17*r,1.28*r,.004,0],[.042,.73*r,.81*r,.003,0]],24,3)
+  armset('sleeve')
+  garment('inner',[[-1.01*l,.83*r,.86*r,wy,0],[-.90*l,.96*r,.98*r,wy+.004,.001]],16,0,'pants')
+  armset('inner')
+  mirror {id}.inner x
+  let nb=max(.05,neck+.008)
+  garment('mantle',[[.856,c+.024,d+.027,.001,.002],[.89,sh+.023,d+.025,.002,.001],[.913,sh+.031,d+.019,.004,.001],[.934,sh+.014,d+.008,.007,.001],[.951,sh*.74,d-.001,.01,0],[.967,nb+.025,nb+.023,.010,0],[.98+.012*styl,nb+.004,nb+.003,.010,0]],36,1,'pants')
+  garment('sash',[[.657,w+.021,d+.017,.003,.001],[.664,w+.023,d+.019,.003,.001],[.678,w+.017,d+.013,.004,.002],[.69,w+.018,d+.013,.005,.001],[.703,w+.016,d+.015,.003,.001],[.716,w+.019,d+.017,.002,.001]],32,1,'pants')
+  facing('tail',[[.041,-d-.016,.692,.078,-d+.001,.69],[.041,-d-.026,.62,.077,-d+.002,.629],[.056,-d-.031,.505,.086,-d-.008,.509],[.054,-d-.052,.423,.085,-d-.027,.445]],'pants',.004)
+  facing('tail2',[[.045,-d-.018,.697,.079,-d+.001,.69],[.067,-d-.017,.636,.096,-d+.013,.643],[.088,-d-.010,.556,.115,-d+.018,.573]],'pants',.004)
+  button('clasp',.057,-d-.014,.69,.018,26,'stud')
+  button('medal',0,-d-.028,.882,.020,0,'stud')
+  oxford()
+  garment('boot',[[.058,.031,.031,.003,0,hp*.57],[.108,.032,.036,.006,.002,hp*.565],[.176,.041,.043,.009,.001,hp*.55],[.225,.045,.049,.009,0,hp*.54]],16,0,'hide')
+  mirror {id}.boot x
+  undercoat()
+  shader {id}.robe res={min(1536,res)} z=p.z/{B} ax=abs(p.x)/{W} rim=min(abs(z-.174),ax+.5*step(0,p.y)) braid=abs(rim-.023) gold=max(smoothstep(.003,.001,braid),smoothstep(.0026,.001,abs(braid-.007))) a=atan(p.y,p.x) pattern=abs(fract(mix(z*31,a*9.55,step(z,.21)))-.5) diamond=smoothstep(.105,.04,abs(pattern+rim*25-.39)) w=fabric(p*1.45) color=mix(color*(.98+.1*(w.x-1)+.04*noise(p*28)),#eab963,max(gold,diamond)) rough=.78-.35*gold height=.4*w.y+.0008*gold
+  shader {id}.sleeve res={min(1024,res)} a=((p.x-{sh*W})*.643+({sz*B}-p.z)*.766)/{al*B} t=abs(a-.893) g=max(smoothstep(.01,.004,abs(t-.037)),smoothstep(.006,.003,t)) w=fabric(p*1.45) color=mix(color*(1+.1*(w.x-1)),#eab963,g) height=.4*w.y+.0008*g rough=.79-.4*g
+  undercape(sh+.012,.882)
+  mirror {id}.sleeve x
+  shader {id}.mantle,{id}.sash,{id}.tail* res={min(1024,res)} z=p.z/{B} u=abs(z-.871) rim=min(abs(u-.006),abs(abs(z-.687)-.021)) g=smoothstep(.0028,.0006,rim) w=fabric(p) color=mix(color*w.x,#efc976,g) height=w.y+.0007*g rough=.73-.33*g
+  coat {id}.boot*,{id}.shoe.vamp*,{id}.shoe.upper* leather tint={trim} res={min(1024,res)}
+}
+def robewear(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, main='#36335d', second='#823542', trim='#432b23', res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,3)
+}
+// Splayed articulated fingers. The local palm plane is tangent to the forearm.
+def gloves() {
+  let L=h/B*mix(.112,.102,styl)*bw**.26, f=L/bw, l=al
+  garment('glove',[[-l-.6*L,.083*f,.24*f,wy-.035*f,0,-.025*f],[-l-.50*L,.11*f,.282*f,wy-.035*f,0],[-l-.28*L,.133*f,.269*f,wy-.021*f,0],[-l-.12*L,.147*f,.215*f,wy-.01*f,0],[-l+.028,.14*f,.173*f,wy,0]],12,0,'hide')
+  armset('glove')
+  let shade='#68402a' if mode==8 else '#443127'
+  shader {id} res={min(res,1536)} mask=step({al*.86*B},(abs(p.x)-{sh*W})*.643+({sz*B}-p.z)*.766) color={shade} rough=.51
+  if mode==4 {
+    garment('plate.hand',[[-l-.585*L,.061*f,.253*f,wy-.034*f,0,.060*f],[-l-.49*L,.091*f,.292*f,wy-.032*f,0,.066*f],[-l-.34*L,.083*f,.278*f,wy-.021*f,0,.078*f],[-l-.13*L,.086*f,.22*f,wy,0,.076*f]],12,0,'steel')
+    armset('plate.hand')
+    for i,v in [[1,-.208],[2,-.073],[3,.066],[4,.193]] {
+      sphere {id}.plate.knuckle{i} {.079*L*B} 8 5 @{.062*L*B},{(wy+(v-.035)*f)*W},{(-l-.55*L)*B} :{id}_steel
+      armset('plate.knuckle'+i)
+    }
+  }
+  mirror {id}.glove x
+}
+def harness() {
+  mat {id}_steel {main} .78 .32
+  mat {id}_stud {trim} .76 .28
+  mat {id}_hide 4a3025 0 .47
+  let c=ch, d=td, p=hp, w=wa, r=ar, l=al
+  undercoat()
+  gloves()
+  // Padded arming doublet and mail skirt
+  garment('mail',[[.528,hp+.021,d+.021,.006,.001],[.534,hp+.021,d+.021,.006,.001],[.554,hp+.018,d+.022,.006,.002],[.578,hp+.016,d+.022,.006,.002],[.624,hp+.008,d+.018,.006,.001],[.69,w+.006,d+.002,.004,0],[.8,c+.012,d+.01,0,0],[.88,sh+.014,d+.007,0,0],[.919,sh+.006,d,.004,0],[.945,nk+.026,nk+.02,.009,0]],28,1,'pants')
+  for i in 0..2 {
+    let z=.537+i*.031
+    garment('fauldrear'+i,[[z,p+.024-i*.002,d+.031,.006,0],[z+.005,p+.024-i*.002,d+.031,.006,0],[z+.039,p+.02-i*.002,d+.027,.006,0]],28,1,'steel')
+  }
+  garment('mailarm',[[-l,.76*r,.76*r,wy,0],[-.74*l,.93*r,1.03*r,.002,0],[-.58*l,1.10*r,1.16*r,.009,.001],[-.47*l,1.06*r,1.12*r,.014,.002],[-.33*l,1.15*r,1.21*r,.012,.001],[-.15*l,1.34*r,1.38*r,.006,0],[0,1.4*r,1.42*r,.004,0]],16,3,'pants')
+  armset('mailarm')
+  let nr=max(.052,neck+.008)
+  garment('plate.chest',[[.675,w+.013,d+.012,.004,0],[.69,w+.012,d+.009,.004,0],[.718,w+.018,d+.016,0,0],[.754,c+.008,d+.025,-.004,0],[.80,c+.023,d+.037,-.006,0],[.836,c+.026,d+.031,-.005,0],[.873,c+.021,d+.019,0,0],[.907,sh+.009,d+.012,.004,0],[.926,sh-.003,d+.002,.009,0],[.945,nr+.025,nr+.018,.014,0]],32,1,'steel')
+  garment('plate.gorget',[[.881,c+.005,d+.032,-.003,0],[.891,c+.009,d+.028,-.002,0],[.921,c+.004,d+.016,.003,0],[.945,nr+.032,nr+.027,.008,0],[.958,nr+.009,nr+.008,.009,0],[.981+.011*styl,nr+.006,nr+.004,.009,0]],28,1,'steel')
+  garment('rim.neck',[[.97+.011*styl,nr+.009,nr+.007,.009,0],[.981+.011*styl,nr+.008,nr+.006,.009,0]],24,1,'stud')
+  facing('keel',[[-.005,-d-.016,.69,.005,-d-.016,.69],[-.016,-d-.035,.761,.016,-d-.035,.761],[-.025,-d-.046,.8,.025,-d-.046,.8],[-.011,-d-.034,.84,.011,-d-.034,.84],[-.006,-d-.024,.879,.006,-d-.024,.879]],'steel',.009)
+  button('boss',0,-d-.052,.803,.020,0,'stud')
+  cylinder {id}.boss.enamel {.013*W} {.004*W} 12 @0,{(-d-.055)*W},{.803*B} ^90,0,0 :{id}_pants
+  for i in 0..4 {
+    let a=i*45
+    box {id}.star{i} {.0038*W} {.003*W} {(.046 if i==0 else .032)*W} {.0009*W} 1 @0,{(-d-.058)*W},{.803*B} ^0,{a},0 :{id}_stud
+  }
+  for i in 0..3 {
+    let z=.592+.03*i, a=mix(p+.025,w+.019,i/2), b=d+.034-.007*i
+    garment('fauld'+i,[[z,a,b,.003,0],[z+.006,a,b,.003,0],[z+.041,a-.009,b-.011,.004,0]],24,1,'steel')
+  }
+  garment('strap',[[.652,w+.022,d+.023,.004,0],[.68,w+.019,d+.019,.004,0]],28,1,'hide')
+  box {id}.hasp {.051*W} {.012*W} {.034*B} {.004*W} 2 @0,{(-d-.019)*W},{.666*B} :{id}_stud
+  box {id}.inset {.035*W} {.009*W} {.021*B} @0,{(-d-.023)*W},{.666*B} :{id}_hide
+  // Three overlapping shoulder lames with rolled edges
+  for i in 0..3 {
+    let z=-.312*l+i*.067*l, a=r*(1.36+.19*i), y=.008-.002*i
+    let top=.062 if i==2 else z+.051
+    garment('plate.spaulder'+i,[[z,a*1.05,a*1.04,y,0],[z+.008,a*1.05,a*1.04,y,0],[z+.031,a,a,y,0],[mix(z+.031,top,.56),a*(.875 if i==2 else .96),a*(.9 if i==2 else .96),y,0],[top,a*(.425 if i==2 else .87),a*(.53 if i==2 else .87),y,0]],18,0,'steel')
+    armset('plate.spaulder'+i)
+    garment('rim.arm'+i,[[z,a*1.073,a*1.06,y,0],[z+.007,a*1.073,a*1.06,y,0]],18,0,'stud')
+    armset('rim.arm'+i)
+    button('rivet'+i,sh-.643*(z+.016)/bw,y-a*1.035,sz+.766*(z+.016),.004,0,'stud')
+  }
+  garment('plate.elbow',[[-.545*l,1.16*r,1.25*r,.015,0],[-.493*l,1.34*r,1.39*r,.017,0],[-.46*l,1.32*r,1.36*r,.015,0],[-.405*l,1.16*r,1.18*r,.013,0]],14,0,'steel')
+  armset('plate.elbow')
+  garment('plate.bracer',[[-.963*l,.88*r,.91*r,wy,0],[-.84*l,.96*r,1.01*r,-.005,0],[-.68*l,1.185*r,1.22*r,.003,0],[-.592*l,1.23*r,1.26*r,.009,0],[-.576*l,1.21*r,1.24*r,.009,0]],16,0,'steel')
+  armset('plate.bracer')
+  garment('plate.cuff',[[-1.067*l,1.12*r,1.23*r,wy,0],[-.992*l,.88*r,.91*r,wy,0],[-.922*l,1.01*r,1.06*r,wy+.003,0]],16,0,'steel')
+  armset('plate.cuff')
+  garment('wristband',[[-.835*l,1.025*r,1.06*r,-.005,0],[-.786*l,1.102*r,1.14*r,-.002,0]],16,0,'hide')
+  armset('wristband')
+  chausses()
+}
+def chausses() {
+  let k=hp*.53, a=hp*.57, b=hp*.505, z=kn, r=lr
+  garment('mailleg',[[.055,.34*r,.39*r,.006,0,a],[z-.046,.52*r,.60*r,.002,0,k],[z,.58*r,.63*r,-.005,0,k],[.412,.73*r,.76*r,-.002,0,k],[.536,.87*r,.93*r,.001,0,b],[.60,1.03*r,1.13*r,.006,0,b]],16,0,'pants')
+  garment('plate.cuisse',[[z+.06,.885*r,.97*r,-.006,0,k],[z+.118,.977*r,1.10*r,-.005,0,k],[.506,1.041*r,1.168*r,0,0,b],[.55,1.055*r,1.174*r,.002,0,b]],16,0,'steel')
+  garment('plate.greave',[[.053,.58*r,.704*r,.004,0,a],[.093,.561*r,.629*r,.008,0,a],[.13,.592*r,.68*r,.009,0,a],[z*.685,.777*r,.858*r,.008,0,k+.002],[z-.052,.819*r,.89*r,.002,0,k],[z-.042,.829*r,.916*r,.001,0,k]],16,2,'steel')
+  garment('plate.knee',[[z-.054,.74*r,.91*r,-.007,0,k],[z-.024,.87*r,.99*r,-.012,0,k],[z,.93*r,1.04*r,-.015,0,k],[z+.027,.90*r,1.02*r,-.010,0,k],[z+.061,.88*r,.96*r,-.007,0,k]],16,2,'steel')
+  garment('anklet',[[.105,.604*r,.737*r,.008,0,a],[.125,.63*r,.757*r,.008,0,a]],16,0,'hide')
+  garment('rim.greave',[[z-.061,.84*r,.985*r,.003,0,k],[z-.050,.848*r,1.01*r,.001,0,k]],16,0,'stud')
+  for i in 0..3 {
+    let h0=.456+.042*i, x=b+.012-.004*i, y=-td-.039+.006*i, t=.054+.005*i
+    facing('tasset'+i,[[x-t,y+.011,h0+.014,x-t+.004,y+.017,h0+.069],[x-.02,y,h0,x-.02,y+.005,h0+.064],[x+.021,y+.007,h0+.002,x+.022,y+.011,h0+.065],[x+t,y+.038,h0+.018,x+t-.004,y+.047,h0+.077]],'steel',.007)
+    button('nail'+i,x-.019,y-.004,h0+.015,.0045,0,'stud')
+  }
+  oxford()
+  paint {id}.shoe.vamp* {id}_steel
+  for i in 0..3 {
+    let y=(-.086+.018*i)*h, z=(.027+.006*i)*h
+    tube {id}.sabat{i} {.003*h} 6 {(a-.031)*W},{y},{.015*h} {(a-.024)*W},{y},{z-.004*h} {a*W},{y},{z+.002*h} {(a+.024)*W},{y},{z-.004*h} {(a+.031)*W},{y},{.015*h} :{id}_steel
+  }
+  shader {id}.mail,{id}.mailarm res={min(res,1024)} row=floor(p.z*121) ring=length(fract(vec2((p.x+p.y)*89+row*.5,p.z*121))-.5) link=smoothstep(.17,.04,abs(ring-.31)) color=color*(.62+.73*link) rough=.53 metal=.47 height=.0011*link
+  shader {id}.plate.chest,{id}.plate.gorget res={min(1024,res)} z=p.z/{B} x=abs(p.x)/{W} trim=abs(z-.888) line1=abs(z-.792-x*.75) band=max(smoothstep(.005,.002,trim),smoothstep(.003,.0006,line1)*step(z,.878)*step(p.y,0)) sc=noise(p*140) color=mix(color*(1+.026*sc),#e9bd6a,band) rough=.308+.068*sc metal=.82 height=.00045*band
+  shader {id}.plate.greave,{id}.plate.knee res={min(res,1024)} sc=noise(p*154) disk=length(vec2((p.x-{k*W})/{W},(p.z-{z*B})/{B})) edge1=max(smoothstep(.115,.046,w.z),smoothstep(.019,.015,disk)*step(p.y,0)) color=mix(color*(1+.028*sc),#e0b46c,edge1*.86) metal=.8 rough=.305+.06*sc
+  mirror {id}.mailarm,{id}.mailleg,{id}.plate.spaulder*,{id}.plate.cuff,{id}.plate.hand,{id}.plate.knuckle*,{id}.plate.elbow,{id}.plate.bracer,{id}.plate.greave,{id}.plate.knee,{id}.plate.cuisse,{id}.anklet,{id}.wristband,{id}.rim.arm*,{id}.rim.greave,{id}.rivet*,{id}.tasset*,{id}.nail*,{id}.sabat* x
+}
+def armorwear(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, main='#9cabb8', second='#313442', trim='#d6a754', res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,4)
+}
+def denim() {
+  trousers()
+  let k=hp*.53
+  if mode==8 or mode==10 or mode==11 {
+    mirror {id}.leg x
+    garment('hip',[[.524,p-.032,d-.024,.005,0],[.544,p-.016,d-.007,.005,0],[.562,p+.003,d+.001,.006,0],[.591,p+.009,d+.009,.006,.001],[.614,p+.011,d+.012,.006,.001],[.653,mix(w,p,.42)+.014,d+.009,.004,.001],[.676,w+.014,d+.008,.004,0]],28,1,'pants')
+    remesh {id}.hip,{id}.leg* 3100 name={id}.leg blend={.007*B} detail=162 symmetry=x texture=off
+  }
+  shader {id}.leg res={min(res,1024)} z=p.z/{B} x=abs(p.x)/{W} y=p.y/{W} side=y-.005+.007*sin(z*21.) seam=abs(side)*step({k},x)+step(x,{k}) twill=noise(p*360) fade=smoothstep(.11,.017,abs(z-{kn}))*step(y,0) thread=smoothstep(.0019,.0007,abs(seam-.006))*step(.31,fract(z*135)) color=mix(color*(1+.08*twill+.09*noise(p*27)+.19*fade-.36*smoothstep(.003,.0005,seam)),#c39969,thread*.74) rough=.85 height=.0002*twill-.0007*smoothstep(.003,.001,seam)
+  if mode!=8 and mode!=10 and mode!=11 { mirror {id}.leg x }
+}
+def street() {
+  let c=ch, w=wa, d=td, p=hp, q=max(w,p), l=al, r=ar, nb=max(.052,neck+.009)
+  undercoat()
+  denim()
+  oxford()
+  paint {id}.shoe.sole*,{id}.shoe.upper*,{id}.shoe.lace* {id}_linen
+  paint {id}.shoe.vamp* {id}_hide
+  garment('hoodie',[[.547,p+.013,d+.014,.006,0],[.571,p+.016,d+.017,.006,.001],[.59,p+.026,d+.028,.005,.004],[.61,p+.024,d+.024,.005,.004],[.624,p+.02,d+.024,.004,.002],[.64,p+.024,d+.026,.005,.005],[.662,q+.017,d+.018,.004,.003],[.706,q+.016,d+.02,.001,.001],[.78,c+.015,d+.024,-.001,.001],[.823,c+.021,d+.022,0,.001],[.87,sh+.007,d+.018,.001,.001],[.91,sh+.02,d+.009,.005,0],[.933,sh+.002,d-.003,.008,0],[.95,sh*.64,d-.012,.012,0],[.965,nk+.011,nk+.014,.012,0]],36,1)
+  sleeves()
+  delete {id}.linen.cuff*
+  garment('rib.wrist',[[-1.011*l,.86*r,.88*r,wy,0],[-.991*l,.89*r,.92*r,wy,0],[-.90*l,1.022*r,1.055*r,wy+.004,0]],16,0,'cloth')
+  armset('rib.wrist')
+  mirror {id}.rib.wrist x
+  garment('rib.waist',[[.54,p+.015,d+.017,.006,0],[.545,p+.017,d+.019,.006,0],[.579,p+.021,d+.023,.006,.001]],32,1)
+  // Hood in two folds, dropped at the nape.
+  garment('hood',[[.738,.026,.027,d+.012,0],[.762,.067,.044,d+.018,.004],[.81,.096,.057,d+.023,.004],[.862,.106,.068,d+.022,.002],[.915,.118,.079,d+.008,.004],[.945,.111,.084,d-.002,.003],[.964,.088,.068,d,.002],[.972,.062,.043,d+.009,0]],32,4)
+  garment('roll',[[.891,.081,d+.003,.009,.001],[.913,.104,d+.032,.012,.004],[.933,.109,d+.035,.014,.003],[.944,.102,d+.027,.013,.002],[.957,.109,d+.024,.02,.005],[.976,nb+.021,nb+.024,.013,.002],[.985+.012*styl,nb+.008,nb+.008,.010,0]],30,4)
+  facing('pouch',[[0,-d-.03,.601,0,-d-.025,.722],[p*.40,-d-.028,.60,p*.38,-d-.021,.722],[p*.76,-d-.012,.605,p*.46,-d-.018,.72],[p*.86,-d+.004,.636,p*.61,-d-.009,.673]],'cloth',.0045)
+  mirror {id}.pouch x
+  for j,s in [[1,1],[2,-1]] {
+    let x=.028*s, y=-d-.025, z=.785+.026*s
+    button('eyelet'+j,x,y,.925,.006,10*s,'sole')
+    tube {id}.cord{j} {.0028*W} 7 {x*W},{y*W},{.925*B} {x*W},{(y-.006)*W},{.912*B} {x*1.10*W},{(y-.004)*W},{.875*B} {x*1.29*W},{(y-.006)*W},{.839*B} {x*1.20*W},{(y-.008)*W},{z*B} :{id}_linen
+    cylinder {id}.tip{j} {.0031*W} {.015*B} 8 @{x*1.20*W},{(y-.008)*W},{(z-.006)*B} :{id}_stud
+  }
+  shader {id}.hoodie res={min(res,1024)} wv=fabric(p*1.8) color=color*(1+.12*(wv.x-1)+.05*noise(p*72)) rough=.84 height=.42*wv.y
+  shader {id}.sleeve* res={min(1024,res)} wv=fabric(p*1.8) color=color*(1+.12*(wv.x-1)+.052*noise(p*72)) rough=.84 height=.4*wv.y
+  shader {id}.rib* res={min(512,res)} t=sin((abs(p.x)+p.y)*840) color=color*(.91+.05*t) height=.00035*t rough=.84
+  shader {id}.shoe.vamp* res={min(512,res)} z=p.z/{h} y=p.y/{h} band=max(smoothstep(-.085,-.095,y),smoothstep(.023,.019,z)) color=mix(color,#efe7db,band) rough=.54
+}
+def casualwear(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, main='#b84b32', second='#365371', trim='#253244', res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,5)
+}
+// Fit-and-flare day dress with a folded neckline and a silk waist bow.
+def daydress() {
+  let w=wa, p=hp, c=ch, d=td, r=ar, l=al, e=kn-.023, a=hp*.57, k=hp*.53
+  undercoat()
+  oxford()
+  garment('stocking',[[.021,.021,.028,-.004,0,a],[.038,.022,.026,.003,0,a],[.064,.021,.024,.008,0,a],[.098,.024,.027,.012,0,a],[.14,.031,.033,.013,0,a-.002],[mix(.14,kn*.67,.5),.036,.039,.013,0,k+.004],[kn*.67,.039,.043,.012,0,k+.003],[kn*.75,.04,.044,.009,0,k+.002],[kn-.026,.035,.037,.002,0,k],[kn,.036,.041,-.005,0,k],[kn+.042,.041,.047,-.005,0,k],[kn+.10,.049,.054,-.005,0,k]],18,0,'sole')
+  mirror {id}.stocking x
+  let rows=[[e,p+.092,d+.099,.01,.018],[e+.006,p+.092,d+.099,.01,.018]]
+  for i in 1..16 {
+    let k=i/15
+    let rows=rows+[[mix(e,.66,k),mix(p+.092,w+.024,k)+.009*sin(k*3.14),mix(d+.099,d+.017,k),.009-.005*k,.018-.010*k]]
+  }
+  let rows=rows+[[.685,w+.006,d+.005,.003,0],[.698,w+.005,d+.003,.003,0]]
+  garment('skirt',rows,60,4)
+  garment('bodice',[[.68,w+.004,d+.002,.002,0],[.699,w+.004,d+.003,.001,0],[.722,w+.008,d+.006,0,.0015],[.758,mix(w,c,.67)+.005,d+.012,-.003,.001],[.79,c+.008,d+.018,-.004,.001],[.815,c+.008,d+.018,-.004,0],[.85,c+.01,d+.011,0,0],[.89,sh+.005,d+.007,.003,0],[.914,sh+.012,d,.005,0],[.936,sh-.007,d-.009,.009,0],[.955,nk+.024,nk+.016,.01,0],[.967,nk+.01,nk+.006,.01,0]],32,1)
+  sleeves()
+  paint {id}.linen.cuff* {id}_pants
+  let nr=max(.048,neck+.007)
+  garment('neckline',[[.919,sh*.74,d+.001,.003,0],[.935,sh*.77,d+.002,.005,0],[.952,nr+.035,nr+.018,.009,0],[.974+.02*styl,nr+.006,nr+.006,.010,0]],32,1,'pants')
+  facing('petal',[[.001,-d-.003,.918,.033,-d+.001,.879],[.011,-d+.006,.935,.060,-d+.006,.886],[.038,-d+.017,.947,.079,-d+.019,.904],[.061,-d+.03,.948,.095,-d+.042,.93]],'pants',.005)
+  mirror {id}.petal x
+  for j,z,y in [[1,.89,-d-.005],[2,.855,-d-.013],[3,.82,-d-.024],[4,.785,-d-.024],[5,.75,-d-.016]] {
+    button('pearl'+j,0,y,z,.0048,0,'stud')
+  }
+  garment('waistband',[[.667,w+.024,d+.019,.003,0],[.68,w+.014,d+.011,.003,0],[.693,w+.011,d+.009,.003,0],[.706,w+.012,d+.010,.003,0]],32,1,'pants')
+  facing('bow',[[.050,-d-.012,.674,.05,-d-.012,.697],[.076,-d-.011,.662,.076,-d-.011,.707],[.098,-d+.002,.659,.098,-d+.002,.708],[.10,-d+.009,.668,.10,-d+.009,.705]],'pants',.008)
+  facing('bow2',[[.011,-d-.022,.658,.011,-d-.021,.706],[.024,-d-.025,.66,.024,-d-.024,.707],[.049,-d-.013,.677,.049,-d-.012,.695]],'pants',.008)
+  button('brooch',.05,-d-.018,.686,.012,16,'stud')
+  shader {id}.skirt res={min(res,1536)} a=atan(p.y,p.x) z=p.z/{B} t=abs(z-{e+.027}) hem=max(smoothstep(.004,.001,t),smoothstep(.002,.001,abs(t-.012))) dotdist=length(vec2(fract(a*5.73+floor(z*29.)*.5)-.5,fract(z*29.)-.5)) spots=smoothstep(.085,.052,dotdist)*step({e+.047},z) tw=fabric(p*1.8) color=mix(color*(1+.15*(tw.x-1)+.028*noise(p*34)),#ffd8ae,max(.56*spots,hem*.92)) rough=.71 height=.4*tw.y+.00045*hem
+  shader {id}.bodice,{id}.sleeve* res={min(1024,res)} tw=fabric(p*1.8) color=color*(1+.15*(tw.x-1)+.028*noise(p*34)) rough=.74 height=.4*tw.y
+  coat {id}.shoe.vamp*,{id}.shoe.upper* leather tint={trim} res={min(512,res)}
+}
+def dresswear(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, main='#954050', second='#f1d7b3', trim='#452629', res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,6)
+}
+def boots() {
+  let k=hp*.53, a=hp*.57, r=lr, z=kn
+  oxford()
+  if mode==7 {
+    garment('boot',[[.049,.034,.042,.002,.001,a],[.069,.034,.041,.003,.002,a],[.084,.039,.043,.006,.003,a],[.105,.035,.039,.008,.002,a],[.141,.036,.042,.009,.001,a],[z*.699,r*.83,r*.956,.009,.001,k+.002],[z-.046,r*.864,r*.976,.003,0,k],[z-.019,r*.838,r*.932,.001,0,k]],18,3,'hide')
+    garment('turnover',[[z-.069,r*.96,r*1.06,.006,.001,k],[z-.030,r*.914,r*.989,.003,.001,k],[z-.014,r*.899,r*.962,.002,0,k]],18,0,'hide')
+    mirror {id}.turnover x
+    garment('buckleband',[[.096,.039,.044,.007,0,a],[.113,.039,.044,.008,0,a]],16,0,'horn')
+    button('studboot',a+.021,-.031,.105,.0055,27,'stud')
+    mirror {id}.buckleband,{id}.studboot* x
+  } else {
+    garment('boot',[[.048,.033,.040,.003,.001,a],[.071,.038,.047,-.001,.001,a],[.093,.041,.049,.002,.002,a],[.12,.044,.051,.005,0,a],[.13,.043,.05,.006,0,a]],16,0,'hide')
+    garment('bootband',[[.112,.045,.052,.004,0,a],[.136,.046,.053,.005,0,a]],16,0,'horn')
+    mirror {id}.bootband x
+    for i in 0..4 {
+      let z=.065+.012*i, y=-.046+.001*i
+      if mode==10 { let y=-.050+.00045*i }
+      tube {id}.lace{i} {.0018*W} 6 {(a-.024)*W},{(y+.007)*W},{z*B} {a*W},{(y-.003)*W},{z*B} {(a+.024)*W},{(y+.007)*W},{z*B} :{id}_stud
+    }
+    mirror {id}.lace* x
+  }
+  mirror {id}.boot x
+}
+def traveller() {
+  let c=ch, w=wa, d=td, p=hp, e=.456-.024*styl, nb=max(.054,neck+.008)
+  undercoat()
+  trousers()
+  mirror {id}.leg x
+  boots()
+  sleeves()
+  paint {id}.linen.cuff* {id}_hide
+  garment('tunic',[[e,p+.031,d+.035,.006,.008],[e+.02,p+.029,d+.034,.006,.008],[e+.06,p+.024,d+.031,.007,.006],[.549,p+.019,d+.027,.007,.004],[.592,p+.015,d+.023,.006,.004],[.634,mix(p,w,.37)+.014,d+.016,.006,.003],[.67,w+.009,d+.006,.005,.002],[.7,w+.006,d+.004,.004,0],[.718,w+.016,d+.009,.002,.004],[.75,mix(w,c,.65)+.012,d+.015,.001,.002],[.80,c+.013,d+.021,-.001,.001],[.85,c+.017,d+.017,.002,.001],[.905,sh+.011,d+.004,.004,0],[.931,sh+.002,d-.004,.008,0],[.953,nb+.021,nb+.018,.01,0]],36,1)
+  belt()
+  garment('bracer',[[-.974*al,.935*ar,.97*ar,wy,0],[-.93*al,1.012*ar,1.014*ar,wy+.001,0],[-.858*al,1.031*ar,1.052*ar,wy+.004,0],[-.742*al,1.165*ar,1.2*ar,0,0],[-.68*al,1.206*ar,1.255*ar,.003,0]],16,0,'hide')
+  armset('bracer')
+  for j,t in [[1,.945],[2,.72]] {
+    let rad=(.995 if j==1 else 1.21)*ar, y=(wy+.001 if j==1 else .001)
+    garment('binding'+j,[[-(t+.012)*al,rad,rad*1.04,y,0],[-(t-.012)*al,rad+.001,rad*1.04+.001,y,0]],16,0,'stud')
+    armset('binding'+j)
+  }
+  mirror {id}.bracer,{id}.binding* x
+  // Lined cape and gathered shoulder collar.
+  garment('cape',[[.471,sh+.037,.010,d+.105,.014],[.496,sh+.036,.011,d+.101,.014],[.56,sh+.026,.011,d+.088,.013],[.62,sh+.016,.012,d+.076,.011],[.695,sh+.004,.012,d+.061,.009],[.76,sh-.001,.013,d+.052,.008],[.81,sh-.002,.016,d+.043,.008],[.866,sh-.003,.024,d+.027,.004],[.911,sh-.011,.036,d+.003,.002],[.944,sh-.033,.039,d-.024,0]],32,5,'pants')
+  garment('cowl',[[.86,c+.023,d+.023,.001,.001],[.875,sh+.025,d+.027,.004,.003],[.904,sh+.047,d+.023,.006,.003],[.93,sh+.022,d+.016,.008,.004],[.954,sh*.74,d+.01,.007,.003],[.964,nb+.032,nb+.024,.011,.005],[.981+.015*styl,nb+.011,nb+.009,.011,.002]],32,1,'pants')
+  undercape(sh+.025,.885)
+  facing('sling',[[-w*.79,-d+.012,.69,-w*.57,-d-.004,.69],[-.069,-d-.008,.734,-.048,-d-.018,.72],[-.025,-d-.027,.8,-.009,-d-.027,.777],[.023,-d-.024,.847,.041,-d-.024,.827],[.063,-d-.026,.891,.079,-d-.023,.876],[.071,-d-.013,.895,.082,-d-.010,.884]],'hide',.006)
+  button('pin',.071,-d-.029,.885,.016,13,'stud')
+  let x=-p*.775
+  box {id}.purse {.084*W} {.044*W} {.091*B} {.013*W} 3 @{x*W},{(-d-.002)*W},{.62*B} ^0,0,-21 :{id}_hide
+  box {id}.lidbag {.084*W} {.046*W} {.048*B} {.011*W} 3 @{(x-.003)*W},{(-d-.007)*W},{.647*B} ^0,0,-21 :{id}_hide
+  box {id}.keeper {.022*W} {.013*W} {.081*B} {.004*W} 2 @{(x-.009)*W},{(-d-.024)*W},{.647*B} ^0,0,-21 :{id}_horn
+  facing('suspender',[[x-.003,-d-.024,.653,x+.017,-d-.024,.653],[x-.002,-d-.023,.671,x+.019,-d-.024,.671],[-w*.80,-d+.009,.692,-w*.58,-d-.003,.692]],'horn',.006)
+  button('lock',x-.013,-d-.032,.627,.008,-21,'stud')
+  shader {id}.tunic res={min(res,1024)} z=p.z/{B} rim=abs(z-{e+.024}) trim=smoothstep(.003,.001,abs(rim-.009)) tw=fabric(p*1.55) color=mix(color*(1+.18*(tw.x-1)+.044*noise(p*48)),#deb76d,trim) rough=.83 height=.4*tw.y+.0006*trim
+  shader {id}.cape,{id}.cowl res={min(res,1024)} z=p.z/{B} rim=min(abs(z-.487),abs(z-.871)) hem=smoothstep(.005,.002,rim) tw=fabric(p*1.4) color=mix(color*(1+.16*(tw.x-1)+.05*noise(p*46)),#d6ad65,hem) rough=.82 height=.45*tw.y+.0008*hem
+  coat {id}.belt,{id}.purse,{id}.lidbag,{id}.sling leather tint={trim} res={min(512,res)} wear=.18
+  shader {id}.boot*,{id}.turnover*,{id}.shoe.vamp* res={min(1024,res)} hide=leather(p) color=color*(.86+.28*(hide.x-1)) rough=.405 height=.5*hide.y
+}
+def tunicwear(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, main='#527356', second='#243e37', trim='#693c24', res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,7)
+}
+// Rolled flannel, work gloves and high-back dungarees.
+def workclothes() {
+  let c=ch, w=wa, p=hp, d=td, r=ar, l=al, nb=max(.048,neck+.006)
+  undercoat()
+  gloves()
+  denim()
+  boots()
+  rollshirt()
+  garment('gauntlet',[[-1.059*l,.89*r,1.01*r,wy,0],[-.981*l,.76*r,.84*r,wy,0],[-.91*l,.86*r,.90*r,wy+.004,.001],[-.836*l,.97*r,.98*r,wy+.008,0],[-.815*l,1.01*r,1.02*r,wy+.008,0]],16,3,'hide')
+  armset('gauntlet')
+  mirror {id}.fold,{id}.gauntlet x
+  garment('band',[[.94,nb+.029,nb+.026,.011,0],[.96,nb+.022,nb+.022,.012,0],[.971,nb+.011,nb+.011,.013,0],[.977+.019*styl,nb+.003,nb+.004,.011,0]],28,1)
+  facing('collar',[[.004,-d+.001,.925,.035,-d-.010,.871],[.019,-d+.009,.941,.064,-d+.009,.906],[nb*.74,-nb*.63,.968,nb+.022,-.022,.943]],'cloth',.005)
+  mirror {id}.collar x
+  button('top',0,-d-.008,.887,.0048,0,'linen')
+  // Hip yoke, side-button plackets, bib and continuous suspenders
+  garment('waist',[[.646,mix(w,p,.50)+.018,d+.015,.004,0],[.676,w+.017,d+.014,.004,0]],28,1,'pants')
+  let t=c*.66
+  // Front bib returns at the hips. Two fitted straps meet at a high rear yoke.
+  facing('bib',[[0,-d-.011,.655,0,-d-.026,.837],[t*.54,-d-.008,.655,t*.57,-d-.023,.837],[t*.98,-d+.003,.655,t*1.04,-d-.012,.837],[w*.92,-d+.022,.656,t*1.09,-d+.001,.736],[w*1.025,-d+.034,.659,w*.99,-d+.029,.688]],'pants',.006)
+  facing('rear',[[0,d+.018,.657,0,d+.023,.804],[t*.5,d+.012,.657,t*.5,d+.021,.804],[t*.95,d+.006,.657,t*.69,d+.014,.755],[w*.99,d-.018,.657,w*.94,d-.01,.69]],'pants',.005)
+  mirror {id}.bib,{id}.rear x
+  facing('brace',[[t*.68,-d-.026,.806,t*1.03,-d-.016,.806],[t*.70,-d-.025,.84,t*1.05,-d-.011,.84],[t*.83,-d+.001,.899,t*1.17,-d+.008,.899],[t*.88,-d+.017,.93,t*1.23,-d+.024,.93],[t*.9,-.019,.947,t*1.29,-.019,.943],[t*.9,.021,.950,t*1.3,.021,.943],[t*.77,d-.011,.934,t*1.17,d-.017,.933],[t*.56,d+.012,.89,t*.95,d+.005,.885],[t*.24,d+.023,.848,t*.62,d+.020,.84],[.001,d+.022,.805,t*.36,d+.022,.793]],'pants',.005)
+  button('fastener',t*.828,-d-.025,.821,.0075,23,'stud')
+  button('hipstud',p*.93,-d+.036,.659,.0058,48,'stud')
+  mirror {id}.brace,{id}.fastener*,{id}.hipstud* x
+  facing('patch',[[0,-d-.025,.698,0,-d-.034,.788],[t*.46,-d-.024,.710,t*.46,-d-.032,.788],[t*.72,-d-.019,.718,t*.72,-d-.026,.788]],'pants',.005)
+  mirror {id}.patch x
+  box {id}.label {.036*W} {.005*W} {.014*B} {.001*W} 1 @0,{(-d-.037)*W},{.777*B} :{id}_hide
+  cylinder {id}.pencil {.004*W} {.049*B} 8 @{-.033*W},{(-d-.031)*W},{.800*B} ^0,-5,0 :{id}_stud
+  shader {id}.flannel* res={min(1024,res)} x=(abs(p.x)+.74*p.y)/{W} z=p.z/{B} u=abs(fract(x*17)-.5) v=abs(fract(z*17)-.5) band=step(.252,u)+step(.252,v) stripe=smoothstep(.047,.015,min(u,v)) color=mix(color*(1-.24*band),#f3d3ab,.42*stripe) rough=.83 height=.0002*noise(p*400)
+  mirror {id}.flannel.sleeve x
+  shader {id}.bib*,{id}.waist,{id}.patch* res={min(1024,res)} z=p.z/{B} x=p.x/{W} seam=min(abs(z-.832),min(abs(z-.653),abs(z-.784))) stitch=smoothstep(.0019,.0006,seam)*step(.31,fract(x*150)) color=mix(color*(1+.085*noise(p*180)+.046*noise(p*38)),#d89f5d,stitch) rough=.83 height=.0003*stitch
+}
+def overallswear(id, h=1.8, heads=7.5, build=1, sex=.5, age=25, main='#b25738', second='#334b62', trim='#734526', res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,8)
+}
+
+// Parade tunic. The front, rear sling and ornaments use the same stations.
+def uniformwear(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,main='#b92031',second='#1a2945',trim='#edb951',res=2048,front='frogs') {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,9)
+}
+def parade() {
+  let p=hp, d=td, r=ar, l=al, c=ch, w=wa, nb=max(.042,neck+.004), broad=smoothstep(1.05,1.39,bw)
+  mat {id}_gold {trim} .69 .26
+  mat {id}_braid {trim} .32 .46
+  mat {id}_hide #15151e .06 .24
+  undercoat()
+  sleeves()
+  trousers()
+  shader {id}.leg res={min(res,768)} z=p.z/{B} y=p.y/{W} x=p.x/{W} side=abs(y-.003-.006*cos(17*z)) t=step({hp*.57},x) edge=smoothstep(.010,.008,side)*t cord=smoothstep(.005,.003,side)*t color=mix(mix(color,{main},edge),{trim},cord)*(.95+.09*noise(p*210)) height=.0008*edge+.0004*cord rough=.76
+  mirror {id}.leg x
+  oxford()
+  let a=p*.57, k=p*.53, z=kn
+  garment('jack',[[.047,.032,.038,-.002,0,a],[.065,.033,.037,0,.001,a],[.078,.036,.042,.003,.003,a],[.089,.033,.039,.004,.002,a],[.105,.034,.038,.006,.001,a],[.14,.036,.041,.009,0,a],[z*.702,.044,.052,.009,0,k],[z-.055,.045,.051,.004,0,k],[z-.031,.044,.050,.002,0,k]],16,3,'hide')
+  garment('jack.rim',[[z-.061,.046,.053,.005,0,k],[z-.033,.046,.052,.003,0,k],[z-.028,.044,.050,.003,0,k]],18,0,'hide')
+  garment('bootcord',[[z-.035,.0465,.0525,.003,0,k],[z-.030,.0465,.0525,.003,0,k]],18,0,'braid')
+  mirror {id}.jack*,{id}.bootcord x
+  let chest=[[.691,w+.006,d+.003,.004,0],[.709,w+.01,d+.008,.002,.002],[.729,mix(w,c,.38)+.011,d+.011,.001,.002],[.755,c+.004,d+.016,0,.001],[.781,c+.009,d+.020,-.001,0],[.807,c+.013,d+.022,-.001,0],[.833,c+.016,d+.021,0,0],[.859,c+.018,d+.018,.001,0],[.885,sh+.006,d+.012,.003,0],[.91,sh+.014,max(d+.009,nb+.029),.004,0],[.925,sh+.009,max(d+.006,nb+.026),.005,0],[.936,sh-.003,max(d+.003,nb+.023),.007,0],[.945,sh*.76,max(d-.002,nb+.019),.009,0]]
+  let skirt=[[.526,p+.017,d+.022,.006,.002],[.532,p+.017,d+.022,.006,.002],[.578,p+.014,d+.020,.006,.002],[.613,p+.01,d+.016,.006,.002],[.649,mix(p,w,.62)+.009,d+.01,.005,.002],[.675,w+.006,d+.003,.004,0]]
+  garment('tunic',skirt+chest+[[.955,nb+.021,nb+.012,.013,0],[.959,nb+.008,nb+.005,.012,0]],32,1)
+  shader {id}.tunic,{id}.sleeve* res={min(res,1024)} z=p.z/{B} x=abs(p.x/{W}) seam=abs(x-.003) mid=step(p.y,0)*smoothstep(.0028,.0006,seam) hem=smoothstep(.0024,.001,abs(z-.532))*step(x,.16) wv=fabric(p*1.8) color=mix(color*(1+.12*(wv.x-1)-.35*mid+.048*noise(p*49)),{trim},hem) height=.4*wv.y-.0012*mid+.0004*hem rough=.8
+  garment('collar',[[.942,nb+.029+.01*broad,nb+.012+.009*broad,.012,0],[.955,nb+.027+.013*broad,nb+.016+.008*broad,.012,0],[.967,nb+.021+.016*broad,nb+.014+.008*broad,.012,0],[.982,nb+.011+.017*broad,nb+.008+.006*broad,.012,0]],24,0,'pants')
+  garment('collar.lip',[[.974,nb+.020+.016*broad,nb+.014+.007*broad,.012,0],[.983,nb+.013+.017*broad,nb+.010+.006*broad,.012,0]],24,0,'braid')
+  garment('cuff',[[-.99*l,.90*r,.93*r,wy,0],[-.976*l,.93*r,.96*r,wy,0],[-.846*l,1.02*r,1.06*r,wy+.006,0]],16,0,'pants')
+  armset('cuff')
+  for i,t,b in [[1,.973,.949],[2,.874,1.036],[3,.849,1.056]] {
+    garment('cuff'+i,[[-(t+.007)*l,b*r,(b+.04)*r,wy+(.98-t)*.046,0],[-(t-.007)*l,b*r,(b+.04)*r,wy+(.98-t)*.046,0]],16,0,'braid')
+    armset('cuff'+i)
+  }
+  mirror {id}.cuff* x
+  let ex=sh+.013, ez=.948+.006*styl, er=1.39*r
+  garment('board',[[ez-.016,er,er,.004,0,ex],[ez-.007,er*1.04,er*1.04,.004,0,ex],[ez-.001,er*.98,er*.98,.004,0,ex],[ez+.004,er*.78,er*.78,.004,0,ex],[ez+.007,er*.51,er*.51,.004,0,ex],[ez+.008,er*.29,er*.29,.004,0,ex]],20,0,'gold')
+  garment('board.face',[[ez+.003,er*.75,er*.75,.004,0,ex],[ez+.007,er*.56,er*.56,.004,0,ex],[ez+.009,er*.30,er*.30,.004,0,ex]],16,0,'cloth')
+  facing('board.tab',[[sh*.54,-.012,.95,sh*.54,.022,.95],[sh*.73,-.016,.948,sh*.73,.023,.948],[ex-.43*er,-.021,ez-.006,ex-.43*er,.028,ez-.006]],'braid',.008)
+  for j in 0..21 {
+    let t=-.71+4.56*j/20, x=ex+er*sin(t), y=.004-er*cos(t)
+    cone {id}.board.fringe{j} {.099*er*W} {.119*er*W} {.042*B} 6 @{x*W},{y*W},{(ez-.029)*B} :{id}_braid
+  }
+  mirror {id}.board* x
+  let sling='', back='', i=0
+  for row in chest {
+    let z=row[0], rx=row[1], ry=row[2], cy=row[3], x=mix(w*.76,-sh*.59,(z-.691)/.254), fw='', rw=''
+    for j in [-1,0,1] {
+      let u=(x+j*.017)/rx, dy=ry*sqrt(max(.06,1-u*u))*(1+.29*u*u)+.004+.005*smoothstep(.69,.75,z)*smoothstep(.893,.845,z)
+      let sep='/' if j!=-1 else ' '
+      let dy=dy+.0028*smoothstep(1.05,1.39,bw)*smoothstep(.692,.729,z)*smoothstep(.785,.729,z)+.003*smoothstep(.908,.945,z)-.007*smoothstep(.715,.69,z)
+      let fw=fw+sep+((x+j*.017)*W)+','+((cy-dy)*W)+','+(z*B)
+      let rw=rw+sep+((x+j*.017)*W)+','+((cy+dy-.003)*W)+','+(z*B)
+    }
+    let sling=sling+fw, back=rw+back
+    if i>=2 and i<=8 {
+      let span=(.42+.06*(i-2)/6)*rx if front!='single' else 0, edge=cy-ry*(1-.28*(span/rx)**2)-.004
+      if front=='frogs' {
+        let lace=''
+        for j in -4..5 {
+          let u=j/4, y=cy-ry*(1-.28*(u*span/rx)**2)-.0035
+          let lace=lace+' '+(u*span*W)+','+(y*W)+','+((z-.005*(1-u*u))*B)
+        }
+        tube {id}.frog{i} {.0031*W} 6 {lace} :{id}_braid
+      }
+      sphere {id}.dome{i} {.0086*W} 10 6 @{span*W},{edge*W},{z*B} :{id}_gold
+      scale {id}.dome{i} 1 .65 1
+      if front!='single' { mirror {id}.dome{i} x }
+    }
+    let i=i+1
+  }
+  let bridge=''
+  for j in [-1,0,1] {
+    let sep='/' if j!=-1 else ' '
+    let bridge=bridge+sep+((-.59*sh+j*.017)*W)+','+(.009*W)+','+((.955+j*.003)*B)
+  }
+  sheet {id}.sling {.005*W} {sling}{bridge}{back} :{id}_linen
+  garment('belt',[[.67,w+.013,d+.011,.004,0],[.674,w+.014,d+.012,.004,0],[.705,w+.014,d+.012,.004,0],[.708,w+.013,d+.011,.004,0]],32,1,'linen')
+  box {id}.plate {.057*W} {.012*W} {.041*B} {.004*W} 2 @0,{(-d-.012)*W},{.689*B} :{id}_gold
+  button('crest',0,-d-.019,.689,.014,0,'braid')
+  for i in 0..2 {
+    let x=(2*i-1)*.043
+    facing('keeper'+i,[[x-.005,-d-.004,.672,x+.005,-d-.004,.672],[x-.005,-d-.008,.690,x+.005,-d-.008,.690],[x-.005,-d-.004,.706,x+.005,-d-.004,.706]],'braid',.004)
+  }
+  shader {id}.belt,{id}.sling res=512 f=fabric(p*1.6) color=color*(.98+.03*noise(p*180)+.06*(f.x-1)) height=f.y*.32 rough=.62
+}
+
+// The overshirt, rolled sleeve and turnback share the overalls cut.
+def rollshirt() {
+  let tuckin=.06 if mode==11 else (.032 if mode==10 else 0), inset=.014 if mode==11 else 0
+  garment('flannel',[[.608+tuckin,p+.002-inset,d+.009-inset,.005,0],[.665+inset,w+.01,d+.003,.004,0],[.702,w+.007,d+.003,.004,.001],[.734,w+.016,d+.01,.002,.002],[.78,c+.006,d+.016,-.001,.001],[.809,c+.011,d+.017,-.002,0],[.85,c+.013,d+.013,.001,0],[.895,sh+.003,d+.006,.004,0],[.92,sh+.013,d-.001,.006,0],[.936,sh-.01,d-.01,.009,0],[.948,sh*.69,d-.014,.012,0],[.956,nb+.017,nb+.013,.012,0],[.964,nb+.004,nb+.002,.01,0]],32,1)
+  garment('flannel.sleeve',[[-.55*l,1.2*r,1.23*r,.012,0],[-.483*l,1.22*r,1.27*r,.014,0],[-.456*l,1.25*r,1.29*r,.014,.004],[-.416*l,1.35*r,1.39*r,.012,.004],[-.391*l,1.23*r,1.28*r,.012,.002],[-.31*l,1.30*r,1.33*r,.010,.003],[-.19*l,1.37*r,1.42*r,.008,.001],[-.083*l,1.51*r,1.53*r,.004,0],[0,1.47*r,1.5*r,.003,0],[.032,1.15*r,1.21*r,.003,0],[.044,.64*r,.69*r,.003,0]],18,3)
+  armset('flannel.sleeve')
+  garment('fold',[[-.582*l,1.22*r,1.29*r,.01,.001],[-.566*l,1.34*r,1.37*r,.012,.001],[-.53*l,1.30*r,1.34*r,.013,.002],[-.519*l,1.35*r,1.39*r,.014,.001],[-.48*l,1.32*r,1.38*r,.014,.001],[-.475*l,1.3*r,1.32*r,.014,0]],16,3)
+  armset('fold')
+}
+def workshirt() {
+  undercoat()
+  let d=td+.005
+  rollshirt()
+  let d=td
+  let broad=smoothstep(1.05,1.39,bw)
+  garment('neckband',[[.911,nb+.021,max(d+.007,nb+.028),.005,0],[.933,nb+.032,max(d+.005,nb+.027),.007,0],[.955,nb+.029+.009*broad,nb+.02+.006*broad,.011,0],[.979,nb+.018+.014*broad,nb+.012+.005*broad,.012,0],[.986,nb+.01+.011*broad,nb+.005,.012,0]],24,1)
+  facing('point',[[.004,-d-.012,.918,.033,-d-.018,.88],[.024,-d-.004,.942,.059,-d-.003,.912],[.76*nb,-.72*nb,.965,nb+.025,-.024,.944],[nb+.01,.011,.977,nb+.034,.012,.94]],'cloth',.005)
+  mirror {id}.point x
+  shader {id}.flannel,{id}.flannel.sleeve res={min(res,768)} f=fabric(p*1.6) color=color*(.98+.05*noise(p*48)+.18*(f.x-1)-.14*cavity) height=f.y*.4 rough=.84
+  mirror {id}.fold,{id}.flannel.sleeve x
+}
+def tacticalwear(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,main='#54604b',second='#555644',trim='#967a50',res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,10)
+}
+// Gusset, lid and pull tab in local coordinates, pivoting as one pocket.
+def kitbag(part,x,y,z,b,t,g,yaw) {
+  box {id}.{part}.bag {b*W} {t*W} {g*B} {.005*W} 2 @0,0,0 :{id}_web
+  box {id}.{part}.lid {1.05*b*W} {1.19*t*W} {.33*g*B} {.004*W} 1 @0,{-.046*t*W},{g*.358*B} :{id}_hide
+  box {id}.{part}.pull {.28*b*W} {.005*W} {.44*g*B} {.001*W} 1 @0,{-.65*t*W},{.129*g*B} :{id}_sole
+  for item in ['bag','lid','pull'] {
+    origin {id}.{part}.{item} 0 0 0
+    rotate {id}.{part}.{item} 0 0 {yaw}
+    move {id}.{part}.{item} {x*W} {y*W} {z*B}
+  }
+}
+def fieldkit() {
+  let c=ch, w=wa, p=hp, d=td, r=ar, l=al, nb=max(.044,neck+.005), k=p*.53, z=kn
+  mat {id}_web #4a4534 0 .78
+  mat {id}_sole #242421 .04 .55
+  mat {id}_stud #796347 .36 .43
+  mat {id}_hide {trim} 0 .71
+  workshirt()
+  denim()
+  boots()
+  for i in 0..4 {
+    let y=-.049+.0004*i
+    tube {id}.cross{i} {.002*W} 5 {(p*.57-.025)*W},{(y+.008)*W},{(.061+.012*i)*B} {p*.57*W},{(y-.002)*W},{(.065+.012*i)*B} {(p*.57+.025)*W},{(y+.008)*W},{(.07+.012*i)*B} :{id}_sole
+  }
+  mirror {id}.cross* x
+  let v=c+.019
+  garment('carrier',[[.705,w+.019,d+.021,.002,0],[.714,w+.023,d+.024,.002,.001],[.775,v,d+.031,0,0],[.824,v+.003,d+.033,0,0],[.848,v-.003,d+.03,.001,0],[.891,v-.025,d+.019,.002,0]],24,1,'web')
+  for side in [-1,1] {
+    let j=(1+side)/2, pad=''
+    for level,b,g in [[.711,.78,.027],[.721,.83,.032],[.792,.84,.042],[.836,.81,.043],[.887,.54,.028],[.896,.47,.024]] {
+      let pad=pad+' '
+      for i in -4..5 {
+        let u=i/4, x=u*b*v, y=side*((d+g)*(1-.29*(u*b)**2))
+        let pad=pad+('/' if i!=-4 else '')+(x*W)+','+(y*W)+','+(level*B)
+      }
+    }
+    sheet {id}.pad{j} {.012*W} {pad} :{id}_hide
+    for i in 0..4 {
+      let z=.726+i*.028, y=side*(d+.042+.010*sin(i*.79))
+      facing('rib'+j+i,[[-v*.75,y-side*.017,z,-v*.75,y-side*.017,z+.014],[-v*.4,y-side*.005,z,-v*.4,y-side*.005,z+.014],[0,y,z,0,y,z+.014],[v*.4,y-side*.005,z,v*.4,y-side*.005,z+.014],[v*.75,y-side*.018,z,v*.75,y-side*.018,z+.014]],'web',.005)
+    }
+  }
+  for i in -2..3 {
+    let x=i*v*.278, y=d+.052-.032*(x/v)**2
+    box {id}.weave{i+2} {.013*W} {.008*W} {.088*B} {.002*W} 1 @{x*W},{y*W},{.777*B} ^-3,0,{-i*9} :{id}_hide
+  }
+  let ax=sh*.59
+  facing('harness',[[ax-.023,-d-.047,.842,ax+.023,-d-.028,.847],[ax-.023,-d-.024,.897,ax+.023,-d-.003,.891],[ax-.023,-d+.004,.934,ax+.023,-d+.024,.926],[ax-.023,-.026,.954,ax+.023,-.026,.946],[ax-.023,.022,.96,ax+.023,.022,.947],[ax-.023,d+.01,.938,ax+.023,d-.009,.926],[ax-.023,d+.031,.89,ax+.023,d+.012,.885],[ax-.023,d+.047,.848,ax+.023,d+.028,.847]],'web',.012)
+  box {id}.clasp {.051*W} {.014*W} {.023*B} {.003*W} 1 @{ax*W},{(-d-.018)*W},{.897*B} ^-17,0,23 :{id}_sole
+  mirror {id}.clasp,{id}.harness x
+  for j in -1..2 { kitbag('ammo'+(j+1),j*v*.46,-d-.063+abs(j)*.009,.76,v*.435,.034,.084,j*17) }
+  box {id}.patch {.108*W} {.011*W} {.035*B} {.003*W} 1 @0,{(-d-.05)*W},{.851*B} ^-12,0,0 :{id}_web
+  for i in 0..3 {
+    box {id}.rank{i} {.009*W} {.005*W} {.019*B} @{(i-1)*.015*W},{(-d-.056)*W},{.85*B} ^-12,12,0 :{id}_hide
+  }
+  garment('belt',[[.634,mix(w,p,.62)+.025,d+.021,.004,0],[.681,w+.023,d+.018,.003,0]],24,1,'sole')
+  box {id}.plate {.062*W} {.018*W} {.037*B} {.004*W} 1 @0,{(-d-.018)*W},{.659*B} :{id}_web
+  box {id}.latch {.031*W} {.007*W} {.018*B} {.002*W} 1 @0,{(-d-.029)*W},{.659*B} :{id}_sole
+  kitbag('beltbag',-.071,-d-.011,.644,.059,.033,.066,-26)
+  kitbag('med',.061,d+.015,.652,.083,.042,.067,160)
+  kitbag('utility',-.051,d+.018,.655,.094,.038,.06,195)
+  for i in 0..3 {
+    let z=.726+i*.032, x=mix(w+.029,v+.004,i*.47)
+    facing('sideweb'+i,[[x-.014,-.065,z,x-.014,-.065,z+.014],[x,-.033,z,x,-.033,z+.014],[x+.003,0,z,x+.003,0,z+.014],[x,.033,z,x,.033,z+.014],[x-.014,.065,z,x-.014,.065,z+.014]],'hide',.005)
+  }
+  mirror {id}.sideweb* x
+  let bx=p+.014
+  garment('holster',[[.505,.017,.024,-.021,0,bx],[.517,.02,.032,-.018,0,bx],[.591,.025,.044,-.014,0,bx],[.613,.024,.044,-.012,0,bx]],12,0,'sole')
+  box {id}.holster.loop {.039*W} {.048*W} {.085*B} {.005*W} 1 @{(bx-.012)*W},0,{.625*B} :{id}_web
+  box {id}.holster.grip {.033*W} {.039*W} {.065*B} {.007*W} 2 @{(bx+.008)*W},{.023*W},{.627*B} ^-37,0,0 :{id}_sole
+  let z=kn
+  kitbag('cargo',p*.52+lr*.97,.013,mix(z,.54,.49),.082,.033,.087,90)
+  mirror {id}.cargo* x
+  for j in [-1,1] {
+    let kk=(j+1)/2, rad=lr*(.89+j*.044)
+    garment('wrap'+kk,[[z+.041*j-.009,rad,rad*1.15,-j*.004,0,k],[z+.041*j+.009,rad+.002,rad*1.15+.002,-j*.004,0,k]],14,0,'web')
+  }
+  garment('knee',[[z-.064,.022,.011,-.04,0,k],[z-.043,.04,.02,-.042,0,k],[z,.046,.026,-.043,0,k],[z+.045,.04,.02,-.042,0,k],[z+.063,.025,.016,-.045,0,k]],14,0,'sole')
+  for j in 0..3 {
+    let y=-.069+.005*abs(j-1)
+    box {id}.knee.rail{j} {(.059-.009*abs(j-1))*W} {.01*W} {.013*B} {.003*W} 1 @{k*W},{y*W},{(z+.021*(j-1))*B} ^{(1-j)*15},0,0 :{id}_web
+  }
+  mirror {id}.knee*,{id}.wrap* x
+  shader {id}.pad*,{id}.ammo0.lid,{id}.ammo1.lid,{id}.ammo2.lid,{id}.cargo.lid* res={min(res,1024)} f=fabric(p*1.7) a=noise(p*134) color=color*(.93+.13*a+.18*(f.x-1)-.25*cavity) rough=.78+.09*a height=.46*f.y
+}
+
+def apronwear(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,main='#34516a',second='#38363a',trim='#8d4826',res=2048,vest=0) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,11)
+}
+def trades() {
+  let c=ch, w=wa, p=hp, d=td, r=ar, l=al, nb=max(.044,neck+.005), hem=kn-.053, v=.007*vest
+  mat {id}_cloth #f5e9d6 0 .83
+  mat {id}_canvas {main} 0 .84
+  mat {id}_strap {trim} 0 .47
+  mat {id}_hide #37251f 0 .36
+  workshirt()
+  denim()
+  oxford()
+  if vest==1 {
+    delete {id}.flannel
+    garment('vest',[[.601,p+.017,d+.023,.005,0],[.629,p+.012,d+.022,.005,.001],[.679,w+.016,d+.013,.004,0],[.721,w+.023,d+.018,.002,.001],[.781,c+.014,d+.029,-.002,.001],[.827,c+.021,d+.029,0,0],[.865,c+.02,d+.023,.001,0],[.902,sh+.004,d+.016,.003,0],[.92,sh+.009,d+.009,.005,0],[.937,sh-.009,d,.009,0],[.949,sh*.70,d-.007,.012,0],[.955,nb+.019,nb+.015,.012,0]],28,1,'pants')
+    facing('vest.lapel',[[.012,-d-.029,.853,.024,-d-.031,.855],[.034,-d-.016,.902,.061,-d-.012,.9],[.049,-d-.002,.937,.075,-d+.009,.928],[nb+.005,-.028,.955,nb+.029,-.027,.946]],'pants',.005)
+    mirror {id}.vest.lapel x
+  }
+  let rows=[[hem,p+.039,d+.041,.003,1.84,.011],[hem+.007,p+.039,d+.041,.003,1.84,.011],[mix(hem,.55,.1),p+0.0375,d+0.040,.003,1.828,0.0104],[mix(hem,.55,.2),p+0.0360,d+0.039,.003,1.816,0.0098],[mix(hem,.55,.3),p+0.0345,d+0.038,.003,1.804,0.0092],[mix(hem,.55,.4),p+0.0330,d+0.037,.003,1.792,0.0086],[mix(hem,.55,.5),p+0.0315,d+0.036,.003,1.780,0.0080],[mix(hem,.55,.6),p+0.0300,d+0.035,.003,1.768,0.0074],[mix(hem,.55,.7),p+0.0285,d+0.034,.003,1.756,0.0068],[mix(hem,.55,.8),p+0.0270,d+0.033,.003,1.744,0.0062],[mix(hem,.55,.9),p+0.0255,d+0.032,.003,1.732,0.0056],[.55,p+.024,d+.031,.003,1.72,.005],[.58,p+.024,d+.03,.004,1.78,.004],[.61,p+.023,d+.028,.004,1.8,.003],[.643,mix(w,p,.6)+.023+v,d+.021+v,.004,1.81,.003],[.673,w+.022+v,d+.017+v,.004,1.81,.001],[.692,w+.019+v,d+.015+v,.003,1.57,0],[.709,w+.019+v,d+.019+v,.002,1.03,.001],[.737,w+.034+v,d+.023+v,0,.72,.001],[.773,c+.022+v,d+.03+v,-.002,.562,0],[.812,c+.026+v,d+.034+v,0,.516,0],[.855,c+.027+v,d+.029+v,.001,.511,0]]
+  let panel=''
+  for z,rx,ry,cy,arc,amp in rows {
+    let panel=panel+' '
+    for j in -12..13 {
+      let a=arc*j/12, u=sin(a), t=cos(a), wave=amp*(.71*cos(8*a+z*3)+.35*sin(11*a-3*z)+.16*sin(5*a+z*9))
+      let x=(rx+wave)*u*(1+.08*t*t), y=cy-(ry+wave)*t*(1+.24*u*u)
+      let panel=panel+('/' if j!=-12 else '')+(x*W)+','+(y*W)+','+((z+.24*wave)*B)
+    }
+  }
+  sheet {id}.apron {.004*W} {panel} :{id}_canvas
+  let b=(c+.027+v)*.411
+  facing('suspender',[[b-.01,-d-.037-v,.825,b+.01,-d-.03-v,.825],[b-.01,-d-.029-v,.865,b+.01,-d-.021-v,.865],[b-.006,-d-.018-v,.90,b+.015,-d-.012-v,.9],[nb+.007,-d-.008,.93,nb+.029,-d+.001,.927],[nb+.015,-.039,.957,nb+.035,-.039,.947],[nb+.015,.016,.968,nb+.035,.016,.954],[nb+.009,.062,.955,nb+.028,.072,.943],[nb*.72,nb+.037,.947,nb*.82,nb+.051,.937],[0,nb+.044,.946,0,nb+.058,.935]],'strap',.005)
+  button('rivet',b,-d-.037-v,.838,.006,16,'stud')
+  mirror {id}.suspender,{id}.rivet* x
+  garment('ties',[[.664,w+.031+v,d+.022+v,.004,0],[.682,w+.027+v,d+.02+v,.004,.001],[.696,w+.024+v,d+.019+v,.004,0]],32,1,'strap')
+  let y=d+.026+v
+  for s in [-1,1] {
+    let j=(1+s)/2
+    facing('bow'+j,[[s*.004,y+.005,.678,s*.005,y+.005,.691],[s*.032,y+.023,.673,s*.03,y+.023,.699],[s*.061,y+.014,.67,s*.057,y+.013,.709],[s*.066,y,.673,s*.063,y,.703],[s*.051,y-.009,.673,s*.049,y-.009,.703],[s*.01,y,.68,s*.011,y,.69]],'strap',.004)
+    facing('tail'+j,[[s*.004,y,.684,s*.019,y+.004,.685],[s*.012,y+.016,.633,s*.036,y+.015,.641],[s*.024,y+.017,.579,s*.049,y+.012,.59],[s*.037,y+.006,.532+s*.023,s*.059,y+.001,.543+s*.023]],'strap',.004)
+  }
+  garment('knot',[[.664,.014,.012,y+.006,0],[.677,.019,.016,y+.007,0],[.693,.018,.016,y+.006,0],[.702,.014,.012,y+.005,0]],12,0,'strap')
+  let pouch=''
+  for z,rx,ry,arc in [[.493,p+.026,d+.037,.45],[.512,p+.026,d+.041,.59],[.55,p+.024,d+.044,.617],[.589,p+.024,d+.041,.612],[.603,p+.024,d+.04,.607]] {
+    let pouch=pouch+' '
+    for j in -7..8 {
+      let a=arc*j/7, u=sin(a), t=cos(a)
+      let curl=.005*(.71*cos(8*a+z*3)+.35*sin(11*a-3*z)+.16*sin(5*a+z*9))
+      let pouch=pouch+('/' if j!=-7 else '')+((rx+curl)*u*(1+.08*t*t)*W)+','+((.003-(ry+curl)*t*(1+.24*u*u))*W)+','+((z+.004*u*u)*B)
+    }
+  }
+  sheet {id}.pocket {.004*W} {pouch} :{id}_canvas
+  facing('label',[[.014,-d-.039,.566,.014,-d-.039,.584],[.035,-d-.039,.566,.035,-d-.039,.584],[.057,-d-.037,.566,.057,-d-.037,.584]],'strap',.005)
+  shader {id}.apron,{id}.pocket res={min(res,1024)} z=p.z/{B} x=p.x/{W} wv=fabric(p*1.42) seam=min(abs(z-{hem+.011}),min(abs(z-.846),abs(z-.595)+.5*step(.073,abs(x)))) line=smoothstep(.0017,.0006,seam) stitch=step(.27,fract(x*150))*line fade=noise(p*39) color=mix(color*(1+.05*fade+.13*(wv.x-1)-.18*cavity),#e3c499,.78*stitch) height=.6*wv.y+.0004*stitch-.0006*line rough=.86
+  coat {id}.ties,{id}.suspender*,{id}.bow*,{id}.tail*,{id}.knot leather tint={trim} res={min(res,512)}
+}
+
+def spacewear(id,h=1.8,heads=7.5,build=1,sex=.5,age=25,main='#e6e3d9',second='#273548',trim='#e35726',res=2048) {
+  tailor(id,h,heads,build,sex,age,main,second,trim,res,12)
+}
+def pressure() {
+  let c=ch+.024, w=wa+.022, p=hp+.021, d=td+.03, r=ar+.014, l=al, k=hp*.55+.006, z=kn, a=k+.006
+  let nb=max(.089,neck+.041)
+  mat {id}_shell {main} .08 .39
+  mat {id}_rim #87919b .79 .27
+  mat {id}_seal {second} .14 .43
+  mat {id}_signal {trim} .16 .34
+  mat {id}_glass #102333 .38 .19
+  mat {id}_light #68dedc .18 .26
+  undercoat()
+  garment('suit',[[.515,p-.055,d-.057,0,0],[.535,p-.02,d-.027,0,.003],[.561,p+.002,d-.009,.002,.003],[.607,p+.009,d+.003,.003,.002],[.645,mix(w,p,.5)+.006,d,.003,.004],[.683,w+.002,d-.006,.002,0],[.713,w+.004,d-.003,.003,.003],[.738,w+.014,d+.002,0,.003],[.757,c-.002,d+.003,.002,.003],[.805,c+.007,d+.009,0,.001],[.856,c+.014,d+.01,.002,.001],[.9,sh+.018,d+.003,.003,0],[.923,sh+.015,d-.004,.004,0],[.948,sh-.006,d-.013,.008,0],[.961,nb+.003,nb,.01,0]],24,1)
+  garment('gasket',[[.934,nb+.012,nb+.009,.01,0],[.958,nb+.017,nb+.014,.01,0],[.974,nb+.014,nb+.011,.01,0],[.979,nb,nb-.003,.01,0]],28,0,'seal')
+  garment('liner',[[.977,nb*.89,nb*.89,.01,0],[.986,neck+.019,neck+.017,.012,0],[.993,neck+.008,neck+.006,.013,0]],24,0,'pants')
+  garment('lock',[[.952,nb+.018,nb+.015,.01,0],[.956,nb+.021,nb+.018,.01,0],[.966,nb+.021,nb+.018,.01,0],[.969,nb+.018,nb+.015,.01,0]],28,0,'rim')
+  garment('seal',[[.968,nb+.016,nb+.013,.01,0],[.975,nb+.015,nb+.012,.01,0]],28,0,'signal')
+  garment('sleeve',[[-.972*l,.75*r,.76*r,wy,0],[-.897*l,.9*r,.93*r,wy+.003,.002],[-.868*l,1.04*r,1.06*r,wy+.008,.003],[-.823*l,.99*r,1.01*r,wy+.007,.005],[-.775*l,1.07*r,1.11*r,.002,.004],[-.71*l,1.12*r,1.14*r,.005,.002],[-.66*l,1.14*r,1.14*r,.007,.004],[-.61*l,1.1*r,1.14*r,.009,.003],[-.568*l,1.15*r,1.16*r,.01,.004],[-.499*l,r,1.03*r,.012,0],[-.422*l,1.18*r,1.2*r,.009,.003],[-.366*l,1.13*r,1.2*r,.007,.005],[-.311*l,1.21*r,1.24*r,.006,.003],[-.23*l,1.23*r,1.25*r,.005,.002],[-.15*l,1.32*r,1.34*r,.005,0],[0,1.4*r,1.41*r,.003,0],[.037,r,1.02*r,.004,0],[.052,.57*r,.6*r,.004,0]],14,3)
+  armset('sleeve')
+  for i,level,b,rad,y,matname in [[1,.989,.044,.86,wy,'seal'],[2,.95,.032,.936,wy,'rim'],[3,.916,.032,.982,wy+.002,'signal'],[4,.499,.123,1.221,.012,'seal'],[5,.515,.025,1.258,.012,'rim'],[6,.469,.026,1.256,.011,'pants'],[7,.732,.052,1.191,.004,'signal'],[8,.683,.024,1.21,.006,'seal']] {
+    garment('joint'+i,[[(-level-b*.5)*l,rad*r,rad*r,y,0],[(-level+b*.5)*l,rad*r,rad*r,y,0]],14,0,matname)
+    armset('joint'+i)
+  }
+  mirror {id}.joint* x
+  let q=lr+.004
+  garment('suitLeg',[[.123,q*.79,q*.89,.004,0,a],[.157,.84*q,.90*q,.005,.004,a],[.181,.89*q,.99*q,.008,.003,a],[mix(.181,z-.052,.56),.88*q,.94*q,.008,.004,a],[z-.052,.865*q,.94*q,.004,.002,k],[z-.032,.87*q,.91*q,.003,.004,k],[z,.79*q,.93*q,0,.001,k],[z+.039,.90*q,.96*q,-.001,.003,k],[z+.06,.938*q,1.02*q,-.003,.004,k],[mix(z,.6,.41),q,1.11*q,0,.002,k],[mix(z,.6,.57),1.035*q,1.13*q,0,.004,k],[.513,1.075*q,1.18*q,0,.002,k],[.555,1.08*q,1.22*q,.004,.001,k],[.601,q,1.16*q,.005,0,k]],16,3)
+  for i,t,g,rad,matname in [[1,z,.065,.99,'seal'],[2,z-.027,.011,1.024,'rim'],[3,z+.027,.011,1.024,'rim'],[4,z+.086,.022,1.073,'signal'],[5,.15,.02,.974,'signal'],[6,.133,.017,1.01,'seal']] {
+    let lx=k if i<5 else a, ly=.005 if i>=5 else -.002
+    garment('legBand'+i,[[t-g/2,q*rad,q*rad*1.12,ly,0,lx],[t+g/2,q*rad,q*rad*1.12,ly,0,lx]],14,0,matname)
+  }
+  garment('guard',[[z-.052,.025,.013,-.046,0,k],[z-.034,.041,.024,-.055,0,k],[z,.045,.026,-.058,0,k],[z+.038,.043,.024,-.055,0,k],[z+.053,.028,.013,-.046,0,k]],12,0,'shell')
+  for i in 0..2 {
+    box {id}.guard.rib{i} {.054*W} {.007*W} {.006*B} {.0018*W} 1 @{k*W},{-.083*W},{(z-.008+i*.016)*B} :{id}_rim
+  }
+  mirror {id}.guard.rib* x
+  let f=h/W, toe=.048*bw**(-.27)
+  garment('tread',[[.001,toe,.082*f,-.042*f,0,a],[.008,toe*1.06,.085*f,-.042*f,0,a],[.021,toe*1.05,.085*f,-.042*f,0,a]],16,6,'seal')
+  garment('overshoe',[[.018,toe,.084*f,-.042*f,0,a],[.032,toe,.083*f,-.042*f,0,a],[.044,toe*.98,.076*f,-.036*f,0,a],[.055,toe*.94,.060*f,-.022*f,0,a],[.082,toe*.96,.047*f,-.007*f,0,a],[.112,.053,.058,.001,0,a],[.131,.055,.061,.004,0,a]],16,6,'shell')
+  garment('instep',[[.068,toe+.006,.06*f,-.012*f,0,a],[.082,toe+.006,.052*f,-.007*f,0,a]],16,6,'seal')
+  for i in 0..6 {
+    let y=(-.095+.022*i)*h
+    box {id}.lug{i} {toe*2.105*W} {.012*h} {.014*B} {.002*B} 1 @{a*W},{y},{.007*B} :{id}_seal
+  }
+  mirror {id}.lug*,{id}.legBand*,{id}.guard,{id}.tread,{id}.overshoe,{id}.instep x
+  garment('belt',[[.656,w+.015,d+.006,.002,0],[.698,w+.013,d+.006,.002,0]],24,1,'seal')
+  box {id}.buckle {.083*W} {.023*W} {.043*B} {.005*W} 1 @0,{-d*W},{.677*B} :{id}_rim
+  box {id}.catch {.053*W} {.009*W} {.022*B} {.003*W} 1 @0,{(-d-.014)*W},{.677*B} :{id}_signal
+  let width=c*.63
+  box {id}.chassis {2*width*W} {.062*W} {.148*B} {.016*W} 2 @0,{(-d-.027)*W},{.812*B} :{id}_seal
+  box {id}.console {1.87*width*W} {.035*W} {.132*B} {.011*W} 2 @0,{(-d-.054)*W},{.812*B} :{id}_shell
+  box {id}.display {1.54*width*W} {.01*W} {.045*B} {.004*W} 1 @0,{(-d-.073)*W},{.841*B} :{id}_glass
+  for i in 0..6 {
+    let g=.008+.003*i
+    box {id}.level{i} {.009*W} {.003*W} {g*B} @{(i-2.5)*.017*W},{(-d-.079)*W},{(.828+g*.5)*B} :{id}_light
+  }
+  for j in 0..3 {
+    let t='signal' if j==0 else 'seal'
+    box {id}.key{j} {.021*W} {.01*W} {.013*B} {.002*W} 1 @{(j-1)*.03*W},{(-d-.074)*W},{.803*B} :{id}_{t}
+  }
+  let hx=width*.58
+  cylinder {id}.socket {.019*W} {.022*W} 12 @{hx*W},{(-d-.075)*W},{.773*B} ^90,0,0 :{id}_rim
+  cylinder {id}.socket.cap {.015*W} {.018*W} 12 @{hx*W},{(-d-.087)*W},{.773*B} ^90,0,0 :{id}_signal
+  tube {id}.hose {.011*W} 8 {hx*W},{(-d-.089)*W},{.773*B} {hx*W},{(-d-.107)*W},{.771*B} {(hx+.002)*W},{(-d-.119)*W},{.765*B} {(hx+.009)*W},{(-d-.128)*W},{.75*B} {.082*W},{(-d-.12)*W},{.715*B} {.095*W},{(-d-.107)*W},{.699*B} {.106*W},{(-d-.089)*W},{.687*B} {(w+.016)*W},{(-d-.037)*W},{.669*B} {(w+.036)*W},{-.067*W},{.661*B} {(w+.039)*W},{-.044*W},{.661*B} {(w+.037)*W},{-.019*W},{.667*B} {(w+.026)*W},{.012*W},{.677*B} {(w+.001)*W},{.018*W},{.677*B} :{id}_seal
+  cylinder {id}.socket.hip {.02*W} {.025*W} 12 @{(w+.017)*W},{.016*W},{.677*B} ^0,90,0 :{id}_rim
+  cylinder {id}.socket.pin {.015*W} {.009*W} 12 @{(w+.029)*W},{.016*W},{.677*B} ^0,90,0 :{id}_signal
+  for i in 0..6 {
+    let t=i/5
+    cylinder {id}.collarhose{i} {.0124*W} {.004*W} 10 @{mix(hx+.009,.082,t)*W},{(-d-.128+.008*t)*W},{(.75-.035*t)*B} ^8,-38,0 :{id}_rim
+  }
+  mirror {id}.socket*,{id}.hose,{id}.collarhose* x
+  box {id}.pack {1.72*c*W} {.13*W} {.333*B} {.023*W} 2 @0,{(d+.048)*W},{.809*B} :{id}_shell
+  box {id}.pack.base {1.76*c*W} {.121*W} {.078*B} {.011*W} 1 @0,{(d+.053)*W},{.685*B} :{id}_seal
+  box {id}.pack.panel {1.49*c*W} {.018*W} {.194*B} {.007*W} 1 @0,{(d+.114)*W},{.851*B} :{id}_seal
+  box {id}.pack.lid {1.43*c*W} {.018*W} {.184*B} {.007*W} 1 @0,{(d+.119)*W},{.851*B} :{id}_shell
+  for i in 0..5 {
+    box {id}.vent{i} {.131*W} {.005*W} {.008*B} {.002*W} 1 @0,{(d+.128)*W},{(.79+i*.016)*B} :{id}_seal
+  }
+  box {id}.pack.rail {.022*W} {.076*W} {.154*B} {.008*W} 1 @{c*.853*W},{(d+.066)*W},{.813*B} :{id}_seal
+  box {id}.pack.bar {.018*W} {.055*W} {.133*B} {.005*W} 1 @{c*.91*W},{(d+.066)*W},{.813*B} :{id}_rim
+  box {id}.pack.tab {.02*W} {.058*W} {.028*B} {.005*W} 1 @{c*.919*W},{(d+.066)*W},{.848*B} :{id}_signal
+  mirror {id}.pack.rail,{id}.pack.bar,{id}.pack.tab x
+  box {id}.pack.stripe {1.44*c*W} {.006*W} {.025*B} @0,{(d+.128)*W},{.907*B} :{id}_signal
+  let px=k+.91*q, pz=mix(kn,.58,.593)
+  box {id}.toolbag {.032*W} {.08*W} {.092*B} {.012*W} 2 @{px*W},0,{pz*B} :{id}_shell
+  box {id}.toolbag.edge {.011*W} {.077*W} {.012*B} {.003*W} 1 @{(px+.013)*W},0,{(pz+.019)*B} :{id}_seal
+  box {id}.toolbag.pull {.009*W} {.019*W} {.026*B} {.003*W} 1 @{(px+.018)*W},0,{(pz+.015)*B} :{id}_signal
+  mirror {id}.toolbag* x
+  shader {id}.suit,{id}.sleeve,{id}.suitLeg res={min(res,768)} f=fabric(p*1.1) grime=noise(p*39) seam=abs(p.y/{W}-.006) welt=smoothstep(.0038,.0014,seam) stitch=smoothstep(.0016,.0005,abs(seam-.006))*step(.3,fract(p.z*{157/B})) color=color*(.973+.046*grime+.15*(f.x-1)-.18*cavity-.19*welt-.1*stitch) rough=.78 height=.39*f.y-.00083*welt+.00022*stitch
+  mirror {id}.suitLeg,{id}.sleeve x
+}

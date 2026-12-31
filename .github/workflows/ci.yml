@@ -17,7 +17,7 @@ jobs:
   verify:
     name: Rust · Linux x86-64
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -34,14 +34,10 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo clippy --locked --all-targets --no-default-features -- -D warnings
-      - name: Check reduced builds and advertised commands
-        run: |
-          cargo test --locked --release --no-default-features
-          python3 tests/catalog.py
       - name: Build and test
         run: |
           cargo build --locked --release
-          cargo test --locked --release
+          cargo test --locked --release --no-fail-fast
           python3 tests/launcher.py
           python3 tests/packaging.py
           python3 tests/operation.py
@@ -112,10 +108,29 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  reduced:
+    name: Reduced build and command audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Prepare build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev python3-venv valgrind libc6-dbg xvfb xauth x11-apps x11-utils xdotool
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - name: Check reduced builds and advertised commands
+        run: |
+          cargo test --locked --release --no-default-features --no-fail-fast
+          python3 tests/catalog.py
+
   desktop:
     name: Desktop · ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 65
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
@@ -184,7 +199,7 @@ jobs:
 
   publish:
     name: Sign and publish verified downloads
-    needs: [verify, desktop, precision]
+    needs: [verify, reduced, desktop, precision]
     if: github.repository == 'iveezor/JoltCAD' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

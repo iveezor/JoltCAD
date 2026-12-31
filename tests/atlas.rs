@@ -297,3 +297,30 @@ fn example_session_preserves_texels_and_reflectivity() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn thin_folded_plates_unwrap_without_a_flat_triangle() {
+    let items = scene(
+        "mesh plate 0,-0.10282,-.004 0.07,-0.02056,-.012 0,0.12339,0.0338 -0.07,-0.02056,-.012 0,-0.01028,0.026 0,0.02056,-.03 / 0,1,4 1,2,4 2,3,4 3,0,4 1,0,5 2,1,5 3,2,5 0,3,5 @0.1,-0.59,2.28121 ^0,30,0;unwrap plate",
+    );
+    let m = &items[0].1.mesh;
+    for t in m.indices.as_chunks::<3>().0 {
+        let [p, q, r] = t.map(|i| glam::Vec2::from(m.uvs[i as usize]));
+        assert!((q - p).perp_dot(r - p).abs() > 1e-6, "{t:?}");
+    }
+}
+
+#[test]
+fn a_small_wing_nut_unwraps() {
+    let items = scene(
+        "limb ear 6 -0.00275,0.00119,0.006,0.0024,0.0032 -0.00872,0.00377,0.0105,0.0017,0.0042 -0.01515,0.00654,0.0165,0.0015,0.0045 @-0.10424,-0.14986,0.0211 ^0.25419,0.04996,0;unwrap ear",
+    );
+    let m = &items[0].1.mesh;
+    assert_eq!(m.indices.len(), 180);
+    let area = |t: &[u32; 3]| {
+        let [p, q, r] = t.map(|i| glam::Vec2::from(m.uvs[i as usize]));
+        (q - p).perp_dot(r - p).abs()
+    };
+    let flat = (m.indices.as_chunks::<3>().0.iter()).filter(|t| area(t) == 0.);
+    assert_eq!(flat.count(), 0);
+}

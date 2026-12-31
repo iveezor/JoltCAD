@@ -22,7 +22,13 @@ fn encloses(outer: &[Vec2], inner: &[Vec2]) -> bool {
     inside * 2 > inner.len()
 }
 
-pub(super) fn build(text: &str, width: f32, height: f32, depth: f32) -> Result<Mesh, String> {
+pub(super) fn build(
+    text: &str,
+    width: f32,
+    height: f32,
+    depth: f32,
+    steps: Option<usize>,
+) -> Result<Mesh, String> {
     if text.chars().count() > 64 || text.is_empty() {
         return Err("text expects 1..64 characters, underscore for space".into());
     }
@@ -53,9 +59,9 @@ pub(super) fn build(text: &str, width: f32, height: f32, depth: f32) -> Result<M
                         v(a).lerp(v(b), 2. / 3.),
                         v(d).lerp(v(b), 2. / 3.),
                         v(d),
-                        5,
+                        steps.unwrap_or(5),
                     ),
-                    Cubic(a, b, c, d) => (v(a), v(b), v(c), v(d), 6),
+                    Cubic(a, b, c, d) => (v(a), v(b), v(c), v(d), steps.unwrap_or(6)),
                 };
                 if a == d && a == b && a == c {
                     continue;

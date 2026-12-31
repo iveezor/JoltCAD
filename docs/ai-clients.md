@@ -18,7 +18,7 @@ Try asking your AI to “Build a dusk portal in a blank project using `start`, `
 
 **Jolting...** means your AI has started work on this file. The lightning bolt and green glow stay visible through edits, previews, retries and pauses. Each connected AI starts a task with its first scene query or edit. Initialization, `workspace` and project selection leave the connection idle. Heartbeats and tool discovery leave the pill alone.
 
-JoltCAD asks the AI to call the `joltcad` tool with `{"code":"done"}` after its final checks. A chat reply alone is invisible to JoltCAD. If your AI finishes and the glow stays on, ask it to send that tool call in the same session. If abandoning a task, use `{"code":"cancel"}`. This clears the indicator for that client without interrupting a calculation or undoing edits. Disconnecting also clears that client's task. The glow stays on until every active client on the file has finished.
+JoltCAD asks the AI to call the `joltcad` tool with `{"code":"done"}` after its final checks, or to end its last batch with `;done`. A chat reply alone is invisible to JoltCAD. If your AI finishes and the glow stays on, ask it to send that tool call in the same session. If abandoning a task, use `{"code":"cancel"}`. This clears the indicator for that client without interrupting a calculation or undoing edits. Disconnecting also clears that client's task. The glow stays on until every active client on the file has finished.
 
 If the indicator stays off, restart the viewer and the MCP server with JoltCAD 0.9.0 or later. Check that both use the same project path and user cache. One-off CLI edits can refresh the model without creating an MCP session. A sandbox with an isolated or unwritable cache can prevent detection.
 

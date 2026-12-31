@@ -33,10 +33,11 @@ const MAX_ANCHORS: usize = 65_536;
 
 #[cfg(feature = "sculpt")]
 pub(super) const SCULPT:&str="sculptlayer name object [level=0]
-sculptstroke layer grab|clay|smooth|flatten|inflate|crease|scrape|pinch x,y,z radius strength [dir=x,y,z] [mask=name,...] [mirror=x|y|z] [pose=clip,t]
+sculptstroke layer grab|clay|smooth|flatten|inflate|crease|scrape|pinch x,y,z[/x,y,z/..] radius strength [dir=x,y,z] [mask=name,...] [mirror=x|y|z] [taper=0..1] [pose=clip,t]
 sculptset layer on|off|amount
 sculptbase object sx,sy,sz | from shape
 sculptfreeze object
+sculptbake object [size=1024] [shade=.3] (fine levels become maps of the low-poly base)
 sculptinfo layer";
 pub(super) const HELP: &str = "landmark name parent|- x,y,z [rx,ry,rz]
 bodyring name landmark rx ry [roll=deg] [support=m]
@@ -84,6 +85,21 @@ pub(super) struct State {
     wraps: BTreeMap<String, (Weak<Mesh>, String)>,
     #[cfg(feature = "sculpt")]
     sculpts: BTreeMap<String, sculpt::Stack>,
+}
+
+impl Scene {
+    /// The part a sculpt layer lies on.
+    pub(super) fn sculpted(&self, layer: &str) -> Option<String> {
+        #[cfg(feature = "sculpt")]
+        for (id, stack) in &self.organics.sculpts {
+            if stack.has(layer) {
+                return Some(id.clone());
+            }
+        }
+        #[cfg(not(feature = "sculpt"))]
+        let _ = layer;
+        None
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -201,10 +217,14 @@ impl<'a> Options<'a> {
         self.0.get(k).copied()
     }
     fn num(&self, k: &str, default: f32, min: f32, max: f32) -> Res<f32> {
-        self.get(k).map_or(Ok(default), |x| range(x, min, max))
+        let named = |e| format!("{k}: {e}");
+        self.get(k)
+            .map_or(Ok(default), |x| range(x, min, max).map_err(named))
     }
     fn int(&self, k: &str, default: usize, min: usize, max: usize) -> Res<usize> {
-        self.get(k).map_or(Ok(default), |x| count(x, min, max))
+        let named = |e| format!("{k}: {e}");
+        self.get(k)
+            .map_or(Ok(default), |x| count(x, min, max).map_err(named))
     }
     fn flag(&self, k: &str, default: bool) -> Res<bool> {
         match self.get(k) {
@@ -394,6 +414,10 @@ impl State {
     ) -> Res<()> {
         let mut last = None;
         let mut inherited_skin = None;
+        // After its part was deleted, a name is free again.
+        if !g.mounted() && !s.objects.contains_key(name) {
+            self.nodes.remove(name);
+        }
         if let Some(node) = self.nodes.get(name) {
             self.get::<T>(name)?;
             self.current(s, name)?;
@@ -449,7 +473,10 @@ impl State {
         let mut sources = 0;
         while let Some(name) = ready.pop_first() {
             visited += 1;
-            if force && dirty.contains(&name) || inputs[&name].iter().any(|d| dirty.contains(d)) {
+            // Its part was deleted, so there is nothing to keep up to date.
+            let gone = self.nodes[&name].last.is_some() && !s.objects.contains_key(&name);
+            let asked = force && dirty.contains(&name);
+            if !gone && (asked || inputs[&name].iter().any(|d| dirty.contains(d))) {
                 crate::operation::checkpoint()?;
                 let mut seen_inputs = BTreeSet::new();
                 sources += inputs[&name]
@@ -661,7 +688,8 @@ impl State {
                 self.refine(s, name, args)?;
             }
             #[cfg(feature = "sculpt")]
-            "sculptlayer" | "sculptstroke" | "sculptset" | "sculptbase" | "sculptfreeze" => {
+            "sculptlayer" | "sculptstroke" | "sculptset" | "sculptbase" | "sculptfreeze"
+            | "sculptbake" => {
                 valid_id?;
                 self.sculpt_edit(s, name, args, op)?;
             }

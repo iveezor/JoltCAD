@@ -24,6 +24,9 @@ struct Field {
     reproject: usize,
     budget: usize,
 }
+const MAX_SAMPLES: usize = 3_000_000;
+/// Samples times operands.
+const MAX_READS: usize = 48_000_000;
 #[derive(Clone, Copy, Debug)]
 struct ZoneSpec {
     p: Vec3,
@@ -36,8 +39,8 @@ impl State {
             return Err("use help fleshblend".into());
         };
         let (parts, opts) = terms(tail);
-        if !(1..=11).contains(&parts.len()) {
-            return Err("expected 1..11 signed operands".into());
+        if parts.len() > 31 {
+            return Err("expected up to 31 signed operands".into());
         }
         let o = Options::new(
             opts,
@@ -158,9 +161,11 @@ impl Generator for Field {
         }
         let dims = span.ceil().to_array().map(|n| n as usize + 1);
         let samples = dims.iter().product::<usize>();
-        if samples * self.parts.len() > 1_600_000 || samples > 500_000 {
+        let most = MAX_SAMPLES.min(MAX_READS / self.parts.len());
+        if samples > most {
+            let cell = self.cell * (samples as f32 / most as f32).cbrt() * 1.02;
             return Err(format!(
-                "field needs {samples} lattice samples, increase cell size"
+                "field needs {samples} lattice samples of {most}, use a cell of {cell:.4} or more"
             ));
         }
         // Non-integer padding avoids aligning entire box faces with grid planes.
@@ -311,7 +316,7 @@ fn evaluate_operand(
     sign: &Pseudo,
     grid: &mut [Sample],
 ) -> Res<()> {
-    tree.reset_budget(48_000_000);
+    tree.reset_budget(48_000_000.max(grid.len() * 200));
     grid.par_chunks_mut(256).try_for_each(|chunk| -> Res<()> {
         crate::operation::checkpoint()?;
         let limit = tree.budget_snapshot();

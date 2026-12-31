@@ -269,20 +269,30 @@ fn octahedral(n: Vec3) -> u32 {
     half(q.x) | half(q.y) << 16
 }
 pub(super) fn transparent(f: &Finish) -> bool {
-    f.transparent() || (f.alpha == Alpha::Mask && f.opacity < f.cutoff)
+    f.transparent() || f.holed() || (f.alpha == Alpha::Mask && f.opacity < f.cutoff)
 }
 fn surface(d: &Draw, images: &mut Images) -> Surface {
     let m = &d.mat;
     let f = m.finish.as_deref().unwrap_or(optics::defaults());
     let mut colored = [true, false, false, false].into_iter();
     let maps = m.channels().map(|t| images.add(t, colored.next().unwrap()));
-    let mut colored = [true, false, false, false, false, false].into_iter();
-    let [emitter, thickness, brush, polish, coat_normal, coat_map] =
-        f.channels().map(|t| images.add(t, colored.next().unwrap()));
-    let opacity = match f.alpha {
-        Alpha::Opaque => 1.,
-        Alpha::Blend => f.opacity,
-        Alpha::Mask => f32::from(f.opacity >= f.cutoff),
+    let mut colored = [true, false, false, false, false, false, false].into_iter();
+    let [
+        emitter,
+        thickness,
+        brush,
+        polish,
+        coat_normal,
+        coat_map,
+        cutout,
+    ] = f.channels().map(|t| images.add(t, colored.next().unwrap()));
+    let cut = cutout != NONE && f.alpha != Alpha::Opaque;
+    let opacity = if cut { f.opacity } else { f.cover(None) };
+    // Zero keeps a soft edge.
+    let edge = if f.alpha == Alpha::Mask {
+        f.cutoff.max(1e-3)
+    } else {
+        0.
     };
     let mut flags = 0;
     if m.needs_tangents() || f.flakes > 0. {
@@ -328,7 +338,12 @@ fn surface(d: &Draw, images: &mut Images) -> Surface {
         flags,
         maps,
         more: [emitter, thickness, brush, polish],
-        coats: [coat_normal, coat_map, NONE, NONE],
+        coats: [
+            coat_normal,
+            coat_map,
+            if cut { cutout } else { NONE },
+            edge.to_bits(),
+        ],
     }
 }
 

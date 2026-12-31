@@ -1,0 +1,213 @@
+// Houses that a player can enter. Front along -Y, floor of the ground level at z=.15, origin in the middle on the ground.
+// Walls are cut for real, so doors stand open and rooms have daylight. Every part is ID.something: ID.leaf is the door on its hinge.
+// kind sets the usual values, each option overrides one.
+def building(id,kind=cottage,w=0,d=0,floors=0,roof=auto,cover=auto,wall=auto,tint=auto,trim=auto,accent=auto,pitch=0,door=auto,window=auto,open=0,lit=0,chimney=auto,porch=auto,stairs=1,h=0,fine=0) {
+  // width, depth, floors, storey, roof, cover, wall, tint, trim, accent, pitch, door, window, chimney, porch
+  let P=[7,5.6,1,2.7,'gable','thatch','plaster','e6dcc4','5a4330','6b3f2a',48,'arched','cottage',1,0]
+  if kind=='timber' { let P=[7.2,6,2,2.7,'gable','clay','plaster','e9dfc8','4a3425','3f5a4a',50,'plank','cottage',1,0] }
+  if kind=='brick' { let P=[7,7,2,3,'gable','slate','brick','8c5140','e2dccd','27423f',42,'panel','cottage',1,0] }
+  if kind=='adobe' { let P=[7.6,6.4,1,3.1,'flat','none','plaster','d9b48a','6b4a30','2f7f86',0,'arched','arched',0,0] }
+  if kind=='villa' { let P=[9.5,8,2,3.1,'hip','clay','plaster','f0e3cb','d8c7a6','3f6b58',26,'panel','arched',1,0] }
+  if kind=='cabin' { let P=[7,5.6,1,2.7,'gable','wood','planks','7d5a3a','4f3825','5b2f22',40,'plank','cottage',1,1] }
+  if kind=='shop' { let P=[7,7,2,3.2,'flat','none','brick','a8644c','e8e0cf','2f5d54',0,'shop','cottage',0,0] }
+  if kind=='barn' { let P=[9,11,1,4.2,'gable','wood','planks','8a2f24','eee6d6','eee6d6',42,'plank','cottage',0,0] }
+  if kind=='tower' { let P=[5,5,3,3.1,'hip','slate','blocks','9b948a','6f6a61','7a3428',58,'arched','gothic',0,0] }
+  let W=w if w>0 else P[0], D=d if d>0 else P[1], N=max(1,round(floors if floors>0 else P[2])), S=h if h>0 else P[3]
+  let R=P[4] if roof=='auto' else roof, C=P[5] if cover=='auto' else cover, M=P[6] if wall=='auto' else wall
+  let T=P[7] if tint=='auto' else tint, F=P[8] if trim=='auto' else trim, A=P[9] if accent=='auto' else accent
+  let G=pitch if pitch>0 else (P[10] if P[10]>0 else 40), O=P[11] if door=='auto' else door, V=P[12] if window=='auto' else window
+  let Q=P[13] if chimney=='auto' else chimney, Z=P[14] if porch=='auto' else porch
+  let C='slate' if C=='none' else C
+  let t=.28 if kind!='tower' else .5, b=.15, H=N*S+b, top=.55 if R=='flat' else 0
+  let big=kind=='barn', dw=2.6 if big else 1.1, dh=3 if big else 2.2, shop=kind=='shop'
+  let dx=0 if big or W<5.6 or kind=='tower' or kind=='villa' else -W*.17
+  mat {id}_trim {F} 0 .7
+  mat {id}_accent {A} 0 .55
+  mat {id}_iron 2b2a2c .7 .5
+  let RC=['9a7a48','b08f58','5d4727'] if C=='thatch' else (['8f4c33','a05f45','54301f'] if C=='clay' else (['6f5238','83644a','3d2d20'] if C=='wood' else ['525a63','626b74','33383e']))
+  mat {id}_roof {RC[0]} 0 .86
+  mat {id}_tile {RC[1]} 0 .86
+  mat {id}_under {RC[2]} 0 .9
+  mat {id}_glass 1f3a44 .1 .12
+  finish {id}_glass opacity=.6 alpha=blend
+  // Light hardware looks the same from the street, fine=1 is for a house seen from close up.
+  let lod='' if fine else 'lod=low'
+  // Shell with one hollow, the decks divide it.
+  box {id}.wall {W} {D} {H+top} .03 @0,0,{(H+top)/2}
+  let up=H-.22 if R=='flat' else H+.4
+  box {id}.cut.r0 {W-2*t} {D-2*t} {up+.06} @0,0,{(up-.06)/2}
+  if R=='flat' { box {id}.cut.top {W-2*t} {D-2*t} {top+.02} @0,0,{H+top/2+.02} }
+  // Behind an arched leaf the opening is round as well.
+  let arch=1 if O=='arched' and not open else 0
+  box {id}.cut.door {dw} {t*3} {dh-dw/2 if arch else dh} @{dx},{-D/2},{b+(dh-dw/2 if arch else dh)/2}
+  if arch { cylinder {id}.cut.arch {dw*.48} {t*3} 24 @{dx},{-D/2},{b+dh-dw/2} ^90,0,0 }
+  // Windows: a row on the front beside the door, rows on the sides and at the back.
+  let ww=1 if V!='gothic' else .7, wh=1.32 if V!='gothic' else 1.36, spots=[]
+  let nf=max(1,floor((W-1)/2.35)), nd=max(1,floor((D-1)/2.9))
+  for f in 0..N {
+    let z=b+f*S+1.62
+    if big { break }
+    for i in 0..nf {
+      let x=(i-(nf-1)/2)*(W-.9)/nf
+      if f>0 or abs(x-dx)>dw/2+ww/2+.25 { if not (shop and f==0) { let spots=append(spots,[x,-D/2,z,'front']) } }
+      let spots=append(spots,[x,D/2,z,'back'])
+    }
+    if W-abs(dx)>5 and f==0 and nf<3 and not shop { let spots=append(spots,[W*.24,-D/2,z,'front']) }
+    for i in 0..nd { let y=(i-(nd-1)/2)*(D-.9)/nd; let spots=append(spots,[-W/2,y,z,'left'],[W/2,y,z,'right']) }
+  }
+  if big { let spots=[[-W/2,-D*.25,2.2,'left'],[-W/2,D*.25,2.2,'left'],[W/2,-D*.25,2.2,'right'],[W/2,D*.25,2.2,'right'],[-W*.3,-D/2,2.2,'front'],[W*.3,-D/2,2.2,'front']] }
+  // One place holds one window.
+  let kept=[], n=0
+  for s in spots {
+    let free=1
+    for q in kept { if q[3]==s[3] and abs(q[2]-s[2])<1 and abs(q[0]-s[0])+abs(q[1]-s[1])<ww+.45 { let free=0 } }
+    if free { let kept=append(kept,s) }
+  }
+  for i,s in enumerate(kept) {
+    let side=s[3]=='left' or s[3]=='right'
+    // Round and pointed heads leave the upper corners closed.
+    let cz=wh*(.86 if V=='cottage' else (.62 if V=='arched' else .5)), cy=0 if V=='cottage' else (wh*.86-cz)/2
+    box {id}.cut.w{i} {t*3 if side else ww*.86} {ww*.86 if side else t*3} {cz} @{s[0]},{s[1]},{s[2]-cy}
+  }
+  if shop { box {id}.cut.shop {W*.36} {t*3} 1.3 @{W*.2},{-D/2},{b+1.55} }
+  boolean {id}.wall difference {id}.cut.*
+  box {id}.floor {W-t} {D-t} {b-.02} @0,0,{b/2+.01}
+  box {id}.sill {dw+.3} .5 {b*.9} .02 @{dx},{-D/2-.2},{b*.45}
+  for i in 1..N {
+    let well=1 if stairs and W>=5.5 and D>=5 else 0
+    box {id}.deck{i} {W-2*t+.04} {D-2*t+.04} .2 @0,0,{b+i*S-.1}
+    if well {
+      box {id}.well{i} 1.05 {min(3.6,D-2*t-1)} .6 @{W/2-t-.52},{D/2-t-min(3.6,D-2*t-1)/2-.05},{b+i*S-.1}
+      boolean {id}.deck{i} difference {id}.well{i}
+      detail {id}.steps{i} stairs at={W/2-t-.52},{D/2-t-min(3.6,D-2*t-1)-.1},{b+(i-1)*S}/{W/2-t-.52},{D/2-t-.1},{b+i*S} w=.95 style=wood {lod}
+    }
+    dress {id}.deck{i} planks
+  }
+  dress {id}.floor planks
+  let stone=M=='blocks' or kind=='cottage' or kind=='timber' or kind=='cabin'
+  dress {id}.sill {'cobble' if stone else 'concrete'} scale=.6
+  dress {id}.wall {M} tint={T} wear=.45
+  // A plinth keeps the wall off the ground.
+  if not big {
+    box {id}.base {W+.14} {D+.14} .5 .03 @0,0,.2
+    box {id}.cut.in {W-.1} {D-.1} 1.4 @0,0,.3
+    box {id}.cut.way {dw+.24} 2 2 @{dx},{-D/2-.6},.9
+    boolean {id}.base difference {id}.cut.*
+    dress {id}.base {'cobble' if stone else ('plaster' if kind=='adobe' else 'blocks')} tint={'8b857b' if stone else ('b98f66' if kind=='adobe' else 'b5ab9a')} scale=.8
+  }
+  // Openings.
+  let trimset=':'+id+'_trim,'+id+'_accent,'+id+'_iron'+('' if lit else ','+id+'_glass')
+  for side,look in [['front','0,-1,0'],['back','0,1,0'],['left','-1,0,0'],['right','1,0,0']] {
+    let all=''
+    for s in kept { if s[3]==side { let all=all+('' if all=='' else '/')+str(s[0])+','+str(s[1])+','+str(s[2]) } }
+    if all!='' {
+      let shut=1 if kind in [cottage,villa,timber,cabin,adobe] and V!='gothic' and not big and W>6 and side!='left' and side!='right' else 0
+      detail {id}.win.{side} window at={all} w={ww} face={look} style={V} shutters={shut} lit={lit} {lod} free=1 {trimset}
+    }
+  }
+  if shop {
+    detail {id}.display window at={W*.2},{-D/2},{b+1.55} w={W*.42} h={W*.42*.58} face=front style=shop lit={lit} {lod} free=1 {trimset}
+    detail {id}.awning awning at={W*.2},{-D/2},{b+2.72} w={W*.5} face=front {lod} free=1
+    detail {id}.sign sign at={dx},{-D/2},{b+2.95} w=1 face=front {lod} free=1
+  }
+  if open and not big {
+    // Swung into the room, with a frame left in the wall.
+    let a=78, hx=dx-dw/2+.05, hy=-D/2+t*.5
+    detail {id}.leaf door at={hx+cosd(a)*dw*.48},{hy+sind(a)*dw*.48},{b+dh/2-.02} w={dw*.93} h={dh*.95} face={sind(a)},{-cosd(a)},0 style={O} free=1 {trimset}
+    for s in [-1,1] { box {id}.jamb.{'l' if s<0 else 'r'} .14 {t+.1} {dh+.1} .012 @{dx+s*(dw/2+.04)},{-D/2+t/2-.04},{b+dh/2+.05} }
+    box {id}.jamb.t {dw+.3} {t+.14} .16 .012 @{dx},{-D/2+t/2-.05},{b+dh+.06}
+    dress {id}.jamb.* oak tint={F}
+  } else {
+    detail {id}.leaf door at={dx},{-D/2},{b+dh/2} w={dw} h={dh} face=front style={O if not big else 'plank'} free=1 {trimset}
+  }
+  // Roofs.
+  let e=.45 if R!='flat' else 0
+  if R=='gable' {
+    // The ridge runs along X on wide houses, along Y on deep ones.
+    let turn=1 if D>W else 0, span=(W if turn else D), long=(D if turn else W), tall=span/2*tan(rad(G)), slope=(span/2+e)/cosd(G)
+    let L=long+2*e
+    for s in [-1,1] {
+      let q='wing'+('a' if s<0 else 'b')
+      if turn { extrude {id}.gable.{q} {t*.8} {-span/2},0 {span/2},0 0,{tall} @0,{s*(D/2-t*.4)},{H-.01} ^90,0,0 } else { extrude {id}.gable.{q} {t*.8} {-span/2},0 {span/2},0 0,{tall} @{s*(W/2-t*.4)},0,{H-.01} ^90,0,90 }
+      let mx=s*(span/2+e)/2, mz=H+tall-(span/2+e)/2*tan(rad(G))
+      let nx=s*sind(G), nz=cosd(G)
+      if turn { box {id}.deck.{q} {slope} {L} .1 @{mx+nx*.038},0,{mz+nz*.038} ^0,{s*G},0 } else { box {id}.deck.{q} {L} {slope} .1 @0,{mx+nx*.038},{mz+nz*.038} ^{-s*G},0,0 }
+      let parts=max(1,ceil(L/14)), pw=L/parts, places=''
+      for i in 0..parts { let c=(i-(parts-1)/2)*pw; let places=places+('' if i==0 else '/')+(str(mx+nx*.064)+','+str(c) if turn else str(c)+','+str(mx+nx*.064))+','+str(mz+nz*.064) }
+      detail {id}.tiles.{q} shingles at={places} w={pw+.07} h={slope} style={C} rows={max(4,min(20,round(slope/.36)))} cols={max(4,min(24,round(pw/.44)))} lod=low face={(nx if turn else 0)},{(0 if turn else nx)},{nz} turn=0 free=1 :{id}_roof,{id}_tile,{id}_under,{id}_tile
+    }
+    dress {id}.gable.* {M} tint={T} wear=.45
+    dress {id}.deck.wing* oak tint={F}
+    if turn { box {id}.ridge .26 {L+.04} .16 .05 @0,0,{H+tall+.16} } else { box {id}.ridge {L+.04} .26 .16 .05 @0,0,{H+tall+.16} }
+    dress {id}.ridge oak tint={F}
+  }
+  if R=='hip' {
+    let hw=W/2+e, hd=D/2+e, run=min(hw,hd), tall=run*tan(rad(G)), rx=max(0,hw-run), ry=max(0,hd-run)
+    // Four slopes with one ridge.
+    mesh {id}.hip {-hw},{-hd},0 {hw},{-hd},0 {hw},{hd},0 {-hw},{hd},0 {-rx-.02},{-ry-.02},{tall} {rx+.02},{-ry-.02},{tall} {rx+.02},{ry+.02},{tall} {-rx-.02},{ry+.02},{tall} / 0,1,5 0,5,4 1,2,6 1,6,5 2,3,7 2,7,6 3,0,4 3,4,7 4,5,6 4,6,7 0,2,1 0,3,2 @0,0,{H+.06}
+    dress {id}.hip roof tint={RC[1]} scale=.9
+    box {id}.eave {2*hw+.06} {2*hd+.06} .14 .03 @0,0,{H+.05}
+    dress {id}.eave oak tint={F}
+    if kind=='tower' { detail {id}.tip finial at=0,0,{H+tall-.05} w=.3 style=ball face=top free=1 }
+  }
+  if R=='flat' {
+    box {id}.lid {W-2*t+.04} {D-2*t+.04} .12 @0,0,{H-.035}
+    dress {id}.lid {'plaster' if kind=='adobe' else 'concrete'} tint={T if kind=='adobe' else '8f8b83'}
+    if kind=='adobe' {
+      for i in 0..ceil(W/1.1) { let x=(i-(ceil(W/1.1)-1)/2)*1.05; cylinder {id}.viga.{i} .085 .7 10 @{x},{-D/2-.2},{H-.18+rnd(.02)} ^90,0,0 }
+      dress {id}.viga.* oak tint={F}
+    } else {
+      box {id}.cornice {W+.36} {D+.36} .2 .04 @0,0,{H+top-.02}
+      box {id}.cut.lid {W-2*t+.03} {D-2*t+.03} 1 @0,0,{H+top}
+      boolean {id}.cornice difference {id}.cut.lid
+      dress {id}.cornice concrete tint={F}
+    }
+  }
+  // Chimney on an end wall between the windows, with a fireplace in the room below.
+  if Q and R!='flat' {
+    let back=R=='gable' and D>W, along=nf if back else nd, off=0 if along%2==0 else -max(1.05,(W if back else D)*.2)
+    let rise=(W/2 if back else D/2)*tan(rad(G)) if R=='gable' else (min(W,D)/2+e)*tan(rad(G)), end=H+rise+.75
+    let deep=.62, face=(D if back else W)/2-t-deep+.03, mid=face+deep/2, brick='cobble' if stone else ('brick' if R=='gable' else 'plaster')
+    let px=off if back else mid, py=mid if back else off, qx=off if back else face, qy=face if back else off
+    if back { box {id}.hearth.breast 1.3 {deep} {H-b+.1} .02 @{px},{py},{b+(H-b+.1)/2-.02}; box {id}.cut.fire .74 .8 .78 @{qx},{qy},{b+.37}; box {id}.hearth.slab 1.5 .5 .07 .015 @{qx},{qy-.2},{b+.03}; box {id}.hearth.mantel 1.56 .3 .1 .015 @{qx},{qy-.05},{b+1.2} }
+    else { box {id}.hearth.breast {deep} 1.3 {H-b+.1} .02 @{px},{py},{b+(H-b+.1)/2-.02}; box {id}.cut.fire .8 .74 .78 @{qx},{qy},{b+.37}; box {id}.hearth.slab .5 1.5 .07 .015 @{qx-.2},{qy},{b+.03}; box {id}.hearth.mantel .3 1.56 .1 .015 @{qx-.05},{qy},{b+1.2} }
+    boolean {id}.hearth.breast difference {id}.cut.fire
+    for i in 0..3 { let o=(i-1)*.11 if i<2 else -.05, z=b+(.1 if i<2 else .2); if back { cylinder {id}.hearth.log.{i} .055 .5 8 @{qx},{qy+.2+o},{z} ^0,90,{i*9-7} } else { cylinder {id}.hearth.log.{i} .055 .5 8 @{qx+.2+o},{qy},{z} ^90,0,{i*9-7} } }
+    box {id}.stack {.8 if back else deep-.06} {deep-.06 if back else .8} {end-H+.3} .02 @{px},{py},{(end+H-.3)/2}
+    box {id}.cap {.98 if back else deep+.18} {deep+.18 if back else .98} .12 .03 @{px},{py},{end+.02}
+    cylinder {id}.pot .15 .4 12 @{px},{py},{end+.26} :{id}_iron
+    dress {id}.hearth.breast,{id}.stack {brick} {'tint='+T if brick=='plaster' else ''}
+    dress {id}.hearth.slab,{id}.cap {'concrete' if brick=='plaster' else 'blocks'}
+    dress {id}.hearth.mantel,{id}.hearth.log.* oak tint={F}
+  }
+  // Frame of beams over the plaster, set forward a little.
+  if kind=='timber' {
+    let n=0
+    for f in 0..N {
+      for z in [b+f*S+.42 if f==0 else b+f*S-.02, b+(f+1)*S-.12] { box {id}.beam.{n} {W+.1} {D+.1} .2 .015 @0,0,{z}; box {id}.cut.b{n} {W-.12} {D-.12} .4 @0,0,{z}; if z<2 { box {id}.cut.d{n} {dw+.05} 1.5 .6 @{dx},{-D/2},{z} }; boolean {id}.beam.{n} difference {id}.cut.*; let n=n+1 }
+      for sx in [-1,1] { for sy in [-1,1] { box {id}.beam.{n} .24 .24 {S} .015 @{sx*(W/2-.06)},{sy*(D/2-.06)},{b+f*S+S/2}; let n=n+1 } }
+    }
+    for f in 0..N { for i in 0..=nf { let x=(i-nf/2)*(W-.9)/nf; if f>0 or abs(x-dx)>dw/2+.12 { box {id}.beam.{n} .16 .1 {S-.5} .01 @{x},{-D/2-.02},{b+f*S+S/2+.12}; let n=n+1 }; box {id}.beam.{n} .16 .1 {S-.5} .01 @{x},{D/2+.02},{b+f*S+S/2+.12}; let n=n+1 } }
+    dress {id}.beam.* oak tint={F}
+  }
+  if Z {
+    let pd=1.7
+    box {id}.porch {W} {pd} {b} .02 @0,{-D/2-pd/2-.06},{b/2-.01}
+    dress {id}.porch planks tint={F}
+    for i in 0..4 { box {id}.post.{i} .16 .16 {S-.32} .015 @{(i-1.5)*(W-.3)/3},{-D/2-pd+.12},{b+(S-.32)/2} }
+    box {id}.rail {W+.1} .16 .16 .015 @0,{-D/2-pd+.12},{b+S-.24}
+    box {id}.shade {W+.5} {pd+.5} .09 .01 @0,{-D/2-pd/2-.1},{b+S-.02} ^9,0,0
+    dress {id}.post.*,{id}.rail,{id}.shade oak tint={F}
+  }
+  if kind in [cottage,villa,timber] { let all=''; for s in kept { if s[3]=='front' and s[2]<b+S*N-.2 { let all=all+('' if all=='' else '/')+str(s[0])+','+str(s[1])+','+str(s[2]-wh/2-.16) } }; if all!='' { detail {id}.flowers flowerbox at={all} w=.95 face=front {lod} free=1 } }
+  // Under an open roof the lamp hangs from a beam across the room.
+  let open_roof=N==1 and R!='flat', hang=b+S-(.18 if N>1 else .2)
+  if open_roof {
+    let ties=1 if W<8 else 2, long=D>W, hang=H-(.18 if W<8 else .16)
+    for i in 0..ties { let o=(i-(ties-1)/2)*3; if long { box {id}.tie.{i} {W-t} .16 .18 .012 @0,{o},{H-.1} } else { box {id}.tie.{i} .16 {D-t} .18 .012 @{o},0,{H-.1} } }
+    if ties==2 { if long { box {id}.tie.m .14 3 .14 .012 @0,0,{H-.1} } else { box {id}.tie.m 3 .14 .14 .012 @0,0,{H-.1} } }
+    dress {id}.tie.* oak tint={F}
+  }
+  detail {id}.light lantern at=0,0,{hang} w=.3 face=bottom style=hanging lit=1 {lod} free=1
+  if not big { detail {id}.lamp lantern at={dx+dw/2+.42},{-D/2},{b+2.05} w=.24 face=front style=wall lit=1 {lod} free=1 }
+}

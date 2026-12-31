@@ -1,4 +1,4 @@
-# JoltCAD 1.3.0 · AI modeling API
+# JoltCAD 1.4.0 · AI modeling API
 
 This document is self-contained. Give a new agent the first section for a quick start. Read the reference sections when an operation needs precision. Everything in this file targets the implemented Rust release. Production proposals live separately in PLAN.md.
 
@@ -6,11 +6,13 @@ This document is self-contained. Give a new agent the first section for a quick 
 
 Use `joltcad capabilities` to inspect the installed build without opening a document. In a confirmed MCP session send `capabilities`, then `capabilities fillet` or `capabilities topology 0`. The versioned JSON reports limits, fallback behavior and group examples. `help design` lists the extended modeling signatures and `help COMMAND` retrieves one. Optional Python workers run from the CLI only.
 
+**Pick the tool by the job.** `body` builds a finished animal or person, `tree rock terrain grass plant scatter` nature, `building` a house to walk into, `detail` and `gear` hardware and machine parts. `coat`, `shader` and `print` finish surfaces, `autorig` then `moves` animate, `budget S N` meets a triangle limit as the last step, and `ship` writes the files for an engine. [From idea to game asset](assets.md) shows how they fit together.
+
 **Choose the art style first.** Begin a new build with `style realistic`, `semi`, `cartoon`, `lowpoly`, `voxel`, `pixel` or `psx`, taken from the user's words. The reply is the recipe and triangle budget for that look. Block the shapes, give every part a surface with `dress S oak|brick|steel|...`, run `stylecheck` and apply its fixes, then judge a finished picture with `"preview":"photo"`. See [Route a build by art style](styles.md) and [Finished pictures and films](photo.md).
 
 JoltCAD builds textured game meshes, rigs and animation clips. Work in meters, right-handed Z up, front toward −Y. Name every part. Send one `joltcad` MCP call per coherent edit. For a new build, send `start BATCH`. Otherwise send `workspace` alone first. If either reports `project=ask`, ask the user whether to continue the named project or start a new one. Wait for their reply. Only then send `project continue` with the returned revision or `project new` alone. For a blank file you can start immediately. Use `stats;list` to inspect an unfamiliar scene. Keep the returned `rev` for the next write.
 
-After all edits, previews and final checks for the entire request, call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
+After all edits, previews and final checks for the entire request, end the last batch with `;done` or call the `joltcad` MCP tool once with `{"code":"done"}` before reporting completion. Never send it between steps. If abandoning the task, send `{"code":"cancel"}` instead.
 
 ```json
 {"code":"mat clay C45A33 .1 .34;box tile 1 .65 .08 .02 :clay;array tile 4 1.06 0 0;require 800","preview":[32,25]}
@@ -38,37 +40,38 @@ On an empty document this creates four rounded tiles, 624 triangles. It fails as
 
 JoltCAD is engineered from the ground up as a deterministic, fail-closed modeling engine for AI agents. Every feature eliminates a failure mode common when LLMs drive Blender via `bpy` Python scripts:
 
-| Dimension | JoltCAD 1.3.0 | Blender via `bpy` scripting |
+| Dimension | JoltCAD 1.4.0 | Blender via `bpy` scripting |
 |---|---|---|
-| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **426 commands** across **23 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
+| **Control interface** | One deterministic stdio MCP tool (`joltcad`) executing **476 commands** across **33 groups** in a uniform, semicolon-batched DSL. Zero hidden selection, cursor or mode state. | Imperative stateful Python API requiring context overrides, active-object selection, and `OBJECT`/`EDIT`/`SCULPT`/`POSE` mode switches that silently corrupt subsequent calls. |
 | **Atomicity & safety** | Every batch stages on copy-on-write tables and **rolls back completely** on any error or failed `require` gate. Optimistic `rev=` locking, idempotent `op_id`/`receipt`, `trial`/`accept TOKEN`, and cooperative `deadline_ms`/cancellation are built in. | Partial Python failures leave mutated scenes half-applied with no transactional rollback, no optimistic revision guard, and no native staging token or structured repair diagnostic. |
-| **Footprint & speed** | Single stripped native Rust binary (**~11.5 MiB** Linux distribution build with external art), headless with zero display server or 300+ MB runtime. Instant **~1 ms** cold open; **12.8× faster** median warm edit-save-GLB on 12 matched scripted designs (**2.10 ms vs 26.86 ms**); ~140× faster cold build on the Switch pilot (9.16 ms vs 1,292 ms). | Heavy desktop installation (~300+ MB) with ~1.3 s cold startup per background process and higher warm edit-export latency; requires managing subprocesses or custom resident sockets. |
+| **Footprint & speed** | Single stripped native Rust binary (**~21 MiB** Linux distribution build with external art), headless with zero display server or 300+ MB runtime. Instant **~1 ms** cold open; **12.8× faster** median warm edit-save-GLB on 12 matched scripted designs (**2.10 ms vs 26.86 ms**); ~140× faster cold build on the Switch pilot (9.16 ms vs 1,292 ms). | Heavy desktop installation (~300+ MB) with ~1.3 s cold startup per background process and higher warm edit-export latency; requires managing subprocesses or custom resident sockets. |
 | **Command compactness** | Declarative commands and procedural recipes keep prompts small (**29 vs 200 tokens** on the 20-plank fixture; **26 vs 4,245 tokens** with `kit`/`fx` recipes; 24 lights in 1 batched call vs 24). | Boilerplate-heavy `bpy`/`bmesh` scripts consume significantly more context tokens per edit and multiply retry cost on syntax or context errors. |
 | **Fail-closed verification** | Quantitative checks run *inside* the edit batch and reject defects before commit: `require`, `studio_check`, `glb_check`, `export_cost`, `diagnose`, `intersections`, `uvcheck`, `seamcheck`, `tangentcheck`, `pbrcheck`, `projectioncheck`, `texrepair`, `partclear`, `sweepjoint`, `panelgap`, `joinreport`, `bodydeviation`, `lightleak`, `cabinfit`, `strain`, `strainsweep`, `drift`, `loopcheck`, `ikcheck`, `deformcheck`, `skincheck`, `wheelcheck`, `organcontact`, `fxcheck`, `fxexposure`, `lockview`, `viewdiff`, `probeview`, `examine`. | Agents must write ad-hoc Python audit scripts or rely on repeated visual renders and blind trial-and-error to detect non-manifold cuts, stretched UVs, clipping highlights, or bad loop velocities. |
+| **Triangle limits** | `budget S N` brings a whole model to at most N triangles in one command, down to a few hundred. Parts that touch share one skin, small parts move into the picture below them, and spokes, chains and fur become see-through cards. Each attempt is scored against the original and the closest one is kept ([a whole model inside a limit](optimize.md#a-whole-model-inside-a-limit)). | The Decimate modifier works per object by ratio. Vanishing parts, baking lost detail and building cards are separate manual steps or scripts. |
 | **Spatial ground truth** | Plain-text, git-diffable `.forge` command journal with exact meter coordinates (or physical `mm`/`cm`/`in` via `units`/`sized`) and stable names. Instant copy-on-write `undo`/`redo` (~3 ms p95 on 268k+ tri assets). Exact queries (`inspect`, `bounds`, `list`, `pointread`, `pickview`, `probeview`) eliminate spatial guessing: **6/6** correct edits (558 ms median) with coordinates vs **3/6** (1,721 ms) with preview images alone in the local vision-model trial. | Binary `.blend` state hides exact coordinates unless queried via custom Python; spatial hallucination from viewport images alone causes repeated positioning retries. |
 | **Game & Roblox delivery** | Turnkey per-mesh 20,000-triangle sealed partitioning (`studio_check`/`studio`), single-joint rigid & playback GLB batching (`deliver` with `edit`, `playback`, `joint`, `gpu` instancing + `snorm16` quantization + `meshopt` compression + DDS mips), MikkTSpace tangents, multi-channel & cavity bakes (`multibake`, `cavity`, `layerbake`), native Roblox FX & offline `JoltCAD.lua` plugin, and target-profile bundles for Roblox, Unity, Unreal, Godot and WebGL (`interchange game`). | Requires manual mesh splitting, custom Python export scripts, third-party add-ons, and manual Roblox/engine prep; no built-in per-mesh 20k sealed splitter or Roblox EditableMesh/FX bridge. |
 | **Full 3D + CAD pipeline** | Primitives, polycage topology & selective `fillet`, live CSG, 3D NURBS/Bezier curves/ornaments/arrays, SDF `fleshblend`/sculpt/retopo/groom organics, Class-A `bodypatch` panels & mechanisms, multi-UDIM UVs/paint/projection, layered optical PBR, IK/FK/secondary/wheel/corrective rigs, motion LODs, GPU compute, art style recipes with one-command surfaces, a GPU path tracer with studio and daylight setups (`photo`, `film`), a seeded CPU HDR reference path tracer, plus optional CLI workers for OpenCASCADE B-rep CAD (`precision`), parametric dependency graphs (`designflow`), lossless round-trips (`interchange`), and blind review (`evaluation`). | Broad general-purpose DCC (Geometry Nodes, arbitrary Cycles/EEVEE shader node graphs, compositor, Grease Pencil, VSE), but lacks native B-rep STEP CAD, fail-closed batch contracts, or built-in Roblox delivery. |
 
 **Honest scope & Blender interoperability.** JoltCAD does not embed arbitrary Blender Cycles/EEVEE shader node graphs, Geometry Nodes, Grease Pencil, or video compositing. `photo` and `film` render finished pictures without Blender. When external lookdev, compositing, shaped smoke, hair or artist hand-finishing is needed, `export` outputs standards-compliant glTF 2.0 GLBs (with `KHR_materials_*` extensions, skins, clips, tangents and panels) and `joltcad interchange bridge` / `merge` / `validate` provides bidirectional `.blend` round-trips with explicit loss and conflict reports. See [GLB and Blender handoff](exchange.md) and [Portable interchange](interchange.md).
 
-### Complete 23-group tool map
+### Complete 33-group tool map
 
-Read [Complete JoltCAD 1.3.0 tool reference](tools-reference.md) for **every single one of the 426 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
+Read [Complete JoltCAD 1.4.0 tool reference](tools-reference.md) for **every single one of the 476 commands** (exact signatures, arguments, AI call patterns, and concrete advantages vs Blender), plus every CLI subcommand, MCP preview mode, optional Python worker, and Studio bridge.
 
 | # | Capability group | Commands | Scope & representative tools | Deep-dive guide |
 |---:|---|---:|---|---|
-| 1 | `geometry` | 14 | Primitives, profiles, sweeps, lofts, extruded Inter text & indexed meshes (`box`, `extrude`, `lathe`, `sweep`, `taper`, `loft`, `leaf`, `text`, `mesh`) | [Geometry](geometry.md) |
+| 1 | `geometry` | 16 | Primitives, profiles, sweeps, lofts, smooth limbs and curved sheets, extruded Inter text & indexed meshes (`box`, `extrude`, `lathe`, `sweep`, `taper`, `loft`, `limb`, `sheet`, `leaf`, `text`, `mesh`) | [Geometry](geometry.md) |
 | 2 | `optimization` | 4 | Subdivision, Catmull–Clark smoothing & budget decimation (`subdivide`, `catmull`, `decimate`, `character`) | [Optimization](optimize.md) |
 | 3 | `animation` | 21 | Skeletons, rigid/smooth skinning, weight pins, clips, key reduction, drift/strain checks & clip matching (`joint`, `bind`, `skin`, `clip`, `track`, `reduce`, `drift`, `strain`, `match`, `joinclip`, `pack`) | [Rig & motion](rig.md) |
-| 4 | `scene-fx` | 16 | Solid/Classic/Studio lighting, wall panels, flipbooks, holograms, particles, point lights, beams, waves, presets & FX focus (`lighting`, `panel`, `hologram`, `particles`, `light`, `beam`, `wave`, `fx`, `fxcheck`, `fxfocus`, `fxedit`) | [Effects](effects.md) |
+| 4 | `scene-fx` | 15 | Solid/Classic/Studio lighting, wall panels, flipbooks, holograms, particles, point lights, beams, waves, presets & FX focus (`lighting`, `panel`, `hologram`, `particles`, `light`, `beam`, `wave`, `fx`, `fxcheck`, `fxfocus`, `fxedit`) | [Effects](effects.md) |
 | 5 | `document` | 81 | Transforms (`at`/`move`/`rotate`/`scale`/`origin`), materials & PBR maps, kits/mascots, links/sockets/patterns, regions, booleans, UVs/trim/paintmaps, queries, sessions & exporters (`mat`, `pbr`, `kit`, `mascot`, `link`, `socket`, `pattern`, `boolean`, `unwrap`, `require`, `trial`, `export`, `studio`, `trace`, `lod`) | [Contract](contract.md) · [Sessions](sessions.md) |
 | 6 | `topology` | 43 | Persistent polygon cages, semantic `pick` predicates, face/edge/vertex tools, selective `fillet`, live `cutlive` booleans, weighted normals, `subsurf`, open `membrane` sheets & staged repair (`polycage`, `cage`, `pick`, `face_edit`, `edge_edit`, `vertex_edit`, `fillet`, `cutlive`, `slot`, `diagnose`, `repair`) | [Topology](topology.md) |
 | 7 | `texturing` | 26 | Physical `tilemap`/`stripmap`, UV stretch/density gates, seam/island editors, UDIM packing, multi-channel projection `multibake`, signed `cavity`, 3D `stroke` painting, registered AI `texrepair` & `texkit` suites | [Texturing](texturing.md) |
-| 8 | `kinematics` | 41 | Control/deform rigs, local `jointframe`, limits, mirroring/templates, 2-bone & spline IK, aim/copy/twist constraints, damped `secondary` physics, `retarget`, `geoskin`/weight brushes, dual-quat/corrective `skinbake`, procedural `wheel` roll, `strainsweep` & `loopcheck` | [Kinematics](kinematics.md) |
+| 8 | `kinematics` | 43 | Control/deform rigs, local `jointframe`, limits, mirroring/templates, 2-bone & spline IK, aim/copy/twist constraints, damped `secondary` physics, `retarget`, `geoskin`/weight brushes, dual-quat/corrective `skinbake`, procedural `wheel` roll, `strainsweep` & `loopcheck` | [Kinematics](kinematics.md) |
 | 9 | `profiles` | 2 | Pre-export cost breakdowns (`export_cost`) and multi-profile GLB delivery (`deliver`: `edit`, `playback`, `joint`, `gpu` instancing/quantization/meshopt/DDS) | [Delivery profiles](profiles.md) |
 | 10 | `paths` | 32 | 3D NURBS/Bezier/arc curves, sections, `skinloft`, `railform` sweeps, `inlaywire`, hierarchical `patharray`, `cagewarp` lattices/bends/shrinks, `bladegrind`, `runecut`, `quillwing`, `gemcut`, `gripwrap` & adaptive `pathlod`/`pathdetail` | [Paths & ornament](paths.md) |
 | 11 | `organics` | 34 | Linked `landmark`/`bodyring`/`muscle` anatomy, SDF `fleshblend`, local `dynpatch`, `retopostrip`/`wrapskin`, `plating` scales, `groom` hair/fur/fins, `webspar`/`wingweb` membranes & `eyelid`/`organlink`/`skinbridge`/`organcontact` | [Organics](organics.md) |
-| 12 | `sculpt` | 6 | Non-destructive tangent-space sculpt layers & brushes (`sculptlayer`, `sculptstroke`, `sculptset`, `sculptbase`, `sculptfreeze`, `sculptinfo`; requires `sculpt` feature) | [Organics](organics.md) |
+| 12 | `sculpt` | 7 | Non-destructive tangent-space sculpt layers & brushes (`sculptlayer`, `sculptstroke`, `sculptset`, `sculptbase`, `sculptfreeze`, `sculptbake`, `sculptinfo`; requires `sculpt` feature) | [Organics](organics.md) |
 | 13 | `assemblies` | 63 | Physical `units`/`allowance`/`sized`, `datum`/`hardpoint` frames, constrained `mechanism`/`gearlink`/`sweepjoint`/`partclear`, locked `photoguide` calibration, Class-A `bodypatch`/`panelfit`/`panelgap`/`flange`/`cutwindow`/`windowfit` & `bodymap`/`bodysheet`/`lightleak`/`cabinfit` | [Assemblies](assemblies.md) |
 | 14 | `light-fx` | 10 | Host/socket/surface/bone `fxbind`, seeded branching `fxpulse`, separated core/spill/bloom `fxglow`, `fxlens`, `fxexposure` clipping audit & per-target `fxmap`/`fxreport` | [Attached FX](lighting.md) |
 | 15 | `inspection` | 17 | Repeatable `lookdev` lighting booths, `lockview` cameras/crops/cuts/overrides, `viewdiff`, pixel/surface `pickview`/`markview`/`pinview`/`measureview`, diagnostic heat-map `probeview`, `timecheck` & multi-pass `examine` | [Inspection](inspection.md) |
@@ -78,16 +81,26 @@ Read [Complete JoltCAD 1.3.0 tool reference](tools-reference.md) for **every sin
 | 19 | `compute` | 1 | Multi-pass CPU vs hardware GPU compute benchmarking and channel-parity audit (`gpucheck`) | [Rendering & LOD](rendering.md) |
 | 20 | `offline` | 1 | Progressive seeded CPU HDR path tracer with edge-aware denoising, `.pfm` linear output & bounded scattering (`reference`; requires `reference` feature) | [Rendering & LOD](rendering.md) |
 | 21 | `style` | 2 | Art style routing with a recipe and budgets, plus a check that names the misses (`style`, `stylecheck`) | [Styles](styles.md) |
-| 22 | `dress` | 1 | 27 complete surfaces with metric texture coordinates in one command (`dress`) | [Styles](styles.md) |
-| 23 | `photo` | 2 | Path traced pictures and camera moves on the GPU with automatic framing and light (`photo`, `film`) | [Pictures and films](photo.md) |
+| 22 | `dress` | 1 | 28 complete surfaces with metric texture coordinates in one command (`dress`) | [Styles](styles.md) |
+| 23 | `photo` | 3 | Path traced pictures, transparent icons and camera moves on the GPU with automatic framing and light (`photo`, `icon`, `film`) | [Pictures and films](photo.md) |
+| 24 | `intake` | 4 | GLB, FBX and OBJ files from elsewhere, rebuilt as clean light meshes with baked detail, and cuts through existing shapes (`import`, `remesh`, `carve`, `shells`) | [Game assets](assets.md) |
+| 25 | `autorig` | 4 | Automatic skeletons, skinning and foot-locked clips for people, four-legged animals and birds, hands that hold and reach (`autorig`, `moves`, `hold`, `reach`) | [Game assets](assets.md) |
+| 26 | `coat` | 7 | Surfaces by formula, printed SVG artwork, painted looks with edge wear and dirt, carved patterns, shaded facets, textures from an image generator (`shader`, `print`, `coat`, `etch`, `facets`, `viewkit`, `viewpaint`) | [Game assets](assets.md) |
+| 27 | `nature` | 14 | Trees, rocks, ground, planting and fallen leaves with triangle budgets, fur, feathers, hair and embroidered hems (`tree`, `rock`, `terrain`, `ground`, `plant`, `grass`, `litter`, `scatter`, `settle`, `drop`, `mist`, `fur`, `hair`, `hem`) | [Game assets](assets.md) |
+| 28 | `critic` | 3 | Floating, flickering, buried or lopsided parts found and located (`mistakes`), clothes that the body pokes through (`tuck`), round things whose corners show (`refine`) | [Game assets](assets.md) |
+| 29 | `ship` | 1 | Atlas, detail levels, convex collision and FBX or GLB for Unity, Unreal, Godot, Roblox and web (`ship`) | [Game assets](assets.md) |
+| 30 | `details` | 1 | Finished hardware, building parts, props, gear and creature parts (`detail`) | [Details](details.md) |
+| 31 | `script` | 7 | Loops, names, formulas, conditions, commands of your own and random numbers in a batch (`let`, `for`, `if`, `def`, `seed`), finished animals and people (`body`) and houses to walk into (`building`) | [Scripts](script.md) |
+| 32 | `budget` | 2 | A whole model inside a triangle limit that is always met, from PS1 to high poly, with baked pictures and see-through cards (`budget`, `card`) | [Triangle limits](optimize.md#a-whole-model-inside-a-limit) |
+| 33 | `gears` | 1 | Wheels with spokes and tread, roller chains, sprockets, cassettes and brake discs for any machine (`gear`) | [Game assets](assets.md#wheels-chains-and-sprockets) |
 
-**Total: 23 groups · 425 signatures · 426 unique commands** (plus 4 offline CLI Python workers: [designflow](designflow.md), [precision](precision.md), [interchange](interchange.md), [evaluation](evaluation.md); the [Studio MCP agent](agent-import.md); and the offline [Studio plugin](plugin.md)).
+**Total: 33 groups · 477 signatures · 476 unique commands** (plus 4 offline CLI Python workers: [designflow](designflow.md), [precision](precision.md), [interchange](interchange.md), [evaluation](evaluation.md); the [Studio MCP agent](agent-import.md); and the offline [Studio plugin](plugin.md)).
 
 ### First result in one call
 
 For an early proportion check, send `{"code":"start box seat 1 .6 .1;bevel seat .02","preview":"quick"}`. The 320 × 256 draft uses interactive shading at [32,22] with fewer shadow samples. Use the full preview for final appearance. The session remembers one committed preview up to 1 MiB. Changing the scene or preview parameters forces a new render. Trials and reference comparisons always render separately. Repeated checks reuse topology validation while still applying the requested triangle budget.
 
-A fresh build can use `{"code":"start kit arch portal palette=dusk;fx glow gate 0 0 0;lighting studio 18","preview":[18,12,0,1.5]}`. The server checks for a blank document under the write lock and appends `require`. This works with any ordinary edit batch. It cannot replace a document or run standalone operations. If the user confirms an existing project, drop `start` and include `require` in your normal revision-checked edit.
+A fresh build can use `{"code":"start kit arch portal palette=dusk;fx glow gate 0 0 0;lighting studio 18","preview":[18,12,0,1.5]}`. The server checks under the write lock that the document is blank, or that you confirmed it earlier, and appends `require`. This works with any ordinary edit batch. It cannot replace a document or run standalone operations. If the user confirms an existing project, drop `start` and include `require` in your normal revision-checked edit.
 
 The hall recipe is described under Modular game environments. For the other three kits use `kit ID tower|portal|bridge [at=x,y,z] [yaw=degrees] [scale=1] [palette=dawn|jade|dusk] [accent=RRGGBB]`. Options use literal `key=value` tokens in any order. Tower takes `tiers=2` (1–4). Its foot has radius 2.5 m with a floor at 0.6 m and tiers 2.4 m tall. Portal takes `radius=1.5` (1–5 m) and faces −Y. Its opening spans twice the radius with an apex 2 m plus radius above the base. Bridge takes `spans=2` (1–6). Its deck runs along X at height zero with length 5 m per span and width 2.6 m. Piers descend 2.4 m. Scale 0.05–100, rotate around Z and translate, in that order. Default origin and yaw are zero. The default palette is dawn. Use a new ID of up to 32 characters. The kit adds named `ID.*` parts, links and five materials. An occupied part or material prefix aborts the batch. Edit generated parts with ordinary commands and inspect actual IDs with `list ID.`.
 
@@ -106,8 +119,8 @@ Ask `capabilities` for the current build's groups, target fallbacks and workload
 Brackets mark optional values with defaults. Supply values only. Choose one of the alternatives separated by a vertical bar. Full construction rules and triangle counts are under Geometry reference.
 
 ```text
-text id width height depth WORDS_WITH_SPACES (Inter, XY, extrusion Z)
-mesh id x,y,z,u,v ... / i,j,k ... (closed, zero based)
+text id width height depth WORDS... [curve=6] (Inter, XY, extrusion Z, curve=2 for small letters in games)
+mesh id x,y,z[,u,v] ... / i,j,k ... (closed, zero based)
 leaf id length width fold arc [steps=16]
 sweep id radiusX radiusY twistDegrees sides x,y,z x,y,z ...
 box id x y z [bevel=0 [segments=3]]
@@ -115,14 +128,16 @@ cylinder id radius depth [sides=32]
 cone id bottom_radius top_radius depth [sides=32]
 sphere id radius [sides=32 [rings=16]]
 torus id major_radius minor_radius [sides=48 [tube_sides=12]]
-extrude id depth x,y x,y x,y ...
-lathe id sides radius,z radius,z ... (ascending z)
-tube id radius sides x,y,z x,y,z ...
+extrude id depth [smooth] x,y x,y x,y ...
+lathe id sides [smooth] radius,z radius,z ... (outline from the bottom up, flats and hollow walls allowed)
+tube id radius sides [smooth] x,y,z x,y,z ... (last point = first point closes a ring)
 taper id z,w,d[,x,y] z,w,d[,x,y] ... (ascending z)
-loft id z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings)
+loft id [smooth] z:x,y:x,y:x,y z:x,y:x,y:x,y ... (ascending z, matched simple rings. smooth, here and in extrude, lathe and tube: one curve through a few points, a point twice stays a corner: car body, hull, helmet, vase, window, rim)
+limb id sides x,y,z,r[,high] x,y,z,r[,high] ... [up=x,y,z|from=x,y,z] (smooth through all points and radii, round ends, r=0 is a tip: body, leg, neck, tail, horn, branch, bottle. r,high = half width across and half height)
+sheet id thickness row row ... (row = x,y,z/x,y,z/.., same count, smooth both ways, a point twice is a hard corner: wing, cloth, awning, sail, ear, car panel)
 subdivide id [levels=1 [crease=180]]
 catmull id [levels=1 [crease=180]]
-decimate id target [polish=1]
+decimate S target|50% [polish=1]
 character id [target=20000 [polish=1]]
 joint id parent|- x y z (first root at 0 0 0)
 bind id|prefix* joint
@@ -137,7 +152,7 @@ track clip joint t,rx,ry,rz[,dx,dy,dz] ...
 unkey clip joint second
 reduce clip new [degrees=.08 [mm=.2 [protect_second...]]]
 drift clip candidate [fps=48 [max_mm]]
-strain clip second [max_percent]
+strain clip [second [max_percent]]
 match source cut target|@pack [fade=.2 [fps=30]]
 joinclip new source cut target|@pack [fade=.2 [fps=30]]
 pack name clip...
@@ -167,16 +182,16 @@ pbrcheck S [strict]
 subsurface material weight radius_m [RRGGBB=FFFFFF]
 mat name RRGGBB [metal=0 [rough=.48 [oak|linen|brushed|checker|mossTeal|file.png]]]
 at|move|rotate|scale id x y z (absolute except move)
-camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV]
+camera id eyeX eyeY eyeZ targetX targetY targetZ lens_mm sensor_mm width height [EV] | camera id auto|PART[*] [view=hero lens=60 size=1600x1200 pad=.07 ev=0]
 cameras [id]
 bake low high size cageMeters [padding=4] (project tangent normals to low UVs)
 maps mat normal.png rough.png metal.png (use - to omit a channel)
 wear mat seed size amount (seeded brushed wear on plain material)
 paint id mat
 uv id u v [du dv] (relative)
-bevel id radius [segments=3] (convex solids, 1..16)
+bevel id|prefix* radius [segments=3] (convex solids, 1..16)
 deform id bend|twist degrees (along local Z)
-shade id angle_degrees (0 flat)
+shade id|prefix* angle_degrees (0 flat)
 reshape id shape args...
 copy src dst [@x,y,z] [^rx,ry,rz] [:mat]
 link src dst [@x,y,z] [^rx,ry,rz] [:mat]
@@ -195,11 +210,11 @@ region name id x|y|z min|max|level [seedX,seedY,seedZ]
 region_info [name]
 offset region dx dy dz
 unregion name
-mirror src dst x|y|z
+mirror src dst x|y|z | S x|y|z (every part of S, copies are NAME.m)
 array src total dx dy dz (incl src, copies src.1, src.2, ...)
 radial src total [arc=360] (world Z, incl src)
-boolean target union|difference|intersect tool (consumes tool)
-delete id
+boolean target union|difference|intersect tool ... (consumes the tools, takes lists: holes.*)
+delete id ...
 list [prefix] [offset]
 inspect id
 bounds [id|prefix*]
@@ -221,20 +236,20 @@ rest
 glb_check [panels=SECONDS|panels=off] [target=glb|studio|frames|trace|static] [fx=S] [offset=N]
 studio_check [limit=20000]
 Session commands (alone)
-workspace
+workspace [look subject ..] (MCP: realistic vehicle, semi person clip. The manual comes cut to that job)
 project continue|new (MCP only, continue needs rev)
 build NEW.forge SOURCE.jolt
 trace camera NEW.png samples seed [lightRadius=.1]
 lod selector NEW_FOLDER targetTris ... (static GLBs)
 shots folder fps width height t,az,el,zoom[,panX,panY] ...
-start batch... (MCP only, blank project + automatic require)
+start batch... (MCP only, blank or confirmed project + automatic require)
 trial batch... (preview edits without saving)
 accept token (MCP only, save last draft on its original revision)
-resume token batch... (MCP only, finish the batch that failed with this token)
+resume token #N command ... (MCP only, correct single commands of the batch that failed with this token, #+ adds one)
 source [offset]
 changes [@token] [offset [limit=32]]
 receipt OP_ID
-export name.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240]
+export name.glb [clip|@pack] [panels=SECONDS|panels=off] [fps=1..240] [images=png|jpeg]
 studio folder [limit=20000 [clip|@pack]]
 uvkit S folder [size=1024 [padding=4]]
 frames clip|fx:SECONDS folder [fps=24 [width height [az el]]]
@@ -260,17 +275,17 @@ For world-scale projects use the file as a shared source and send compact edits 
 
 ### MCP
 
-Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or script interpreter. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
+Launch `joltcad mcp PATH.forge` once as a local subprocess. Direct stdout is reserved for one UTF-8 JSON-RPC 2.0 object per line. Negotiate MCP 2025-11-25 via `initialize`, send `notifications/initialized`, then `tools/list` and `tools/call`. Compatible basic requests also accept versions 2024-11-05, 2025-03-26 and 2025-06-18. Supports `ping`. There is one tool and no HTTP port, remote service, prompts, resources or access to other programs. [Scripts](script.md) in a batch only unfold into commands. Requests execute serially. No cancellation of an active mesh computation. EOF stops the process.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"joltcad","arguments":{"code":"stats;list"}}}
 ```
 
-**Task lifetime.** The first ordinary tool call opens a task for this connection and file. Pauses, failed edits and retries keep it open. End it with `{"code":"done"}` or `{"code":"cancel"}` alone. These MCP controls are idempotent and cannot be batched or combined with other arguments. They return `rev=HEX task=done` or `rev=HEX task=cancel` using the last session revision, without reading the file, editing it or changing undo history. Neither interrupts a running computation. Disconnecting ends only that client's task. Discovery, ping, workspace and project selection do not begin a task. Before the first document load the revision field on a finish reply is `none`.
+**Task lifetime.** The first ordinary tool call opens a task for this connection and file. Pauses, failed edits and retries keep it open. End it with `done` or `cancel`, alone or as the last command of a batch. These MCP controls are idempotent and cannot be combined with `replace`. They return `rev=HEX task=done` or `rev=HEX task=cancel` using the last session revision, without reading the file, editing it or changing undo history. Neither interrupts a running computation. Disconnecting ends only that client's task. Discovery, ping, workspace and project selection do not begin a task. Before the first document load the revision field on a finish reply is `none`.
 
 | Argument | Type and effect |
 |---|---|
-| `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch or one standalone operation. |
+| `code` | Required string, ≤65,536 UTF-8 bytes. Empty input returns stats. One batch, or [several steps](sessions.md) of edits and file outputs that may end in `done`. |
 | `rev` | Optional string of 16 lowercase hex digits from the last response. Equality precondition checked against current document text before execution, including reads. Required for clear, undo and replace. |
 | `replace` | Boolean, default false. With true, compile the batch from an empty scene, discard old history on success and commit only new edits. Requires at least one edit. Back up the old source first. |
 | `op_id` | Optional retry ID for this operation. Use `receipt ID` to recover a result. |
@@ -300,12 +315,12 @@ Run from the application directory. On Windows, substitute `.\joltcad-cli.exe` f
 | `./joltcad shots IN.forge NEW_FOLDER fps width height KEY KEY ...` | Render a camera sequence using saved playback and lighting. See Camera sequences. |
 | `./joltcad render IN.forge NEW.png CAMERA_ID` | Render a new PNG from a saved `camera` ID. |
 | `./joltcad render IN.forge NEW.png [width height [azimuth elevation [seconds]]]` | Output a new PNG from an orbit angle or the saved `viewpoint`. Defaults 1280 × 960, 32°, 25°, time zero. |
-| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
+| `./joltcad export IN.forge NEW.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240] [images=png\|jpeg]` | Write the whole evaluated scene with selected animation(s) or all by default. No existing file is overwritten. |
 | `./joltcad studio IN.forge NEW_FOLDER [limit [clip\|@pack]]` | Partition for Studio and write a local delivery folder with one GLB per clip or one static GLB. Studio mode or attached effects add Effects.json and the native effects importer. |
 | `./joltcad uvkit IN.forge 'S' NEW_FOLDER [size [padding]]` | Write aligned UV painting references for a selector. |
 | `./joltcad frames IN.forge CLIP NEW_FOLDER [fps [width height [az el]]]` | Render a camera-stable PNG sequence. Use fx:SECONDS instead of a clip name for timed effects with the current scene playback. |
 | `./joltcad designflow\|precision\|interchange\|evaluation [args...]` | Launch one of the four optional offline Python 3.11+ CLI workers (parametric recipes, OpenCASCADE B-rep CAD, portable interchange, or paired evaluation). |
-| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.3.0`). |
+| `./joltcad --version` / `-V` | Print the installed engine version (`joltcad 1.4.0`). |
 | `./joltcad help [topic]` | Show grammar or a signature. `-h` and `--help` show full help. |
 
 ### Find the active file
@@ -333,23 +348,23 @@ Commands use lowercase verbs. Names use 1–64 ASCII letters, digits, underscore
 
 A geometry command creates a sealed local mesh with position, normal, UV and triangle indices. The scene stores an independent translation, rotation, scale and material name per object. The default matrix is identity. A point maps to world space as `T · Rz · Ry · Rx · S · p` using column vectors. Positive rotations follow the right-hand rule. All rotations use degrees. Scale precedes rotation. Scale and rotation act about the local origin. Positions are limited to ±1,000,000 per axis. Rounding becomes visible far from the origin. Use realistic dimensions near zero.
 
-Scene limit is 32,768 objects, 2,000,000 displayed triangles including copies, 512 materials including default and 96 MiB of unique decoded texture bytes across named materials (one byte per roughness or metalness pixel, three for color or normals). Input documents hold at most 4 MiB and 65,536 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. An ordinary copy detaches when edited. Explicit links follow their source mesh. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. The marker occupies its own line. For sources without a trailing newline, a second reserved line `// forge:no-eol` lets undo restore the exact text and revision. Read-only scenes reject edits. On Unix, new scene files default to owner-only access and edits preserve existing mode bits subject to the process umask. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
+Scene limit is 32,768 objects, 2,000,000 displayed triangles including copies, 512 materials including default and 256 MiB of unique decoded texture bytes across named materials (one byte per roughness or metalness pixel, three for color or normals). When painting needs more, the largest generated pictures are halved and the reply says so. Input documents hold at most 4 MiB and 65,536 nonempty commands. Query text within a batch is limited to 32 KiB. Edits are staged on a copy of the object and material tables. Existing geometry and textures are reference-counted. An ordinary copy detaches when edited. Explicit links follow their source mesh. Material updates by name propagate to all users. Successful edits append a normalized line to the scene with a reserved `// forge:batch` marker. The marker occupies its own line. For sources without a trailing newline, a second reserved line `// forge:no-eol` lets undo restore the exact text and revision. Read-only scenes reject edits. On Unix, new scene files default to owner-only access and edits preserve existing mode bits subject to the process umask. Queries and input comments are omitted from new lines. Human-authored comments elsewhere remain. A hand-written file is a replayable program. Keep session-only commands out of it.
 
 The document is the authority. Cooperative writers use a sibling `.forge.lock` advisory lock, compare source again before commit and sync the staged file before renaming it. A busy writer returns a retryable error. Ordinary text editors can race this protocol. Use one writer when possible. The revision is a noncryptographic FNV-1a fingerprint of the source bytes. It is neither an authorization token nor a version counter. Reverting text can restore an older revision. Keep external images immutable and version filenames because the revision excludes their contents. Changing an image in place requires reloading the session and refreshing the viewer. Use a trusted working directory, especially for imported programs and textures.
 
 ## Previewing a change
 
-Prefix any ordinary batch with `trial` to evaluate it against the open document. Include before and after queries in the same call. The answer gives the **unchanged** revision, trial stats and query results. An optional `preview` shows the draft. This leaves scene state, saved text, undo history and playback untouched. Trial is a session prefix. It cannot wrap `replace`, file outputs or other session commands.
+Prefix any ordinary batch with `trial` to evaluate it against the open document. Include before and after queries in the same call. The answer gives the **unchanged** revision, trial stats and query results. An optional `preview` shows the draft. This leaves scene state, saved text, undo history and playback untouched. Trial is a session prefix. It cannot wrap `replace`, file outputs or other session commands. The word counts wherever it stands in the batch.
 
 ```json
 {"code":"trial bounds bay;reshape bay box 2.4 .2 3;bounds bay;links bay;require","preview":[32,25]}
 ```
 
-On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. `resume TOKEN` is different: it continues a batch that [failed partway](sessions.md). Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
+On MCP, an editable draft returns `accept TOKEN`. Send that exact command to revalidate the saved instructions and commit them in one undo step. No need to regenerate the batch. Only one draft is retained per connection. Another trial, a successful edit, an observed source change, switching projects, `done`, `cancel` or disconnect clears it. Queries alone have no draft. Tokens cannot authorize work on an unconfirmed project. `resume TOKEN` is different: it corrects a batch that [failed](sessions.md). Accept checks staged artwork against the draft. Keep existing image files immutable as described above. On the CLI, repeat the batch without `trial` using the returned `rev`. If the document changed, read the new revision and inspect the affected objects before trying again. A failed guard discards the batch. Queries and guards run at submission time and are omitted from the saved program.
 
 ## Edits
 
-In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`. `*` alone means all objects. Empty matches fail. Matching is literal, case-sensitive and sorted by ID. Every other object argument requires one exact name.
+In the table, `S` is an exact object ID or a pattern: `leg*`, `*.leg`, `arm*.bolt`. `*` alone means all objects, and commas join several, as in `leg*,arm,*.bolt`. Empty matches fail. Matching is literal, case-sensitive and sorted by ID. Every other object argument requires one exact name.
 
 | Syntax | Operation and constraints |
 |---|---|
@@ -360,11 +375,11 @@ In the table, `S` is an exact object ID or a trailing-star prefix such as `leg*`
 | `origin id x y z` | Relocate the pivot to world coordinates without moving visible vertices. Bakes the inverse-transformed offset into local positions. Each result coordinate must stay within ±1,000,000. A pivot edit that collapses or reverses a triangle fails atomically. UVs and normals stay fixed. A later reshape builds around this new origin. |
 | `reshape id shape args...` | Replace one mesh using the generator's arguments after its ID. Preserve object name, transform and material. Discard old UV edits, shading edits, pivot offsets inside the mesh and boolean cuts. No suffixes. |
 | `copy src dst [@x,y,z] [^rx,ry,rz] [:mat]` | Snapshot the source. Share geometry until changed. Optional suffixes replace individual fields. Scale always carries over. |
-| `mirror src dst axis` | Reflect the entire posed object across the world plane perpendicular to x, y or z through zero. Keep the source. Implemented with a reflected translation, conjugated rotation and one negative scale factor. |
+| `mirror src dst axis`, `mirror S axis` | Reflect the entire posed object across the world plane perpendicular to x, y or z through zero. Keep the source. Implemented with a reflected translation, conjugated rotation and one negative scale factor. Without `dst`, every part of `S` gets a copy named `NAME.m`. |
 | `array src total dx dy dz` | Create total−1 copies in world space at source + i × step for i=1…total−1. Names are src.1, src.2, etc. Total 2–32,768. Duplicate names or exceeded limits roll back the batch. |
 | `radial src total [arc=360]` | Same naming and count. Rotate position and orientation about world Z by i × arc / total degrees. Upper endpoint excluded. Negative arcs reverse direction. Offset the source from the axis first. |
-| `boolean target mode tool` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Consume tool on success. Target retains transform, name and material. See details below. |
-| `delete S` | Remove matched objects and panels attached to them. Materials and world-space effects remain defined. |
+| `boolean target mode tool ...` | Combine distinct objects as transformed closed solids. Modes `union`, `difference` (target minus tool), `intersect`. Several tools and patterns such as `holes.*` work one after the other. Consume the tools on success. Target retains transform, name and material. See details below. |
+| `delete S ...` | Remove matched objects and panels attached to them. Copies linked to a deleted source keep their shape and are named in the reply. Materials and world-space effects remain defined. |
 
 ### Procedural assemblies
 
@@ -373,7 +388,7 @@ Use `pattern src dest LAYOUT` for one independent part or `pattern kit.* dest LA
 | Layout | Placement |
 |---|---|
 | `line total dx dy dz` | Add the nonzero step times the placement index to each source position. |
-| `grid nx ny dx dy` | Repeat on X then Y, with X changing fastest. Each repeated axis needs a nonzero step. |
+| `grid nx ny dx dy [dz]` | Repeat on X then Y, with X changing fastest. Each repeated axis needs a nonzero step. With `dz` the rows climb, so `grid 4 3 .5 0 .4` fills a wall. |
 | `ring total [arc=360 [cx,cy,cz]]` | Rotate positions and orientations around Z through the chosen center, default origin. Step is arc divided by total, so the endpoint is excluded. Nonzero arc within ±360°. |
 | `path total x,y,z ...` | Trace offsets from an implicit 0,0,0 through 1–512 points. Equally space by total path length and include the end. Keep orientation. Adjacent points must be more than 0.000001 m apart. |
 
@@ -473,7 +488,7 @@ Pass exactly one of these as the entire code string. For file and folder outputs
 | `studio folder [limit [clip\|@pack]]` | Write a Studio bundle. Default 20,000 triangles per mesh. |
 | `uvkit S folder [size [padding]]` | Write a UV kit using the current UVs. Defaults 1,024 pixels, 4 pixels of padding. |
 | `frames clip folder [fps [width height [az el]]]` | Write a PNG sequence. Use fx:SECONDS as the clip to sample timed effects. Defaults 24 fps, 640 × 640, 32°, 18°. |
-| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
+| `export new.glb [clip\|@pack] [panels=SECONDS\|panels=off] [fps=1..240] [images=png\|jpeg]` | Write a self-contained binary glTF beside the document. Same basename rules as textures, with .glb extension. Requires a nonempty scene, a new name and filesystem hard-link support. Cannot combine with preview or replace. |
 | `undo` | Requires current rev. Remove the last server-appended batch. A retained checkpoint can restore it directly. Older entries replay the prefix. A hand-written source with no marker has nothing to undo. |
 | `redo` | Requires current rev and the same live session. A new saved edit or external reload discards redo history. |
 | `clear` | Requires current rev. Permanently empty the document, including its undo history. Default material returns. |
@@ -498,7 +513,7 @@ A successful replace starts fresh history. Undoing that first replacement emptie
 | Armatures, weight groups, IK and actions | `joint`, `bind`, `skin`, `geoskin`, `weightedit`, `weightbrush`, `clip`, `key`, `track`, `iksolve`, `splineik`, `secondary`, `wheel`, `retarget`, `pack` and `play`. Solvers write editable keys. Rerun them when their inputs change. |
 | Hair, fur, scales and soft anatomy | `landmark`, `bodyring`, `muscle`, `fleshblend` (SDF), `plating`, `groom`, `wingweb`, `eyelid` and `skinbridge` keep controls linked and validate contact/strain automatically. |
 | NURBS, curves, lattices and hard-surface panels | `curve3d`, `section3d`, `skinloft`, `railform`, `inlaywire`, `patharray`, `cagewarp`, `bodypatch`, `panelfit`, `panelgap`, `mechanism`, `sweepjoint` and `photoguide`. |
-| Lookdev, rendering and inspection passes | `lookdev`, `lockview`, `viewdiff`, `probeview`, `pickview`, `examine`, `trace`, `photo`/`film` (GPU path tracer), `reference` (progressive HDR CPU path tracer) and `gpucheck`. |
+| Lookdev, rendering and inspection passes | `lookdev`, `lockview`, `viewdiff`, `probeview`, `pickview`, `examine`, `trace`, `photo`/`icon`/`film` (GPU path tracer), `reference` (progressive HDR CPU path tracer) and `gpucheck`. |
 | Exact B-rep CAD, STEP and 3MF | Optional `joltcad precision` worker (CadQuery / OpenCASCADE B-rep solids, SciPy sketch constraint solver, STEP, SVG drawings, 3MF). |
 | Round-trip editing and target packaging | `export`, `studio`, `deliver` (`edit`/`playback`/`joint`/`gpu`) and `joltcad interchange` (`import`, `validate`, `bridge`, `merge`, `pack`, `game`). |
 

@@ -1,5 +1,7 @@
 # Modular game environments
 
+This chapter is about halls built from linked bays. For landscapes, villages and streets, and for shipping them to Roblox with collision and a spawn, see [whole maps](assets.md#whole-maps).
+
 **Build the route first.** Leave space to move, frame one destination and check its silhouette from player height. Repeat structural bays, then vary a few of them. Use a clue twice, once in a picture and once as a prop the player can find. Contrast warm, familiar shapes with a dark recess for an eerie scene.
 
 ## Enter Mossbell Station

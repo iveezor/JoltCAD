@@ -545,10 +545,10 @@ impl Effects {
             ["solid"] => Mode::Solid,
             ["classic"] => Mode::Classic,
             ["studio", opts @ ..] if opts.len() <= 3 => {
-                self.clock = number(opts.first().copied().unwrap_or("14"), "clock", 0., 24.)?;
-                self.brightness =
-                    number(opts.get(1).copied().unwrap_or("2"), "brightness", 0., 10.)?;
-                self.ambient = color(opts.get(2).copied().unwrap_or("646978"))?;
+                let opts = crate::parse::slots(opts, &["clock", "brightness", "ambient"])?;
+                self.clock = number(opts[0].unwrap_or("14"), "clock", 0., 24.)?;
+                self.brightness = number(opts[1].unwrap_or("2"), "brightness", 0., 10.)?;
+                self.ambient = color(opts[2].unwrap_or("646978"))?;
                 Mode::Studio
             }
             _ => {

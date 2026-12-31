@@ -154,7 +154,10 @@ pub fn studio_bundle(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
         // Separate lossless copies make material repair possible even if a
         // Studio importer version fails to attach the embedded images.
         for (i, tex) in plan.textures().iter().enumerate() {
-            let data = if tex.is_grayscale() {
+            let data = if let Some(cut) = plan.cutout(tex) {
+                let (w, h, rgba) = crate::finish::with_alpha(Some(tex), cut)?;
+                crate::media::encode_rgba_png(w, h, &rgba, true)?
+            } else if tex.is_grayscale() {
                 crate::media::encode_gray_png(tex.width, tex.height, &tex.rgb, true)?
             } else {
                 crate::media::encode_rgb_png(tex.width, tex.height, &tex.rgb, true)?
@@ -284,6 +287,61 @@ pub fn frames(scene: &Scene, clip: &str, dir: &Path, opts: &[&str]) -> Res<Strin
     })
 }
 
+/// One model file, by its ending: FBX or GLB.
+pub fn model(scene: &Scene, file: &str, opts: &[&str]) -> Result<Vec<u8>, String> {
+    let glb = scene.export_glb(opts)?;
+    if file.ends_with(".fbx") {
+        use crate::exchange::fbx;
+        return fbx::from_glb(&glb, fbx::Pictures::Inside);
+    }
+    Ok(glb)
+}
+
+/// What a written GLB holds, taken from the file itself.
+fn contents(glb: &[u8]) -> Option<String> {
+    let word = |at: usize| Some(u32::from_le_bytes(glb.get(at..at + 4)?.try_into().ok()?));
+    if glb.get(..4)? != b"glTF" || word(8)? as usize != glb.len() {
+        return None;
+    }
+    let v: serde_json::Value =
+        serde_json::from_slice(glb.get(20..20 + word(12)? as usize)?).ok()?;
+    let list = |k: &str| v[k].as_array().map_or(&[][..], Vec::as_slice);
+    let number = |v: &serde_json::Value| v.as_u64().map(|n| n as usize);
+    let triangles = |mesh: &serde_json::Value| -> usize {
+        let parts = mesh["primitives"].as_array().map_or(&[][..], Vec::as_slice);
+        let count = |p: &serde_json::Value| {
+            let at = number(&p["indices"]).or_else(|| number(&p["attributes"]["POSITION"]))?;
+            number(&list("accessors").get(at)?["count"])
+        };
+        parts.iter().filter_map(count).sum::<usize>() / 3
+    };
+    let meshes = list("nodes").iter().filter_map(|n| number(&n["mesh"]));
+    let (mut parts, mut tris) = (0, 0);
+    for m in meshes {
+        parts += 1;
+        tris += triangles(list("meshes").get(m)?);
+    }
+    let mut out = format!(
+        "{parts} parts, {tris} tris, {} materials, {} pictures",
+        list("materials").len(),
+        list("images").len()
+    );
+    if let Some(skin) = list("skins").first() {
+        let bones = skin["joints"].as_array().map_or(0, Vec::len);
+        out += &format!(", {bones} bones");
+    }
+    for clip in list("animations") {
+        let end = clip["samplers"]
+            .as_array()?
+            .iter()
+            .filter_map(|s| list("accessors").get(number(&s["input"])?)?["max"][0].as_f64())
+            .fold(0., f64::max);
+        let name = clip["name"].as_str().unwrap_or("clip");
+        out += &format!(", clip {name} {} s", (end * 100.).round() / 100.);
+    }
+    Some(out)
+}
+
 /// A single camera track uses the saved playback, including animated effects.
 /// The reference bounds are computed just once for the whole sequence.
 pub fn shots(scene: &Scene, dir: &Path, opts: &[&str]) -> Res<String> {
@@ -341,7 +399,7 @@ pub fn session(scene: &Scene, dir: &Path, words: &[&str]) -> Res<String> {
                     .parse()
                     .map_err(|_| "expected light radius")?,
             )?;
-            crate::session::write_atomic(&path, &bytes, false)?;
+            crate::session::publish(&path, &bytes)?;
             Ok(format!("{file} {} bytes", bytes.len()))
         }
         ["lod", selector, dest, targets @ ..] if (1..=6).contains(&targets.len()) => {
@@ -384,11 +442,20 @@ pub fn session(scene: &Scene, dir: &Path, words: &[&str]) -> Res<String> {
         ["studio", dest, opts @ ..] => studio_bundle(scene, &child(dest)?, opts),
         ["uvkit", id, dest, opts @ ..] => uvkit(scene, id, &child(dest)?, opts),
         ["frames", clip, dest, opts @ ..] => frames(scene, clip, &child(dest)?, opts),
-        ["export", filename, opts @ ..] if filename.ends_with(".glb") => {
+        ["export", filename, opts @ ..]
+            if filename.ends_with(".glb") || filename.ends_with(".fbx") =>
+        {
             let path = child(filename)?;
-            let bytes = scene.export_glb(opts)?;
-            crate::session::write_atomic(&path, &bytes, false)?;
-            Ok(format!("{filename} {} bytes", bytes.len()))
+            let bytes = model(scene, filename, opts)?;
+            crate::session::publish(&path, &bytes)?;
+            let size = bytes.len();
+            drop(bytes);
+            let written = std::fs::read(&path).map_err(|e| format!("{filename}: {e}"))?;
+            if written.len() != size {
+                return Err(format!("{filename} is incomplete on disk"));
+            }
+            let holds = contents(&written).map_or(String::new(), |c| format!(", read back: {c}"));
+            Ok(format!("{filename} {size} bytes{holds}"))
         }
         _ => Err("invalid output arguments, use help".into()),
     }

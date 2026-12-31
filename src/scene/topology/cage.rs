@@ -581,6 +581,7 @@ impl Cage {
         if mode != "triangles" {
             out.join_planes(mode == "quads", true)?;
         }
+        out.unfold();
         for (&e, h) in &out.adj {
             if let [a, b] = h[..] {
                 let ((p, q), (s, r)) = (out.directed(a), out.directed(b));
@@ -598,6 +599,24 @@ impl Cage {
             }
         }
         Ok(out)
+    }
+    /// Lay faces out again where a sliver lost its place in the texture.
+    pub fn unfold(&mut self) {
+        let p = &self.p;
+        for f in self.faces.values_mut() {
+            let uvs: Vec<_> = f.corners().map(|c| c.uv).collect();
+            let lost = |t: &[usize; 3]| {
+                let [u, v, w] = t.map(|i| uvs[i]);
+                (v - u).perp_dot(w - u) == 0.
+            };
+            if f.triangulate(p).is_ok_and(|t| t.iter().any(lost)) {
+                let (n, base) = (f.n(p), p[f.loops[0][0].v]);
+                f.remap(|c| Corner {
+                    uv: surface::along(n, p[c.v] - base),
+                    ..c
+                });
+            }
+        }
     }
     // Collapse only internal tessellation. UV islands, color breaks, normal
     // splits, handles in the interior and mapped slots are never discarded.

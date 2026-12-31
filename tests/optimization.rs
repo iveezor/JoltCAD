@@ -1,7 +1,8 @@
 use glam::{Vec2, Vec3};
-use joltcad::{Mesh, geometry::build, optimize::edit};
+use joltcad::{Mesh, Scene, geometry::build, optimize::edit};
 use std::{
     collections::{HashMap, HashSet},
+    path::Path,
     time::Instant,
 };
 
@@ -119,6 +120,30 @@ fn rounded_and_hard_surfaces() {
     assert_eq!(low.indices.len(), 384);
     assert!((validate(&low, 2) / validate(&src, 2) - 1.).abs() < 0.025);
 }
+#[test]
+fn a_sliver_without_texture_area_does_not_block_reduction() {
+    let whole = build("sphere", &["1", "48", "24"]).unwrap();
+    let spoil = |faces: usize| {
+        let mut m = whole.clone();
+        for f in 0..faces {
+            let uv = m.uvs[m.indices[3 * f] as usize];
+            for k in 3 * f..3 * f + 3 {
+                let i = m.indices[k] as usize;
+                m.indices[k] = m.positions.len() as u32;
+                m.positions.push(m.positions[i]);
+                m.normals.push(m.normals[i]);
+                m.uvs.push(uv);
+            }
+        }
+        m
+    };
+    let small = edit(&spoil(3), "decimate", &["900"]).unwrap();
+    assert!(small.indices.len() / 3 <= 900);
+    validate(&small, 2);
+    // A page that is flat in many places is still an error.
+    assert!(edit(&spoil(400), "decimate", &["900"]).is_err());
+}
+
 #[test]
 fn fail_closed_on_invalid_requests() {
     let src = build("box", &["2", "2", "2"]).unwrap();
@@ -245,4 +270,93 @@ fn catmull_clark_triangles_and_quad_budgets() {
     validate(&protected, 2);
     let large = build("sphere", &["1", "192", "120"]).unwrap();
     assert!(edit(&large, "catmull", &["3"]).is_err());
+}
+
+/// Edges of one side of a skin that go through the other side.
+fn poking(m: &Mesh) -> usize {
+    let p = |i: u32| Vec3::from(m.positions[i as usize]);
+    let faces = m.indices.as_chunks::<3>().0;
+    let through = |a: Vec3, b: Vec3, t: &[u32; 3]| {
+        let [u, v, w] = t.map(p);
+        let n = (v - u).cross(w - u).normalize();
+        let (d, e) = ((a - u).dot(n), (b - u).dot(n));
+        if d * e >= 0. || d.abs().min(e.abs()) < 1e-5 {
+            return false;
+        }
+        let x = a + (b - a) * (d / (d - e));
+        let side = |a: Vec3, b: Vec3| (b - a).cross(x - a).dot(n) > 1e-7;
+        side(u, v) && side(v, w) && side(w, u)
+    };
+    let edges = faces
+        .iter()
+        .flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]);
+    edges
+        .filter(|[a, b]| faces.iter().any(|t| through(p(*a), p(*b), t)))
+        .count()
+}
+
+#[test]
+fn thin_cloth_keeps_its_sides_apart() {
+    let rows: Vec<String> = (0..5)
+        .map(|j| {
+            let z = 1. - j as f32 * 0.25;
+            let deep = 0.02 + 0.03 * j as f32;
+            let point = |i: usize| {
+                let y = if i.is_multiple_of(2) { deep } else { -deep };
+                format!("{},{y},{z}", i as f32 * 0.09)
+            };
+            (0..12).map(point).collect::<Vec<_>>().join("/")
+        })
+        .collect();
+    let code = format!("sheet cape .004 {}", rows.join(" "));
+    let s = Scene::default()
+        .batch(&code, Path::new("."))
+        .unwrap()
+        .0
+        .unwrap();
+    let whole = s.draws()[0].1.mesh.clone();
+    let half = (whole.indices.len() / 6).to_string();
+    let apart = |code: &str| {
+        let s = s.batch(code, Path::new(".")).unwrap().0.unwrap();
+        s.draws()[0].1.mesh.clone()
+    };
+    let loose = edit(&whole, "decimate", &[&half]).unwrap();
+    assert!(poking(&loose) > 0, "this cloth is no test");
+    for code in [
+        "decimate cape 50%",
+        &format!("decimate cape {half}"),
+        "decimate cape 25%",
+    ] {
+        let m = apart(code);
+        assert!(
+            m.indices.len() < whole.indices.len() * 6 / 10,
+            "{code} {}",
+            m.indices.len()
+        );
+        assert_eq!(poking(&m), 0, "{code}");
+    }
+}
+
+#[test]
+fn a_number_for_several_parts_is_their_total() {
+    let run = |code: &str| {
+        let (s, _, _) = joltcad::Scene::default()
+            .batch(code, std::path::Path::new("."))
+            .unwrap();
+        s.unwrap()
+    };
+    let count = |s: &joltcad::Scene, id: &str| -> usize {
+        let all = s.selected(id).unwrap();
+        all.iter().map(|(_, d)| d.mesh.indices.len() / 3).sum()
+    };
+    let s = run("sphere a .5 64 32;sphere b .5 32 16 @2,0,0;decimate a,b 1200");
+    assert!(
+        (1100..=1200).contains(&count(&s, "a,b")),
+        "{}",
+        count(&s, "a,b")
+    );
+    assert!(count(&s, "a") > 3 * count(&s, "b"));
+    // A pattern without a match is no mistake beside others.
+    let s = run("sphere a .5 64 32;decimate a,horn.* 500;delete a,none.*");
+    assert!(s.selected("*").is_err());
 }

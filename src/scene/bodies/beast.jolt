@@ -1,0 +1,220 @@
+// Withers height in metres. Call beast and beastcoat with matching kind, h and proportions.
+// One specimen per rig. autorig B,B.* quadruped ; moves Idle,Walk,Run,Attack
+def beast(id,h=1,kind=tiger,build=1,len=1,neck=1,leg=1,muzzle=1,ear=1,tail=1,mane=1,jaw=0,eye=auto,tris=26000,ear_drop=0,tail_curl=0) {
+  let k=1 if kind=='lion' else 2 if kind=='wolf' else 3 if kind=='fox' else 4 if kind=='dog' else 5 if kind=='leopard' else 6 if kind=='panther' else 7 if kind=='housecat' else 0
+  let dog=1 if k>=2 and k<=4 else 0, cub=1 if k==7 else 0
+  let ear=clamp(ear,.72,1.46)
+  let g=clamp(build,.76,1.24), s=h, b=s*g*[1,.96,.8,.68,.84,.87,.935,.829][k], D=s*sqrt(g)*[1,.98,.91,.88,.96,.95,.95,.9][k]
+  let L=s*clamp(len,.82,1.2)*[1,.94,.8,.95,.79,.99,.99,1.06][k], F=-.47*L, R=.49*L
+  let dz=(clamp(leg,.78,1.24)-1)*.5*s, Z=s+dz, E=Z-[.51,.5,.47,.45,.49,.49,.49,.46][k]*s,H=[.265,.27,.28,.29,.27,.28,.28,.30][k]*s+.55*dz
+  let T=clamp(tail,.5,1.4)*s, J=clamp(jaw,0,1), G=s*sqrt(g)*[1,1,.86,.884,.87,.934,.96,.98][k]
+  let A=F-s*clamp(neck,.8,1.2)*[.435,.416,.417,.382,.384,.4,.426,.332][k], C=Z+s*[.036,.103,.12,.11,.169,.06,.027,.118][k]
+  let fox=1 if k==3 else 0
+  let drop=1 if k==4 and ear_drop>=.5 else 0, curl=1 if k==4 and tail_curl>=.5 else 0
+  let black=1 if k==6 else 0
+  let spotted=1 if k==5 or k==6 else 0
+  let M=(.108-.019*fox-.012*spotted+(.024 if k==1 else 0)+.084*dog-.051*cub)*clamp(muzzle,.56,1.5), N=.15+M, ma=clamp(mane,0,2) if k==1 else 0
+  mat {id}_pelt ad8761 0 .79
+  mat {id}_rim 1a100f 0 .48
+  mat {id}_nose 9b5145 0 .39
+  mat {id}_ivory e0cfaa 0 .38
+  let hairtone='8f8174' if black else 'dac8ae'
+  mat {id}_hair {hairtone} 0 .78
+  mat {id}_iris b98d36 0 .09
+  // Thorax, longitudinal lumbar arch, loin, sacrum. Keep the dorsal tangent level.
+  limb {id}.raw.barrel 22 0,{F-.14*s},{Z-.27*s},{.11*b},{.128*D} 0,{F-.047*s},{Z-.263*s},{.171*b},{.238*D} 0,{F+.115*s},{Z-.265*s},{.185*b},{.26*D} 0,{-.129*L},{Z-.267*s},{.191*b},{.257*D} 0,{.09*L},{Z-.252*s},{.17*b},{.235*D} 0,{.275*L},{Z-.224*s},{.156*b},{.211*D} 0,{R-.065*s},{Z-.203*s},{.174*b},{.188*D} 0,{R+.065*s},{Z-.235*s},{.166*b},{.183*D} 0,{R+.156*s},{Z-.25*s},{.101*b},{.114*D} :{id}_pelt
+  limb {id}.raw.nape 20 0,{F+.175*s},{Z-.19*s},{.132*b},{.166*D} 0,{F-.005*s},{Z-.155*s},{.191*b},{.177*D} 0,{mix(F,A,.46)},{mix(Z,C,.46)-.119*s},{.181*b},{.20*D} 0,{mix(F,A,.78)},{C-.066*s},{.168*b},{.175*D} 0,{A},{C-.012*s},{.141*G},{.142*G} :{id}_pelt
+  limb {id}.raw.bib 14 0,{F-.025*s},{Z-.36*s},{.137*b},{.14*D} 0,{mix(F,A,.39)},{Z-.272*s},{.144*b},{.139*D} 0,{A+.09*s},{C-.123*s},{.124*b},{.10*D} :{id}_pelt
+  // Scapula and triceps pass behind the elbow. Stifle folds forward above the long metatarsal.
+  let X=.13*b, P=b*[1,1,.96,.937,.92,1,1,.96][k]
+  for side,d in [['l',1],['r',-1]] {
+    let x=d*X
+    limb {id}.raw.blade{side} 16 {.59*x},{F+.106*s},{Z-.103*s},{.065*b},{.077*D} {.99*x},{F+.027*s},{Z-.178*s},{.078*b},{.126*D} {1.09*x},{F-.039*s},{Z-.289*s},{.087*b},{.108*D} {x},{F+.023*s},{E+.087*s},{.084*b},{.092*D} {x},{F+.071*s},{E},{.067*b},{.078*D} :{id}_pelt
+    limb {id}.raw.triceps{side} 14 {.99*x},{F+.045*s},{Z-.197*s},{.064*b},{.116*D} {1.08*x},{F+.089*s},{E+.138*s},{.074*b},{.097*D} {x},{F+.106*s},{E+.012*s},{.055*b},{.065*D} :{id}_pelt
+    limb {id}.raw.arm{side} 14 {x},{F+.039*s},{E+.076*s},{.069*b},{.088*b} {x},{F+.042*s},{E-.015*s},{.069*b},{.082*b} {x},{F+.009*s},{.74*E},{.061*b},{.07*b} {x},{F},{.43*E},{.044*b},{.049*b} {x},{F+.006*b},{.151*P},{.045*b},{.051*b} {x},{F-.013*P},{(.08+.01*fox)*P},{.047*b},{.049*P} :{id}_pelt
+    limb {id}.raw.haunch{side} 18 {.59*x},{R-.027*s},{Z-.109*s},{.089*b},{.103*D} {.87*x},{R+.002*s},{Z-.212*s},{.109*b},{.178*D} {x},{R-.019*s},{Z-.336*s},{.105*b},{.193*D} {1.04*x},{R-.082*s},{E+.019*s},{.088*b},{.135*D} {x},{R-.081*s},{E-.052*s},{.069*b},{.091*D} :{id}_pelt
+    limb {id}.raw.calf{side} 14 {x},{R+.078*s},{Z-.28*s},{.077*b},{.111*D} {x},{R+.073*s},{E+.07*s},{.075*b},{.114*D} {x},{R+.046*s},{E-.021*s},{.066*b},{.098*D} {x},{R+.121*s},{H+.045*s},{.037*b},{.049*b} :{id}_pelt
+    limb {id}.raw.hock{side} 14 {x},{R-.097*s},{E+.028*s},{.077*b},{.089*D} {x},{R-.058*s},{E-.053*s},{.07*b},{.092*D} {x},{R+.055*s},{mix(E,H,.62)},{.053*b},{.07*b} {x},{R+.144*s},{H},{.042*b},{.054*b} {x},{R+.132*s},{H-.06*s},{.035*b},{.041*b} {x},{R+.105*s},{.092*P},{.04*b},{.043*P} {x},{R+.073*s},{(.066+.011*fox)*P},{.05*P},{.042*P} :{id}_pelt
+    for limbName,Y,U in [['f',F,P],['h',R+.11*s,.93*P]] {
+      limb {id}.raw.palm{limbName}{side} 14 {x},{Y+.009*U},{(.06+.005*dog)*U},{.043*U},{.043*U} {x},{Y-.042*U},{.064*U},{.071*U},{.052*U} {x},{Y-.091*U},{.05*U},{.068*U},{.037*U} :{id}_pelt
+      for i,t in [[1,-1.5],[2,-.5],[3,.5],[4,1.5]] {
+        let y=Y-(.151-.02*abs(t))*U, u=x+d*.041*t*U, w=(1.08-.1*abs(t))*U
+        limb {id}.raw.toe{limbName}{side}{i} 10 {x+d*.032*t*U},{Y-.068*U},{.046*w},{.026*U},{.035*w} {u},{y+.019*U},{(.044+.004*dog)*w},{.023*U},{.035*w} {u},{y},{(.032+.002*dog)*w},{.017*U},{.024*w} :{id}_pelt
+        limb {id}.claw.{limbName}{side}{i} 6 {u},{y-.003*U},{.027*w},{.007*U} {u},{y-.019*U},{.022*w},{.0059*U} {u},{y-.029*U},{.008*w},0 :{id}_ivory
+      }
+    }
+  }
+  // Nuchal ruff and lion undercoat. The separate coat pass lays guard hairs over these volumes.
+  if k==2 {
+    limb {id}.raw.ruff 18 0,{A+.035*s},{C-.032*s},{.134*s},{.158*s} 0,{A+.156*s},{C-.091*s},{.18*s},{.209*s} 0,{F-.122*s},{Z-.129*s},{.176*s},{.213*s} 0,{F+.046*s},{Z-.179*s},{.14*s},{.17*s} :{id}_pelt
+  }
+  if ma>.01 {
+    let m=clamp(ma,0,1.22)
+    limb {id}.raw.mane 20 0,{A-.059*G},{C-.031*G},{.064*G},{.058*G} 0,{A-.012*G},{C-.022*G},{(.124+.092*m)*G},{(.112+.083*m)*G} 0,{A+.088*G},{C-.028*G},{(.17+.12*m)*G},{(.15+.144*m)*G} 0,{A+.214*G},{C-.099*G},{(.176+.085*m)*G},{(.17+.134*m)*G} 0,{F+.014*s},{Z-.153*s},{(.139+.071*m)*G},{(.153+.072*m)*G} :{id}_pelt
+    limb {id}.raw.apron 16 0,{A+.058*G},{C-.17*G},{(.12+.107*m)*G},{(.076+.083*m)*G} 0,{A+.126*G},{C-(.19+.15*m)*G},{(.133+.063*m)*G},{(.097+.072*m)*G} 0,{A+.213*G},{Z-(.27+.134*m)*G},{.128*G},{.112*G} :{id}_pelt
+  }
+  // Tail profiles in order of carriage, from upright to trailing.
+  if cub {
+    limb {id}.raw.tail 16 0,{R+.057*s},{Z-.135*s},{.079*b} 0,{R+.232*T},{Z-.112*s},{.069*b} 0,{R+.403*T},{Z+.036*s},{.066*b} 0,{R+.547*T},{Z+.27*s},{.061*b} 0,{R+.76*T},{Z+.432*s},{.058*b} 0,{R+.975*T},{Z+.48*s},{.057*b} 0,{R+1.103*T},{Z+.375*s},{.048*b} :{id}_pelt
+  } else {
+    if curl {
+      limb {id}.raw.tail 16 0,{R+.066*s},{Z-.15*s},{.088*b} 0,{R+.215*T},{Z-.119*s},{.086*s} 0,{R+.348*T},{Z+.029*s},{.098*s} 0,{R+.337*T},{Z+.212*s},{.104*s} 0,{R+.191*T},{Z+.305*s},{.093*s} 0,{R+.043*T},{Z+.242*s},{.064*s} 0,{R+.005*T},{Z+.143*s},0 :{id}_pelt
+    } else {
+      if fox {
+        limb {id}.raw.tail 18 0,{R+.067*s},{Z-.163*s},{.079*b} 0,{R+.229*T},{Z-.229*s},{.081*s} 0,{R+.398*T},{Z-.39*s},{.121*s} 0,{R+.653*T},{Z-.516*s},{.147*s} 0,{R+.896*T},{Z-.554*s},{.134*s} 0,{R+1.127*T},{Z-.489*s},{.085*s} 0,{R+1.329*T},{Z-.359*s},0 :{id}_pelt
+      } else {
+        if dog {
+          let fluff=.78 if k==4 else .835
+          limb {id}.raw.tail 16 0,{R+.073*s},{Z-.154*s},{.078*b} 0,{R+.243*T},{Z-.2*s},{.072*b} 0,{R+.395*T},{Z-.361*s},{.099*s*fluff} 0,{R+.543*T},{Z-.514*s},{.117*s*fluff} 0,{R+.729*T},{Z-.584*s},{.094*s*fluff} 0,{R+.869*T},{Z-.59*s},{.052*s*fluff} 0,{R+.965*T},{Z-.543*s},0 :{id}_pelt
+        } else {
+          if k==1 {
+            limb {id}.raw.tail 12 0,{R+.083*s},{Z-.157*s},{.064*b} 0,{R+.244*T},{Z-.217*s},{.039*b} 0,{R+.379*T},{Z-.493*s},{.028*b} 0,{R+.517*T},{Z-.73*s},{.024*b} 0,{R+.701*T},{Z-.814*s},{.025*b} 0,{R+.837*T},{Z-.765*s},{.026*b} 0,{R+.927*T},{Z-.672*s},{.051*b} 0,{R+.991*T},{Z-.59*s},0 :{id}_pelt
+          } else {
+            limb {id}.raw.tail 14 0,{R+.089*s},{Z-.141*s},{.073*b} 0,{R+.235*s},{Z-.172*s},{.055*b} 0,{R+.4*T},{Z-.34*s},{.045*b} 0,{R+.554*T},{Z-.562*s},{.04*b} 0,{R+(.759+.064*spotted)*T},{Z-.694*s},{.038*b} 0,{R+(.95+.133*spotted)*T},{Z-.667*s},{.04*b} 0,{R+(1.069+.153*spotted)*T},{Z-(.536-.053*spotted)*s},{(.034+.007*spotted)*b} :{id}_pelt
+          }
+        }
+      }
+    }
+  }
+  if dog {
+    limb {id}.raw.skull 22 0,{A+.097*G},{C+.004*G},{.123*G},{.148*G} 0,{A-.009*G},{C+.022*G},{.152*G},{.147*G} 0,{A-.097*G},{C+.018*G},{.124*G},{.117*G} 0,{A-.146*G},{C+.002*G},{.073*G},{.072*G} :{id}_pelt
+    limb {id}.raw.bridge 16 0,{A-.098*G},{C-.012*G},{.077*G},{.099*G} 0,{A-.177*G},{C-.019*G},{.064*G},{.066*G} 0,{A-(N-.083)*G},{C-.037*G},{.056*G},{.055*G} 0,{A-(N-.018)*G},{C-.048*G},{.054*G},{.047*G} :{id}_pelt
+  } else {
+    limb {id}.raw.skull 24 0,{A+.091*G},{C+.009*G},{.132*G},{.137*G} 0,{A-.014*G},{C+.007*G},{.163*G},{.161*G} 0,{A-.089*G},{C+.018*G},{.135*G},{.127*G} 0,{A-.142*G},{C+.014*G},{.083*G},{.078*G} :{id}_pelt
+    limb {id}.raw.bridge 16 0,{A-.115*G},{C+.006*G},{.058*G},{.082*G} 0,{A-(.15+.35*M)*G},{C-.012*G},{.05*G},{.057*G} 0,{A-(N-.026)*G},{C-.039*G},{.054*G},{.047*G} :{id}_pelt
+  }
+  limb {id}.raw.jaw 16 0,{A+.042*G},{C-.089*G},{.117*G},{.082*G} 0,{A-.095*G},{C-.109*G},{(.098-.023*fox)*G},{.062*G} 0,{A-(N-.085)*G},{C-(.133+.07*J)*G},{(.073-.019*fox)*G},{.037*G} 0,{A-(N-.036+.016*J)*G},{C-(.133-.014*cub-.018*fox+.116*J)*G},{(.059-.02*fox)*G},{(.033-.006*fox)*G} :{id}_pelt
+  for side,d in [['l',1],['r',-1]] {
+    let u=d*G,me=clamp(ma*1.4,0,1)
+    if dog {
+      limb {id}.raw.cheek{side} 14 {.104*u},{A+.068*G},{C-.007*G},{.083*G},{.124*G} {.117*u},{A-.032*G},{C-.014*G},{.068*G},{.092*G} {.098*u},{A-.107*G},{C-.024*G},{.043*G},{.061*G} {.072*u},{A-.166*G},{C-.051*G},{.034*G},{.041*G} :{id}_pelt
+      limb {id}.raw.pad{side} 14 {.049*u},{A-.13*G},{C-.061*G},{.056*G},{.063*G} {(.045-.006*fox)*u},{A-(N-.096)*G},{C-.066*G},{(.038-.003*fox)*G},{.05*G} {(.032-.006*fox)*u},{A-(N-.029)*G},{C-.067*G},{.035*G},{.044*G} {.021*u},{A-N*G},{C-.064*G},{.026*G},{.029*G} :{id}_pelt
+    } else {
+      limb {id}.raw.cheek{side} 16 {.101*u},{A+.051*G},{C-.033*G},{.091*G},{.116*G} {.115*u},{A-.043*G},{C-.031*G},{.078*G},{.103*G} {.109*u},{A-.112*G},{C-.029*G},{.049*G},{.055*G} {.079*u},{A-.157*G},{C-.046*G},{.034*G},{.042*G} :{id}_pelt
+    }
+    limb {id}.raw.brow{side} 12 {.026*u},{A-.148*G},{C+.066*G},{.029*G} {.079*u},{A-.136*G},{C+.077*G},{.028*G} {.119*u},{A-.093*G},{C+.062*G},{.03*G} :{id}_pelt
+    if dog==0 {
+      limb {id}.raw.pad{side} 14 {.066*u},{A-.12*G},{C-.061*G},{.049*G},{.052*G} {.054*u},{A-(N-.062)*G},{C-.066*G},{.048*G},{.052*G} {.041*u},{A-(N-.017)*G},{C-.068*G},{.048*G},{.047*G} {.028*u},{A-N*G},{C-.066*G},{.03*G},{.035*G} :{id}_pelt
+    }
+    if dog+cub {
+      if drop {
+        limb {id}.ear.{side} 14 {.099*u},{A+.049*G},{C+.122*G},{.045*G},{.032*G} {.157*u},{A+.03*G},{C+.124*G},{.047*G},{.058*G} {.193*u},{A+.008*G},{C+.061*G},{.031*G},{.091*G} {.203*u},{A-.019*G},{C-.064*ear*G},{.026*G},{.083*G} {.199*u},{A-.037*G},{C-.126*ear*G},{.021*G},{.043*G} :{id}_rim
+        limb {id}.concha.{side} 10 {.173*u},{A-.013*G},{C+.099*G},{.026*G},{.034*G} {.185*u},{A-.043*G},{C+.028*G},{.029*G},{.051*G} {.195*u},{A-.069*G},{C-.087*ear*G},{.017*G},{.027*G} :{id}_hair
+      } else {
+        let eh=ear*(.291 if cub else .297 if k==2 else .336 if k==4 else .359), ew=.078*G
+        limb {id}.ear.{side} 14 {.101*u},{A+.044*G},{C+.079*G},{ew},{.054*G} {.119*u},{A+.044*G},{C+.47*eh*G},{ew},{.043*G} {.139*u},{A+.055*G},{C+.79*eh*G},{.042*G},{.029*G} {.151*u},{A+.057*G},{C+eh*G},{.009*G},{.011*G} :{id}_rim
+        limb {id}.concha.{side} 12 {.116*u},{A+.006*G},{C+.408*eh*G},{.053*G},{.017*G} {.126*u},{A+.01*G},{C+.563*eh*G},{.056*G},{.014*G} {.142*u},{A+.024*G},{C+.81*eh*G},{.022*G},{.008*G} {.148*u},{A+.038*G},{C+.935*eh*G},0 :{id}_hair
+        for i in 0..4 {
+          limb {id}.tuft.ear.{side}{i} 5 {(.075+.017*i)*u},{A+.003*G},{C+.465*eh*G},{.009*G} {(.092+.013*i)*u},{A-.013*G},{C+.51*eh*G},{.004*G} {(.12+.006*i)*u},{A+.003*G},{C+(.65+.058*(i%2))*eh*G},0 :{id}_hair
+        }
+      }
+    }
+    if dog+cub==0 {
+      limb {id}.ear.{side} 12 {.116*u},{A-.079*me*G+.036*G},{C+.025*me*G+.072*G},{.064*G},{.037*G} {.149*u},{A-.079*me*G+.045*G},{C+.025*me*G+.132*ear*G},{.062*G},{.028*G} {.16*u},{A-.079*me*G+.052*G},{C+.025*me*G+.179*ear*G},{.043*G},{.021*G} {.154*u},{A-.079*me*G+.052*G},{C+.025*me*G+.191*ear*G},{.029*G},{.014*G} :{id}_rim
+    }
+    sphere {id}.eye.{side} {(.026+.0065*cub)*G} 16 10 @{(.079+.003*cub)*u},{A-(.16+.004*cub)*G},{C+.027*G} :{id}_iris
+    let ey=A-(.16+.004*cub)*G,ez=C+.027*G,ex=(.079+.003*cub)*u
+    let irisunit=G*(1+.24*cub), irisside=u*(1+.24*cub)
+    limb {id}.lid.upper.{side} 7 {ex-.031*irisside},{ey-.008*irisunit},{ez-.011*irisunit},{.004*irisunit} {ex-.016*irisside},{ey-.023*irisunit},{ez+.009*irisunit},{.007*irisunit} {ex+.004*irisside},{ey-.021*irisunit},{ez+.017*irisunit},{.008*irisunit} {ex+.023*irisside},{ey-.011*irisunit},{ez+.015*irisunit},{.007*irisunit} {ex+.037*irisside},{ey+.02*irisunit},{ez+.009*irisunit},{.003*irisunit} :{id}_rim
+    limb {id}.lid.lower.{side} 6 {ex-.028*irisside},{ey-.013*irisunit},{ez-.013*irisunit},{.004*irisunit} {ex-.008*irisside},{ey-.023*irisunit},{ez-.016*irisunit},{.004*irisunit} {ex+.012*irisside},{ey-.02*irisunit},{ez-.014*irisunit},{.004*irisunit} {ex+.023*irisside},{ey-.012*irisunit},{ez-.006*irisunit},{.004*irisunit} {ex+.031*irisside},{ey+.011*irisunit},{ez+.009*irisunit},{.004*irisunit} :{id}_rim
+    if dog+cub==0 {
+      limb {id}.concha.{side} 10 {.137*u},{A-.079*me*G+.014*G},{C+.025*me*G+.096*ear*G},{.041*G},{.012*G} {.151*u},{A-.079*me*G+.016*G},{C+.025*me*G+.136*ear*G},{.05*G},{.012*G} {.157*u},{A-.079*me*G+.028*G},{C+.025*me*G+.175*ear*G},{.029*G},{.008*G} :{id}_hair
+      for i in 0..4 {
+        limb {id}.tuft.ear.{side}{i} 5 {(.113+.014*i)*u},{A-.079*me*G+.017*G},{C+.025*me*G+(.105+.004*i)*ear*G},{.005*G} {(.125+.011*i)*u},{A-.003*G},{C+.025*me*G+(.126+.002*i)*ear*G},{.004*G} {(.146+.009*i)*u},{A-.079*me*G+.006*G},{C+.025*me*G+(.153-.007*i+.014*(i%2))*ear*G},0 :{id}_hair
+      }
+    }
+    let ny=A-N*G
+    if dog {
+      limb {id}.lip.{side} 6 0,{ny-.019*G},{C-.084*G},{.006*G} {(.034-.007*fox)*u},{ny-.011*G},{C-.098*G},{.007*G} {(.064-.01*fox)*u},{ny+.02*G},{C-.098*G},{.007*G} {(.079-.007*fox)*u},{ny+.097*G},{C-.094*G},{.009*G} {(.091-.005*fox)*u},{A-.175*G},{C-.091*G},{.009*G} {.115*u},{A-.108*G},{C-.064*G},{.003*G} :{id}_rim
+    } else {
+      limb {id}.lip.{side} 6 0,{ny-.02*G},{C-.091*G},{.006*G} {.035*u},{ny-.012*G},{C-.1*G},{.005*G} {.071*u},{ny+.007*G},{C-.109*G},{.005*G} {.1*u},{ny+.069*G},{C-.092*G},{.008*G} {.116*u},{A-.117*G},{C-.079*G},{.004*G} :{id}_rim
+    }
+    limb {id}.nostril.{side} 7 {(.016-.004*cub)*u},{ny-.036*G},{C-.038*G},{.006*G} {(.029-.006*cub)*u},{ny-.031*G},{C-.032*G},{.009*G} {(.044-.011*cub)*u},{ny-.018*G},{C-.031*G},{.003*G} :{id}_rim
+    for i in 0..5 {
+      let rt=ny+(.013+.022*dog+.008*i)*G, rz=C-(.054+.007*(i%3))*G
+      limb {id}.w.{side}{i} 4 {(.058-.017*dog)*u},{rt},{rz},{.00155*G} {.115*u},{rt-.026*G},{rz+(.016-.007*i)*G},{.00105*G} {(.231+.058*cub-.087*dog+.015*(i%3))*u},{rt-(.05+.01*i)*G},{rz+(.009-.018*i)*G},0 :{id}_hair
+    }
+  }
+  let ny=A-N*G
+  limb {id}.nose 14 0,{ny+.016*G},{C-(.013-.007*dog)*G},{(.033+.009*dog-.01*fox-.011*cub)*G},{.016*G} 0,{ny-.01*G},{C-.019*G},{(.051+.007*dog-.013*fox-.01*cub)*G},{.022*G} 0,{ny-.027*G},{C-.033*G},{.04*G},{.015*G} 0,{ny-.029*G},{C-.052*G},{.014*G},{.009*G} :{id}_nose
+  limb {id}.phil 6 0,{ny-.031*G},{C-.044*G},{.004*G} 0,{ny-(.033+.006*dog)*G},{C-.071*G},{.003*G} 0,{ny-(.023+.007*dog)*G},{C-.097*G},{.005*G} :{id}_rim
+  // Static gape. The two canines, tongue and oral cavity stay inside the lip corners.
+  if J>.04 {
+    mat {id}_tongue c96563 0 .44
+    limb {id}.mouth 12 0,{A-.116*G},{C-.091*G},{.071*G},{.036*G} 0,{ny+.092*G},{C-(.102+.032*J)*G},{.072*G},{(.017+.034*J)*G} 0,{ny+.063*G},{C-(.105+.037*J)*G},{.048*G},{(.01+.027*J)*G} :{id}_rim
+    limb {id}.tongue 10 0,{ny+.083*G},{C-(.093+.058*J)*G},{.046*G},{.012*G} 0,{ny+.037*G},{C-(.092+.094*J)*G},{.05*G},{.014*G} 0,{ny+.006*G},{C-(.099+.109*J)*G},{.036*G},{.009*G} :{id}_tongue
+    for side,d in [['l',1],['r',-1]] {
+      limb {id}.fang.{side} 8 {.062*d*G},{ny+.035*G},{C-.086*G},{.014*G} {.065*d*G},{ny+.029*G},{C-(.102+.029*J)*G},{.009*G} {.064*d*G},{ny+.039*G},{C-(.105+.063*J)*G},0 :{id}_ivory
+      limb {id}.tooth.{side} 7 {.048*d*G},{ny+.027*G},{C-(.117+.106*J)*G},{.011*G} {.052*d*G},{ny+.017*G},{C-(.106+.071*J)*G},0 :{id}_ivory
+    }
+  }
+  remesh {id}.raw.* {max(5200,tris-8210-3590*dog-(4910 if ma>.01 else 0)-1200*(1 if J>.04 else 0))} name={id} blend={(.026-.01*fox)*s} detail={246 if fox else 205 if k==4 else 232 if dog else 254} even=1 symmetry=x texture=off focus={id}.raw.skull:2.2
+  // Sole allowance after voxel fusion, measured on the eight default forms.
+  let sole=[.00222947,.00293217,.00620365,.00465721,.00725585,.00419912,.00325265,.00579454][k]
+  move {id},{id}.* 0 0 {sole*s}
+  let leather='#211e24' if k==6 else '#65423d' if spotted else '#272328' if dog else '#4a3530' if k==1 else '#ca766c'
+  let cupcolor='#494044' if black else '#d6bd98'
+  shader {id}.concha.*,{id}.ear.*,{id}.nose res=256 v=p/{G} f=noise(v*190) y=w.z disk=length((w.xz-.5)*vec2(1.3,1)) spot=smoothstep(.196,.132,disk)*smoothstep(.2,.61,n.y) cup=mix(#573e33,{cupcolor},smoothstep(.12,.54,disk)+.16*f) hide=mix(#211612,#f5e6d3,spot*{1-dog-black-cub}) nose=mix(#4a2422,{leather},.19+.74*y+.18*f) color=mix(mix(mix(hide,cup,on({id}.concha.*)),#a66734*(.82+.22*f+.24*y),{drop}),nose,on({id}.nose)) rough=.76-.4*on({id}.nose) height={G}*.0006*f
+  let iris=['#f0bc53','#e6a84d','#ffbf48','#ff9134','#aa6123','#a7c877','#c9ef59','#bfd258'][k] if eye=='auto' else eye
+  shader {id}.eye.* res=256 v=normalize(o) a=vec2(v.x-.18*sign(p.x),v.z+.015) r=length(a) f=noise(vec3(atan(a.y,a.x)*18,r*9,0)) pup=length(a*vec2({1+.94*cub+.89*fox},1)) ring=smoothstep(.84,.62,r)*smoothstep({.31+.057*cub},{.36+.057*cub},pup)*step(v.y,0) hot=smoothstep(.153,.079,length(a-vec2(-.18,.21))) color=mix(mix(#090704,{iris}*(.85+.29*f-.56*a.y),ring),#ffffff,hot) rough=.07
+}
+
+def beastcoat(id,h=1,kind=tiger,main=auto,second=auto,pale=auto,dark=auto,res=0,build=1,len=1,neck=1,leg=1,muzzle=1,ear=1,tail=1,mane=1,jaw=0,ear_drop=0,tail_curl=0) {
+  let k=1 if kind=='lion' else 2 if kind=='wolf' else 3 if kind=='fox' else 4 if kind=='dog' else 5 if kind=='leopard' else 6 if kind=='panther' else 7 if kind=='housecat' else 0
+  let dog=1 if k>=2 and k<=4 else 0, cub=1 if k==7 else 0
+  let ear=clamp(ear,.72,1.46)
+  let g=clamp(build,.76,1.24), s=h, b=s*g*[1,.96,.8,.68,.84,.87,.935,.829][k], D=s*sqrt(g)*[1,.98,.91,.88,.96,.95,.95,.9][k]
+  let L=s*clamp(len,.82,1.2)*[1,.94,.8,.95,.79,.99,.99,1.06][k], F=-.47*L, R=.49*L
+  let dz=(clamp(leg,.78,1.24)-1)*.5*s, Z=s+dz, E=Z-[.51,.5,.47,.45,.49,.49,.49,.46][k]*s,H=[.265,.27,.28,.29,.27,.28,.28,.30][k]*s+.55*dz
+  let T=clamp(tail,.5,1.4)*s, J=clamp(jaw,0,1), G=s*sqrt(g)*[1,1,.86,.884,.87,.934,.96,.98][k]
+  let A=F-s*clamp(neck,.8,1.2)*[.435,.416,.417,.382,.384,.4,.426,.332][k], C=Z+s*[.036,.103,.12,.11,.169,.06,.027,.118][k]
+  let fox=1 if k==3 else 0
+  let drop=1 if k==4 and ear_drop>=.5 else 0, curl=1 if k==4 and tail_curl>=.5 else 0
+  let black=1 if k==6 else 0
+  let spotted=1 if k==5 or k==6 else 0
+  let M=(.108-.019*fox-.012*spotted+(.024 if k==1 else 0)+.084*dog-.051*cub)*clamp(muzzle,.56,1.5), N=.15+M, ma=clamp(mane,0,2) if k==1 else 0
+  let mid=['#d17a2e','#c89150','#ad9172','#d86522','#c48442','#e2ae57','#2e2c2c','#ac9176'][k] if main=='auto' else main
+  let rich=['#984119','#673318','#555454','#8f3817','#473023','#98521f','#1a1a1c','#684931'][k] if second=='auto' else second
+  let cream=['#fff6dd','#fce5bb','#eee5d0','#fff4db','#efd496','#fff1cf','#3c3636','#fff6e7'][k] if pale=='auto' else pale
+  let cream='#f5f3e9' if curl and pale=='auto' else cream
+  let ink=['#201510','#2c1b11','#171820','#251619','#1b1717','#18120f','#0d0d10','#36231b'][k] if dark=='auto' else dark
+  let page=(512 if k==4 else 1024) if res==0 else clamp(round(res),256,2048)
+  // One skin atlas per animal. Coordinates in shoulder units and a mirrored, head-local frame.
+  if k==0 {
+    shader {id} res={page} v=p/{s} x=abs(v.x) y=v.y/{L/s} z=v.z-{dz/s} t=vec3(x,v.y-{A/s},v.z-{C/s})/{G/s} a=t.x b=t.y c=t.z drift=noise(v*8) K=noise(v*46) hair=noise(stretch(v*230,vec3(0,1,-.38),5)) head=smoothstep(.123,.012,b) tail=smoothstep(.684,.747,y) leg=smoothstep(.56,.375,z)*(1-tail) inner=smoothstep(.08,-.54,n.x*sign(v.x)) belly=smoothstep(.699,.49,z+.025*drift)*smoothstep(-.12,-.72,n.z)*(1-leg) bib=smoothstep(-.43,-.645,y)*smoothstep(.146,.071,x)*smoothstep(.955,.67,z)*smoothstep(.31,.51,z) light=max(max(belly,bib),inner*leg) haze=smoothstep(.63,.977,z+.068*drift) socket=length((t-vec3(.079,-.16,.026))*vec3(.84,.93,1.1)) brow=smoothstep(.046,.016,length((t-vec3(.072,-.15,.077))*vec3(.59,.58,1.16))) cheek=smoothstep(-.004,-.047,c+.009*K+.035*(b+.13))*smoothstep(.106,-.015,b) pad=smoothstep(-.14,-.19,b)*smoothstep(-.024,-.051,c) tear=smoothstep(.009,.003,seg(t,vec3(.047,-.174,.02),vec3(.039,-.218,-.021))) rim=max(tear,smoothstep(.042,.029,socket)) lip=smoothstep(.009,.003,abs(c+.103-.012*cos(52*a)))*smoothstep(-.112,-.177,b) dots=smoothstep(.004,.001,length(vec2((fract((a-b)*35)-.5)/35,(fract(c*68+3*a)-.5)/68)))*smoothstep(-.195,-.215,b)*smoothstep(-.043,-.054,c)*smoothstep(-.09,-.077,c)*step(.022,a) u=y*10.65+1.27*abs(z-.74)+.42*drift+.05*K+.37*sin(10*z+9*y)+.131*smoothstep(-.052,.052,v.x) f=abs(fract(u)-.5) width=.132+.21*noise(vec3(floor(u)*5.67,z*6,sign(v.x)*1.3))+.032*K slit=smoothstep(.04,.14,width-.12)*smoothstep(.09,.034,f) trunk=smoothstep(width+.032,width-.028,f)*(1-slit) l=z*13+1.75*y+.38*drift+.059*K band=smoothstep(.2,.11,abs(fract(l)-.5)+.14*drift)*smoothstep(.077,.19,z) ring=smoothstep(.27,.176,abs(fract((v.y-.58*z)*10.2+.14*drift)-.5)) stripe=mix(mix(trunk,band,leg),max(ring,smoothstep({(R+.99*T)/s},{(R+1.026*T)/s},v.y)),tail) w=c+.26*b-.27*a+.005*K+.013*noise(t*19) bars=smoothstep(.012,.005,abs(fract(w*19)-.5)/19)*smoothstep(.046,.11,a)*smoothstep(-.17,-.052,b)*smoothstep(-.125,-.064,c) crown=smoothstep(.009,.003,abs(fract((c+.41*b-.49*a+.006*K+.01*noise(t*31))*27)-.5)/27)*smoothstep(.102,.037,a)*smoothstep(.059,.095,c) dash=smoothstep(.011,.004,abs(a-.002+.08*(b+.135)+.004*K))*smoothstep(.048,.098,c)*smoothstep(.153,.119,c) side=smoothstep(.013,.003,abs(c-.021-.135*(b+.147)+.005*K))*smoothstep(.073,.118,a)*smoothstep(.034,-.032,b) stripes=mix(stripe*(1-.78*light),max(max(crown,dash),max(side,bars)),head) white=mix(max(max(light,.48*smoothstep(.15,.05,z)),.43*tail*smoothstep(.1,-.73,n.z)),max(max(cheek,pad),max(.91*brow,smoothstep(.06,.036,socket))),head) warm=mix(mix({mid},{rich},.59*haze*(1-head)),{cream},.33*smoothstep(.59,.08,z)) pigment=mix(mix(warm,{cream},white),{ink},stripes) toes=smoothstep(.006,.001,abs(fract((x-{.13*b/s})/{.041*b/s}+.5)-.5)*{.041*b/s})*smoothstep(.076,.03,v.z)*smoothstep(.32,.7,-n.y)*smoothstep({.073*b/s},{.054*b/s},abs(x-{.13*b/s})) face=max(max(rim,.32*lip),.87*dots) color=mix(pigment,#140e0c,max(face,.46*toes))*(1+.085*drift+.138*hair+.052*K-.22*cavity) rough={.79-.225*black}+.07*hair height={s}*({.00158 if k==0 else .0008-.00032*black}*hair+.0006*K)
+  }
+  if k==1 {
+    shader {id} res={page} v=p/{s} x=abs(v.x) y=v.y/{L/s} z=v.z-{dz/s} t=vec3(x,v.y-{A/s},v.z-{C/s})/{G/s} a=t.x b=t.y c=t.z drift=noise(v*8) K=noise(v*46) hair=noise(stretch(v*230,vec3(0,1,-.38),5)) head=smoothstep(.123,.012,b) tail=smoothstep(.684,.747,y) leg=smoothstep(.56,.375,z)*(1-tail) inner=smoothstep(.08,-.54,n.x*sign(v.x)) belly=smoothstep(.699,.49,z+.025*drift)*smoothstep(-.12,-.72,n.z)*(1-leg) bib=smoothstep(-.43,-.645,y)*smoothstep(.146,.071,x)*smoothstep(.955,.67,z)*smoothstep(.31,.51,z) light=max(max(belly,bib),inner*leg) haze=smoothstep(.63,.977,z+.068*drift) socket=length((t-vec3(.079,-.16,.026))*vec3(.84,.93,1.1)) brow=smoothstep(.046,.016,length((t-vec3(.072,-.15,.077))*vec3(.59,.58,1.16))) cheek=smoothstep(-.004,-.047,c+.009*K+.035*(b+.13))*smoothstep(.106,-.015,b) pad=smoothstep(-.14,-.19,b)*smoothstep(-.024,-.051,c) tear=smoothstep(.009,.003,seg(t,vec3(.047,-.174,.02),vec3(.039,-.218,-.021))) rim=max(tear,smoothstep(.042,.029,socket)) lip=smoothstep(.009,.003,abs(c+.103-.012*cos(52*a)))*smoothstep(-.112,-.177,b) dots=smoothstep(.004,.001,length(vec2((fract((a-b)*35)-.5)/35,(fract(c*68+3*a)-.5)/68)))*smoothstep(-.195,-.215,b)*smoothstep(-.043,-.054,c)*smoothstep(-.09,-.077,c)*step(.022,a) gold=mix({mid},{rich},.27*haze+.073*drift) white=mix(max(light,.19*leg),max(max(cheek*.78,pad),max(.47*brow,smoothstep(.057,.038,socket))),head) tips=smoothstep({(R+.823*T)/s},{(R+.891*T)/s},v.y) brush=smoothstep(.45,.71,z)*smoothstep(-.079,.013,b+.39*(a-.14)+.22*max(-c-.16,0)+.023*K+.03*drift)*smoothstep(.43,.255,b-.28*max(0,-c-.15)+.037*drift)*{clamp(ma*3,0,1)} locks=mix({rich},{ink},smoothstep(.102,-.388,c+.085*drift+.15*hair)) coat=mix(gold,{cream},white*.89) pigment=mix(mix(coat,locks,brush),{ink},tips) toes=smoothstep(.006,.001,abs(fract((x-{.13*b/s})/{.041*b/s}+.5)-.5)*{.041*b/s})*smoothstep(.076,.03,v.z)*smoothstep(.32,.7,-n.y)*smoothstep({.073*b/s},{.054*b/s},abs(x-{.13*b/s})) face=max(max(rim,.32*lip),.87*dots) color=mix(pigment,#140e0c,max(face,.46*toes))*(1+.085*drift+.138*hair+.052*K-.22*cavity) rough={.79-.225*black}+.07*hair height={s}*({.00158 if k==0 else .0008-.00032*black}*hair+.0006*K)
+  }
+  if k==2 {
+    shader {id} res={page} v=p/{s} x=abs(v.x) y=v.y/{L/s} z=v.z-{dz/s} t=vec3(x,v.y-{A/s},v.z-{C/s})/{G/s} a=t.x b=t.y c=t.z drift=noise(v*8) K=noise(v*46) hair=noise(stretch(v*230,vec3(0,1,-.38),5)) head=smoothstep(.123,.012,b) tail=smoothstep(.684,.747,y) leg=smoothstep(.56,.375,z)*(1-tail) inner=smoothstep(.08,-.54,n.x*sign(v.x)) belly=smoothstep(.699,.49,z+.025*drift)*smoothstep(-.12,-.72,n.z)*(1-leg) bib=smoothstep(-.43,-.645,y)*smoothstep(.146,.071,x)*smoothstep(.955,.67,z)*smoothstep(.31,.51,z) light=max(max(belly,bib),inner*leg) haze=smoothstep(.63,.977,z+.068*drift) socket=length((t-vec3(.079,-.16,.026))*vec3(.84,.93,1.1)) brow=smoothstep(.046,.016,length((t-vec3(.072,-.15,.077))*vec3(.59,.58,1.16))) cheek=smoothstep(-.004,-.047,c+.009*K+.035*(b+.13))*smoothstep(.106,-.015,b) pad=smoothstep(-.14,-.19,b)*smoothstep(-.024,-.051,c) tear=smoothstep(.009,.003,seg(t,vec3(.047,-.174,.02),vec3(.039,-.218,-.021))) rim=max(tear,smoothstep(.042,.029,socket)) lip=smoothstep(.009,.003,abs(c+.103-.012*cos(52*a)))*smoothstep(-.112,-.177,b) dots=smoothstep(.004,.001,length(vec2((fract((a-b)*35)-.5)/35,(fract(c*68+3*a)-.5)/68)))*smoothstep(-.195,-.215,b)*smoothstep(-.043,-.054,c)*smoothstep(-.09,-.077,c)*step(.022,a) back=smoothstep(.622,.878,z-.074*cos(y*6.8)+.087*drift+.071*hair+.043*K) contour=smoothstep(-.038,.013,c-.22*(b+.12)-.26*(a-.095)+.015*K) eyeBand=smoothstep(.076,.039,socket) maskeye=max(eyeBand,smoothstep(.023,.004,abs(c-.027-.31*(a-.084)))*smoothstep(.039,.094,a)*smoothstep(.02,-.09,b)) stripe=smoothstep(.055,.008,a+.068*b+.019*K)*smoothstep(-.19,-.069,b) under=max(max(light,.89*leg),smoothstep(.67,.48,z+.061*drift)*.56) guard=clamp(.49+.43*drift+.6*hair+.3*K,0,1) agouti=mix({mid},{rich},guard) saddle=mix(mix({mid},{cream},max(under,.57*smoothstep(.755,.59,z))),mix(agouti,{ink},.81*guard),back) ruff=max(bib,smoothstep(.12,.71,-n.y)*smoothstep(-.24,-.63,y)*smoothstep(1.126,.86,z)) body=mix(saddle,{cream},ruff) plume=mix(mix({cream},{mid},smoothstep(-.81,-.33,n.z)),{ink},max(smoothstep(.12,.83,n.z)*.75,smoothstep({(R+.723*T)/s},{(R+.906*T)/s},v.y))) muzzle=smoothstep(-.166,-.264,b) blaze=smoothstep(.039,.003,abs(c+.062+.084*(b+.19)))*smoothstep(-.165,-.26,b) browline=mix({cream},agouti,contour) visage=mix(mix(browline,{rich},.68*stripe),{cream},max(.66*brow,.49*muzzle)) faceink=mix(visage,{ink},max(.71*maskeye,.24*blaze)) pigment=mix(mix(body,plume,tail),faceink,head) toes=smoothstep(.006,.001,abs(fract((x-{.13*b/s})/{.041*b/s}+.5)-.5)*{.041*b/s})*smoothstep(.076,.03,v.z)*smoothstep(.32,.7,-n.y)*smoothstep({.073*b/s},{.054*b/s},abs(x-{.13*b/s})) face=max(max(rim,.32*lip),.87*dots) color=mix(pigment,#140e0c,max(face,.46*toes))*(1+.085*drift+.138*hair+.052*K-.22*cavity) rough={.79-.225*black}+.07*hair height={s}*({.00158 if k==0 else .0008-.00032*black}*hair+.0006*K)
+  }
+  if k==3 {
+    shader {id} res={page} v=p/{s} x=abs(v.x) y=v.y/{L/s} z=v.z-{dz/s} t=vec3(x,v.y-{A/s},v.z-{C/s})/{G/s} a=t.x b=t.y c=t.z drift=noise(v*8) K=noise(v*46) hair=noise(stretch(v*230,vec3(0,1,-.38),5)) head=smoothstep(.123,.012,b) tail=smoothstep(.684,.747,y) leg=smoothstep(.56,.375,z)*(1-tail) inner=smoothstep(.08,-.54,n.x*sign(v.x)) belly=smoothstep(.699,.49,z+.025*drift)*smoothstep(-.12,-.72,n.z)*(1-leg) bib=smoothstep(-.43,-.645,y)*smoothstep(.146,.071,x)*smoothstep(.955,.67,z)*smoothstep(.31,.51,z) light=max(max(belly,bib),inner*leg) haze=smoothstep(.63,.977,z+.068*drift) socket=length((t-vec3(.079,-.16,.026))*vec3(.84,.93,1.1)) brow=smoothstep(.046,.016,length((t-vec3(.072,-.15,.077))*vec3(.59,.58,1.16))) cheek=smoothstep(-.004,-.047,c+.009*K+.035*(b+.13))*smoothstep(.106,-.015,b) pad=smoothstep(-.14,-.19,b)*smoothstep(-.024,-.051,c) tear=smoothstep(.009,.003,seg(t,vec3(.047,-.174,.02),vec3(.039,-.218,-.021))) rim=max(tear,smoothstep(.042,.029,socket)) lip=smoothstep(.009,.003,abs(c+.103-.012*cos(52*a)))*smoothstep(-.112,-.177,b) dots=smoothstep(.004,.001,length(vec2((fract((a-b)*35)-.5)/35,(fract(c*68+3*a)-.5)/68)))*smoothstep(-.195,-.215,b)*smoothstep(-.043,-.054,c)*smoothstep(-.09,-.077,c)*step(.022,a) base=mix({mid},{rich},.53*haze+.2*drift+.09*K) stockings=smoothstep(.413,.263,z+.068*drift+.021*K-.055*n.y+.09*inner) snow=smoothstep(.151,.072,x)*smoothstep(-.34,-.584,y)*smoothstep(1.144,.916,z)*smoothstep(.33,.54,z) throat=max(snow,max(.9*belly,.41*inner*leg)) torso=mix(mix(base,{cream},throat),{ink},stockings) tip=smoothstep({(R+.889*T)/s},{(R+1.006*T)/s},v.y+.064*drift+.03*K) brush=mix(mix({mid},{rich},.33+.25*n.z+.23*drift),{cream},tip) line=smoothstep(.012,.003,abs(c-.017+.203*(b+.158)+.004*K))*smoothstep(.061,.135,a) jaw=smoothstep(-.016,-.041,c-.026*(b+.15)-.37*(a-.091)+.007*K) maskeye=max(.77*line,smoothstep(.049,.026,socket)) cheekfur=mix({mid},{cream},max(jaw,.44*brow)) visage=mix(cheekfur,{ink},maskeye) pigment=mix(mix(torso,brush,tail),visage,head) toes=smoothstep(.006,.001,abs(fract((x-{.13*b/s})/{.041*b/s}+.5)-.5)*{.041*b/s})*smoothstep(.076,.03,v.z)*smoothstep(.32,.7,-n.y)*smoothstep({.073*b/s},{.054*b/s},abs(x-{.13*b/s})) face=max(max(rim,.32*lip),.87*dots) color=mix(pigment,#140e0c,max(face,.46*toes))*(1+.085*drift+.138*hair+.052*K-.22*cavity) rough={.79-.225*black}+.07*hair height={s}*({.00158 if k==0 else .0008-.00032*black}*hair+.0006*K)
+  }
+  if k==4 {
+    shader {id} res={page} v=p/{s} x=abs(v.x) y=v.y/{L/s} z=v.z-{dz/s} t=vec3(x,v.y-{A/s},v.z-{C/s})/{G/s} a=t.x b=t.y c=t.z drift=noise(v*8) K=noise(v*46) hair=noise(stretch(v*230,vec3(0,1,-.38),5)) head=smoothstep(.123,.012,b) tail=smoothstep(.684,.747,y) leg=smoothstep(.56,.375,z)*(1-tail) inner=smoothstep(.08,-.54,n.x*sign(v.x)) belly=smoothstep(.699,.49,z+.025*drift)*smoothstep(-.12,-.72,n.z)*(1-leg) bib=smoothstep(-.43,-.645,y)*smoothstep(.146,.071,x)*smoothstep(.955,.67,z)*smoothstep(.31,.51,z) light=max(max(belly,bib),inner*leg) haze=smoothstep(.63,.977,z+.068*drift) socket=length((t-vec3(.079,-.16,.026))*vec3(.84,.93,1.1)) brow=smoothstep(.046,.016,length((t-vec3(.072,-.15,.077))*vec3(.59,.58,1.16))) cheek=smoothstep(-.004,-.047,c+.009*K+.035*(b+.13))*smoothstep(.106,-.015,b) pad=smoothstep(-.14,-.19,b)*smoothstep(-.024,-.051,c) tear=smoothstep(.009,.003,seg(t,vec3(.047,-.174,.02),vec3(.039,-.218,-.021))) rim=max(tear,smoothstep(.042,.029,socket)) lip=smoothstep(.009,.003,abs(c+.103-.012*cos(52*a)))*smoothstep(-.112,-.177,b) dots=smoothstep(.004,.001,length(vec2((fract((a-b)*35)-.5)/35,(fract(c*68+3*a)-.5)/68)))*smoothstep(-.195,-.215,b)*smoothstep(-.043,-.054,c)*smoothstep(-.09,-.077,c)*step(.022,a) fawn=mix({mid},{cream},.44*max(light,.75*leg)) back=smoothstep(.71,.81,z+.058*drift+.027*K+.085*cos(4.51*y)-.063*y) cape=max(back,smoothstep(.53,.73,n.z)*smoothstep(-.91,-.62,y)*smoothstep(.54,.78,z)) blanket=mix({rich},{ink},.73+.21*drift+.18*hair) dark=mix(fawn,blanket,cape) cheeks=smoothstep(.042,-.003,c+.017*K-.26*(a-.05)) muzzle=smoothstep(-.131,-.235,b-.062*c+.013*K) blaze=smoothstep(.057,.016,a-.62*c+.007*K) maskeye=max(smoothstep(.068,.035,socket),.91*blaze) facecoat=mix(mix({mid},blanket,max(maskeye,.87*blaze)),{mid},max(.94*brow,.6*cheeks)) muzzlecoat=mix(facecoat,{ink},muzzle) flag=mix({mid},blanket,max(smoothstep(-.83,.13,n.z),smoothstep({(R+.67*T)/s},{(R+.814*T)/s},v.y))) shepherd=mix(mix(dark,flag,tail),muzzlecoat,head) honey=mix(mix({mid},#eda846,.36),{cream},.12+.38*max(light,leg)+.45*cheek+.06*drift) husky=mix({cream},#34363c,max(cape*(1-head),head*max(.8*maskeye,smoothstep(.051,.119,c)))*(1-head*smoothstep(.044,.022,a))) pigment=mix(mix(shepherd,honey,{drop}),husky,{curl}) toes=smoothstep(.006,.001,abs(fract((x-{.13*b/s})/{.041*b/s}+.5)-.5)*{.041*b/s})*smoothstep(.076,.03,v.z)*smoothstep(.32,.7,-n.y)*smoothstep({.073*b/s},{.054*b/s},abs(x-{.13*b/s})) face=max(max(rim,.32*lip),.87*dots) color=mix(pigment,#140e0c,max(face,.46*toes))*(1+.085*drift+.138*hair+.052*K-.22*cavity) rough={.79-.225*black}+.07*hair height={s}*({.00158 if k==0 else .0008-.00032*black}*hair+.0006*K)
+  }
+  if spotted {
+    shader {id} res={page} v=p/{s} x=abs(v.x) y=v.y/{L/s} z=v.z-{dz/s} t=vec3(x,v.y-{A/s},v.z-{C/s})/{G/s} a=t.x b=t.y c=t.z drift=noise(v*8) K=noise(v*46) hair=noise(stretch(v*230,vec3(0,1,-.38),5)) head=smoothstep(.123,.012,b) tail=smoothstep(.684,.747,y) leg=smoothstep(.56,.375,z)*(1-tail) inner=smoothstep(.08,-.54,n.x*sign(v.x)) belly=smoothstep(.699,.49,z+.025*drift)*smoothstep(-.12,-.72,n.z)*(1-leg) bib=smoothstep(-.43,-.645,y)*smoothstep(.146,.071,x)*smoothstep(.955,.67,z)*smoothstep(.31,.51,z) light=max(max(belly,bib),inner*leg) haze=smoothstep(.63,.977,z+.068*drift) socket=length((t-vec3(.079,-.16,.026))*vec3(.84,.93,1.1)) brow=smoothstep(.046,.016,length((t-vec3(.072,-.15,.077))*vec3(.59,.58,1.16))) cheek=smoothstep(-.004,-.047,c+.009*K+.035*(b+.13))*smoothstep(.106,-.015,b) pad=smoothstep(-.14,-.19,b)*smoothstep(-.024,-.051,c) tear=smoothstep(.009,.003,seg(t,vec3(.047,-.174,.02),vec3(.039,-.218,-.021))) rim=max(tear,smoothstep(.042,.029,socket)) lip=smoothstep(.009,.003,abs(c+.103-.012*cos(52*a)))*smoothstep(-.112,-.177,b) dots=smoothstep(.004,.001,length(vec2((fract((a-b)*35)-.5)/35,(fract(c*68+3*a)-.5)/68)))*smoothstep(-.195,-.215,b)*smoothstep(-.043,-.054,c)*smoothstep(-.09,-.077,c)*step(.022,a) cell=cells(warp(v*12.1,.143)) r=cell.z+.061*K heart=smoothstep(.385,.229,r) inked=smoothstep(.135,.073,abs(r-.36)+.042*drift)*smoothstep(-.31,-.055,noise(v*38)+.16*cell.y) ripples=smoothstep(.393,.281,r)*smoothstep(.06,.19,cell.x)*smoothstep(.76,.93,cell.y) motif=max(inked,ripples) tiny=cells(warp(v*20,.09)) flecks=smoothstep(.35,.21,tiny.z+.062*K) band=smoothstep(.28,.176,abs(fract((v.y+.64*z)*11.9+.16*drift)-.5)) tip=smoothstep({(R+.865*T)/s},{(R+1.045*T)/s},v.y) spots=mix(mix(motif,flecks,leg),mix(flecks,band,tip),tail) facecell=cells(warp(t*37,.087)) facepattern=smoothstep(.39,.26,facecell.z+.054*K)*smoothstep(-.067,.014,c+.43*a)*smoothstep(-.187,-.124,b) tearline=smoothstep(.009,.003,seg(t,vec3(.047,-.178,.02),vec3(.044,-.208,-.024))) brows=max(brow,smoothstep(.061,.034,socket)) cheekline=smoothstep(.013,.005,abs(c-.026-.19*(b+.138)))*smoothstep(.087,.135,a)*smoothstep(.01,-.09,b) pattern=mix(spots,max(max(cheekline,tearline),facepattern*(1-.79*brows)),head) pale=mix(max(max(light,smoothstep(-.33,-.72,n.y)*smoothstep(-.39,-.62,y)*smoothstep(.962,.74,z)*smoothstep(.397,.56,z)),.55*tail*smoothstep(.16,-.8,n.z)),max(max(.83*cheek,pad),brows),head) base=mix({mid},{rich},.37*haze+.35*heart*(1-head)*(1-leg)+.075*drift) pigment=mix(mix(base,{cream},pale),{ink},pattern) toes=smoothstep(.006,.001,abs(fract((x-{.13*b/s})/{.041*b/s}+.5)-.5)*{.041*b/s})*smoothstep(.076,.03,v.z)*smoothstep(.32,.7,-n.y)*smoothstep({.073*b/s},{.054*b/s},abs(x-{.13*b/s})) face=max(max(rim,.32*lip),.87*dots) color=mix(pigment,#140e0c,max(face,.46*toes))*(1+.085*drift+.138*hair+.052*K-.22*cavity) rough={.79-.225*black}+.07*hair height={s}*({.00158 if k==0 else .0008-.00032*black}*hair+.0006*K)
+  }
+  if cub {
+    shader {id} res={page} v=p/{s} x=abs(v.x) y=v.y/{L/s} z=v.z-{dz/s} t=vec3(x,v.y-{A/s},v.z-{C/s})/{G/s} a=t.x b=t.y c=t.z drift=noise(v*8) K=noise(v*46) hair=noise(stretch(v*230,vec3(0,1,-.38),5)) head=smoothstep(.123,.012,b) tail=smoothstep(.684,.747,y) leg=smoothstep(.56,.375,z)*(1-tail) inner=smoothstep(.08,-.54,n.x*sign(v.x)) belly=smoothstep(.699,.49,z+.025*drift)*smoothstep(-.12,-.72,n.z)*(1-leg) bib=smoothstep(-.43,-.645,y)*smoothstep(.146,.071,x)*smoothstep(.955,.67,z)*smoothstep(.31,.51,z) light=max(max(belly,bib),inner*leg) haze=smoothstep(.63,.977,z+.068*drift) socket=length((t-vec3(.079,-.16,.026))*vec3(.84,.93,1.1)) brow=smoothstep(.046,.016,length((t-vec3(.072,-.15,.077))*vec3(.59,.58,1.16))) cheek=smoothstep(-.004,-.047,c+.009*K+.035*(b+.13))*smoothstep(.106,-.015,b) pad=smoothstep(-.14,-.19,b)*smoothstep(-.024,-.051,c) tear=smoothstep(.009,.003,seg(t,vec3(.047,-.174,.02),vec3(.039,-.218,-.021))) rim=max(tear,smoothstep(.042,.029,socket)) lip=smoothstep(.009,.003,abs(c+.103-.012*cos(52*a)))*smoothstep(-.112,-.177,b) dots=smoothstep(.004,.001,length(vec2((fract((a-b)*35)-.5)/35,(fract(c*68+3*a)-.5)/68)))*smoothstep(-.195,-.215,b)*smoothstep(-.043,-.054,c)*smoothstep(-.09,-.077,c)*step(.022,a) line=y*10.7+.61*sin(5*z+3*y)+1.4*z+.41*drift+.047*K bar=smoothstep(.218,.059,abs(fract(line)-.5)+.141*drift)*smoothstep(.531,.795,z+.083*drift) sock=smoothstep(.208,.139,z+.031*drift+.009*K+.014*n.y)*(1-tail) ring=smoothstep(.201,.086,abs(fract(12*z+1.72*y+.2*drift)-.5)) hoops=smoothstep(.297,.155,abs(fract(v.y*9.4+4.1*z+.075*K)-.5)) tip=smoothstep({(R+1.012*T)/s},{(R+1.085*T)/s},v.y) streak=smoothstep(.012,.005,abs(a-.01-.51*abs(c-.092)+.003*K))*smoothstep(.054,.099,c) crown=smoothstep(.012,.003,abs(a-.065-.31*(c-.136)+.005*K))*smoothstep(.064,.115,c) temple=smoothstep(.012,.003,abs(c-.028-.21*(b+.147)+.005*K))*smoothstep(.075,.13,a) cheekbars=smoothstep(.008,.003,abs(fract((c+.013+.29*b+.004*K)*22)-.5)/22)*smoothstep(.097,.157,a)*smoothstep(-.101,-.032,c)*smoothstep(.021,-.016,c) body=mix(mix(bar,ring,leg),max(hoops,tip),tail) pattern=mix(body,max(max(temple,cheekbars),max(streak,crown)),head) white=max(max(light,sock),max(bib,smoothstep(-.3,-.79,n.y)*smoothstep(-.52,-.65,y)*smoothstep(1.03,.69,z))) blaze=smoothstep(.039,.006,a+.55*c+.006*K)*smoothstep(.037,-.05,b) facewhite=max(max(.72*brow,blaze),max(cheek,pad)) pearl=mix(white,facewhite,head) tint=mix({mid},{rich},.51*haze+.089*drift+.09*hair) pigment=mix(mix(tint,{ink},pattern),{cream},pearl) toes=smoothstep(.006,.001,abs(fract((x-{.13*b/s})/{.041*b/s}+.5)-.5)*{.041*b/s})*smoothstep(.076,.03,v.z)*smoothstep(.32,.7,-n.y)*smoothstep({.073*b/s},{.054*b/s},abs(x-{.13*b/s})) face=max(max(rim,.32*lip),.87*dots) color=mix(pigment,#140e0c,max(face,.46*toes))*(1+.085*drift+.138*hair+.052*K-.22*cavity) rough={.79-.225*black}+.07*hair height={s}*({.00158 if k==0 else .0008-.00032*black}*hair+.0006*K)
+  }
+  if dog {
+    // Loose hairs all over read as splinters, so the brush is the tail's.
+    if curl {
+      fur {id} {id}.guard length={.05*s} width={.009*s} flow=0,-.3,1 lift=.24 vary=.36 tris=2100 at=0,{R+.35*T},{Z+.05*s}/0,{R+.2*T},{Z+.29*s}/0,{R+.05*T},{Z+.24*s} radius={.15*s} ground=off seed=46
+    } else {
+      fur {id} {id}.guard length={(.062+.012*fox)*s} width={.009*s} flow=0,1,-.45 lift=.2 vary=.34 tris={2300+700*fox} at=0,{R+.42*T},{Z-.41*s}/0,{R+.65*T},{Z-.54*s}/0,{R+(.87+.2*fox)*T},{Z-(.58-.06*fox)*s} radius={(.15+.05*fox)*s} ground=off seed=45
+    }
+    fur {id} {id}.mantle length={(.101-.017*fox-(.037 if k==4 else 0))*s} width={.009*s} flow=0,.52,-1 lift=.36 vary=.33 at=0,{A+.133*s},{C-.063*s}/0,{F-.16*s},{Z-.24*s} radius={(.238-.029*fox)*s} tris={3300-500*fox} ground=off seed=34
+  } else {
+    if ma>.01 {
+      fur {id} {id}.mane length={.174*s*sqrt(ma)} width={.012*s} flow=0,.52,-1 lift=.5 vary=.44 at=0,{A+.124*G},{C}/0,{A+.179*G},{C-.26*G} radius={.354*G} tris=6650 ground=off seed=71
+    } else {
+      fur {id} {id}.ruff length={(.067-.017*spotted-.014*black-.023*cub)*s} width={.007*s} lift=.43 vary=.42 flow=0,.62,-1 at=0,{A+.026*s},{C-.077*s}/0,{F-.18*s},{Z-.328*s} radius={.211*s} tris=2950 ground=off seed=17
+    }
+    fur {id} {id}.fringe length={(.044-.011*black)*s} width={.006*s} lift=.37 flow=0,.8,-1 at=0,{F+.115*s},{E}/0,{R+(1.04+.157*spotted)*T},{Z+(-.54+.926*cub)*s} radius={.198*s} tris=560 ground=off seed=57
+  }
+}

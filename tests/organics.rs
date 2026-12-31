@@ -485,6 +485,22 @@ fn mane_distance_tiers_keep_the_outline_and_report_real_draw_cost() {
         s.glb(None).unwrap()
     );
     reject(&s, "groomlod fur NaN", "number");
+    // A deleted part gives its name back.
+    let gone = edit(&s, "delete fur");
+    edit(
+        &gone,
+        "patchmask spot high 0,0,.5 .1;groom beard high mane 9 .2 .05 avoid=spot;patchmask spot high 0,0,.5 .2",
+    );
+    let again = edit(&gone, "groom fur high mane 9 .2 .05;require");
+    assert_ne!(
+        draw(&again, "fur").mesh.indices,
+        draw(&s, "fur").mesh.indices
+    );
+    reject(
+        &gone,
+        "groom fur high mane 9 .2 .05 spacing=.01",
+        "spacing: expected 0.05..10, counted in widths",
+    );
     reject(&s, "groomcomb fur 22 0,0,1 .5", "integer");
     reject(
         &s,
@@ -820,9 +836,12 @@ impl Drop for Scratch {
 }
 #[cfg(feature = "sculpt")]
 fn scratch(parent: &Path) -> Scratch {
+    // Clocks can be too coarse to tell two tests apart.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let path = parent.join(format!(
-        "joltcad-org-{}-{}",
+        "joltcad-org-{}-{}-{}",
         std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -1331,4 +1350,13 @@ fn lower_density_wing_is_compared_against_the_actual_skinned_membrane() {
     assert!(metric(&report, "volume_error_pct") < 10., "{report}");
     assert!(metric(&report, "compression_pct") > 0., "{report}");
     assert!(metric(&report, "dense_compression_pct") > 0., "{report}");
+}
+
+#[cfg(feature = "sculpt")]
+#[test]
+fn sculpting_goes_on_after_a_cut_or_a_new_part_of_that_name() {
+    let code = "sphere a .5 32 20;sculptlayer l a;sculptstroke l inflate 0,-.5,0 .2 .05;box c 2 2 .5 @0,0,-.6;boolean a difference c;sculptstroke l inflate 0,-.5,0 .2 .05;delete a;sphere a .5 32 20;sculptlayer l a;sculptstroke l inflate 0,-.5,0 .2 .05;sculptinfo l";
+    let (_, _, text) = Scene::default().batch(code, Path::new(".")).unwrap();
+    assert!(text.contains("start over"), "{text}");
+    assert!(text.contains("strokes=1"), "{text}");
 }

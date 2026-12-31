@@ -191,6 +191,38 @@ fn copy_on_write_and_query_pagination() {
 }
 
 #[test]
+fn one_boolean_takes_many_tools() {
+    let one = scene(
+        "box a 1 1 1;cylinder h.1 .1 2 @.2,.2,0;cylinder h.2 .1 2 @-.2,.2,0;cylinder k .1 2 @0,-.2,0;boolean a difference h.* k;require",
+    );
+    let each = scene(
+        "box a 1 1 1;cylinder h.1 .1 2 @.2,.2,0;cylinder h.2 .1 2 @-.2,.2,0;cylinder k .1 2 @0,-.2,0;boolean a difference h.1;boolean a difference h.2;boolean a difference k;require",
+    );
+    assert_eq!(one.items().len(), 1);
+    assert_eq!(
+        one.items()[0].mesh.positions,
+        each.items()[0].mesh.positions
+    );
+    let fail = |code: &str| {
+        joltcad::Scene::default()
+            .batch(code, std::path::Path::new("."))
+            .is_err()
+    };
+    assert!(fail("box a 1 1 1;boolean a difference a*"));
+    assert!(fail("box a 1 1 1;boolean a difference none.*"));
+}
+
+/// Cuts leave slivers that vanish on a texture page. They must not block a
+/// later reduction.
+#[test]
+fn painted_cut_parts_can_be_reduced() {
+    let s = scene(
+        "sheet v .003 -.11,.004,.2/-.07,-.09,.22/0,-.12,.23/.07,-.09,.22/.11,.004,.2 -.11,0,.14/-.075,-.12,.15/0,-.16,.16/.075,-.12,.15/.11,0,.14 -.09,-.02,.09/-.06,-.12,.09/0,-.17,.09/.06,-.12,.09/.09,-.02,.09;box h.1 .05 .2 .008 @.04,-.15,.19;cylinder h.2 .003 .3 12 @-.05,-.13,.13 ^90,0,0;cylinder h.3 .003 .3 12 @-.04,-.13,.12 ^90,0,0;cylinder h.4 .003 .3 12 @-.03,-.13,.13 ^90,0,0;boolean v difference h.*;coat v battle-steel res=512;decimate v 1200;require",
+    );
+    assert!(s.items()[0].mesh.indices.len() / 3 <= 1200);
+}
+
+#[test]
 fn boolean_operators_preserve_volume_and_seams() {
     for (op, expected) in [("difference", 6.), ("union", 10.), ("intersect", 2.)] {
         let src = format!("box a 2 2 2; box b 1 1 4 @.15,.1,0;boolean a {op} b;require");

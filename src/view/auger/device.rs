@@ -4,12 +4,14 @@ use super::{
     pack::{Frame3, Images, Vertex},
     *,
 };
-use crate::Mesh;
+use crate::{
+    Mesh,
+    view::gpu::{Proof, Stamp},
+};
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
 use std::{
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
@@ -61,7 +63,7 @@ pub(super) struct Params {
     pub offset: [u32; 2],
     pub shutter: [f32; 2],
     pub layer: [f32; 2],
-    pub pad: [f32; 2],
+    pub cutout: [u32; 2],
     pub mist: [f32; 4],
     pub sweep: [[f32; 4]; 4],
 }
@@ -80,6 +82,8 @@ pub(super) struct Job {
     pub pitch: u32,
     pub gain: f32,
     pub look: u32,
+    pub cutout: u32,
+    pub spare: u32,
 }
 unsafe impl Zeroable for Job {}
 unsafe impl Pod for Job {}
@@ -90,6 +94,18 @@ pub(super) struct Want {
     pub linear: bool,
     /// Tone curve and exposure for display pixels.
     pub display: Option<(u32, f32)>,
+    /// 1 leaves open sky clear, 2 also keeps the shadow on the ground.
+    pub cutout: u32,
+}
+/// A picture back from the GPU.
+pub(super) struct Plate {
+    /// Linear light. Clear pixels count as black.
+    pub linear: Vec<Vec3>,
+    /// Display pixels with coverage in the top byte.
+    pub display: Vec<u32>,
+    /// Shadow on the ground, from 0 to 255.
+    pub shade: Vec<u32>,
+    pub timing: Timing,
 }
 /// Progress of the picture on the GPU between passes.
 pub(super) struct Run {
@@ -100,10 +116,14 @@ pub(super) struct Run {
     next_test: u32,
     /// Which tile list is up to date.
     current: usize,
-    waiting: std::collections::VecDeque<(w::SubmissionIndex, u32, Option<w::Buffer>)>,
+    /// Passes on their way, whether each one counts the tiles still at work.
+    waiting: std::collections::VecDeque<(w::SubmissionIndex, u32, Proof, bool)>,
     last: Instant,
     clock: Instant,
     denoise: bool,
+    /// Give up when the first pass shows that sampling would take longer than
+    /// this many seconds. Zero waits as long as it takes.
+    pub patience: f32,
     making: Option<std::thread::JoinHandle<Res<net::Net>>>,
     timing: Timing,
 }
@@ -165,6 +185,7 @@ struct Pipelines {
     sift: w::ComputePipeline,
     schedule: w::ComputePipeline,
     average: w::ComputePipeline,
+    cast: w::ComputePipeline,
     develop: w::ComputePipeline,
 }
 
@@ -198,6 +219,8 @@ const VIEWS: usize = 2048;
 pub(super) struct Engine {
     pub name: String,
     pub hardware: bool,
+    /// Opened without asking for ray tracing hardware.
+    pub software: bool,
     device: w::Device,
     queue: w::Queue,
     failed: Arc<AtomicBool>,
@@ -222,11 +245,18 @@ pub(super) struct Engine {
     stats: Pool,
     clean: Pool,
     display: Pool,
+    /// The shadow on the ground, before and after denoising.
+    cast: [Pool; 2],
     lists: [Pool; 2],
     args: w::Buffer,
     readback: Pool,
     world: Option<World>,
+    /// The sky on the GPU.
+    lit: Option<Arc<Lit>>,
     net: Option<net::Net>,
+    stamp: Stamp,
+    /// Work after the last sample that nobody checked yet.
+    proofs: std::cell::RefCell<Vec<Proof>>,
 }
 fn usage() -> U {
     U::STORAGE | U::COPY_DST | U::COPY_SRC
@@ -234,15 +264,7 @@ fn usage() -> U {
 
 impl Engine {
     pub fn open(software: bool) -> Res<Self> {
-        let mut about = w::InstanceDescriptor::new_without_display_handle();
-        // OpenGL has too few bindings and is slow to start.
-        about.backends = w::Backends::PRIMARY;
-        let instance = w::Instance::new(about);
-        let adapter = pollster::block_on(instance.request_adapter(&w::RequestAdapterOptions {
-            power_preference: w::PowerPreference::HighPerformance,
-            ..Default::default()
-        }))
-        .map_err(|e| e.to_string())?;
+        let adapter = crate::view::gpu::adapter(false)?;
         let info = adapter.get_info();
         if info.device_type == w::DeviceType::Cpu {
             return Err("software-only adapter".into());
@@ -335,6 +357,7 @@ impl Engine {
             sift: pipeline(&device, &module, "sift"),
             schedule: pipeline(&device, &module, "schedule"),
             average: pipeline(&device, &module, "average"),
+            cast: pipeline(&device, &module, "silhouette"),
             develop: pipeline(&device, &module, "develop"),
         };
         let layout = layout(&device, hardware, units);
@@ -358,9 +381,12 @@ impl Engine {
         if failed.load(Ordering::Acquire) {
             return Err("render pipeline failed".into());
         }
+        let stamp = Stamp::new(&device);
+        stamp.greet(&device, &queue)?;
         Ok(Self {
             name: format!("{} ({:?})", info.name, info.backend),
             hardware,
+            software,
             device,
             queue,
             failed,
@@ -380,11 +406,15 @@ impl Engine {
             stats: Pool::default(),
             clean: Pool::default(),
             display: Pool::default(),
+            cast: Default::default(),
             lists: Default::default(),
             args,
             readback: Pool::default(),
             world: None,
+            lit: None,
             net: None,
+            stamp,
+            proofs: Default::default(),
         })
     }
     fn alive(&self) -> Res<()> {
@@ -474,7 +504,7 @@ impl Engine {
         &mut self,
         items: &[Draw],
         frame: &Frame3,
-        dome: Option<&pack::Packed>,
+        lit: Option<&Arc<Lit>>,
         moving: Vec<bool>,
     ) -> Res<()> {
         self.kind = usize::from(frame.opaque != frame.triangles) | usize::from(frame.deep) << 1;
@@ -495,9 +525,15 @@ impl Engine {
             self.images.texels = texels;
         }
         self.store(4, "lights", &frame.tree.0)?;
-        if let Some((texels, table)) = dome {
-            self.store(6, "sky", texels)?;
-            self.store(7, "sky table", table)?;
+        if let Some((texels, table)) = lit.and_then(|l| l.dome.as_ref()) {
+            // Large, and usually the same for a whole film or set of icons.
+            let same = |old: &Arc<Lit>| lit.is_some_and(|new| Arc::ptr_eq(old, new));
+            if !self.lit.as_ref().is_some_and(same) {
+                self.lit = None;
+                self.store(6, "sky", texels)?;
+                self.store(7, "sky table", table)?;
+                self.lit = lit.cloned();
+            }
         } else if self.data[6].0.is_none() {
             self.store::<[f32; 4]>(6, "sky", &[])?;
             self.store::<[f32; 2]>(7, "sky table", &[])?;
@@ -693,7 +729,7 @@ impl Engine {
             (&mut self.even, "half film", 16),
             (&mut self.guide, "guides", 32),
             (&mut self.clean, "image", 16),
-            (&mut self.display, "display", 4),
+            (&mut self.display, "display", 8),
         ] {
             pool.fit(d, label, pixels * size, usage())?;
         }
@@ -732,6 +768,7 @@ impl Engine {
             last: Instant::now(),
             clock,
             denoise,
+            patience: 0.,
             making,
             timing: Timing::default(),
         })
@@ -742,6 +779,7 @@ impl Engine {
             threshold,
             gain: want.display.map_or(0., |v| v.1),
             look: want.display.map_or(0, |v| v.0),
+            cutout: want.cutout,
             ..Default::default()
         }))
     }
@@ -887,7 +925,8 @@ impl Engine {
                 pass.dispatch_workgroups_indirect(&self.args, 0);
             }
             r.done += count;
-            let mut status = None;
+            let mut counted = false;
+            let proof = self.stamp.mark(d, q, &mut encoder);
             if adaptive && r.done == r.next_test && r.done < samples {
                 // 16, 24, 32, 48, 64, 96 and so on keep runs aligned.
                 r.next_test = if r.done.is_power_of_two() {
@@ -904,29 +943,24 @@ impl Engine {
                 pass.set_bind_group(0, &groups[r.current].1, &[]);
                 pass.dispatch_workgroups(1, 1, 1);
                 drop(pass);
-                let left = d.create_buffer(&w::BufferDescriptor {
-                    label: Some("status"),
-                    size: 16,
-                    usage: U::MAP_READ | U::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                encoder.copy_buffer_to_buffer(self.lists[1 - r.current].get(), 0, &left, 0, 4);
-                status = Some(left);
+                proof.attach(&mut encoder, self.lists[1 - r.current].get());
+                counted = true;
                 r.current = 1 - r.current;
             }
+            let sent = Instant::now();
             let index = q.submit([encoder.finish()]);
-            r.waiting.push_back((index, count, status));
+            r.waiting.push_back((index, count, proof, counted));
             // Two submissions in flight hide the round trip to the CPU.
-            if r.waiting.len() > 1 {
-                let (index, count, status) = r.waiting.pop_front().unwrap();
-                let left = match status {
-                    Some(status) => self.peek(&status, index)?,
-                    None => {
-                        self.wait(index)?;
-                        1
-                    }
-                };
-                if left == 0 {
+            let trial = r.patience > 0. && p.first == 0;
+            if trial || r.waiting.len() > 1 {
+                let (index, count, proof, counted) = r.waiting.pop_front().unwrap();
+                let left = proof.check(d, index)?;
+                self.alive()?;
+                let pass = sent.elapsed().as_secs_f32();
+                if trial && pass / count as f32 * samples as f32 > r.patience {
+                    return Err(TOO_SLOW.into());
+                }
+                if counted && left == 0 {
                     break;
                 }
                 let now = Instant::now();
@@ -937,81 +971,119 @@ impl Engine {
         Ok(())
     }
     /// Denoise, map to the display and bring the picture back.
-    pub fn finish(&mut self, mut r: Run, want: Want) -> Res<(Vec<[f32; 4]>, Vec<u32>, Timing)> {
-        if let Some((index, ..)) = r.waiting.pop_back() {
-            self.wait(index)?;
+    pub fn finish(&mut self, mut r: Run, want: Want) -> Res<Plate> {
+        while let Some((index, _, proof, _)) = r.waiting.pop_front() {
+            proof.check(&self.device, index)?;
+            self.alive()?;
         }
         let mut timing = r.timing;
         timing.trace = seconds(r.clock);
         let pixels = r.size[0] as u64 * r.size[1] as u64;
-        let grid = [r.size[0].div_ceil(8), r.size[1].div_ceil(8)];
         let job = self.job(r.size, 0., want);
-        let (d, q) = (&self.device, &self.queue);
         let clock = Instant::now();
+        let shaded = want.cutout == 2;
+        if shaded {
+            for pool in &mut self.cast {
+                pool.fit(&self.device, "ground", pixels * 16, usage())?;
+            }
+            self.pass(
+                &self.pipes.cast,
+                r.size,
+                &[
+                    (0, &job),
+                    (1, self.film.get()),
+                    (2, self.even.get()),
+                    (3, self.guide.get()),
+                    (9, self.cast[0].get()),
+                ],
+            );
+        }
         if r.denoise {
             if let Some(net) = r.making.take() {
                 self.net = Some(net.join().map_err(|_| "denoiser setup stopped")??);
             }
             let net = self.net.as_mut().unwrap();
-            net.run(
-                d,
-                q,
-                r.size,
-                [self.film.get(), self.guide.get(), self.clean.get()],
-            )?;
+            let guide = self.guide.get();
+            let mut run = |from: &Pool, to: &Pool| {
+                let buffers = [from.get(), guide, to.get()];
+                let mark = |e: &mut w::CommandEncoder| {
+                    let proof = self.stamp.mark(&self.device, &self.queue, e);
+                    self.proofs.borrow_mut().push(proof);
+                };
+                net.run(&self.device, &self.queue, r.size, buffers, mark)
+            };
+            run(&self.film, &self.clean)?;
+            if shaded {
+                run(&self.cast[0], &self.cast[1])?;
+            }
         } else {
-            let average = self.bind(
+            self.pass(
                 &self.pipes.average,
-                0,
-                &[
-                    (0, job.as_entire_binding()),
-                    (1, self.film.get().as_entire_binding()),
-                    (9, self.clean.get().as_entire_binding()),
-                ],
+                r.size,
+                &[(0, &job), (1, self.film.get()), (9, self.clean.get())],
             );
-            let mut encoder = d.create_command_encoder(&Default::default());
-            {
-                let mut pass = encoder.begin_compute_pass(&Default::default());
-                pass.set_pipeline(&self.pipes.average);
-                pass.set_bind_group(0, &average, &[]);
-                pass.dispatch_workgroups(grid[0], grid[1], 1);
-            }
-            q.submit([encoder.finish()]);
         }
-        if want.display.is_some() {
-            let group = self.bind(
+        if want.display.is_some() || want.cutout > 0 {
+            let soft = &self.cast[usize::from(r.denoise)];
+            self.pass(
                 &self.pipes.develop,
-                0,
+                r.size,
                 &[
-                    (0, job.as_entire_binding()),
-                    (9, self.clean.get().as_entire_binding()),
-                    (10, self.display.get().as_entire_binding()),
+                    (0, &job),
+                    (1, self.film.get()),
+                    (3, self.guide.get()),
+                    (9, self.clean.get()),
+                    (10, self.display.get()),
+                    // Any other buffer will do when nothing reads it.
+                    (11, if shaded { soft.get() } else { self.film.get() }),
                 ],
             );
-            let mut encoder = d.create_command_encoder(&Default::default());
-            {
-                let mut pass = encoder.begin_compute_pass(&Default::default());
-                pass.set_pipeline(&self.pipes.develop);
-                pass.set_bind_group(0, &group, &[]);
-                pass.dispatch_workgroups(grid[0], grid[1], 1);
-            }
-            q.submit([encoder.finish()]);
         }
-        let index = q.submit([]);
+        let index = self.queue.submit([]);
+        for proof in self.proofs.take() {
+            proof.check(&self.device, index.clone())?;
+        }
         self.wait(index)?;
         timing.denoise = seconds(clock);
         let clock = Instant::now();
-        let image = match want.linear {
-            true => self.read(0, pixels)?,
-            false => Vec::new(),
+        let linear = if want.linear {
+            let raw: Vec<[f32; 4]> = self.read(0, pixels)?;
+            raw.par_iter().map(|c| vec3(c[0], c[1], c[2])).collect()
+        } else {
+            Vec::new()
         };
-        let display = match want.display {
-            Some(_) => self.read(3, pixels)?,
-            None => Vec::new(),
+        let mut display = match (want.display.is_some() || want.cutout > 0, shaded) {
+            (true, true) => self.read(3, pixels * 2)?,
+            (true, false) => self.read(3, pixels)?,
+            _ => Vec::new(),
         };
+        let shade = display.split_off(display.len().min(pixels as usize));
         timing.read = seconds(clock);
         timing.samples = r.done as f64;
-        Ok((image, display, timing))
+        Ok(Plate {
+            linear,
+            display,
+            shade,
+            timing,
+        })
+    }
+    /// Run one film shader over every pixel.
+    fn pass(&self, pipe: &w::ComputePipeline, size: [u32; 2], buffers: &[(u32, &w::Buffer)]) {
+        let entries: Vec<_> = buffers
+            .iter()
+            .map(|(slot, b)| (*slot, b.as_entire_binding()))
+            .collect();
+        let group = self.bind(pipe, 0, &entries);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(size[0].div_ceil(8), size[1].div_ceil(8), 1);
+        }
+        let proof = self.stamp.mark(&self.device, &self.queue, &mut encoder);
+        self.proofs.borrow_mut().push(proof);
+        self.queue.submit([encoder.finish()]);
     }
     /// Object ID, distance and summed surface color of each pixel's first hit.
     pub fn guides(&mut self, size: [u32; 2]) -> Res<Vec<(u32, f32, Vec3)>> {
@@ -1026,22 +1098,6 @@ impl Engine {
             .map(|(g, e)| (g[0][3].to_bits(), e[3], vec3(g[0][0], g[0][1], g[0][2])))
             .collect())
     }
-    fn peek(&self, status: &w::Buffer, index: w::SubmissionIndex) -> Res<u32> {
-        let (tx, rx) = mpsc::channel();
-        status.map_async(w::MapMode::Read, .., move |r| {
-            let _ = tx.send(r);
-        });
-        self.wait(index)?;
-        rx.try_recv()
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
-        let n = {
-            let view = status.get_mapped_range(..4).map_err(|e| e.to_string())?;
-            u32::from_le_bytes([view[0], view[1], view[2], view[3]])
-        };
-        status.unmap();
-        Ok(n)
-    }
     fn read<T: Pod>(&mut self, source: usize, count: u64) -> Res<Vec<T>> {
         let size = count * size_of::<T>() as u64;
         self.readback
@@ -1050,12 +1106,14 @@ impl Engine {
         let from = [&self.clean, &self.guide, &self.even, &self.display][source].get();
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_buffer_to_buffer(from, 0, to, 0, size);
+        let proof = self.stamp.mark(&self.device, &self.queue, &mut encoder);
         let index = self.queue.submit([encoder.finish()]);
         let (tx, rx) = mpsc::channel();
         to.map_async(w::MapMode::Read, ..size, move |r| {
             let _ = tx.send(r);
         });
-        self.wait(index)?;
+        proof.check(&self.device, index)?;
+        self.alive()?;
         rx.try_recv()
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;

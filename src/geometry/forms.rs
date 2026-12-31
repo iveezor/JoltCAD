@@ -10,6 +10,12 @@ pub(super) fn indexed(a: &[&str]) -> Result<Mesh, String> {
     }
     let mut m = Mesh::default();
     for v in &a[..split] {
+        if v.split(',').count() == 3 {
+            // Without texture positions the faces are projected below.
+            m.positions.push(tuple(v)?);
+            m.uvs.push([0.; 2]);
+            continue;
+        }
         let [x, y, z, u, v] = tuple(v)?;
         m.positions.push([x, y, z]);
         m.uvs.push([u, v]);
@@ -28,7 +34,12 @@ pub(super) fn indexed(a: &[&str]) -> Result<Mesh, String> {
             return Err(format!("face {i}: triangulate before import"));
         }
     }
-    let [edges, bad, uv] = crate::surface::audit(&m);
+    let mut found = crate::surface::audit(&m);
+    if found[..2] == [0; 2] && found[2] > 0 {
+        m = crate::surface::project(&m);
+        found = crate::surface::audit(&m);
+    }
+    let [edges, bad, uv] = found;
     if [edges, bad, uv] != [0; 3] {
         return Err(format!(
             "expected closed mesh, edges={edges} degenerate={bad} collapsed_uv={uv}"

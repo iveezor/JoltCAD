@@ -2,7 +2,7 @@
 //! materials. Plain scenes keep the existing raster shader and memory use.
 mod media;
 use super::*;
-use crate::{Alpha, Finish, rays::Tree};
+use crate::{Finish, rays::Tree};
 pub(super) use media::Media;
 use std::f32::consts::PI;
 
@@ -120,17 +120,7 @@ impl<'a> Surface<'a> {
         let a = (rough * rough).max(0.001);
         let alpha = vec2(a + (1. - a) * strength * strength, a);
         let thickness_scale = f.thickness_map.as_ref().map_or(1., |m| sample(m, false).y);
-        let opacity = match f.alpha {
-            Alpha::Opaque => 1.,
-            Alpha::Blend => f.opacity,
-            Alpha::Mask => {
-                if f.opacity >= f.cutoff {
-                    1.
-                } else {
-                    0.
-                }
-            }
-        };
+        let opacity = f.cover(f.cutout.as_ref().map(|t| sample(t, false).x));
         Self {
             f,
             base,

@@ -157,6 +157,10 @@ local function buildJoltPreview(model, raw, textures)
         end
         if surface then
             local appearance = if surface.Parent then surface:Clone() else surface
+            if definition.alphaMode=="MASK" or definition.alphaMode=="BLEND" then
+                appearance.AlphaMode = Enum.AlphaMode.Transparency
+                part.DoubleSided = true
+            end
             appearance.Color = part.Color
             appearance.Parent = part
         elseif texture then

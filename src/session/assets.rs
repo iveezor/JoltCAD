@@ -119,6 +119,10 @@ fn record(name: &str, hash: Option<Fingerprint>) {
         }
     });
 }
+/// Whether the running batch has read a picture so far.
+pub(crate) fn touched() -> bool {
+    ACTIVE.with_borrow(|slot| slot.as_ref().is_some_and(|c| c.touched))
+}
 pub(crate) fn effect(name: &str, bytes: &[u8]) {
     let track = ACTIVE.with_borrow_mut(|slot| {
         let Some(cap) = slot.as_mut() else {

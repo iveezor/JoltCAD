@@ -1,0 +1,407 @@
+// Reusable dragon / wyvern base body and multi-scale reptilian skin shader for JoltCAD
+// Supports classic 4-legged dragon (legs=4, default) and 2-legged wing-walking wyvern (legs=2).
+// Separate named parts: wing arms/fingers, scalloped membranes, horns, teeth, gums, tongue, claws, spines, eyes/lids.
+// Z up, front -Y, meters, feet flat on z=0.
+
+def dragon(id, h=1.8, legs=4, build=1, neck=1, tail=1, span=1, fold=0, horn=1, snout=1, jaw=.42, eye='#f4a61e', tris=14000) {
+  let s = h / 1.8
+  let b = clamp(build, .68, 1.40)
+  let nk = clamp(neck, .65, 1.50)
+  let tl = clamp(tail, .60, 1.60)
+  let sp = clamp(span, .65, 1.50)
+  let fd = clamp(fold, 0, 1)
+  let hn = clamp(horn, .30, 1.75)
+  let sn = clamp(snout, .70, 1.40)
+  let jw = clamp(jaw, 0, 1)
+  let wyv = 1 if legs < 3 else 0
+
+  // Materials
+  mat {id}_skin 2B5132 0 .50
+  mat {id}_wing 223E27 0 .54
+  mat {id}_mem 662820 0 .62
+  mat {id}_horn 221D18 0 .42
+  mat {id}_spine 28211B 0 .46
+  mat {id}_claw 1C1814 0 .32
+  mat {id}_tooth EFE7D6 0 .20
+  mat {id}_gum 7A2628 0 .34
+  mat {id}_tongue 923238 0 .30
+  mat {id}_eye F0A21A 0 .02
+  mat {id}_lid 1D3622 0 .54
+
+  // --- POWERFUL CHEST, SHOULDERS & SINUOUS REPTILIAN TORSO ---
+  let pLift = .16 * s * wyv
+  limb {id}_b.torso 26 {0},{1.02*s},{1.04*s},{.17*s*b},{.19*s*b} {0},{.66*s},{1.14*s},{.28*s*b},{.27*s*b} {0},{.22*s},{1.14*s+.05*pLift},{.25*s*b},{.25*s*b} {0},{-.22*s},{1.18*s+.48*pLift},{.31*s*b},{.36*s*b} {0},{-.64*s},{1.26*s+.85*pLift},{.36*s*b},{.43*s*b} {0},{-.96*s},{1.36*s+pLift},{.29*s*b},{.33*s*b} :{id}_skin
+
+  // Deep powerful avian/reptilian pectoral keel chest (anchors massive flight muscles!)
+  limb {id}_b.chest 18 {0},{-.18*s},{.94*s+.35*pLift},{.22*s*b},{.18*s*b} {0},{-.58*s},{.90*s+.80*pLift},{.30*s*b},{.25*s*b} {0},{-.92*s},{1.08*s+pLift},{.28*s*b},{.23*s*b} {0},{-1.12*s},{1.26*s+pLift},{.22*s*b},{.18*s*b} :{id}_skin
+
+  // Muscular wing-shoulder saddle built seamlessly into torso back (4-leg dragon) or pectoral shoulder (wyvern)
+  let wsX = (.30 * s * b) if wyv < .5 else (.38 * s * b)
+  let wsY = (-.52 * s) if wyv < .5 else (-.66 * s)
+  let wsZ = (1.52 * s) if wyv < .5 else (1.28 * s + pLift)
+  limb {id}_b.wmount 16 {.12*s*b},{wsY+.06*s},{wsZ-.05*s},{.17*s*b},{.16*s*b} {wsX*.86},{wsY},{wsZ},{.16*s*b},{.17*s*b} {wsX*1.12},{wsY-.02*s},{wsZ+.02*s},{.12*s*b},{.13*s*b} :{id}_skin
+
+  // --- POWERFUL ARCHED S-CURVE REPTILIAN NECK ---
+  let n0y = -.94 * s
+  let n0z = 1.36 * s + pLift
+  let n1y = n0y - .26 * s * nk
+  let n1z = n0z + .24 * s * nk
+  let n2y = n0y - .46 * s * nk
+  let n2z = n0z + .56 * s * nk
+  let n3y = n0y - .66 * s * nk
+  let n3z = n0z + .84 * s * nk
+  let n4y = n0y - .88 * s * nk
+  let n4z = n0z + .95 * s * nk
+  limb {id}_b.neck 22 {0},{n0y},{n0z},{.24*s*b},{.26*s*b} {0},{n1y},{n1z},{.20*s*b},{.22*s*b} {0},{n2y},{n2z},{.17*s*b},{.19*s*b} {0},{n3y},{n3z},{.15*s*b},{.168*s*b} {0},{n4y},{n4z},{.135*s*b},{.145*s*b} :{id}_skin
+  // Sculpted ventral throat & belly-plate ridge bridging neck smoothly into keel chest
+  limb {id}_b.throat 14 {0},{n0y-.06*s},{n0z-.18*s},{.16*s*b},{.12*s*b} {0},{n1y-.06*s},{n1z-.13*s},{.13*s*b},{.095*s*b} {0},{n2y-.05*s},{n2z-.11*s},{.112*s*b},{.082*s*b} {0},{n3y-.02*s},{n3z-.09*s},{.098*s*b},{.072*s*b} :{id}_skin
+
+  // --- LONG SWEEPING MUSCULAR TAIL (exact analytical centerline shared with tail spines!) ---
+  let t0y = .96 * s
+  let tLen = 3.40 * s * tl
+  // 7 stations along analytic curve z(u) = 1.04*s*(1-u)^1.8 + .26*s*sin(u*pi*1.35) + .36*s*u^2
+  let ty0 = t0y
+  let tz0 = 1.04 * s
+  let ty1 = t0y + .16 * tLen
+  let tz1 = .86 * s
+  let ty2 = t0y + .33 * tLen
+  let tz2 = .62 * s
+  let ty3 = t0y + .50 * tLen
+  let tz3 = .40 * s
+  let ty4 = t0y + .67 * tLen
+  let tz4 = .28 * s
+  let ty5 = t0y + .84 * tLen
+  let tz5 = .32 * s
+  let ty6 = t0y + tLen
+  let tz6 = .42 * s
+  limb {id}_b.tail 20 {0},{ty0},{tz0},{.18*s*b},{.19*s*b} {0},{ty1},{tz1},{.145*s*b},{.152*s*b} {0},{ty2},{tz2},{.112*s*b},{.118*s*b} {0},{ty3},{tz3},{.084*s*b},{.088*s*b} {0},{ty4},{tz4},{.058*s*b},{.060*s*b} {0},{ty5},{tz5},{.034*s*b},{.036*s*b} {0},{ty6},{tz6},{.012*s*b},{.012*s*b} :{id}_skin
+
+  // --- FORELEG (ONLY FOR 4-LEGGED DRAGON; WYVERN USES WING HANDS!) ---
+  let fx = .36 * s * b
+  if wyv < .5 {
+    limb {id}_b.scap 16 {.18*s*b},{-.54*s},{1.42*s},{.15*s*b},{.18*s*b} {.33*s*b},{-.68*s},{1.16*s},{.16*s*b},{.20*s*b} {fx},{-.60*s},{.86*s},{.135*s*b},{.165*s*b} :{id}_skin
+    limb {id}_b.fore 18 {fx},{-.68*s},{1.14*s},{.145*s*b},{.175*s*b} {fx},{-.54*s},{.78*s},{.122*s*b},{.145*s*b} {fx},{-.64*s},{.50*s},{.100*s*b},{.116*s*b} {fx},{-.70*s},{.22*s},{.078*s*b},{.086*s*b} {fx},{-.76*s},{.08*s},{.092*s*b},{.065*s*b} :{id}_skin
+    // 3 spread forward reptilian foretoes + 1 inner dewclaw grounded on z=0
+    limb {id}_b.ft1 10 {fx-.055*s*b},{-.78*s},{.052*s},{.034*s*b},{.036*s} {fx-.118*s*b},{-.92*s},{.038*s},{.028*s*b},{.030*s} {fx-.144*s*b},{-.99*s},{.028*s},{.022*s*b},{.023*s} :{id}_skin
+    limb {id}_b.ft2 10 {fx},{-.80*s},{.056*s},{.038*s*b},{.038*s} {fx},{-.99*s},{.042*s},{.030*s*b},{.032*s} {fx},{-1.08*s},{.030*s},{.024*s*b},{.025*s} :{id}_skin
+    limb {id}_b.ft3 10 {fx+.055*s*b},{-.78*s},{.052*s},{.034*s*b},{.036*s} {fx+.118*s*b},{-.92*s},{.038*s},{.028*s*b},{.030*s} {fx+.144*s*b},{-.99*s},{.028*s},{.022*s*b},{.023*s} :{id}_skin
+    limb {id}_b.ft4 10 {fx-.055*s*b},{-.70*s},{.050*s},{.028*s*b},{.030*s} {fx-.098*s*b},{-.62*s},{.034*s},{.023*s*b},{.025*s} :{id}_skin
+  }
+
+  // --- POWERFUL DIGITIGRADE HIND LEGS (BOTH DRAGON & WYVERN) ---
+  let hx = .33 * s * b
+  let hyH = .64 * s if wyv < .5 else .38 * s
+  limb {id}_b.haunch 18 {.16*s*b},{hyH},{1.26*s},{.17*s*b},{.22*s*b} {.30*s*b},{hyH-.04*s},{1.02*s},{.185*s*b},{.27*s*b} {hx},{hyH-.14*s},{.76*s},{.142*s*b},{.195*s*b} :{id}_skin
+  limb {id}_b.hind 18 {.28*s*b},{hyH},{1.04*s},{.16*s*b},{.24*s*b} {hx},{hyH-.16*s},{.74*s},{.138*s*b},{.178*s*b} {hx},{hyH+.12*s},{.48*s},{.094*s*b},{.120*s*b} {hx},{hyH+.24*s},{.36*s},{.074*s*b},{.088*s*b} {hx},{hyH+.16*s},{.16*s},{.068*s*b},{.074*s*b} {hx},{hyH+.06*s},{.075*s},{.086*s*b},{.060*s*b} :{id}_skin
+  sphere {id}_b.hock {.056*s*b} 10 8 @{hx},{hyH+.27*s},{.37*s} :{id}_skin
+
+  // 3 spread forward reptilian hind toes + 1 rear spur toe grounded on z=0
+  let hty = hyH + .04 * s
+  limb {id}_b.ht1 10 {hx-.052*s*b},{hty},{.050*s},{.032*s*b},{.034*s} {hx-.112*s*b},{hty-.14*s},{.036*s},{.026*s*b},{.028*s} {hx-.136*s*b},{hty-.20*s},{.026*s},{.020*s*b},{.022*s} :{id}_skin
+  limb {id}_b.ht2 10 {hx},{hty-.02*s},{.054*s},{.035*s*b},{.036*s} {hx},{hty-.20*s},{.040*s},{.028*s*b},{.030*s} {hx},{hty-.29*s},{.028*s},{.022*s*b},{.024*s} :{id}_skin
+  limb {id}_b.ht3 10 {hx+.052*s*b},{hty},{.050*s},{.032*s*b},{.034*s} {hx+.112*s*b},{hty-.14*s},{.036*s},{.026*s*b},{.028*s} {hx+.136*s*b},{hty-.20*s},{.026*s},{.020*s*b},{.022*s} :{id}_skin
+  limb {id}_b.ht4 10 {hx-.02*s*b},{hty+.08*s},{.046*s},{.028*s*b},{.030*s} {hx-.03*s*b},{hty+.20*s},{.030*s},{.022*s*b},{.024*s} :{id}_skin
+
+  // --- FIERCE SCULPTED DRAGON HEAD WITH OPENABLE JAW (jw = 0..1) ---
+  let hy = n4y - .12 * s
+  let hz = n4z + .04 * s
+  let snoutLen = .48 * s * sn
+  let jAng = jw * 36
+  let cJ = cosd(jAng)
+  let sJ = sind(jAng)
+
+  // Eye landmarks: fierce lateral-forward predatory placement under heavy angular brow ridges
+  let ex = .112 * s
+  let ey = hy - .12 * s
+  let ez = hz + .048 * s
+  let erd = .038 * s
+
+  // Broad armored cranium -> sculpted angular wedge snout -> heavy flared snout tip
+  limb {id}_b.skull 24 {0},{hy+.16*s},{hz+.03*s},{.162*s},{.145*s} {0},{hy+.01*s},{hz+.05*s},{.168*s},{.140*s} {0},{hy-.12*s},{hz+.03*s},{.134*s},{.110*s} {0},{hy-.16*s-.36*snoutLen},{hz+.005*s},{.100*s},{.082*s} {0},{hy-.16*s-.72*snoutLen},{hz-.010*s},{.082*s},{.068*s} {0},{hy-.16*s-snoutLen},{hz-.016*s},{.072*s},{.058*s} :{id}_skin
+
+  // Heavy overhanging angular reptilian supraorbital brow ridges
+  limb {id}_b.brow 14 {.044*s},{hy-.18*s},{hz+.096*s},{.028*s},{.026*s} {.124*s},{hy-.11*s},{hz+.112*s},{.036*s},{.032*s} {.168*s},{hy+.02*s},{hz+.100*s},{.038*s},{.034*s} {.152*s},{hy+.15*s},{hz+.082*s},{.034*s},{.028*s} :{id}_skin
+
+  // Angular zygomatic cheek plates / jaw hinge armor
+  limb {id}_b.cheek 14 {.118*s},{hy+.15*s},{hz-.045*s},{.058*s},{.064*s} {.152*s},{hy-.02*s},{hz-.040*s},{.050*s},{.056*s} {.116*s},{hy-.14*s},{hz-.032*s},{.038*s},{.042*s} :{id}_skin
+
+  // Sculpted maxillary snout ridge & flared nostril crests + crisp carved nostrils
+  let nosY = hy - .16 * s - .88 * snoutLen
+  let nosZ = hz + .022 * s
+  limb {id}_b.nridge 12 {.052*s},{hy-.16*s-.30*snoutLen},{hz+.036*s},{.022*s},{.020*s} {.054*s},{nosY+.07*s},{nosZ},{.026*s},{.024*s} {.058*s},{nosY},{nosZ+.010*s},{.028*s},{.026*s} {.042*s},{nosY-.055*s},{nosZ-.006*s},{.022*s},{.018*s} :{id}_skin
+  sphere {id}_nosl {.022*s} 12 8 @{.062*s},{nosY-.018*s},{nosZ+.006*s}
+  sphere {id}_nosr {.022*s} 12 8 @{-.062*s},{nosY-.018*s},{nosZ+.006*s}
+  sphere {id}_nosl2 {.022*s} 12 8 @{.062*s},{nosY-.018*s},{nosZ+.006*s}
+  boolean {id}_b.skull difference {id}_nosl
+  boolean {id}_b.skull difference {id}_nosr
+  boolean {id}_b.nridge difference {id}_nosl2
+
+  // Carve orbital sockets cleanly under brow ridges
+  sphere {id}_sockl {erd*1.28} 16 12 @{ex+.008*s},{ey-.012*s},{ez}
+  sphere {id}_sockr {erd*1.28} 16 12 @{-ex-.008*s},{ey-.012*s},{ez}
+  boolean {id}_b.skull difference {id}_sockl
+  boolean {id}_b.skull difference {id}_sockr
+
+  // Articulated heavy lower jaw pivoting cleanly around hinge (0, jy0, jz0) by jAng!
+  let jy0 = hy + .04 * s
+  let jz0 = hz - .082 * s
+  let jl1 = .18 * s
+  let jl2 = .18 * s + .38 * snoutLen
+  let jl3 = .18 * s + .74 * snoutLen
+  let jl4 = .18 * s + .97 * snoutLen
+  limb {id}_b.jaw 18 {0},{jy0+.06*s},{jz0+.01*s},{.126*s},{.070*s} {0},{jy0-jl1*cJ},{jz0-jl1*sJ},{.102*s},{.058*s} {0},{jy0-jl2*cJ},{jz0-jl2*sJ},{.082*s},{.048*s} {0},{jy0-jl3*cJ},{jz0-jl3*sJ},{.064*s},{.042*s} {0},{jy0-jl4*cJ},{jz0-jl4*sJ},{.050*s},{.036*s} :{id}_skin
+
+  // Carve clean open mouth cavity between upper skull and lower jaw when jaw > 0.08
+  if jw > .08 {
+    let mAng = jAng * .50
+    let cM = cosd(mAng)
+    let sM = sind(mAng)
+    let mc1 = .14 * s
+    let mc2 = .16 * s + .55 * snoutLen
+    let mc3 = .16 * s + 1.06 * snoutLen
+    let gapR = (.026 + .074 * jw) * s
+    limb {id}_mcut 14 {0},{jy0-mc1*cM},{jz0+.040*s-mc1*sM},{.076*s},{gapR*.58} {0},{jy0-mc2*cM},{jz0+.026*s-mc2*sM},{.068*s},{gapR*.95} {0},{jy0-mc3*cM},{jz0+.016*s-mc3*sM},{.066*s},{gapR*1.15}
+    boolean {id}_b.skull difference {id}_mcut
+    // Carve subtle lingual trough into top of lower jaw so red gums & tongue sit clearly visible inside open mouth!
+    limb {id}_jcut 12 {0},{jy0-(.16*s+.18*snoutLen)*cJ},{jz0-(.16*s+.18*snoutLen)*sJ+.052*s},{.048*s},{.026*s} {0},{jy0-(.16*s+.78*snoutLen)*cJ},{jz0-(.16*s+.78*snoutLen)*sJ+.044*s},{.034*s},{.022*s}
+    boolean {id}_b.jaw difference {id}_jcut
+  }
+
+  // Mirror paired body parts across X
+  if wyv < .5 {
+    mirror {id}_b.wmount,{id}_b.scap,{id}_b.fore,{id}_b.ft*,{id}_b.haunch,{id}_b.hind,{id}_b.hock,{id}_b.ht*,{id}_b.brow,{id}_b.cheek,{id}_b.nridge x
+  } else {
+    mirror {id}_b.wmount,{id}_b.haunch,{id}_b.hind,{id}_b.hock,{id}_b.ht*,{id}_b.brow,{id}_b.cheek,{id}_b.nridge x
+  }
+
+  // Remesh main body into seamless reptilian skin
+  remesh {id}_b.* {tris} name={id} blend={.015*s} detail=280 symmetry=x texture=off focus={id}_b.skull:2.6
+
+  // =========================================================================
+  // --- SEPARATE NAMED REAL WING ARM + 4 LONG FINGERS + SCALLOPED MEMBRANE ---
+  // =========================================================================
+  let w0x = wsX * .90
+  let w0y = wsY
+  let w0z = wsZ
+
+  // Elbow (humerus end)
+  let eX = mix((w0x + .62*s*sp) if wyv < .5 else (w0x + .48*s*sp), w0x + .24*s, fd)
+  let eY = mix((w0y + .34*s) if wyv < .5 else (w0y + .34*s), w0y + .54*s, fd)
+  let eZ = mix((w0z + .16*s) if wyv < .5 else (.88*s), w0z - .14*s, fd)
+
+  // Wing Wrist / Wing Hand (forearm end — touches ground cleanly at z=.085*s when wyvern!)
+  let wX = mix((eX + .92*s*sp) if wyv < .5 else (.64*s*b), w0x + .34*s, fd)
+  let wY = mix((eY - .46*s) if wyv < .5 else (-.86*s), w0y - .16*s, fd)
+  let wZ = mix((eZ + .78*s*sp) if wyv < .5 else (.085*s), w0z + .46*s, fd)
+
+  // Wing arm (upper arm -> elbow -> forearm -> wing wrist)
+  limb {id}.wing.arm.l 16 {w0x-.04*s},{w0y},{w0z},{.112*s*b},{.126*s*b} {mix(w0x,eX,.5)},{mix(w0y,eY,.5)},{mix(w0z,eZ,.5)},{.082*s*b},{.096*s*b} {eX},{eY},{eZ},{.072*s*b},{.084*s*b} {mix(eX,wX,.5)},{mix(eY,wY,.5)},{mix(eZ,wZ,.5)},{.058*s*b},{.068*s*b} {wX},{wY},{wZ},{.062*s*b},{.062*s*b} :{id}_wing
+
+  // Four long tapering wing fingers radiating from wrist (wX,wY,wZ)
+  let f1mx = mix(wX + 1.00*s*sp, wX + .14*s, fd)
+  let f1my = mix((wY - .06*s) if wyv < .5 else (wY + .28*s), wY + .68*s, fd)
+  let f1mz = mix((wZ + .34*s*sp) if wyv < .5 else (1.16*s*sp), wZ + .46*s, fd)
+  let f1tx = mix(wX + 2.00*s*sp, wX + .18*s, fd)
+  let f1ty = mix((wY + .26*s) if wyv < .5 else (wY + .72*s), wY + 1.40*s, fd)
+  let f1tz = mix((wZ + .10*s*sp) if wyv < .5 else (1.92*s*sp), wZ + .32*s, fd)
+
+  let f2mx = mix(wX + .88*s*sp, wX + .16*s, fd)
+  let f2my = mix((wY + .38*s) if wyv < .5 else (wY + .54*s), wY + .66*s, fd)
+  let f2mz = mix((wZ + .14*s*sp) if wyv < .5 else (.86*s*sp), wZ + .22*s, fd)
+  let f2tx = mix(wX + 1.62*s*sp, wX + .20*s, fd)
+  let f2ty = mix((wY + .96*s) if wyv < .5 else (wY + 1.18*s), wY + 1.32*s, fd)
+  let f2tz = mix((wZ - .30*s*sp) if wyv < .5 else (1.36*s*sp), wZ - .06*s, fd)
+
+  let f3mx = mix(wX + .56*s*sp, wX + .14*s, fd)
+  let f3my = mix((wY + .58*s) if wyv < .5 else (wY + .64*s), wY + .60*s, fd)
+  let f3mz = mix((wZ - .14*s*sp) if wyv < .5 else (.62*s*sp), wZ - .04*s, fd)
+  let f3tx = mix(wX + .96*s*sp, wX + .16*s, fd)
+  let f3ty = mix((wY + 1.18*s) if wyv < .5 else (wY + 1.24*s), wY + 1.16*s, fd)
+  let f3tz = mix((wZ - .66*s*sp) if wyv < .5 else (.92*s*sp), wZ - .44*s, fd)
+
+  let f4mx = mix(wX + .18*s*sp, wX + .09*s, fd)
+  let f4my = mix((wY + .60*s) if wyv < .5 else (wY + .62*s), wY + .52*s, fd)
+  let f4mz = mix((wZ - .34*s*sp) if wyv < .5 else (.48*s*sp), wZ - .22*s, fd)
+  let f4tx = mix(wX + .24*s*sp, wX + .08*s, fd)
+  let f4ty = mix((wY + 1.16*s) if wyv < .5 else (wY + 1.16*s), wY + .98*s, fd)
+  let f4tz = mix((wZ - .80*s*sp) if wyv < .5 else (.70*s*sp), wZ - .62*s, fd)
+
+  limb {id}.wing.f1.l 10 {wX},{wY},{wZ},{.040*s} {f1mx},{f1my},{f1mz},{.025*s} {f1tx},{f1ty},{f1tz},{.007*s} :{id}_wing
+  limb {id}.wing.f2.l 10 {wX},{wY},{wZ},{.034*s} {f2mx},{f2my},{f2mz},{.021*s} {f2tx},{f2ty},{f2tz},{.006*s} :{id}_wing
+  limb {id}.wing.f3.l 10 {wX},{wY},{wZ},{.030*s} {f3mx},{f3my},{f3mz},{.018*s} {f3tx},{f3ty},{f3tz},{.006*s} :{id}_wing
+  limb {id}.wing.f4.l 10 {wX},{wY},{wZ},{.026*s} {f4mx},{f4my},{f4mz},{.016*s} {f4tx},{f4ty},{f4tz},{.006*s} :{id}_wing
+
+  // Wing thumb claw(s) on wing hand (wyvern carries sturdy weight-bearing wing hand + talons on z=0!)
+  if wyv < .5 {
+    limb {id}.claw.wt.l 8 {wX},{wY-.03*s},{wZ+.02*s},{.024*s} {wX+.04*s},{wY-.14*s},{wZ+.12*s},{.015*s} {wX+.06*s},{wY-.20*s},{wZ+.16*s},0 :{id}_claw
+  } else {
+    limb {id}.wing.hand.l 12 {wX},{wY},{wZ},{.064*s*b},{.058*s} {wX-.03*s},{wY-.09*s},{.046*s},{.058*s*b},{.040*s} {wX-.04*s},{wY-.18*s},{.032*s},{.042*s*b},{.028*s} :{id}_wing
+    limb {id}.claw.wt1.l 8 {wX-.09*s},{wY-.14*s},{.032*s},{.020*s} {wX-.13*s},{wY-.25*s},{.024*s},{.013*s} {wX-.14*s},{wY-.31*s},{.005*s},0 :{id}_claw
+    limb {id}.claw.wt2.l 8 {wX-.01*s},{wY-.17*s},{.032*s},{.021*s} {wX-.02*s},{wY-.29*s},{.024*s},{.014*s} {wX-.02*s},{wY-.35*s},{.005*s},0 :{id}_claw
+  }
+
+  // Thin leathery wing membrane bays (sheet) with scalloped trailing edges, slight sag, and zero body gap!
+  let mT = .009 * s
+  let sag = .075 * s * (1 - .5 * fd)
+  let s1x = mix(mix(f1tx,f2tx,.5), wX, .23)
+  let s1y = mix(mix(f1ty,f2ty,.5), wY, .23)
+  let s1z = mix(mix(f1tz,f2tz,.5), wZ, .23) - sag * .6
+  sheet {id}.membrane.b1.l {mT} {wX},{wY},{wZ}/{f1mx},{f1my},{f1mz}/{f1tx},{f1ty},{f1tz} {wX},{wY},{wZ}/{mix(f1mx,f2mx,.5)},{mix(f1my,f2my,.5)},{mix(f1mz,f2mz,.5)-sag}/{s1x},{s1y},{s1z} {wX},{wY},{wZ}/{f2mx},{f2my},{f2mz}/{f2tx},{f2ty},{f2tz} :{id}_mem
+
+  let s2x = mix(mix(f2tx,f3tx,.5), wX, .25)
+  let s2y = mix(mix(f2ty,f3ty,.5), wY, .25)
+  let s2z = mix(mix(f2tz,f3tz,.5), wZ, .25) - sag * .7
+  sheet {id}.membrane.b2.l {mT} {wX},{wY},{wZ}/{f2mx},{f2my},{f2mz}/{f2tx},{f2ty},{f2tz} {wX},{wY},{wZ}/{mix(f2mx,f3mx,.5)},{mix(f2my,f3my,.5)},{mix(f2mz,f3mz,.5)-sag}/{s2x},{s2y},{s2z} {wX},{wY},{wZ}/{f3mx},{f3my},{f3mz}/{f3tx},{f3ty},{f3tz} :{id}_mem
+
+  let s3x = mix(mix(f3tx,f4tx,.5), wX, .25)
+  let s3y = mix(mix(f3ty,f4ty,.5), wY, .25)
+  let s3z = mix(mix(f3tz,f4tz,.5), wZ, .25) - sag * .7
+  sheet {id}.membrane.b3.l {mT} {wX},{wY},{wZ}/{f3mx},{f3my},{f3mz}/{f3tx},{f3ty},{f3tz} {wX},{wY},{wZ}/{mix(f3mx,f4mx,.5)},{mix(f3my,f4my,.5)},{mix(f3mz,f4mz,.5)-sag}/{s3x},{s3y},{s3z} {wX},{wY},{wZ}/{f4mx},{f4my},{f4mz}/{f4tx},{f4ty},{f4tz} :{id}_mem
+
+  // Bay 4 anchored deeply INSIDE torso shoulder & flank so zero daylight gap ever shows at the armpit!
+  let flX = .15 * s * b
+  let flY = .36 * s
+  let flZ = 1.08 * s
+  let mfX = .18 * s * b
+  let mfY = -.08 * s
+  let mfZ = 1.24 * s + .4 * pLift
+  let s4x = mix(mix(f4tx,flX,.5), eX, .22)
+  let s4y = mix(mix(f4ty,flY,.5), eY, .22)
+  let s4z = mix(mix(f4tz,flZ,.5), eZ, .22) - sag * .75
+  sheet {id}.membrane.b4.l {mT} {wX},{wY},{wZ}/{f4mx},{f4my},{f4mz}/{f4tx},{f4ty},{f4tz} {mix(wX,eX,.48)},{mix(wY,eY,.48)},{mix(wZ,eZ,.48)}/{mix(f4mx,mfX,.46)},{mix(f4my,flY,.42)},{mix(f4mz,flZ,.46)-sag*.85}/{s4x},{s4y},{s4z} {w0x*.68},{w0y},{w0z-.05*s}/{mfX},{mfY},{mfZ}/{flX},{flY},{flZ} :{id}_mem
+
+  // Mirror entire wing assembly across X
+  mirror {id}.wing.*,{id}.membrane.* x
+
+  // --- SEPARATE EYES & PROTECTIVE SCALY LIDS ---
+  sphere {id}.eye.l {erd} 22 14 @{ex+.004*s},{ey-.006*s},{ez} :{id}_eye
+  mirror {id}.eye.l {id}.eye.r x
+
+  limb {id}.lid.ul 10 {ex-.022*s},{ey-.036*s},{ez-.006*s},{.007*s} {ex+.006*s},{ey-.036*s},{ez+.018*s},{.012*s} {ex+.034*s},{ey-.012*s},{ez+.022*s},{.013*s} {ex+.036*s},{ey+.022*s},{ez+.010*s},{.010*s} :{id}_lid
+  limb {id}.lid.ll 10 {ex-.022*s},{ey-.036*s},{ez-.006*s},{.006*s} {ex+.008*s},{ey-.034*s},{ez-.020*s},{.009*s} {ex+.034*s},{ey-.010*s},{ez-.022*s},{.009*s} {ex+.036*s},{ey+.022*s},{ez+.010*s},{.007*s} :{id}_lid
+  mirror {id}.lid.ul {id}.lid.ur x
+  mirror {id}.lid.ll {id}.lid.lr x
+
+  // Fierce reptilian glowing amber eye with vertical slit pupil!
+  shader {id}.eye.* fwd=normalize(vec3(sign(p.x)*.62,-.78,.04)) dp=dot(normalize(o),fwd) sd=dot(normalize(o),normalize(vec3(-.78*sign(p.x),-.62,0))) up=o.z/{erd} slit=smoothstep(.16,.07,length(vec2(sd*2.4,up*.62)))*step(.45,dp) iris=smoothstep(.82,.42,dp) f=noise(vec3(atan(up,sd)*14,dp*12,0)) base=mix(mix({eye},{eye}*.45,iris)*(1+.22*f),#180904,smoothstep(.52,.32,dp)) glint=smoothstep(.14,.06,length(normalize(o)-normalize(vec3(sign(p.x)*.55,-.78,.28)))) color=mix(mix(base,#060403,slit),#ffffff,.92*glint) rough=.02
+
+  // --- SEPARATE SWEEPING S-CURVE HORNS (PRIMARY CROWN HORNS + JUGAL CHEEK HORNS + JAW SPURS) ---
+  let hL = .62 * s * hn
+  limb {id}.horn.m.l 14 {.098*s},{hy+.08*s},{hz+.090*s},{.052*s},{.056*s} {.156*s},{hy+.08*s+.35*hL},{hz+.090*s+.19*hL},{.040*s},{.042*s} {.215*s},{hy+.08*s+.70*hL},{hz+.090*s+.28*hL},{.025*s},{.026*s} {.248*s},{hy+.08*s+hL},{hz+.090*s+.48*hL},{.006*s},{.006*s} :{id}_horn
+  limb {id}.horn.s.l 10 {.142*s},{hy+.08*s},{hz-.030*s},{.032*s} {.200*s},{hy+.08*s+.28*hL},{hz-.030*s-.04*hL},{.020*s} {.235*s},{hy+.08*s+.52*hL},{hz-.030*s-.01*hL},{.005*s} :{id}_horn
+  limb {id}.horn.j.l 10 {.118*s},{hy+.06*s},{hz-.085*s},{.022*s} {.156*s},{hy+.06*s+.20*hL},{hz-.085*s-.06*hL},{.013*s} {.180*s},{hy+.06*s+.34*hL},{hz-.085*s-.07*hL},{.004*s} :{id}_horn
+  mirror {id}.horn.m.l,{id}.horn.s.l,{id}.horn.j.l x
+
+  // --- SEPARATE GUMS, TONGUE & BOLD SHARP CURVED TEETH (CLEANLY VISIBLE WHEN JAW OPENS, HIDDEN WHEN CLOSED!) ---
+  if jw > .08 {
+    // Upper gum arch tucked cleanly under upper lip margin
+    limb {id}.gum.u 12 {-.046*s},{hy-.16*s-.22*snoutLen},{hz-.048*s},{.014*s},{.011*s} {-.034*s},{hy-.16*s-.82*snoutLen},{hz-.054*s},{.012*s},{.010*s} {0},{hy-.16*s-.93*snoutLen},{hz-.055*s},{.012*s},{.010*s} {.034*s},{hy-.16*s-.82*snoutLen},{hz-.054*s},{.012*s},{.010*s} {.046*s},{hy-.16*s-.22*snoutLen},{hz-.048*s},{.014*s},{.011*s} :{id}_gum
+    // Lower gum arch seated along lingual rim of open jaw
+    let g1y = jy0 - (.16*s + .24*snoutLen)*cJ
+    let g1z = jz0 - (.16*s + .24*snoutLen)*sJ + .038*s
+    let g2y = jy0 - (.16*s + .86*snoutLen)*cJ
+    let g2z = jz0 - (.16*s + .86*snoutLen)*sJ + .030*s
+    limb {id}.gum.l 12 {-.038*s},{g1y},{g1z},{.013*s},{.010*s} {-.026*s},{g2y},{g2z},{.011*s},{.009*s} {0},{g2y-.025*s*cJ},{g2z-.025*s*sJ},{.011*s},{.009*s} {.026*s},{g2y},{g2z},{.011*s},{.009*s} {.038*s},{g1y},{g1z},{.013*s},{.010*s} :{id}_gum
+    // Muscular crimson reptilian tongue resting on open jaw floor (arching slightly forward!)
+    limb {id}.tongue 12 {0},{jy0-.14*s*cJ},{jz0-.14*s*sJ+.054*s},{.034*s},{.015*s} {0},{jy0-(.16*s+.42*snoutLen)*cJ},{jz0-(.16*s+.42*snoutLen)*sJ+.048*s+.012*s*jw},{.027*s},{.014*s} {0},{jy0-(.16*s+.78*snoutLen)*cJ},{jz0-(.16*s+.78*snoutLen)*sJ+.036*s+.016*s*jw},{.017*s},{.010*s} {0},{jy0-(.16*s+.94*snoutLen)*cJ},{jz0-(.16*s+.94*snoutLen)*sJ+.022*s+.008*s*jw},{.006*s},{.005*s} :{id}_tongue
+  }
+
+  // Bold upper fangs & recurved teeth (6 per side, prominent front canine + full serrated jaw row!)
+  for i in 0..6 {
+    let tf = .91 - i * .135
+    let tx = mix(.038*s, .062*s, i / 5)
+    let ty = hy - .16*s - tf*snoutLen
+    let tz = hz - .056*s + .010*s*(i/5)
+    let tLen = (.072*s) if i == 0 else ((.052 - i*.004)*s)
+    let tRad = (.014*s) if i == 0 else (.0105*s)
+    limb {id}.tooth.u{i} 8 {tx},{ty},{tz+.014*s},{tRad} {tx},{ty+.006*s},{tz-tLen*.52},{tRad*.62} {tx},{ty+.016*s},{tz-tLen},0 :{id}_tooth
+  }
+  // Bold lower teeth (5 per side following pivoted lower jaw)
+  for i in 0..5 {
+    let tf = .86 - i * .15
+    let dL = .16*s + tf*snoutLen
+    let tx = mix(.030*s, .050*s, i / 4)
+    let ty = jy0 - dL*cJ
+    let tz = jz0 - dL*sJ + .034*s
+    let tLen = (.058*s) if i == 0 else ((.044 - i*.0035)*s)
+    let tRad = (.012*s) if i == 0 else (.0092*s)
+    limb {id}.tooth.l{i} 8 {tx},{ty},{tz-.010*s},{tRad} {tx},{ty+tLen*.52*sJ},{tz+tLen*.52*cJ},{tRad*.62} {tx},{ty+tLen*sJ+.008*s},{tz+tLen*cJ},0 :{id}_tooth
+  }
+  mirror {id}.tooth.u*,{id}.tooth.l* x
+
+  // --- SEPARATE SCULPTED DORSAL SPINES ANCHORED DEEPLY ALONG NECK, BACK & TAIL (ZERO FLOATING!) ---
+  // 6 neck crest spines embedded firmly into neck dorsal curve
+  for i in 0..6 {
+    let u = i / 5
+    let sy = mix(n4y+.08*s, n0y-.04*s, u)
+    let sz = (mix(n4z, n2z, u*2) if u < .5 else mix(n2z, n0z, (u-.5)*2)) + mix(.11*s, .19*s, u)
+    let sH = mix(.11*s, .19*s, u)
+    let sW = mix(.022*s, .032*s, u)
+    limb {id}.spine.n{i} 8 {0},{sy},{sz-.05*s},{sW},{sW*2.2} {0},{sy+.05*s},{sz+sH*.52},{sW*.65},{sW*1.4} {0},{sy+.14*s},{sz+sH},0 :{id}_spine
+  }
+  // 8 bold torso back spines smoothly matching torso slope (both 4-leg dragon & pitched wyvern!)
+  for i in 0..8 {
+    let u = i / 7
+    let sy = mix(-.86*s, .90*s, u)
+    let sz = mix(1.56*s+pLift, 1.24*s, u) + .04*s*sin(u*3.14)*(1-.5*wyv)
+    let sH = mix(.20*s, .14*s, u)
+    let sW = mix(.032*s, .023*s, u)
+    limb {id}.spine.b{i} 8 {0},{sy},{sz-.07*s},{sW},{sW*2.2} {0},{sy+.06*s},{sz+sH*.50},{sW*.65},{sW*1.35} {0},{sy+.16*s},{sz+sH},0 :{id}_spine
+  }
+  // 12 tail spines positioned on the EXACT 6-segment tail centerline, getting smaller all the way to the tip!
+  let tYs = [ty0, ty1, ty2, ty3, ty4, ty5, ty6]
+  let tZs = [tz0, tz1, tz2, tz3, tz4, tz5, tz6]
+  let tRs = [.19*s*b, .152*s*b, .118*s*b, .088*s*b, .060*s*b, .036*s*b, .012*s*b]
+  for i in 0..12 {
+    let u = (i + .4) / 12.2
+    let segF = u * 6
+    let idx = int(segF)
+    let f = segF - idx
+    let sy = mix(tYs[idx], tYs[idx+1], f)
+    let cz = mix(tZs[idx], tZs[idx+1], f)
+    let cr = mix(tRs[idx], tRs[idx+1], f)
+    let sz = cz + cr * .72
+    let sH = mix(.145*s, .032*s, u)
+    let sW = mix(.024*s, .007*s, u)
+    limb {id}.spine.t{i} 8 {0},{sy},{sz-.035*s*(1-.6*u)},{sW},{sW*2.1} {0},{sy+.05*s*(1-.5*u)},{sz+sH*.52},{sW*.62},{sW*1.3} {0},{sy+.12*s*(1-.6*u)},{sz+sH},0 :{id}_spine
+  }
+
+  // --- SEPARATE CURVED TALONS ON ALL FEET ---
+  if wyv < .5 {
+    limb {id}.claw.f1 8 {fx-.140*s*b},{-.98*s},{.026*s},{.015*s},{.019*s} {fx-.168*s*b},{-1.06*s},{.020*s},{.010*s},{.013*s} {fx-.188*s*b},{-1.10*s},{.005*s},0 :{id}_claw
+    limb {id}.claw.f2 8 {fx},{-1.07*s},{.028*s},{.017*s},{.021*s} {fx},{-1.16*s},{.022*s},{.011*s},{.015*s} {fx},{-1.21*s},{.005*s},0 :{id}_claw
+    limb {id}.claw.f3 8 {fx+.140*s*b},{-.98*s},{.026*s},{.015*s},{.019*s} {fx+.168*s*b},{-1.06*s},{.020*s},{.010*s},{.013*s} {fx+.188*s*b},{-1.10*s},{.005*s},0 :{id}_claw
+    limb {id}.claw.f4 8 {fx-.095*s*b},{-.62*s},{.032*s},{.013*s},{.016*s} {fx-.122*s*b},{-.57*s},{.020*s},{.008*s},{.011*s} {fx-.134*s*b},{-.55*s},{.005*s},0 :{id}_claw
+  }
+  limb {id}.claw.h1 8 {hx-.132*s*b},{hty-.19*s},{.024*s},{.014*s},{.017*s} {hx-.160*s*b},{hty-.26*s},{.018*s},{.009*s},{.012*s} {hx-.178*s*b},{hty-.31*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.h2 8 {hx},{hty-.28*s},{.026*s},{.016*s},{.020*s} {hx},{hty-.36*s},{.020*s},{.010*s},{.014*s} {hx},{hty-.42*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.h3 8 {hx+.132*s*b},{hty-.19*s},{.024*s},{.014*s},{.017*s} {hx+.160*s*b},{hty-.26*s},{.018*s},{.009*s},{.012*s} {hx+.178*s*b},{hty-.31*s},{.005*s},0 :{id}_claw
+  limb {id}.claw.h4 8 {hx-.03*s*b},{hty+.20*s},{.028*s},{.012*s},{.015*s} {hx-.04*s*b},{hty+.26*s},{.018*s},{.008*s},{.011*s} {hx-.04*s*b},{hty+.30*s},{.005*s},0 :{id}_claw
+  mirror {id}.claw.* x
+}
+
+// Multi-scale dragon skin shader: crisp overlapping reptilian scales (small on face, medium on limbs/neck,
+// large armored on back), lighter segmented belly plates, veined leathery wing membranes, ribbed horns/spines.
+def scalecoat(id, h=1.8, legs=4, neck=1, snout=1, main='#2d4931', belly='#b9a67c', membrane='#4c241c', accent='#152418', res=2048) {
+  let s = h / 1.8
+  let nk = clamp(neck, .65, 1.50)
+  let sn = clamp(snout, .70, 1.40)
+  let wyv = 1 if legs < 3 else 0
+  let pLift = .16 * s * wyv
+  let headY = (-.94 - .88 * nk) * s
+  let headZ = (1.36 + .95 * nk) * s + pLift
+  let nosY = (headY - .28 * s - .88 * .48 * s * sn) / s
+  let nosZ = (headZ + .062 * s) / s
+
+  // Main body: crisp directional overlapping scales (fine on face/head, medium on legs, large armored on back) + lighter belly plates + dark nostrils
+  shader {id} res={res} ps=p/{s} ax=abs(ps.x) hd=smoothstep({headY/s+.34},{headY/s-.06},ps.y)*smoothstep({headZ/s-.42},{headZ/s-.05},ps.z) legm=smoothstep(.92,.48,ps.z)*smoothstep(1.05,.65,ps.y) sc_big=cells(stretch(warp(ps,.020,7)*18,vec3(0,1,0),1.55)) sc_mid=cells(stretch(warp(ps,.012,11)*34,vec3(0,1,0),1.50)) sc_fine=cells(stretch(warp(ps,.006,20)*68,vec3(0,1,0),1.40)) sc_d=mix(mix(sc_big.x,sc_mid.x,legm),sc_fine.x,hd) sc_id=mix(mix(sc_big.y,sc_mid.y,legm),sc_fine.y,hd) sc_c=mix(mix(sc_big.z,sc_mid.z,legm),sc_fine.z,hd) sc_edge=smoothstep(.04,.20,sc_d) sc_crown=sc_edge*(.55+.45*smoothstep(.65,.12,sc_c)) sc_var=.82+.34*sc_id dorsal=smoothstep(.35,.86,n.z)*smoothstep(.38,.06,ax)*(1-legm) b_under=smoothstep(-.16,-.66,n.z)*smoothstep(.34,.15,ax)*(1-hd) n_under=smoothstep(-.22,-.74,n.y)*smoothstep(.26,.11,ax)*smoothstep({(-.92*s)/s},{(-.94*s-.82*s*nk)/s},ps.y)*(1-hd) bmask=clamp(max(b_under,n_under),0,1) bcoord=(ps.y*12.5-ps.z*4.5) bplate=smoothstep(.06,.20,abs(fract(bcoord)-.5)*2) bcol={belly}*(.86+.16*fbm(ps*32))*(.76+.24*bplate) mcol=mix({main},{accent},.72*dorsal+.38*cavity)*sc_var*mix(.56,1.12,sc_edge) nosm=hd*smoothstep(.032,.014,length(vec3((ax-.072)*.85,(ps.y-{nosY-.018})*.90,(ps.z-{nosZ+.006})*1.15))) c_body=mix(mcol,bcol,bmask)*(1+.06*fbm(ps*55)) color=mix(c_body,#0a0808,.85*nosm) rough=mix(mix(.74,.34,sc_edge),.42+.18*(1-bplate),bmask) height=mix(.0046*sc_crown*mix(1,.40,hd),.0050*bplate,bmask)-.004*nosm
+
+  // Wing arms, fingers & scaly eyelids: leathery medium scales matching dragon body & accent!
+  shader {id}.wing.*,{id}.lid.* res=1024 ps=p/{s} sc=cells(ps*36) e=smoothstep(.05,.22,sc.x) color=mix({accent},{main},.62*e+.18*sc.y)*(1-.25*cavity) rough=mix(.72,.40,e) height=.0025*e
+
+  // Wing membranes: rich translucent-toned leather with bold branching dark veins & thicker margin along spars!
+  shader {id}.membrane.* res=1024 ps=p/{s} wp=warp(ps,.14,3.2) v1=smoothstep(.70,.91,ridge(stretch(wp*5.0,vec3(1,.35,.25),2.4))) v2=smoothstep(.68,.90,ridge(warp(ps,.07,7.5)*11.5)) veins=clamp(max(v1,.72*v2),0,1) grain=fbm(ps*46) edge_d=smoothstep(.12,.68,cavity) base=mix({membrane}*1.16,{membrane}*.88,.45*smoothstep(-.2,.5,grain)) c1=mix(base,{accent}*.72,.78*veins) color=mix(c1,{accent}*.65,.50*edge_d) rough=.64-.16*veins+.08*grain height=.0034*veins+.0005*grain
+
+  // Horns & dorsal spines: ribbed keratin rings darkened toward tips and roots
+  shader {id}.horn.*,{id}.spine.* res=512 ps=p/{s} ring=smoothstep(-.2,.5,sin(length(o)*{125/s}+fbm(ps*32)*2.4)) color=mix({accent}*1.15,{belly}*.76,.34*ring)*(1-.30*cavity) rough=.46-.10*ring height=.0024*ring
+}

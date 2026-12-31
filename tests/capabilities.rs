@@ -186,3 +186,26 @@ fn smoke_standalone_outputs_never_mutate_the_model() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn help_answers_words_that_are_no_commands() {
+    let path = std::env::temp_dir().join(format!("joltcad-topic-{}.forge", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_joltcad"))
+        .args([
+            "run",
+            path.to_str().unwrap(),
+            "help hand creature cloth nonsense",
+        ])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&path);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("detail ID hand at="), "{text}");
+    assert!(text.contains("for creature: body"), "{text}");
+    assert!(
+        text.contains("cloth is no command. Mentioned by: sheet"),
+        "{text}"
+    );
+    assert!(text.contains("unknown: nonsense"), "{text}");
+}

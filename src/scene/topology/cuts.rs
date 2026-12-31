@@ -157,11 +157,22 @@ impl Cut {
                 .then(a.y.total_cmp(&b.y))
                 .then(a.z.total_cmp(&b.z))
         });
+        let point = |i: usize| Vec3::from_array(result.ps[i].as_vec3().to_array());
+        let corners: Vec<_> = result.hs.iter().map(|h| h.tail).collect();
+        let ends = weld(&corners, &order, point, tolerance, |p| {
+            vertices.contains_key(&surface::key(p.into()))
+        });
         for i in order {
-            let p = Vec3::from_array(result.ps[i].as_vec3().to_array());
+            if ends[i] != i {
+                continue;
+            }
+            let p = point(i);
             ids[i] = *vertices
                 .entry(surface::key(p.into()))
                 .or_insert_with(|| out.vertex(p));
+        }
+        for i in 0..ids.len() {
+            ids[i] = ids[ends[i]];
         }
         // Kernel arithmetic may renormalize untouched corners. Use the
         // original record wherever both the face and position survived.
@@ -172,6 +183,10 @@ impl Cut {
             .collect();
         let mut original = BTreeMap::new();
         for (i, t) in result.hs.as_chunks::<3>().0.iter().enumerate() {
+            let [a, b, c] = [0, 1, 2].map(|k| ids[t[k].tail]);
+            if a == b || b == c || c == a {
+                continue;
+            }
             let tags = &result.vals[3 * i..3 * i + 3];
             let origin = tags[0].origin;
             if origin == 0 || tags.iter().any(|v| v.origin != origin) {
@@ -230,6 +245,7 @@ impl Cut {
         }
         out.faces = faces;
         out.next = next;
+        out.unfold();
         out.rebuild()?;
         let live = out.live_mask();
         for (&v, &w) in &input.corners {
@@ -262,6 +278,49 @@ impl Cut {
         reject_overlap(&out.render()?)?;
         Ok(out)
     }
+}
+
+/// The point that stands for each one once edges too short to matter are
+/// closed. Rims that pass within a hair of a corner leave such slivers.
+/// Corners of the target stay where they are.
+fn weld(
+    corners: &[usize],
+    order: &[usize],
+    point: impl Fn(usize) -> Vec3,
+    tolerance: f32,
+    fixed: impl Fn(Vec3) -> bool,
+) -> Vec<usize> {
+    let mut to: Vec<usize> = (0..order.len()).collect();
+    fn end(to: &[usize], mut i: usize) -> usize {
+        while to[i] != i {
+            i = to[i];
+        }
+        i
+    }
+    let mut short = false;
+    for t in corners.as_chunks::<3>().0 {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            if a < b && point(a).distance(point(b)) < tolerance * 1.5 {
+                let (a, b) = (end(&to, a), end(&to, b));
+                to[b] = a;
+                short = true;
+            }
+        }
+    }
+    if !short {
+        return to;
+    }
+    let all: Vec<_> = (0..to.len()).map(|i| end(&to, i)).collect();
+    let mut chosen: BTreeMap<usize, (bool, usize)> = BTreeMap::new();
+    for &i in order {
+        let kept = fixed(point(i));
+        let best = chosen.entry(all[i]).or_insert((kept, i));
+        if kept && !best.0 {
+            *best = (true, i);
+        }
+    }
+    all.into_iter().map(|i| chosen[&i].1).collect()
 }
 
 // A cut may split a marked edge into several disjoint surviving pieces.
